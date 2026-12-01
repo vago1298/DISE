@@ -15888,13 +15888,16 @@ def v30_armado_por_tipo() -> None:
           "MarcoPieza.DeColumnaMedida(" in arm
           and "public static MarcoPieza DeColumnaMedida(" in leer(ruta("client/src/CadLink.Revit.Nucleo/PlanDeArmado.cs")),
           "con el lado de la familia sola, el castillo K 15X25 salia con la jaula atravesada")
+    check("columnas: el armado sigue recto a la de arriba con traslape de 40 diametros (opcion en Armar por tipo)",
+          "Continuidad(inst)" in arm and "public sealed record ContinuidadColumna(" in leer(ruta("client/src/CadLink.Revit.Nucleo/PlanDeArmado.cs"))
+          and 'x:Name="TraslapeChk"' in leer(ruta("client/src/CadLink.Revit/VentanaArmadoPorTipo.xaml")))
     check("Revit: cada gancho se mide y se voltea si quedo hacia fuera de la pieza",
           "private static void HaciaDentro(Document doc, ResultadoArmado r)" in arm
           and arm.count("HaciaDentro(doc, r);") == 2)
     check("Revit: el diamante y las grapas van como estribos reales, y toda longitudinal con gancho de 90 en las dos puntas",
           "a.Extras.Add(" in leer(ruta("client/src/CadLink.App/MainWindow.ArmadoRevit.cs"))
           and "foreach (var ex in a.Extras)" in leer(ruta("client/src/CadLink.Revit.Nucleo/PlanDeArmado.cs"))
-          and "res.Add(Longitudinal(v.Clave, v.DiamCm, p1, p2, true, true, hacia, normal," in leer(ruta("client/src/CadLink.Revit.Nucleo/PlanDeArmado.cs")))
+          and "res.Add(Longitudinal(v.Clave, v.DiamCm, p1, p2, ganchoIni, ganchoFin, hacia, normal," in leer(ruta("client/src/CadLink.Revit.Nucleo/PlanDeArmado.cs")))
     check("cada pieza rehace SOLO el armado que aloja: armar la cadena no borra el de la contratrabe",
           "rb.GetHostId().Value" in arm and "var suyo = DeLaPieza(llave, inst.Id.Value);" in arm
           and "(!_sinAvisar || YaArmadas == 0)" in leer(ruta("client/src/CadLink.Revit.Nucleo/ArmadoPorTipo.cs")),
@@ -15913,7 +15916,7 @@ def v30_armado_por_tipo() -> None:
           and 'x:Name="RejaVarillas"' in ven and "public static List<TipoDeVarillaRevit> TiposDeVarilla(" in arm)
     check("y el armador usa el elegido, o el de siempre en automatico",
           "(idTipo is long id ? tipos.PorId(id) : null) ?? tipos.Barra(v.Clave, v.DiamM)" in arm
-          and "doc, trabajo, vista.IdDeVarilla, vista.EscribirPropiedades, vista.CrearDespiece)" in cmd)
+          and "doc, trabajo, vista.IdDeVarilla, vista.EscribirPropiedades, vista.CrearDespiece" in cmd)
     check("lo elegido se recuerda para la proxima",
           "ArchivoVarillas.Guardar(vista.Elecciones());" in cmd and "ArchivoVarillas.Leer()" in cmd)
     # EL DESPIECE EN REVIT. Las propiedades de tipo que lee la etiqueta -se pidieron una por
@@ -15943,7 +15946,7 @@ def v30_armado_por_tipo() -> None:
           "private void AlasDeSuMedida(FilaArmadoTipo elegida)" in nuc and "public bool MismaMedida(" in nuc)
     check("las varillas de esquina se asientan en el doblez del estribo de Revit, como en AutoCAD",
           "public static double AsientoEnElDoblez(" in leer(ruta("client/src/CadLink.Revit.Nucleo/PlanDeArmado.cs"))
-          and "PlanDeArmado.Armar(armado, porLargo(marco.LargoM), marco, radioEstribo)" in arm
+          and "PlanDeArmado.Armar(armado, porLargo(marco.LargoM), marco, radioEstribo" in arm
           and "public double DiametroDeDobleEstribo(RebarBarType t)" in arm)
     check("y el corte no sale en espejo: el gancho arriba a la derecha, como en AutoCAD",
           "vista.RightDirection.DotProduct(Vector(plan.EjeX)) < 0" in des)

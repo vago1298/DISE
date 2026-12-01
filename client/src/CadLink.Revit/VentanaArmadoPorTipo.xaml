@@ -172,6 +172,11 @@
                       Content="Crear el despiece (cortes en una hoja)"
                       ToolTip="Un corte por sección a escala 1:10, con las llamadas de sus lechos («2 vars. #3C») y su etiqueta,&#10;acomodados en la hoja «DESPIECE DE SECCIONES - CadLink»." />
 
+            <CheckBox DockPanel.Dock="Left" x:Name="TraslapeChk" IsChecked="True"
+                      VerticalAlignment="Center" Margin="14,0,0,0"
+                      Content="Columnas: traslape de 40d con la de arriba"
+                      ToolTip="Si encima sigue otra columna, las varillas suben rectas, sin gancho, y pasan 40 diametros a la de arriba.&#10;Si debajo hay otra, arrancan rectas en su base. Solo la ultima columna lleva gancho arriba y la primera abajo." />
+
             <Button DockPanel.Dock="Right" Content="Cancelar" Padding="16,6" IsCancel="True" />
             <Button DockPanel.Dock="Right" x:Name="ArmarButton" Content="Armar"
                     Padding="20,6" Margin="0,0,8,0" IsDefault="True" Click="OnArmar"

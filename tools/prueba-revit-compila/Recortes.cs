@@ -219,6 +219,9 @@ public abstract class Element
 
     public string? Name { get; set; }
 
+    /// <summary>Revit API: Element.Document, el proyecto donde esta.</summary>
+    public Document Document => new();
+
     /// <summary>Revit API: Element.LevelId.</summary>
     public ElementId LevelId => new(0L);
 

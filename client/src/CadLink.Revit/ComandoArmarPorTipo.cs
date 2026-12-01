@@ -154,7 +154,7 @@ public class ComandoArmarPorTipo : IExternalCommand
         ArchivoVarillas.Guardar(vista.Elecciones());
 
         var r = Armador.EjecutarPorTipo(
-            doc, trabajo, vista.IdDeVarilla, vista.EscribirPropiedades, vista.CrearDespiece);
+            doc, trabajo, vista.IdDeVarilla, vista.EscribirPropiedades, vista.CrearDespiece, vista.TraslapeColumnas);
 
         TaskDialog.Show("CadLink", ComandoArmar.Informe(r, total));
 

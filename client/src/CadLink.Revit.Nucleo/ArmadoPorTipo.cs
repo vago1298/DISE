@@ -787,6 +787,9 @@ public sealed class VistaArmadoPorTipo : Avisador
     /// <summary>Crear el despiece: un corte por seccion, con sus llamadas, en una hoja.</summary>
     public bool CrearDespiece { get; set; } = true;
 
+    /// <summary>El armado de la columna de abajo sigue recto a la de arriba, con traslape de 40 diametros.</summary>
+    public bool TraslapeColumnas { get; set; } = true;
+
     /// <summary>
     /// LA MISMA SECCION PARA TODAS LAS DE SU MEDIDA. Al elegir a mano la seccion de un tipo, los
     /// demas tipos de la misma clase y las mismas medidas -todas las 15x30, por ejemplo- toman la

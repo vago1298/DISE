@@ -3002,6 +3002,14 @@ internal static partial class Programa
         Check("y su gancho apunta al centro de la seccion: su plano es vertical y pasa por el",
             Math.Abs(vc.Single().Normal.Z) < 1e-9 && Math.Abs(vc.Single().Normal.Punto(new V3(1, 1, 0).Unitario())) < 1e-9);
 
+        // Continuidad: con columna arriba sube 40 diametros, recta; con columna abajo arranca en la base, recta.
+        var vt = PlanDeArmado.Armar(c01, new ArmadoBarraJson(), col, 0, new ContinuidadColumna(true, true)).Single();
+        Check("con columna arriba la varilla pasa 40 diametros y sin gancho arriba",
+            vt.GanchoFin == GanchoVarilla.Ninguno && Math.Abs(vt.Puntos[1].Z - (3 + (40 * 0.019))) < 1e-9);
+        Check("y con columna abajo arranca recta en la base", vt.GanchoIni == GanchoVarilla.Ninguno && Math.Abs(vt.Puntos[0].Z) < 1e-9);
+        var vu = PlanDeArmado.Armar(c01, new ArmadoBarraJson(), col, 0, new ContinuidadColumna(false, true)).Single();
+        Check("la ultima columna lleva su gancho arriba", vu.GanchoFin == GanchoVarilla.De90 && Math.Abs(vu.Puntos[1].Z - 2.97) < 1e-9);
+
         // El diamante y la grapa van como estribos de Revit, en cada estribo.
         var cd = new ArmadoJson { Id = "C-D", Tipo = "Columna", BaseCm = 40, AlturaCm = 40, RecubrimientoCm = 4, ClaveEstribo = "#3", DiamEstriboCm = 0.95 };
         cd.Extras.Add(new EstriboExtraJson { Que = "diamante", Clave = "#3", DiamCm = 0.95, Cerrado = true,

@@ -55,6 +55,7 @@ internal static class Armador
         var r = new ResultadoArmado();
         _hechas.Clear();
         _ejes.Clear();
+        _columnas = null;
 
         var armados = modelo.Armados
             .GroupBy(a => a.Id, StringComparer.OrdinalIgnoreCase)
@@ -303,11 +304,13 @@ internal static class Armador
     public static ResultadoArmado EjecutarPorTipo(
         Document doc, IEnumerable<TrabajoPorTipo> trabajo,
         Func<ArmadoJson, VarillaArmada, long?>? tipoDeVarilla = null,
-        bool propiedades = false, bool despiece = false)
+        bool propiedades = false, bool despiece = false, bool traslapeColumnas = true)
     {
+        TraslapeColumnas = traslapeColumnas;
         var r = new ResultadoArmado();
         _hechas.Clear();
         _ejes.Clear();
+        _columnas = null;
 
         using var t = new Transaction(doc, "Armado por tipo de CadLink");
         t.Start();
@@ -506,7 +509,10 @@ internal static class Armador
             radioEstribo = tipos.DiametroDeDobleEstribo(tipoEstribo) * 100 / 2;
         }
 
-        var varillas = PlanDeArmado.Armar(armado, porLargo(marco.LargoM), marco, radioEstribo);
+        // La columna que sigue arriba o abajo: el armado continua con traslape de 40 diametros.
+        var continuidad = !armado.EsHorizontal && TraslapeColumnas ? Continuidad(inst) : null;
+
+        var varillas = PlanDeArmado.Armar(armado, porLargo(marco.LargoM), marco, radioEstribo, continuidad);
         var hechas = 0;
 
         foreach (var v in varillas)
@@ -654,6 +660,45 @@ internal static class Armador
         }
 
         return rebar;
+    }
+
+    /// <summary>Continuar el armado de una columna a la de arriba con traslape de 40 diametros.</summary>
+    public static bool TraslapeColumnas { get; set; } = true;
+
+    /// <summary>Las cajas de todas las columnas del proyecto, para saber cual sigue arriba o abajo.</summary>
+    private static List<(long Id, BoundingBoxXYZ Caja)>? _columnas;
+
+    private static ContinuidadColumna? Continuidad(FamilyInstance inst)
+    {
+        var yo = inst.get_BoundingBox(null);
+
+        if (yo is null)
+        {
+            return null;
+        }
+
+        _columnas ??= new FilteredElementCollector(inst.Document)
+            .OfCategory(BuiltInCategory.OST_StructuralColumns).WhereElementIsNotElementType()
+            .Select(e => (e.Id.Value, e.get_BoundingBox(null)))
+            .Where(x => x.Item2 is not null)
+            .Select(x => (x.Value, x.Item2!))
+            .ToList();
+
+        var cx = (yo.Min.X + yo.Max.X) / 2;
+        var cy = (yo.Min.Y + yo.Max.Y) / 2;
+
+        // Que cubra el centro en planta, y que arranque o acabe a menos de 40 cm (la losa entre las dos).
+        var hueco = Unidades.AInternas(0.40);
+        var tol = Unidades.AInternas(0.05);
+
+        bool EnPlanta(BoundingBoxXYZ c) => c.Min.X - tol <= cx && cx <= c.Max.X + tol && c.Min.Y - tol <= cy && cy <= c.Max.Y + tol;
+
+        var arriba = _columnas.Any(c => c.Id != inst.Id.Value && EnPlanta(c.Caja)
+                                        && c.Caja.Min.Z >= yo.Max.Z - tol && c.Caja.Min.Z <= yo.Max.Z + hueco);
+        var abajo = _columnas.Any(c => c.Id != inst.Id.Value && EnPlanta(c.Caja)
+                                       && c.Caja.Max.Z <= yo.Min.Z + tol && c.Caja.Max.Z >= yo.Min.Z - hueco);
+
+        return arriba || abajo ? new ContinuidadColumna(arriba, abajo) : null;
     }
 
     /// <summary>Cada varilla creada con el eje de su pieza (un punto del eje y su direccion).</summary>

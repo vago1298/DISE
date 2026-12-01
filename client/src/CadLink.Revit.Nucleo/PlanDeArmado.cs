@@ -180,6 +180,9 @@ public sealed record MarcoPieza(V3 Origen, V3 Eje, V3 Ex, V3 Ey, double LargoM)
     }
 }
 
+/// <summary>Si la columna sigue arriba o abajo, y el traslape en diametros de la varilla.</summary>
+public sealed record ContinuidadColumna(bool Arriba, bool Abajo, double TraslapeDiametros = 40);
+
 /// <summary>Que clase de varilla es, para elegir el estilo de Revit.</summary>
 public enum EstiloVarilla
 {
@@ -317,8 +320,14 @@ public static class PlanDeArmado
     /// estribo/tirante» de su tipo de armadura-. Con el, las varillas de esquina se asientan en
     /// el doblez, como en el plano de AutoCAD. Cero: como estan en la tabla.
     /// </param>
+    /// <param name="continuidad">
+    /// En columnas: si sigue otra columna ARRIBA, las longitudinales suben rectas y pasan el traslape
+    /// (40 diametros) a la de arriba, sin gancho; si viene otra DEBAJO, arrancan rectas (ahi traslapan
+    /// las de la columna de abajo). Null = como siempre, con gancho en las dos puntas.
+    /// </param>
     public static List<VarillaArmada> Armar(
-        ArmadoJson a, ArmadoBarraJson ab, MarcoPieza m, double radioInteriorEstriboCm = 0)
+        ArmadoJson a, ArmadoBarraJson ab, MarcoPieza m, double radioInteriorEstriboCm = 0,
+        ContinuidadColumna? continuidad = null)
     {
         var res = new List<VarillaArmada>();
         var rec = a.RecubrimientoCm / 100;
@@ -371,8 +380,26 @@ public static class PlanDeArmado
 
             var tan = (p2 - p1).Unitario();
             var normal = tan.Cruz(hacia).Unitario();
+            var ganchoIni = true;
+            var ganchoFin = true;
 
-            res.Add(Longitudinal(v.Clave, v.DiamCm, p1, p2, true, true, hacia, normal,
+            // CONTINUIDAD DE COLUMNAS: el traslape de 40 diametros con la de arriba, sin doblarse.
+            if (!horizontal && continuidad is { } cc)
+            {
+                if (cc.Arriba)
+                {
+                    p2 = m.En(x, y, m.LargoM + (cc.TraslapeDiametros * v.DiamCm / 100));
+                    ganchoFin = false;
+                }
+
+                if (cc.Abajo)
+                {
+                    p1 = m.En(x, y, 0);
+                    ganchoIni = false;
+                }
+            }
+
+            res.Add(Longitudinal(v.Clave, v.DiamCm, p1, p2, ganchoIni, ganchoFin, hacia, normal,
                 v.Lecho == "Lateral" ? "lateral" : "corrida"));
         }
 

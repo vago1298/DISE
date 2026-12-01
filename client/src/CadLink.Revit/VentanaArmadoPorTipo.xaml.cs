@@ -40,6 +40,7 @@ public partial class VentanaArmadoPorTipo : Window
     {
         _vista.EscribirPropiedades = PropiedadesChk.IsChecked == true;
         _vista.CrearDespiece = DespieceChk.IsChecked == true;
+        _vista.TraslapeColumnas = TraslapeChk.IsChecked == true;
 
         DialogResult = true;
         Close();
