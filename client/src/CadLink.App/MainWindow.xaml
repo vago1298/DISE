@@ -139,6 +139,15 @@
                     <!-- DESHACER. Arranca apagado porque al abrir el programa no hay
                          nada que deshacer; lo enciende ActualizarBotonDeshacer en
                          cuanto hay un paso guardado, y su globo dice cuantos hay. -->
+                    <!-- GUARDAR, como icono de acceso rapido: se pidio tenerlo a la mano arriba. Es
+                         el mismo comando del menu Archivo y de Ctrl+G. -->
+                    <Button x:Name="GuardarRapidoButton" Command="ApplicationCommands.Save"
+                            Style="{StaticResource ToolbarButtonStyle}"
+                            FontFamily="Segoe MDL2 Assets" FontSize="15" Content="&#xE74E;"
+                            Padding="8,2" ToolTip="Guardar el trabajo (Ctrl+G)" />
+
+                    <Border Style="{StaticResource ToolbarSeparatorStyle}" />
+
                     <Button x:Name="DeshacerButton" Content="Deshacer"
                             Style="{StaticResource ToolbarButtonStyle}"
                             Click="OnDeshacer" IsEnabled="False"
@@ -902,12 +911,18 @@
                                              Width="26" FontSize="11" Height="22"
                                              VerticalContentAlignment="Center" Margin="0,0,4,0"
                                              ToolTip="Cuantas varillas lleva el baston que se ponga con clic en el alzado." />
+                                    <TextBlock Text="L m" FontSize="11" VerticalAlignment="Center" Margin="0,0,3,0"
+                                               Foreground="{DynamicResource MutedTextBrush}" />
+                                    <TextBox x:Name="BastonLargoTxt" Text=""
+                                             Width="38" FontSize="11" Height="22"
+                                             VerticalContentAlignment="Center" Margin="0,0,4,0"
+                                             ToolTip="Longitud del baston que se ponga con clic en el alzado, en metros. Vacio = la del clic.&#10;Para cambiar la de un baston ya puesto: clic sobre el (ahi tambien se quita), o el boton Bastones..." />
                                     <ComboBox x:Name="BastonDiametroCombo"
                                               Width="58" FontSize="11" Height="22"
                                               VerticalAlignment="Center" Margin="0,0,6,0"
                                               SelectedValue="#4"
                                               ItemsSource="{Binding Source={x:Static models:Varilla.Diametros}}"
-                                              ToolTip="Diametro del baston que se ponga con clic en el alzado.&#10;Clic arriba = baston superior, abajo = inferior. La distancia es la del clic al paño mas cercano.&#10;Trabe: arriba en ambos extremos, abajo al centro. Contratrabe: al reves.&#10;Clic sobre un baston lo quita." />
+                                              ToolTip="Diametro del baston que se ponga con clic en el alzado.&#10;Clic arriba = baston superior, abajo = inferior. La distancia es la del clic al paño mas cercano.&#10;Trabe: arriba en ambos extremos, abajo al centro. Contratrabe: al reves.&#10;Clic sobre un baston: su longitud a mano, o quitarlo." />
                                 </StackPanel>
 
                                 <!-- Los del encuadre, a la derecha: son de mirar, no de

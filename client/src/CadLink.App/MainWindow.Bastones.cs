@@ -86,23 +86,10 @@ public partial class MainWindow
         var a = _alzadoPrevio!;
         var fila = a.Fila;
 
-        // Sobre uno que ya está: se quita.
-        foreach (var (caja, indice) in _bastonesEnPrevia)
+        // Sobre uno que ya está: se edita su longitud a mano, o se quita.
+        if (EditarLargoEnAlzado(p))
         {
-            var holgada = caja;
-            holgada.Inflate(2, 3);
-
-            if (holgada.Contains(p) && indice < fila.Bastones.Count)
-            {
-                var quitado = fila.Bastones[indice];
-                fila.ReemplazarBastones(fila.Bastones.Where((_, i) => i != indice).ToList());
-
-                StatusText.Text =
-                    $"Bastón quitado ({quitado.Posicion.ToLowerInvariant()}, " +
-                    $"{quitado.Ubicacion.ToLowerInvariant()}). Quedan {fila.Bastones.Count}.";
-                DibujarVistaPrevia();
-                return true;
-            }
+            return true;
         }
 
         // DOS FRANJAS: arriba y abajo. La ubicación la da el tipo, no el clic:
@@ -124,6 +111,12 @@ public partial class MainWindow
 
         distancia = Math.Max(PasoBastonM, Math.Round(distancia / PasoBastonM) * PasoBastonM);
 
+        // LA LONGITUD A MANO, si se escribio en «L m»: manda sobre la del clic.
+        if (LargoBastonElegido is double aMano)
+        {
+            distancia = aMano;
+        }
+
         var nuevo = new BastonSeccion
         {
             Posicion = posicion,
@@ -143,7 +136,7 @@ public partial class MainWindow
             $"Bastón {nuevo.Cantidad} {nuevo.Diametro} {nuevo.Posicion.ToLowerInvariant()}, " +
             $"{nuevo.Ubicacion.ToLowerInvariant()}, de {distancia:0.00} m" +
             (habia ? ", en lugar del que había. " : ". ") +
-            "Clic encima para quitarlo; «Bastones…» para afinar.";
+            "Clic encima para cambiar su longitud o quitarlo.";
 
         DibujarVistaPrevia();
         return true;
@@ -152,6 +145,83 @@ public partial class MainWindow
     /// <summary>Las varillas del bastón que se ponga con clic. 2 si no se entiende.</summary>
     private int CantidadBastonElegida =>
         int.TryParse(BastonCantidadTxt.Text, out var n) && n > 0 ? n : 2;
+
+    /// <summary>La longitud escrita a mano en «L m», con punto o coma. Null = la del clic.</summary>
+    private double? LargoBastonElegido => LeerMetros(BastonLargoTxt.Text) is double v && v > 0 ? v : null;
+
+    /// <summary>Un numero en metros con punto o coma decimal.</summary>
+    private static double? LeerMetros(string? texto) =>
+        double.TryParse((texto ?? string.Empty).Trim().Replace(',', '.'),
+            System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v)
+            ? v
+            : null;
+
+    /// <summary>
+    /// Clic sobre un baston del alzado: se escribe su longitud a mano, o se quita. Devuelve true si habia uno.
+    /// </summary>
+    private bool EditarLargoEnAlzado(Point p)
+    {
+        if (!EnElAlzado(p))
+        {
+            return false;
+        }
+
+        var fila = _alzadoPrevio!.Fila;
+
+        foreach (var (caja, indice) in _bastonesEnPrevia)
+        {
+            var holgada = caja;
+            holgada.Inflate(2, 3);
+
+            if (!holgada.Contains(p) || indice >= fila.Bastones.Count)
+            {
+                continue;
+            }
+
+            var b = fila.Bastones[indice];
+            var caja2 = new TextBox { Text = b.DistanciaM.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture), Margin = new Thickness(0, 6, 0, 10) };
+            var ok = new Button { Content = "Aceptar", IsDefault = true, MinWidth = 80, Margin = new Thickness(0, 0, 6, 0) };
+            var fuera = new Button { Content = "Quitar baston", MinWidth = 90, Margin = new Thickness(0, 0, 6, 0) };
+            var no = new Button { Content = "Cancelar", IsCancel = true, MinWidth = 80 };
+            var quitar = false;
+            var pie = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+            pie.Children.Add(fuera);
+            pie.Children.Add(ok);
+            pie.Children.Add(no);
+            var panel = new StackPanel { Margin = new Thickness(14) };
+            panel.Children.Add(new TextBlock { Text = $"Longitud del baston {b.Posicion.ToLowerInvariant()} ({b.Ubicacion.ToLowerInvariant()}), en metros:" });
+            panel.Children.Add(caja2);
+            panel.Children.Add(pie);
+
+            var v = new Window
+            {
+                Title = $"Baston de \"{fila.Id}\"", Owner = this, Content = panel, SizeToContent = SizeToContent.WidthAndHeight,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false, ResizeMode = ResizeMode.NoResize
+            };
+            ok.Click += (_, _) => v.DialogResult = true;
+            fuera.Click += (_, _) => { quitar = true; v.DialogResult = true; };
+            v.Loaded += (_, _) => { caja2.Focus(); caja2.SelectAll(); };
+
+            if (v.ShowDialog() == true && quitar)
+            {
+                fila.ReemplazarBastones(fila.Bastones.Where((_, i) => i != indice).ToList());
+                StatusText.Text = $"Baston quitado ({b.Posicion.ToLowerInvariant()}). Quedan {fila.Bastones.Count}.";
+                DibujarVistaPrevia();
+            }
+            else if (v.DialogResult == true && LeerMetros(caja2.Text) is double nuevo && nuevo > 0)
+            {
+                var copia = b.Copia();
+                copia.DistanciaM = nuevo;
+                fila.ReemplazarBastones(fila.Bastones.Select((x, i) => i == indice ? copia : x).ToList());
+                StatusText.Text = $"Baston {copia.Posicion.ToLowerInvariant()} de \"{fila.Id}\": {nuevo:0.00} m.";
+                DibujarVistaPrevia();
+            }
+
+            return true;
+        }
+
+        return false;
+    }
 
     /// <summary>El diámetro del bastón que se ponga con clic. #4 si no se eligió.</summary>
     private string DiametroBastonElegido =>
@@ -251,13 +321,16 @@ public partial class MainWindow
             Header = "Longitud real (m)",
             Binding = new Binding(nameof(BastonSeccion.DistanciaM))
             {
-                // Con el punto decimal, como el resto del programa: con la coma de un
-                // Windows en español, 1.20 se leería como 120.
-                ConverterCulture = System.Globalization.CultureInfo.InvariantCulture,
-                StringFormat = "0.00"
+                // Se escribe A MANO, con punto o con coma: el convertidor acepta las dos.
+                Converter = new MetrosConComa(),
+                UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged
             },
             Width = 120
         });
+
+        // Un clic en la celda ya la pone a editar: la longitud se cambia escribiendo.
+        tabla.SelectionUnit = DataGridSelectionUnit.CellOrRowHeader;
+        tabla.CurrentCellChanged += (_, _) => tabla.Dispatcher.InvokeAsync(() => tabla.BeginEdit());
 
         var ayuda = new TextBlock
         {
@@ -267,7 +340,7 @@ public partial class MainWindow
                 (contratrabe
                     ? "Contratrabe: abajo en ambos extremos y arriba al centro.\n"
                     : "Trabe: arriba en ambos extremos y abajo al centro.\n") +
-                "La longitud es lo que mide la varilla. Los de extremo van pegados a su extremo, " +
+                "La LONGITUD se escribe a mano (clic en la celda), con punto o coma. Es lo que mide la varilla. Los de extremo van pegados a su extremo, " +
                 "pasado el gancho de la corrida; el del centro, centrado: la mitad a cada lado.\n" +
                 "En el corte A-A' salen los bastones que cruza su línea (a L/4 + 5 cm)."
         };
@@ -366,4 +439,17 @@ public partial class MainWindow
 
         DibujarVistaPrevia();
     }
+}
+
+/// <summary>Metros con dos decimales; al escribir acepta punto o coma.</summary>
+internal sealed class MetrosConComa : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) =>
+        value is double d ? d.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) : string.Empty;
+
+    public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) =>
+        double.TryParse((value as string ?? string.Empty).Trim().Replace(',', '.'),
+            System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) && v > 0
+            ? v
+            : Binding.DoNothing;
 }
