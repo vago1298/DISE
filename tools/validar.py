@@ -15888,6 +15888,9 @@ def v30_armado_por_tipo() -> None:
           "MarcoPieza.DeColumnaMedida(" in arm
           and "public static MarcoPieza DeColumnaMedida(" in leer(ruta("client/src/CadLink.Revit.Nucleo/PlanDeArmado.cs")),
           "con el lado de la familia sola, el castillo K 15X25 salia con la jaula atravesada")
+    check("Revit: cada gancho se mide y se voltea si quedo hacia fuera de la pieza",
+          "private static void HaciaDentro(Document doc, ResultadoArmado r)" in arm
+          and arm.count("HaciaDentro(doc, r);") == 2)
     check("Revit: el diamante y las grapas van como estribos reales, y toda longitudinal con gancho de 90 en las dos puntas",
           "a.Extras.Add(" in leer(ruta("client/src/CadLink.App/MainWindow.ArmadoRevit.cs"))
           and "foreach (var ex in a.Extras)" in leer(ruta("client/src/CadLink.Revit.Nucleo/PlanDeArmado.cs"))

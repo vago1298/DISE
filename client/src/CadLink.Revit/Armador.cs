@@ -54,6 +54,7 @@ internal static class Armador
     {
         var r = new ResultadoArmado();
         _hechas.Clear();
+        _ejes.Clear();
 
         var armados = modelo.Armados
             .GroupBy(a => a.Id, StringComparer.OrdinalIgnoreCase)
@@ -107,6 +108,7 @@ internal static class Armador
                 ArmarPieza(doc, inst, llave, barra, armado, tipos, viejo, r);
             }
 
+            HaciaDentro(doc, r);
             AlaVista(doc, _hechas, new List<View>());
             _hechas.Clear();
 
@@ -305,6 +307,7 @@ internal static class Armador
     {
         var r = new ResultadoArmado();
         _hechas.Clear();
+        _ejes.Clear();
 
         using var t = new Transaction(doc, "Armado por tipo de CadLink");
         t.Start();
@@ -352,6 +355,7 @@ internal static class Armador
             var vistas = despiece ? Despiece.Crear(doc, cortes, r) : new List<View>();
 
             // Y que el armado se VEA en 3D y en los cortes: solido y sin taparse con el concreto.
+            HaciaDentro(doc, r);
             AlaVista(doc, _hechas, vistas);
             _hechas.Clear();
 
@@ -509,8 +513,11 @@ internal static class Armador
         {
             try
             {
-                if (Crear(doc, inst, v, llave, tipos, elegido?.Invoke(v)) is not null)
+                if (Crear(doc, inst, v, llave, tipos, elegido?.Invoke(v)) is { } hecha)
                 {
+                    // El eje de la pieza por el centro de su seccion: con el se revisa al final que
+                    // cada gancho doble HACIA DENTRO.
+                    _ejes.Add((hecha, Punto(marco.En(armado.BaseCm / 2, armado.AlturaCm / 2, 0)), Punto(marco.Eje, false)));
                     hechas++;
                 }
             }
@@ -647,6 +654,94 @@ internal static class Armador
         }
 
         return rebar;
+    }
+
+    /// <summary>Cada varilla creada con el eje de su pieza (un punto del eje y su direccion).</summary>
+    private static readonly List<(Rebar Varilla, XYZ Centro, XYZ Eje)> _ejes = new();
+
+    /// <summary>
+    /// TODOS LOS GANCHOS HACIA DENTRO. El lado del gancho se pide a Revit con una regla que no se pudo
+    /// comprobar, y en algunas varillas (estribos, diamante, grapas, corridas) salia hacia fuera de la
+    /// pieza. Aqui se MIDE: con la geometria ya regenerada se ve donde quedo la punta de cada gancho; si
+    /// quedo mas lejos del eje de la pieza que la punta de la varilla sin gancho, se voltea.
+    /// </summary>
+    private static void HaciaDentro(Document doc, ResultadoArmado r)
+    {
+        if (_ejes.Count == 0)
+        {
+            return;
+        }
+
+        doc.Regenerate();
+
+        static double AlEje(XYZ p, XYZ c, XYZ e)
+        {
+            var d = p - c;
+            var a = d - (e * d.DotProduct(e));
+            return a.GetLength();
+        }
+
+        var volteados = 0;
+
+        foreach (var (v, c, e) in _ejes)
+        {
+            if (!v.IsValidObject)
+            {
+                continue;
+            }
+
+            try
+            {
+                var con = v.GetCenterlineCurves(false, false, false, MultiplanarOption.IncludeOnlyPlanarCurves, 0);
+                var sin = v.GetCenterlineCurves(false, true, false, MultiplanarOption.IncludeOnlyPlanarCurves, 0);
+
+                if (con.Count == 0 || sin.Count == 0 || con.Count == sin.Count)
+                {
+                    continue;
+                }
+
+                var tol = Unidades.AInternas(0.003);
+                var cambio = false;
+
+                // Punta 0: la del arranque. Punta 1: la del final.
+                var pares = new[]
+                {
+                    (Extremo: 0, Gancho: con[0].GetEndPoint(0), Base: sin[0].GetEndPoint(0)),
+                    (Extremo: 1, Gancho: con[^1].GetEndPoint(1), Base: sin[^1].GetEndPoint(1))
+                };
+
+                foreach (var (ext, gancho, sinG) in pares)
+                {
+                    if (gancho.DistanceTo(sinG) < tol)
+                    {
+                        continue;
+                    }
+
+                    if (AlEje(gancho, c, e) > AlEje(sinG, c, e) + tol)
+                    {
+                        var o = v.GetHookOrientation(ext);
+                        v.SetHookOrientation(ext, o == RebarHookOrientation.Left ? RebarHookOrientation.Right : RebarHookOrientation.Left);
+                        cambio = true;
+                    }
+                }
+
+                if (cambio)
+                {
+                    volteados++;
+                }
+            }
+            catch (Exception)
+            {
+                // Si no se puede medir, se queda como lo puso Revit.
+            }
+        }
+
+        if (volteados > 0)
+        {
+            r.Avisos.Add($"«ganchos»: {volteados} varilla(s) tenian algun gancho hacia fuera y se voltearon hacia dentro.");
+        }
+
+        _ejes.Clear();
     }
 
     /// <summary>Las varillas creadas en esta corrida, para dejarlas a la vista al final.</summary>
