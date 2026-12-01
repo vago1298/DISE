@@ -85,6 +85,12 @@ public sealed class ArmadoJson
 
     public List<BastonRecetaJson> Bastones { get; set; } = new();
 
+    /// <summary>
+    /// Los estribos de mas de la seccion: el DIAMANTE (cerrado) y las GRAPAS (abiertas, de varilla a
+    /// varilla), como los dibuja AutoCAD. Van en cada estribo. Un archivo de antes no los trae.
+    /// </summary>
+    public List<EstriboExtraJson> Extras { get; set; } = new();
+
     /// <summary>El elemento como se rotula: <c>TRABE</c>, <c>CASTILLO</c>, <c>COLUMNA</c>…</summary>
     public string Elemento { get; set; } = string.Empty;
 
@@ -96,6 +102,24 @@ public sealed class ArmadoJson
 
     /// <summary>Si trae la receta, y por tanto se puede armar en una pieza de Revit.</summary>
     public bool TieneReceta => SeparacionesCm is { Count: 3 };
+}
+
+/// <summary>Un diamante o una grapa: su varilla y su recorrido en la seccion, en cm desde la esquina de abajo a la izquierda.</summary>
+public sealed class EstriboExtraJson
+{
+    /// <summary>«diamante» o «grapa».</summary>
+    public string Que { get; set; } = string.Empty;
+
+    public string Clave { get; set; } = string.Empty;
+
+    public double DiamCm { get; set; }
+
+    public List<double> XsCm { get; set; } = new();
+
+    public List<double> YsCm { get; set; } = new();
+
+    /// <summary>Cerrado (diamante) o abierto (grapa).</summary>
+    public bool Cerrado { get; set; }
 }
 
 /// <summary>Un baston de la fila, todavia sin colocar: su cama y su regla de longitud.</summary>

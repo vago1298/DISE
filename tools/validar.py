@@ -15888,6 +15888,10 @@ def v30_armado_por_tipo() -> None:
           "MarcoPieza.DeColumnaMedida(" in arm
           and "public static MarcoPieza DeColumnaMedida(" in leer(ruta("client/src/CadLink.Revit.Nucleo/PlanDeArmado.cs")),
           "con el lado de la familia sola, el castillo K 15X25 salia con la jaula atravesada")
+    check("Revit: el diamante y las grapas van como estribos reales, y toda longitudinal con gancho de 90 en las dos puntas",
+          "a.Extras.Add(" in leer(ruta("client/src/CadLink.App/MainWindow.ArmadoRevit.cs"))
+          and "foreach (var ex in a.Extras)" in leer(ruta("client/src/CadLink.Revit.Nucleo/PlanDeArmado.cs"))
+          and "res.Add(Longitudinal(v.Clave, v.DiamCm, p1, p2, true, true, hacia, normal," in leer(ruta("client/src/CadLink.Revit.Nucleo/PlanDeArmado.cs")))
     check("cada pieza rehace SOLO el armado que aloja: armar la cadena no borra el de la contratrabe",
           "rb.GetHostId().Value" in arm and "var suyo = DeLaPieza(llave, inst.Id.Value);" in arm
           and "(!_sinAvisar || YaArmadas == 0)" in leer(ruta("client/src/CadLink.Revit.Nucleo/ArmadoPorTipo.cs")),

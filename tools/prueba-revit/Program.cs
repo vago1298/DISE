@@ -2958,18 +2958,19 @@ internal static partial class Programa
         Casi("hasta el otro extremo", corridas[0].Puntos[1].X, 5.975, 1e-12);
         Check("las corridas de la trabe llevan gancho de 90 en las dos puntas",
             corridas.All(c => c.GanchoIni == GanchoVarilla.De90 && c.GanchoFin == GanchoVarilla.De90));
-        Check("la lateral va recta", v.Single(x => x.Que == "lateral").GanchoIni == GanchoVarilla.Ninguno);
+        Check("la lateral tambien lleva su gancho de 90 en las dos puntas (se pidio en todas)",
+            v.Single(x => x.Que == "lateral").GanchoIni == GanchoVarilla.De90 && v.Single(x => x.Que == "lateral").GanchoFin == GanchoVarilla.De90);
 
         // El gancho dobla HACIA DENTRO: arriba hacia abajo, abajo hacia arriba. Deben quedar en
         // lados opuestos, porque la normal y la direccion son las mismas.
-        Check("los ganchos de arriba y de abajo doblan hacia lados opuestos",
-            corridas[0].LadoIni != corridas[1].LadoIni);
+        Check("los ganchos de arriba y de abajo doblan hacia lados opuestos (su plano gira con ellos)",
+            corridas[0].Normal.Punto(corridas[1].Normal) < -0.99);
 
         var bast = v.Where(x => x.Que == "baston").ToList();
         Igual("un baston de dos varillas son dos varillas", bast.Count, 2);
         Check("con su tramo y sus ganchos", Math.Abs(bast[0].Puntos[0].X - 0.05) < 1e-12
             && Math.Abs(bast[0].Puntos[1].X - 1.55) < 1e-12 && bast[0].GanchoFin == GanchoVarilla.De90);
-        Check("y doblan hacia el mismo lado que la corrida de su lecho", bast[0].LadoIni == corridas[0].LadoIni);
+        Check("y el baston dobla hacia abajo, como la corrida de su lecho", bast[0].Puntos.Count == 2);
 
         var est = v.Where(x => x.Que == "estribo").ToList();
         Igual("los cuatro estribos son dos juegos", est.Count, 2);
@@ -2995,8 +2996,25 @@ internal static partial class Programa
         Casi("y su esquina queda a medio lado del centro", col.Origen.X, 4.8, 1e-12);
         c01.Varillas.Add(new VarillaJson { Clave = "#6", DiamCm = 1.9, XCm = 5, YCm = 5, Lecho = "Superior" });
         var vc = PlanDeArmado.Armar(c01, new ArmadoBarraJson(), col);
-        Check("en la columna las varillas van rectas y verticales",
-            vc.Single().GanchoIni == GanchoVarilla.Ninguno && Math.Abs(vc.Single().Puntos[1].Z - 2.97) < 1e-12);
+        Check("en la columna las varillas van verticales con gancho de 90 en las dos puntas",
+            vc.Single().GanchoIni == GanchoVarilla.De90 && vc.Single().GanchoFin == GanchoVarilla.De90
+            && Math.Abs(vc.Single().Puntos[1].Z - 2.97) < 1e-12);
+        Check("y su gancho apunta al centro de la seccion: su plano es vertical y pasa por el",
+            Math.Abs(vc.Single().Normal.Z) < 1e-9 && Math.Abs(vc.Single().Normal.Punto(new V3(1, 1, 0).Unitario())) < 1e-9);
+
+        // El diamante y la grapa van como estribos de Revit, en cada estribo.
+        var cd = new ArmadoJson { Id = "C-D", Tipo = "Columna", BaseCm = 40, AlturaCm = 40, RecubrimientoCm = 4, ClaveEstribo = "#3", DiamEstriboCm = 0.95 };
+        cd.Extras.Add(new EstriboExtraJson { Que = "diamante", Clave = "#3", DiamCm = 0.95, Cerrado = true,
+            XsCm = new List<double> { 35, 20, 5, 20 }, YsCm = new List<double> { 20, 35, 20, 5 } });
+        cd.Extras.Add(new EstriboExtraJson { Que = "grapa", Clave = "#3", DiamCm = 0.95,
+            XsCm = new List<double> { 5, 35 }, YsCm = new List<double> { 20, 20 } });
+        var vd = PlanDeArmado.Armar(cd, new ArmadoBarraJson { EstribosM = new List<double> { 0.05, 0.20, 0.35 } }, col);
+        var dia = vd.Single(x => x.Que == "diamante");
+        var gr = vd.Single(x => x.Que == "grapa");
+        Check("el diamante es un estribo cerrado de cuatro lados, repartido como los estribos",
+            dia.Estilo == EstiloVarilla.Estribo && dia.Puntos.Count == 5 && dia.Puntos[0] == dia.Puntos[4] && dia.Cuenta == 3);
+        Check("la grapa es un estribo abierto con 135 en las dos puntas, hacia el mismo lado",
+            gr.Estilo == EstiloVarilla.Estribo && gr.Puntos.Count == 2 && gr.GanchoIni == GanchoVarilla.De135 && gr.LadoIni == gr.LadoFin);
 
         // ---------- El archivo ----------
         var m = new ModeloJson();

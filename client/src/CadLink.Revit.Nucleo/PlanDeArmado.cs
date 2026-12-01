@@ -331,9 +331,11 @@ public static class PlanDeArmado
 
         // ---------- Las longitudinales ----------
         //
-        // De recubrimiento a recubrimiento a lo largo de la pieza. En la trabe las de los lechos
-        // de arriba y de abajo llevan su gancho de 90° en las dos puntas, doblado hacia dentro,
-        // como en el alzado de CadLink; las laterales van rectas. En la columna, todas rectas.
+        // De recubrimiento a recubrimiento a lo largo de la pieza, TODAS con su gancho de 90° al
+        // inicio y al final, doblado hacia el centro de la seccion: se pidio asi, para que sea real
+        // (antes la columna y las laterales iban rectas).
+        var cxSec = a.BaseCm / 2;
+        var cySec = a.AlturaCm / 2;
         foreach (var v in a.Varillas)
         {
             var (x, y) = (v.XCm, v.YCm);
@@ -353,10 +355,24 @@ public static class PlanDeArmado
             var p1 = m.En(x, y, rec);
             var p2 = m.En(x, y, m.LargoM - rec);
 
-            var conGancho = horizontal && (v.Lecho is "Superior" or "Inferior");
-            var hacia = v.Lecho == "Superior" ? m.Ey * -1 : m.Ey;
+            // Hacia el centro: en la trabe, arriba/abajo como antes; si no, hacia el centro de la seccion.
+            V3 hacia;
 
-            res.Add(Longitudinal(v.Clave, v.DiamCm, p1, p2, conGancho, conGancho, hacia, m.Ex,
+            if (horizontal && v.Lecho is "Superior" or "Inferior")
+            {
+                hacia = v.Lecho == "Superior" ? m.Ey * -1 : m.Ey;
+            }
+            else
+            {
+                var dx = cxSec - x;
+                var dy = cySec - y;
+                hacia = Math.Abs(dx) + Math.Abs(dy) < 0.5 ? m.Ey : ((m.Ex * dx) + (m.Ey * dy)).Unitario();
+            }
+
+            var tan = (p2 - p1).Unitario();
+            var normal = tan.Cruz(hacia).Unitario();
+
+            res.Add(Longitudinal(v.Clave, v.DiamCm, p1, p2, true, true, hacia, normal,
                 v.Lecho == "Lateral" ? "lateral" : "corrida"));
         }
 
@@ -415,6 +431,47 @@ public static class PlanDeArmado
                         GanchoVarilla.De135, GanchoVarilla.De135,
                         Lado(m.Eje, tIni, haciaDentro), Lado(m.Eje, tFin, haciaDentro),
                         m.Eje, j.Cuenta, j.PasoM, "estribo"));
+
+                    // EL DIAMANTE Y LAS GRAPAS, en cada estribo y pegados a el: formas de estribo de
+                    // Revit (StirrupTie) con su gancho de 135°, el diamante cerrado y la grapa abierta.
+                    var corre = 0.0;
+
+                    foreach (var ex in a.Extras)
+                    {
+                        if (ex.XsCm.Count < 2 || ex.XsCm.Count != ex.YsCm.Count || ex.DiamCm <= 0)
+                        {
+                            continue;
+                        }
+
+                        corre += ((de + ex.DiamCm) / 2) / 100;
+                        var se = s + corre;
+                        var pe = ex.XsCm.Select((xx, k) => m.En(xx, ex.YsCm[k], se)).ToList();
+
+                        if (ex.Cerrado)
+                        {
+                            pe.Add(pe[0]);
+                        }
+
+                        var ce = m.En(a.BaseCm / 2, a.AlturaCm / 2, se);
+                        var t0 = (pe[1] - pe[0]).Unitario();
+                        var t1 = (pe[^1] - pe[^2]).Unitario();
+                        var h0 = (ce - pe[0]).Unitario();
+                        var h1 = (ce - pe[^1]).Unitario();
+
+                        if (!ex.Cerrado)
+                        {
+                            // La grapa: los dos ganchos hacia el mismo lado, hacia dentro de la seccion.
+                            var perp = m.Eje.Cruz(t0).Unitario();
+                            h0 = perp.Punto(ce - pe[0]) >= 0 ? perp : perp * -1;
+                            h1 = h0;
+                        }
+
+                        res.Add(new VarillaArmada(
+                            ex.Clave, ex.DiamCm / 100, EstiloVarilla.Estribo, pe,
+                            GanchoVarilla.De135, GanchoVarilla.De135,
+                            Lado(m.Eje, t0, h0), Lado(m.Eje, t1, h1),
+                            m.Eje, j.Cuenta, j.PasoM, ex.Que));
+                    }
                 }
             }
         }

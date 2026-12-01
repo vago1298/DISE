@@ -257,6 +257,73 @@ public partial class MainWindow
             ? BastonesCad(s).Where(CadLink.Cad.Bastones.EsValido).ToList()
             : new List<BastonCad>();
 
+        // ---- El DIAMANTE y las GRAPAS, como los dibuja AutoCAD: a Revit como estribos de verdad ----
+        //
+        // El diamante abraza las MISMAS varillas que el corte (CentrosDelDiamante): cada vertice es
+        // el centro de su varilla corrido hacia fuera su radio y medio diametro del diamante, para
+        // que el alambre pase por fuera de ella. La grapa va de varilla a varilla, corrida igual.
+        var deEst = de;
+        var dDia = DiametroDelDiamante(s, deEst);
+
+        if (s.LlevaDiamante && dDia > 0 && CentrosDelDiamante(s, deEst, rec, dDia) is { Count: >= 3 } centros)
+        {
+            var cx = s.BaseCm / 2;
+            var cy = s.AlturaCm / 2;
+            var ex = new EstriboExtraJson
+            {
+                Que = "diamante",
+                Clave = Varilla.Normalizar(string.IsNullOrWhiteSpace(s.DiamEstriboDiamante) ? s.Estribo : s.DiamEstriboDiamante),
+                DiamCm = dDia,
+                Cerrado = true
+            };
+
+            foreach (var (x, y, r) in centros)
+            {
+                var (ux, uy) = (x - cx, y - cy);
+                var l = Math.Sqrt((ux * ux) + (uy * uy));
+                var k = l < 1e-6 ? 0 : (r + (dDia / 2)) / l;
+                ex.XsCm.Add(x + (ux * k));
+                ex.YsCm.Add(y + (uy * k));
+            }
+
+            a.Extras.Add(ex);
+        }
+
+        var todas = TodasLasVarillas(s, deEst, rec);
+
+        foreach (var g in s.Grapas)
+        {
+            var va = todas.FirstOrDefault(t => t.Ref.Equals(g.A));
+            var vb = todas.FirstOrDefault(t => t.Ref.Equals(g.B));
+
+            if (va.R <= 0 || vb.R <= 0)
+            {
+                continue;
+            }
+
+            var dG = Varilla.TryDiametroCm(g.Diametro, out var dg) && dg > 0 ? dg : deEst;
+            var (ux, uy) = (vb.X - va.X, vb.Y - va.Y);
+            var l = Math.Sqrt((ux * ux) + (uy * uy));
+
+            if (l < 1)
+            {
+                continue;
+            }
+
+            (ux, uy) = (ux / l, uy / l);
+            var ea = va.R + (dG / 2);
+            var eb = vb.R + (dG / 2);
+
+            a.Extras.Add(new EstriboExtraJson
+            {
+                Que = "grapa",
+                Clave = Varilla.Normalizar(g.Diametro),
+                DiamCm = dG,
+                XsCm = new List<double> { va.X - (ux * ea), vb.X + (ux * eb) },
+                YsCm = new List<double> { va.Y - (uy * ea), vb.Y + (uy * eb) }
+            });
+        }
+
         a.QuitarEstribosExtremos = a.EsHorizontal && bastones.Count > 0;
         a.MargenBastonesM = MargenBastonesM(s);
 
