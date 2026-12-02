@@ -473,6 +473,7 @@ public sealed class FilaVarilla : Avisador
     {
         "Estribo" => $"Estribos {Clave} de {(Pieza == "Trabe" ? "trabes" : "columnas")}",
         "Baston" => $"Bastones {Clave} de trabes",
+        "Diamante" => $"Estribos diamante {Clave} de {(Pieza == "Trabe" ? "trabes" : "columnas")}",
         _ => $"Corridas y laterales {Clave} de {(Pieza == "Trabe" ? "trabes" : "columnas")}"
     };
 
@@ -519,6 +520,39 @@ public sealed class FilaVarilla : Avisador
     }
 }
 
+/// <summary>Los nombres de tipo de armadura que pone CadLink, como los de la oficina.</summary>
+public static class NombresDeVarilla
+{
+    /// <summary>«#3» da «VAR #3C ESTRIBOS DIAMANTE».</summary>
+    public static string Diamante(string clave)
+    {
+        var c = (clave ?? string.Empty).Trim().ToUpperInvariant();
+
+        if (!c.StartsWith("#", StringComparison.Ordinal))
+        {
+            c = "#" + c;
+        }
+
+        if (!c.EndsWith("C", StringComparison.Ordinal))
+        {
+            c += "C";
+        }
+
+        return $"VAR {c} ESTRIBOS DIAMANTE";
+    }
+
+    /// <summary>Si el nombre es de un tipo de diamante de esa varilla: dice DIAMANTE y lleva su numero.</summary>
+    public static bool EsDiamanteDe(string? nombre, string clave)
+    {
+        var n = (nombre ?? string.Empty).ToUpperInvariant();
+        var num = System.Text.RegularExpressions.Regex.Match(clave ?? string.Empty, @"(\d+(?:[.,]\d+)?)");
+        var suyo = System.Text.RegularExpressions.Regex.Match(n, @"#\s*(\d+(?:[.,]\d+)?)");
+
+        return n.Contains("DIAMANTE") && num.Success && suyo.Success
+               && num.Groups[1].Value.Replace(',', '.') == suyo.Groups[1].Value.Replace(',', '.');
+    }
+}
+
 /// <summary>
 /// El tipo de armadura de Revit que mejor le va a una varilla, por su NOMBRE: el numero de la
 /// varilla exacto (#2 no es #2.5) y las palabras de su uso y de su pieza.
@@ -538,6 +572,12 @@ public static class SugerirVarilla
             candidatos = tipos.Where(t => Math.Abs((t.DiamM * 100) - diamCm) <= 0.05).ToList();
         }
 
+        // Para el diamante, solo uno que diga DIAMANTE; si no hay, «automatico» y el complemento lo crea.
+        if (uso == "Diamante")
+        {
+            candidatos = candidatos.Where(t => Sin(t.Nombre).Contains("DIAMANTE")).ToList();
+        }
+
         return candidatos
             .Select(t => (t, p: Puntos(Sin(t.Nombre), pieza, uso)))
             .OrderByDescending(x => x.p)
@@ -551,6 +591,18 @@ public static class SugerirVarilla
         var p = 0;
         var estribo = n.Contains("ESTRIB");
         var baston = n.Contains("BASTON");
+        var diamante = n.Contains("DIAMANTE");
+
+        // El diamante lleva SU tipo («VAR #3C ESTRIBOS DIAMANTE») y el estribo normal no lo toma.
+        if (uso == "Diamante")
+        {
+            return diamante ? 20 : -20;
+        }
+
+        if (diamante)
+        {
+            p -= 15;
+        }
 
         p += uso switch
         {
@@ -679,7 +731,7 @@ public sealed class VistaArmadoPorTipo : Avisador
     /// </summary>
     public long? IdDeVarilla(ArmadoJson a, VarillaArmada v)
     {
-        var uso = v.Que switch { "estribo" or "diamante" or "grapa" => "Estribo", "baston" => "Baston", _ => "Corrida" }; // "traslape" = corrida
+        var uso = v.Que switch { "diamante" => "Diamante", "estribo" or "grapa" => "Estribo", "baston" => "Baston", _ => "Corrida" }; // "traslape" = corrida
         var pieza = a.EsHorizontal ? "Trabe" : "Columna";
 
         return _todasLasVarillas.TryGetValue($"{pieza}|{uso}|{v.Clave}", out var f) ? f.IdElegido : null;
@@ -712,11 +764,17 @@ public sealed class VistaArmadoPorTipo : Avisador
             }
 
             Agregar(pieza, "Estribo", a.ClaveEstribo, a.DiamEstriboCm);
+
+            // Solo si la seccion lleva diamante: su renglon, para darle su propio tipo de armadura.
+            foreach (var ex in a.Extras.Where(e => e.Que == "diamante"))
+            {
+                Agregar(pieza, "Diamante", ex.Clave, ex.DiamCm);
+            }
         }
 
         var orden = hacen.Values
             .OrderBy(x => x.Pieza == "Trabe" ? 0 : 1)
-            .ThenBy(x => x.Uso == "Corrida" ? 0 : x.Uso == "Baston" ? 1 : 2)
+            .ThenBy(x => x.Uso == "Corrida" ? 0 : x.Uso == "Baston" ? 1 : x.Uso == "Estribo" ? 2 : 3)
             .ThenBy(x => x.Diam)
             .ToList();
 

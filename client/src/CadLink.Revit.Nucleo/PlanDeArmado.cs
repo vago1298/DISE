@@ -181,7 +181,15 @@ public sealed record MarcoPieza(V3 Origen, V3 Eje, V3 Ex, V3 Ey, double LargoM)
 }
 
 /// <summary>Si la columna sigue arriba o abajo, y el traslape en diametros de la varilla.</summary>
-public sealed record ContinuidadColumna(bool Arriba, bool Abajo, double TraslapeDiametros = 40);
+public sealed record ContinuidadColumna(bool Arriba, bool Abajo, double TraslapeDiametros = 40)
+{
+    /// <summary>
+    /// Las varillas de la pieza de ARRIBA (su punto en la base y su diametro, en m), SOLO cuando su
+    /// recubrimiento es otro -un dado de 5 cm bajo una columna de 3 cm-: entonces la varilla de abajo
+    /// se desvia hasta quedar AL LADO de la de arriba, en vez de solo un diametro. Null = como siempre.
+    /// </summary>
+    public IReadOnlyList<(V3 Punto, double DiamM)>? BarrasArriba { get; init; }
+}
 
 /// <summary>Que clase de varilla es, para elegir el estilo de Revit.</summary>
 public enum EstiloVarilla
@@ -396,7 +404,27 @@ public static class PlanDeArmado
                 {
                     var db = v.DiamCm / 100;
                     var corrido = hacia * db;
-                    var subida = 6 * db;
+
+                    // RECUBRIMIENTOS DISTINTOS (dado bajo columna): un diametro no alcanza, la varilla
+                    // de abajo quedaba lejos de la de arriba. Se lleva hasta pegarse a la varilla de
+                    // arriba mas cercana, por su lado de dentro.
+                    if (cc.BarrasArriba is { Count: > 0 } arriba)
+                    {
+                        var tope = m.En(x, y, m.LargoM);
+                        var eje = m.Eje.Unitario();
+
+                        V3 EnPlanta(V3 d) => d - (eje * d.Punto(eje));
+
+                        var (bp, bd) = arriba.OrderBy(b => EnPlanta(b.Punto - tope).Largo).First();
+                        var aLa = EnPlanta(bp - tope);
+
+                        if (aLa.Largo < 0.25)
+                        {
+                            corrido = aLa + (hacia * ((db + bd) / 2));
+                        }
+                    }
+
+                    var subida = 6 * Math.Max(db, corrido.Largo);
                     var z0 = Math.Max(rec + db, m.LargoM - subida);
                     var desvio0 = m.En(x, y, z0);
                     var desvio1 = m.En(x, y, m.LargoM) + corrido;
@@ -525,6 +553,38 @@ public static class PlanDeArmado
                     }
                 }
             }
+        }
+
+        return res;
+    }
+
+    /// <summary>
+    /// Donde quedan las longitudinales de una seccion en la base de su pieza (con el asiento de las
+    /// de esquina en el doblez del estribo, igual que en <see cref="Armar"/>), y su diametro, en m.
+    /// </summary>
+    public static List<(V3 Punto, double DiamM)> BarrasEnLaBase(ArmadoJson a, MarcoPieza m, double radioInteriorEstriboCm = 0)
+    {
+        var xs = a.Varillas.Select(v => v.XCm).DefaultIfEmpty().ToList();
+        var ys = a.Varillas.Select(v => v.YCm).DefaultIfEmpty().ToList();
+        var (xMin, xMax, yMin, yMax) = (xs.Min(), xs.Max(), ys.Min(), ys.Max());
+        var res = new List<(V3, double)>();
+
+        foreach (var v in a.Varillas)
+        {
+            var (x, y) = (v.XCm, v.YCm);
+            var izq = Math.Abs(x - xMin) < 0.5;
+            var der = Math.Abs(x - xMax) < 0.5;
+            var aba = Math.Abs(y - yMin) < 0.5;
+            var arr = Math.Abs(y - yMax) < 0.5;
+
+            if (a.DiamEstriboCm > 0 && (izq || der) && (aba || arr) && xMax - xMin > 1 && yMax - yMin > 1)
+            {
+                var d = AsientoEnElDoblez(radioInteriorEstriboCm, v.DiamCm / 2);
+                x += izq ? d : -d;
+                y += aba ? d : -d;
+            }
+
+            res.Add((m.En(x, y, 0), v.DiamCm / 100));
         }
 
         return res;

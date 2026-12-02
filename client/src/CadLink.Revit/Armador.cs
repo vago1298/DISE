@@ -56,6 +56,7 @@ internal static class Armador
         _hechas.Clear();
         _ejes.Clear();
         _columnas = null;
+        _armadoDe.Clear();
 
         var armados = modelo.Armados
             .GroupBy(a => a.Id, StringComparer.OrdinalIgnoreCase)
@@ -89,7 +90,20 @@ internal static class Armador
             var tipos = new TiposDeArmado(doc, r);
             var viejo = ArmadoViejo(doc);
 
-            foreach (var inst in PiezasDeCadLink(doc))
+            var piezas = PiezasDeCadLink(doc);
+
+            // La seccion de cada pieza ANTES de armar: la continuidad mira la de la columna de arriba.
+            foreach (var inst in piezas)
+            {
+                var ll = inst.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.AsString() ?? string.Empty;
+
+                if (barras.TryGetValue(ll, out var b0) && armados.TryGetValue(b0.Armado!.Id, out var a0))
+                {
+                    _armadoDe[inst.Id.Value] = a0;
+                }
+            }
+
+            foreach (var inst in piezas)
             {
                 var llave = inst.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?
                     .AsString() ?? string.Empty;
@@ -311,6 +325,7 @@ internal static class Armador
         _hechas.Clear();
         _ejes.Clear();
         _columnas = null;
+        _armadoDe.Clear();
 
         using var t = new Transaction(doc, "Armado por tipo de CadLink");
         t.Start();
@@ -331,7 +346,18 @@ internal static class Armador
             var cortes = new List<(ArmadoJson, FamilyInstance, MarcoPieza)>();
             var conCorte = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            foreach (var w in trabajo)
+            var trabajos = trabajo.ToList();
+
+            // La seccion de cada pieza ANTES de armar: la continuidad mira la de la columna de arriba.
+            foreach (var w in trabajos)
+            {
+                foreach (var inst in w.Piezas)
+                {
+                    _armadoDe[inst.Id.Value] = w.Armado;
+                }
+            }
+
+            foreach (var w in trabajos)
             {
                 foreach (var inst in w.Piezas)
                 {
@@ -510,7 +536,7 @@ internal static class Armador
         }
 
         // La columna que sigue arriba o abajo: el armado continua con traslape de 40 diametros.
-        var continuidad = !armado.EsHorizontal && TraslapeColumnas ? Continuidad(inst) : null;
+        var continuidad = !armado.EsHorizontal && TraslapeColumnas ? Continuidad(inst, armado, tipos) : null;
 
         var varillas = PlanDeArmado.Armar(armado, porLargo(marco.LargoM), marco, radioEstribo, continuidad);
         var hechas = 0;
@@ -520,7 +546,19 @@ internal static class Armador
         {
             try
             {
-                if (Crear(doc, inst, v, llave, tipos, elegido?.Invoke(v)) is { } hecha)
+                var idTipo = elegido?.Invoke(v);
+
+                // EL DIAMANTE con su propio tipo de armadura, «VAR #3C ESTRIBOS DIAMANTE», para
+                // filtrarlo con otro color. Si en la tabla no se eligio uno, se busca o se crea.
+                if (idTipo is null && v.Que == "diamante")
+                {
+                    var base0 = v.Clave == armado.ClaveEstribo && armado.DiamEstriboCm > 0
+                        ? (elegido?.Invoke(v with { Que = "estribo" }) is long idE2 ? tipos.PorId(idE2) : null)
+                        : null;
+                    idTipo = tipos.Diamante(v.Clave, v.DiamM, base0).Id.Value;
+                }
+
+                if (Crear(doc, inst, v, llave, tipos, idTipo) is { } hecha)
                 {
                     // El eje de la pieza por el centro de su seccion: con el se revisa al final que
                     // cada gancho doble HACIA DENTRO.
@@ -670,7 +708,10 @@ internal static class Armador
     /// <summary>Las cajas de todas las columnas del proyecto, para saber cual sigue arriba o abajo.</summary>
     private static List<(long Id, BoundingBoxXYZ Caja)>? _columnas;
 
-    private static ContinuidadColumna? Continuidad(FamilyInstance inst)
+    /// <summary>La seccion con la que se arma cada pieza de esta corrida, por su Id.</summary>
+    private static readonly Dictionary<long, ArmadoJson> _armadoDe = new();
+
+    private static ContinuidadColumna? Continuidad(FamilyInstance inst, ArmadoJson yoArmado, TiposDeArmado tipos)
     {
         var yo = inst.get_BoundingBox(null);
 
@@ -695,12 +736,56 @@ internal static class Armador
 
         bool EnPlanta(BoundingBoxXYZ c) => c.Min.X - tol <= cx && cx <= c.Max.X + tol && c.Min.Y - tol <= cy && cy <= c.Max.Y + tol;
 
-        var arriba = _columnas.Any(c => c.Id != inst.Id.Value && EnPlanta(c.Caja)
-                                        && c.Caja.Min.Z >= yo.Max.Z - tol && c.Caja.Min.Z <= yo.Max.Z + hueco);
+        var deArriba = _columnas.Where(c => c.Id != inst.Id.Value && EnPlanta(c.Caja)
+                                            && c.Caja.Min.Z >= yo.Max.Z - tol && c.Caja.Min.Z <= yo.Max.Z + hueco)
+            .Select(c => c.Id).ToList();
+        var arriba = deArriba.Count > 0;
         var abajo = _columnas.Any(c => c.Id != inst.Id.Value && EnPlanta(c.Caja)
                                        && c.Caja.Max.Z <= yo.Min.Z + tol && c.Caja.Max.Z >= yo.Min.Z - hueco);
 
-        return arriba || abajo ? new ContinuidadColumna(arriba, abajo) : null;
+        if (!arriba && !abajo)
+        {
+            return null;
+        }
+
+        return new ContinuidadColumna(arriba, abajo) { BarrasArriba = BarrasDeArriba(inst.Document, deArriba, yoArmado, tipos) };
+    }
+
+    /// <summary>
+    /// Las varillas de la pieza de arriba, SOLO si su recubrimiento es otro que el de esta (un dado de
+    /// 5 cm bajo una columna de 3 cm). Entre columnas con el mismo recubrimiento -el cambio de piso- es
+    /// null y el traslape queda como estaba: un diametro hacia dentro.
+    /// </summary>
+    private static List<(V3 Punto, double DiamM)>? BarrasDeArriba(
+        Document doc, List<long> ids, ArmadoJson yo, TiposDeArmado tipos)
+    {
+        foreach (var id in ids)
+        {
+            if (!_armadoDe.TryGetValue(id, out var suyo) || doc.GetElement(new ElementId(id)) is not FamilyInstance fi)
+            {
+                continue;
+            }
+
+            if (Math.Abs(suyo.RecubrimientoCm - yo.RecubrimientoCm) < 0.5 || suyo.Varillas.Count == 0)
+            {
+                return null;
+            }
+
+            var marco = Marco(fi, suyo, string.Empty, new ResultadoArmado());
+
+            if (marco is null)
+            {
+                return null;
+            }
+
+            var radio = suyo.DiamEstriboCm > 0
+                ? tipos.DiametroDeDobleEstribo(tipos.Barra(suyo.ClaveEstribo, suyo.DiamEstriboCm / 100)) * 100 / 2
+                : 0;
+
+            return PlanDeArmado.BarrasEnLaBase(suyo, marco, radio);
+        }
+
+        return null;
     }
 
     /// <summary>Cada varilla creada con el eje de su pieza (un punto del eje y su direccion).</summary>
@@ -972,6 +1057,32 @@ internal static class Armador
             _r.TiposCreados.Add($"varilla {clave} ({diamM * 1000:0.#} mm)");
 
             return nuevo;
+        }
+
+        /// <summary>
+        /// El tipo del DIAMANTE: el del proyecto que diga DIAMANTE y tenga su numero; si no hay, una
+        /// copia del tipo del estribo (o el de su diametro) llamada «VAR #3C ESTRIBOS DIAMANTE».
+        /// </summary>
+        public RebarBarType Diamante(string clave, double diamM, RebarBarType? delEstribo)
+        {
+            var hay = _barras.FirstOrDefault(b => NombresDeVarilla.EsDiamanteDe(b.Name, clave));
+
+            if (hay is not null)
+            {
+                return hay;
+            }
+
+            var origen = delEstribo ?? Barra(clave, diamM);
+            var nombre = NombresDeVarilla.Diamante(clave);
+
+            if (origen.Duplicate(nombre) is RebarBarType nuevo)
+            {
+                _barras.Add(nuevo);
+                _r.TiposCreados.Add("varilla " + nombre);
+                return nuevo;
+            }
+
+            return origen;
         }
 
         /// <summary>
