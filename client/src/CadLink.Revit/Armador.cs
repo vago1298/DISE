@@ -547,6 +547,7 @@ internal static class Armador
         var varillas = PlanDeArmado.Armar(armado, porLargo(marco.LargoM), marco, radioEstribo, continuidad);
         var hechas = 0;
         var abreAbajo = AbreAbajo(armado);
+        var avisadas = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var v in varillas)
         {
@@ -587,10 +588,12 @@ internal static class Armador
                             hecho = true;
                             _queEs[hecha.Id.Value] = $"{etiqueta} {v.Que} {v.Clave}";
 
-                            if (k > 0)
+                            if (k > 0 && avisadas.Add(v.Clave + "|" + como))
                             {
-                                r.Avisos.Add($"«traslape {como}»: {etiqueta}: Revit no acepto la {v.Clave} con su desvio "
-                                             + $"({ultimo?.Message ?? "no la creo"}); se puso {como} (Id {hecha.Id.Value})");
+                                // UN RENGLON para todas: «pieza»: motivo, que el informe junta por motivo
+                                // (antes salia un renglon por varilla, 83 en un proyecto).
+                                r.Avisos.Add($"«{etiqueta.Replace("«", string.Empty).Replace("»", string.Empty)}»: "
+                                             + $"varilla(s) {v.Clave} del traslape puestas {como}: Revit no acepto su desvio");
                             }
                         }
                     }
