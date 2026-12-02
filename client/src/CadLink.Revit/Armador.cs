@@ -57,6 +57,7 @@ internal static class Armador
         _ejes.Clear();
         _columnas = null;
         _armadoDe.Clear();
+        _queEs.Clear();
 
         var armados = modelo.Armados
             .GroupBy(a => a.Id, StringComparer.OrdinalIgnoreCase)
@@ -139,6 +140,8 @@ internal static class Armador
             {
                 r.Avisos.Add("Revit dijo: " + m);
             }
+
+            QueSon(manejador, r);
         }
         catch (Exception e)
         {
@@ -326,6 +329,7 @@ internal static class Armador
         _ejes.Clear();
         _columnas = null;
         _armadoDe.Clear();
+        _queEs.Clear();
 
         using var t = new Transaction(doc, "Armado por tipo de CadLink");
         t.Start();
@@ -400,6 +404,8 @@ internal static class Armador
             {
                 r.Avisos.Add("Revit dijo: " + m);
             }
+
+            QueSon(manejador, r);
         }
         catch (Exception e)
         {
@@ -558,44 +564,51 @@ internal static class Armador
                     idTipo = tipos.Diamante(v.Clave, v.DiamM, base0).Id.Value;
                 }
 
-                if (Crear(doc, inst, v, llave, tipos, idTipo) is { } hecha)
+                // Lo que se intenta, en orden. Rebar.CreateFromCurves DEVUELVE NULL -sin error- cuando
+                // no puede, y asi se perdian sin aviso las 4 esquinas del dado: ahora, si la varilla
+                // del traslape no sale, se reintenta sin el gancho de abajo y luego recta, y se dice.
+                var intentos = Intentos(v, marco);
+                Exception? ultimo = null;
+                var hecho = false;
+
+                for (var k = 0; k < intentos.Count && !hecho; k++)
                 {
-                    // El eje de la pieza por el centro de su seccion: con el se revisa al final que
-                    // cada gancho doble HACIA DENTRO.
-                    _ejes.Add((hecha, Punto(marco.En(armado.BaseCm / 2, armado.AlturaCm / 2, 0)), Punto(marco.Eje, false),
-                        abreAbajo && v.Estilo == EstiloVarilla.Longitudinal, armado.EsHorizontal));
-                    hechas++;
+                    var (cual, como) = intentos[k];
+
+                    try
+                    {
+                        if (Crear(doc, inst, cual, llave, tipos, idTipo) is { } hecha)
+                        {
+                            // El eje de la pieza por el centro de su seccion: con el se revisa al final
+                            // que cada gancho doble HACIA DENTRO.
+                            _ejes.Add((hecha, Punto(marco.En(armado.BaseCm / 2, armado.AlturaCm / 2, 0)), Punto(marco.Eje, false),
+                                abreAbajo && v.Estilo == EstiloVarilla.Longitudinal, armado.EsHorizontal));
+                            hechas++;
+                            hecho = true;
+                            _queEs[hecha.Id.Value] = $"{etiqueta} {v.Que} {v.Clave}";
+
+                            if (k > 0)
+                            {
+                                r.Avisos.Add($"«traslape {como}»: {etiqueta}: Revit no acepto la {v.Clave} con su desvio "
+                                             + $"({ultimo?.Message ?? "no la creo"}); se puso {como} (Id {hecha.Id.Value})");
+                            }
+                        }
+                    }
+                    catch (Exception e)
+                    {
+                        ultimo = e;
+                    }
+                }
+
+                if (!hecho)
+                {
+                    // Agrupado por causa en el informe: una varilla que Revit no acepta suele
+                    // fallar igual en todas las piezas.
+                    r.Errores.Add($"«{v.Que} {v.Clave}»: {etiqueta}: {ultimo?.Message ?? "Revit no creo la varilla (sin decir por que)"}");
                 }
             }
             catch (Exception e)
             {
-                // Si Revit no acepta la del traslape con su desvio, NO SE PIERDE: va recta hasta donde
-                // llegaba (en su lugar, sin el desvio) y se avisa.
-                if (v.Que == "traslape" && v.Puntos.Count >= 2)
-                {
-                    try
-                    {
-                        var p0 = v.Puntos[0];
-                        var eje = marco.Eje.Unitario();
-                        var recta = v with { Puntos = new List<V3> { p0, p0 + (eje * (v.Puntos[^1] - p0).Punto(eje)) } };
-
-                        if (Crear(doc, inst, recta, llave, tipos, elegido?.Invoke(v)) is { } hecha2)
-                        {
-                            _ejes.Add((hecha2, Punto(marco.En(armado.BaseCm / 2, armado.AlturaCm / 2, 0)), Punto(marco.Eje, false),
-                                abreAbajo, armado.EsHorizontal));
-                            hechas++;
-                            r.Avisos.Add($"«traslape sin desvio»: {etiqueta}: Revit no acepto el desvio de una {v.Clave} ({e.Message}); se puso recta");
-                            continue;
-                        }
-                    }
-                    catch (Exception)
-                    {
-                        // Se informa abajo con el error original.
-                    }
-                }
-
-                // Agrupado por causa en el informe: una varilla que Revit no acepta suele
-                // fallar igual en todas las piezas.
                 r.Errores.Add($"«{v.Que} {v.Clave}»: {etiqueta}: {e.Message}");
             }
         }
@@ -820,6 +833,58 @@ internal static class Armador
     /// abajo» es la varilla del lecho inferior en vez del extremo de abajo.
     /// </remarks>
     private static readonly List<(Rebar Varilla, XYZ Centro, XYZ Eje, bool AbajoAfuera, bool Horizontal)> _ejes = new();
+
+    /// <summary>
+    /// La varilla y, si es la del traslape, lo que se prueba si Revit no la acepta: el mismo desvio
+    /// sin gancho abajo, y recta con y sin gancho (en su lugar, hasta la misma altura).
+    /// </summary>
+    private static List<(VarillaArmada Varilla, string Como)> Intentos(VarillaArmada v, MarcoPieza marco)
+    {
+        var res = new List<(VarillaArmada, string)> { (v, string.Empty) };
+
+        if (v.Que != "traslape" || v.Puntos.Count < 3)
+        {
+            return res;
+        }
+
+        var p0 = v.Puntos[0];
+        var eje = marco.Eje.Unitario();
+        var recta = new List<V3> { p0, p0 + (eje * (v.Puntos[^1] - p0).Punto(eje)) };
+
+        if (v.GanchoIni != GanchoVarilla.Ninguno)
+        {
+            res.Add((v with { GanchoIni = GanchoVarilla.Ninguno }, "con desvio y sin gancho abajo"));
+        }
+
+        res.Add((v with { Puntos = recta }, "recta"));
+
+        if (v.GanchoIni != GanchoVarilla.Ninguno)
+        {
+            res.Add((v with { Puntos = recta, GanchoIni = GanchoVarilla.Ninguno }, "recta y sin gancho"));
+        }
+
+        return res;
+    }
+
+    /// <summary>Que es cada varilla creada en esta corrida, por su Id: para decir a que pieza toca cada aviso de Revit.</summary>
+    private static readonly Dictionary<long, string> _queEs = new();
+
+    /// <summary>De los Id que nombro Revit, de que pieza y que varilla son (los primeros de cada aviso).</summary>
+    private static void QueSon(SinCuadros manejador, ResultadoArmado r)
+    {
+        foreach (var (texto, ids) in manejador.MotivosConIds.Take(4))
+        {
+            var cuales = ids.Take(6).Where(_queEs.ContainsKey).Select(i => $"{i} = {_queEs[i]}").ToList();
+
+            if (cuales.Count > 0)
+            {
+                var corto = texto.Length > 40 ? texto.Substring(0, 40) + "…" : texto;
+                r.Avisos.Add($"«que son los Id de Revit»: «{corto}»: {string.Join("; ", cuales)}");
+            }
+        }
+
+        _queEs.Clear();
+    }
 
     /// <summary>Castillos y cabezales: el gancho de abajo abre hacia fuera.</summary>
     private static bool AbreAbajo(ArmadoJson a)

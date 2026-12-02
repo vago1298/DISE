@@ -44,6 +44,9 @@ internal sealed class SinCuadros : IFailuresPreprocessor
 
     private readonly List<(string Texto, List<long> Ids)> _motivos = new();
 
+    /// <summary>Lo mismo que <see cref="Motivos"/>, con los Id en numero.</summary>
+    public IReadOnlyList<(string Texto, List<long> Ids)> MotivosConIds => _motivos;
+
     public FailureProcessingResult PreprocessFailures(FailuresAccessor acceso)
     {
         var huboAlgo = false;
