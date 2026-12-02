@@ -15889,7 +15889,7 @@ def v30_armado_por_tipo() -> None:
           and "public static MarcoPieza DeColumnaMedida(" in leer(ruta("client/src/CadLink.Revit.Nucleo/PlanDeArmado.cs")),
           "con el lado de la familia sola, el castillo K 15X25 salia con la jaula atravesada")
     check("columnas: el armado sigue recto a la de arriba con traslape de 40 diametros (opcion en Armar por tipo)",
-          "Continuidad(inst)" in arm and "conDesvio = new List<V3> { p1, desvio0, desvio1, punta };" in leer(ruta("client/src/CadLink.Revit.Nucleo/PlanDeArmado.cs")) and "public sealed record ContinuidadColumna(" in leer(ruta("client/src/CadLink.Revit.Nucleo/PlanDeArmado.cs"))
+          "Continuidad(inst, armado, tipos)" in arm and "conDesvio = new List<V3> { p1, desvio0, desvio1, punta };" in leer(ruta("client/src/CadLink.Revit.Nucleo/PlanDeArmado.cs")) and "public sealed record ContinuidadColumna(" in leer(ruta("client/src/CadLink.Revit.Nucleo/PlanDeArmado.cs"))
           and 'x:Name="TraslapeChk"' in leer(ruta("client/src/CadLink.Revit/VentanaArmadoPorTipo.xaml")))
     check("Revit: cada gancho se mide y se voltea si quedo hacia fuera de la pieza",
           "private static void HaciaDentro(Document doc, ResultadoArmado r)" in arm
