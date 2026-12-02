@@ -514,6 +514,7 @@ internal static class Armador
 
         var varillas = PlanDeArmado.Armar(armado, porLargo(marco.LargoM), marco, radioEstribo, continuidad);
         var hechas = 0;
+        var abreAbajo = AbreAbajo(armado);
 
         foreach (var v in varillas)
         {
@@ -523,7 +524,8 @@ internal static class Armador
                 {
                     // El eje de la pieza por el centro de su seccion: con el se revisa al final que
                     // cada gancho doble HACIA DENTRO.
-                    _ejes.Add((hecha, Punto(marco.En(armado.BaseCm / 2, armado.AlturaCm / 2, 0)), Punto(marco.Eje, false)));
+                    _ejes.Add((hecha, Punto(marco.En(armado.BaseCm / 2, armado.AlturaCm / 2, 0)), Punto(marco.Eje, false),
+                        abreAbajo && v.Estilo == EstiloVarilla.Longitudinal, armado.EsHorizontal));
                     hechas++;
                 }
             }
@@ -702,13 +704,27 @@ internal static class Armador
     }
 
     /// <summary>Cada varilla creada con el eje de su pieza (un punto del eje y su direccion).</summary>
-    private static readonly List<(Rebar Varilla, XYZ Centro, XYZ Eje)> _ejes = new();
+    /// <remarks>
+    /// <c>AbajoAfuera</c>: varilla longitudinal de un CASTILLO o un CABEZAL, cuyo gancho de ABAJO abre
+    /// hacia FUERA (el de arriba sigue hacia dentro). <c>Horizontal</c>: la pieza va tendida, y «de
+    /// abajo» es la varilla del lecho inferior en vez del extremo de abajo.
+    /// </remarks>
+    private static readonly List<(Rebar Varilla, XYZ Centro, XYZ Eje, bool AbajoAfuera, bool Horizontal)> _ejes = new();
+
+    /// <summary>Castillos y cabezales: el gancho de abajo abre hacia fuera.</summary>
+    private static bool AbreAbajo(ArmadoJson a)
+    {
+        var e = (a.Elemento ?? string.Empty).ToUpperInvariant();
+        var id = (a.Id ?? string.Empty).Trim().ToUpperInvariant();
+
+        return e.Contains("CASTILLO") || e.Contains("CABEZAL") || id.StartsWith("K-", StringComparison.Ordinal);
+    }
 
     /// <summary>
     /// TODOS LOS GANCHOS HACIA DENTRO. El lado del gancho se pide a Revit con una regla que no se pudo
     /// comprobar, y en algunas varillas (estribos, diamante, grapas, corridas) salia hacia fuera de la
     /// pieza. Aqui se MIDE: con la geometria ya regenerada se ve donde quedo la punta de cada gancho; si
-    /// quedo mas lejos del eje de la pieza que la punta de la varilla sin gancho, se voltea.
+    /// arranca alejandose del eje de la pieza, se voltea. En castillos y cabezales el de ABAJO va al reves: abre hacia fuera.
     /// </summary>
     private static void HaciaDentro(Document doc, ResultadoArmado r)
     {
@@ -728,7 +744,7 @@ internal static class Armador
 
         var volteados = 0;
 
-        foreach (var (v, c, e) in _ejes)
+        foreach (var (v, c, e, abajoAfuera, horizontal) in _ejes)
         {
             if (!v.IsValidObject)
             {
@@ -768,7 +784,13 @@ internal static class Armador
                     var radial = Radial(sinG, c, e);
                     var hacia = gancho - sinG;
 
-                    if (radial.GetLength() > tol && hacia.DotProduct(radial) < 0)
+                    // CASTILLOS Y CABEZALES: el gancho de ABAJO abre hacia FUERA. De pie, es el del
+                    // extremo mas bajo de la varilla; tendido, el de las varillas del lecho de abajo.
+                    var otra = ext == 0 ? sin[^1].GetEndPoint(1) : sin[0].GetEndPoint(0);
+                    var deAbajo = abajoAfuera && (horizontal ? sinG.Z < c.Z - tol : sinG.Z < otra.Z - tol);
+                    var mal = deAbajo ? hacia.DotProduct(radial) > 0 : hacia.DotProduct(radial) < 0;
+
+                    if (radial.GetLength() > tol && mal)
                     {
                         var o = v.GetHookOrientation(ext);
                         v.SetHookOrientation(ext, o == RebarHookOrientation.Left ? RebarHookOrientation.Right : RebarHookOrientation.Left);
@@ -789,7 +811,7 @@ internal static class Armador
 
         if (volteados > 0)
         {
-            r.Avisos.Add($"«ganchos»: {volteados} varilla(s) tenian algun gancho hacia fuera y se voltearon hacia dentro.");
+            r.Avisos.Add($"«ganchos»: {volteados} varilla(s) tenian algun gancho al lado equivocado y se voltearon (hacia dentro; en castillos y cabezales, el de abajo hacia fuera).");
         }
 
         _ejes.Clear();
