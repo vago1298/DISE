@@ -426,7 +426,20 @@ public static class PlanDeArmado
                     }
 
                     var subida = 6 * Math.Max(db, corrido.Largo);
+
+                    // UN TRAMO RECTO ABAJO QUE ALCANCE PARA EL GANCHO. Con el desvio grande de las
+                    // esquinas del dado (en diagonal hasta la varilla de la columna), el 1:6 pedia mas
+                    // altura que la del dado: el desvio arrancaba a un diametro del fondo, junto al
+                    // gancho de 90°, el doblez no cabia y Revit BORRABA la varilla. Se deja abajo al
+                    // menos 12 diametros (y 15 cm) rectos; si entonces no cabe el 1:6, se empina.
+                    var recto = rec + Math.Max(12 * db, 0.15);
                     var z0 = Math.Max(rec + db, m.LargoM - subida);
+
+                    if (z0 < recto)
+                    {
+                        z0 = Math.Min(recto, m.LargoM - Math.Max(2 * corrido.Largo, 4 * db));
+                        z0 = Math.Max(z0, rec + (4 * db));
+                    }
                     var desvio0 = m.En(x, y, z0);
                     var desvio1 = m.En(x, y, m.LargoM) + corrido;
                     var punta = m.En(x, y, m.LargoM + (cc.TraslapeDiametros * db)) + corrido;
