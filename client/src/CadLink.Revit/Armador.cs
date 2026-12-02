@@ -719,11 +719,11 @@ internal static class Armador
 
         doc.Regenerate();
 
-        static double AlEje(XYZ p, XYZ c, XYZ e)
+        // Del punto hacia el eje de la pieza, en el plano de la seccion.
+        static XYZ Radial(XYZ p, XYZ c, XYZ e)
         {
-            var d = p - c;
-            var a = d - (e * d.DotProduct(e));
-            return a.GetLength();
+            var d = c - p;
+            return d - (e * d.DotProduct(e));
         }
 
         var volteados = 0;
@@ -762,7 +762,13 @@ internal static class Armador
                         continue;
                     }
 
-                    if (AlEje(gancho, c, e) > AlEje(sinG, c, e) + tol)
+                    // POR LA DIRECCION, no por la distancia: en un castillo de 15 cm el gancho de 12
+                    // diametros hacia dentro PASA el centro y su punta queda lejos del eje, y la cuenta
+                    // por distancia lo volteaba hacia fuera. Hacia dentro = el gancho arranca hacia el eje.
+                    var radial = Radial(sinG, c, e);
+                    var hacia = gancho - sinG;
+
+                    if (radial.GetLength() > tol && hacia.DotProduct(radial) < 0)
                     {
                         var o = v.GetHookOrientation(ext);
                         v.SetHookOrientation(ext, o == RebarHookOrientation.Left ? RebarHookOrientation.Right : RebarHookOrientation.Left);
