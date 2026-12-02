@@ -679,7 +679,7 @@ public sealed class VistaArmadoPorTipo : Avisador
     /// </summary>
     public long? IdDeVarilla(ArmadoJson a, VarillaArmada v)
     {
-        var uso = v.Que switch { "estribo" or "diamante" or "grapa" => "Estribo", "baston" => "Baston", _ => "Corrida" };
+        var uso = v.Que switch { "estribo" or "diamante" or "grapa" => "Estribo", "baston" => "Baston", _ => "Corrida" }; // "traslape" = corrida
         var pieza = a.EsHorizontal ? "Trabe" : "Columna";
 
         return _todasLasVarillas.TryGetValue($"{pieza}|{uso}|{v.Clave}", out var f) ? f.IdElegido : null;

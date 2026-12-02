@@ -383,12 +383,26 @@ public static class PlanDeArmado
             var ganchoIni = true;
             var ganchoFin = true;
 
-            // CONTINUIDAD DE COLUMNAS: el traslape de 40 diametros con la de arriba, sin doblarse.
+            // CONTINUIDAD DE COLUMNAS: un TRASLAPE DE VERDAD, no una varilla corrida. La de abajo
+            // sube, se desvia un diametro hacia dentro con la pendiente 1:6 de norma justo antes de la
+            // cara de arriba de su columna y entra 40 diametros en la de arriba, AL LADO de la varilla
+            // de esa columna (que arranca en su base en su lugar). Asi se ven las dos varillas
+            // empalmadas los 40d, como en el detalle estructural.
+            List<V3>? conDesvio = null;
+
             if (!horizontal && continuidad is { } cc)
             {
                 if (cc.Arriba)
                 {
-                    p2 = m.En(x, y, m.LargoM + (cc.TraslapeDiametros * v.DiamCm / 100));
+                    var db = v.DiamCm / 100;
+                    var corrido = hacia * db;
+                    var subida = 6 * db;
+                    var z0 = Math.Max(rec + db, m.LargoM - subida);
+                    var desvio0 = m.En(x, y, z0);
+                    var desvio1 = m.En(x, y, m.LargoM) + corrido;
+                    var punta = m.En(x, y, m.LargoM + (cc.TraslapeDiametros * db)) + corrido;
+
+                    conDesvio = new List<V3> { p1, desvio0, desvio1, punta };
                     ganchoFin = false;
                 }
 
@@ -397,6 +411,16 @@ public static class PlanDeArmado
                     p1 = m.En(x, y, 0);
                     ganchoIni = false;
                 }
+            }
+
+            if (conDesvio is not null)
+            {
+                conDesvio[0] = p1;
+                var lado = Lado(normal, tan, hacia);
+                res.Add(new VarillaArmada(v.Clave, v.DiamCm / 100, EstiloVarilla.Longitudinal, conDesvio,
+                    ganchoIni ? GanchoVarilla.De90 : GanchoVarilla.Ninguno, GanchoVarilla.Ninguno,
+                    lado, lado, normal, 1, 0, "traslape"));
+                continue;
             }
 
             res.Add(Longitudinal(v.Clave, v.DiamCm, p1, p2, ganchoIni, ganchoFin, hacia, normal,
