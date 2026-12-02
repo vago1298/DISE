@@ -569,6 +569,31 @@ internal static class Armador
             }
             catch (Exception e)
             {
+                // Si Revit no acepta la del traslape con su desvio, NO SE PIERDE: va recta hasta donde
+                // llegaba (en su lugar, sin el desvio) y se avisa.
+                if (v.Que == "traslape" && v.Puntos.Count >= 2)
+                {
+                    try
+                    {
+                        var p0 = v.Puntos[0];
+                        var eje = marco.Eje.Unitario();
+                        var recta = v with { Puntos = new List<V3> { p0, p0 + (eje * (v.Puntos[^1] - p0).Punto(eje)) } };
+
+                        if (Crear(doc, inst, recta, llave, tipos, elegido?.Invoke(v)) is { } hecha2)
+                        {
+                            _ejes.Add((hecha2, Punto(marco.En(armado.BaseCm / 2, armado.AlturaCm / 2, 0)), Punto(marco.Eje, false),
+                                abreAbajo, armado.EsHorizontal));
+                            hechas++;
+                            r.Avisos.Add($"«traslape sin desvio»: {etiqueta}: Revit no acepto el desvio de una {v.Clave} ({e.Message}); se puso recta");
+                            continue;
+                        }
+                    }
+                    catch (Exception)
+                    {
+                        // Se informa abajo con el error original.
+                    }
+                }
+
                 // Agrupado por causa en el informe: una varilla que Revit no acepta suele
                 // fallar igual en todas las piezas.
                 r.Errores.Add($"«{v.Que} {v.Clave}»: {etiqueta}: {e.Message}");

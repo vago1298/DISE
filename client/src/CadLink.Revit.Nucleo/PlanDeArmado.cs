@@ -397,6 +397,7 @@ public static class PlanDeArmado
             // de esa columna (que arranca en su base en su lugar). Asi se ven las dos varillas
             // empalmadas los 40d, como en el detalle estructural.
             List<V3>? conDesvio = null;
+            var desvioEn = new V3(0, 0, 0);
 
             if (!horizontal && continuidad is { } cc)
             {
@@ -431,6 +432,7 @@ public static class PlanDeArmado
                     var punta = m.En(x, y, m.LargoM + (cc.TraslapeDiametros * db)) + corrido;
 
                     conDesvio = new List<V3> { p1, desvio0, desvio1, punta };
+                    desvioEn = corrido;
                     ganchoFin = false;
                 }
 
@@ -444,10 +446,26 @@ public static class PlanDeArmado
             if (conDesvio is not null)
             {
                 conDesvio[0] = p1;
-                var lado = Lado(normal, tan, hacia);
+
+                // EL PLANO DE LA VARILLA ES EL DE SU DESVIO. Con recubrimientos distintos el desvio va
+                // hacia la varilla de arriba, que no siempre esta en la direccion del centro (en las
+                // esquinas, si dado y columna no son concentricos o no son cuadrados): con la normal
+                // de antes la varilla no era plana, Revit no la aceptaba y las 4 esquinas se perdian.
+                // El gancho de abajo va en ese mismo plano, del lado de dentro.
+                var hPlano = hacia;
+                var nPlano = normal;
+
+                if (desvioEn.Largo > 1e-6)
+                {
+                    var dp = desvioEn.Unitario();
+                    hPlano = dp.Punto(hacia) >= 0 ? dp : dp * -1;
+                    nPlano = tan.Cruz(hPlano).Unitario();
+                }
+
+                var lado = Lado(nPlano, tan, hPlano);
                 res.Add(new VarillaArmada(v.Clave, v.DiamCm / 100, EstiloVarilla.Longitudinal, conDesvio,
                     ganchoIni ? GanchoVarilla.De90 : GanchoVarilla.Ninguno, GanchoVarilla.Ninguno,
-                    lado, lado, normal, 1, 0, "traslape"));
+                    lado, lado, nPlano, 1, 0, "traslape"));
                 continue;
             }
 
