@@ -13,6 +13,9 @@ public sealed class ResultadoArmado
     /// <summary>Varillas creadas, contando cada juego de estribos como uno.</summary>
     public int Varillas { get; set; }
 
+    /// <summary>De esas, los bastones.</summary>
+    public int Bastones { get; set; }
+
     /// <summary>Piezas de CadLink que el archivo no arma: su seccion no tiene fila en la tabla.</summary>
     public int SinArmado { get; set; }
 
@@ -228,7 +231,12 @@ internal static class Armador
     {
         var etiqueta = $"«{barra.Etiqueta}» ({armado.Id})";
 
-        var hecha = ArmarEn(doc, inst, llave, etiqueta, armado, _ => barra.Armado!, tipos, viejo, r) is not null;
+        // Con la receta, estribos y bastones se cuentan con el largo DE VERDAD de la pieza (de cara a
+        // cara de columna). Con el del eje de ETABS, el baston del extremo derecho caia fuera de la
+        // trabe y Revit lo quitaba.
+        var hecha = ArmarEn(doc, inst, llave, etiqueta, armado,
+            largo => armado.TieneReceta ? RecetaArmado.ParaLargo(armado, largo, barra.Armado!.Por) : barra.Armado!,
+            tipos, viejo, r) is not null;
 
         if (hecha && barra.Armado!.Por == "medidas")
         {
@@ -544,7 +552,15 @@ internal static class Armador
         // La columna que sigue arriba o abajo: el armado continua con traslape de 40 diametros.
         var continuidad = !armado.EsHorizontal && TraslapeColumnas ? Continuidad(inst, armado, tipos) : null;
 
-        var varillas = PlanDeArmado.Armar(armado, porLargo(marco.LargoM), marco, radioEstribo, continuidad);
+        var deEsta = porLargo(marco.LargoM);
+        var varillas = PlanDeArmado.Armar(armado, deEsta, marco, radioEstribo, continuidad);
+
+        // La seccion trae bastones y en esta pieza no salio ninguno: se dice, no se calla.
+        if (armado.Bastones.Count > 0 && deEsta.Bastones.Count == 0)
+        {
+            r.Avisos.Add($"«{etiqueta.Replace("«", string.Empty).Replace("»", string.Empty)}»: la seccion trae bastones "
+                         + $"pero en una pieza de {marco.LargoM:0.00} m no cupo ninguno (largo menos recubrimientos)");
+        }
         var hechas = 0;
         var abreAbajo = AbreAbajo(armado);
         var avisadas = new HashSet<string>(StringComparer.Ordinal);
@@ -586,6 +602,11 @@ internal static class Armador
                                 abreAbajo && v.Estilo == EstiloVarilla.Longitudinal, armado.EsHorizontal));
                             hechas++;
                             hecho = true;
+
+                            if (v.Que == "baston")
+                            {
+                                r.Bastones++;
+                            }
                             _queEs[hecha.Id.Value] = $"{etiqueta} {v.Que} {v.Clave}";
 
                             if (k > 0 && avisadas.Add(v.Clave + "|" + como))
@@ -593,7 +614,9 @@ internal static class Armador
                                 // UN RENGLON para todas: «pieza»: motivo, que el informe junta por motivo
                                 // (antes salia un renglon por varilla, 83 en un proyecto).
                                 r.Avisos.Add($"«{etiqueta.Replace("«", string.Empty).Replace("»", string.Empty)}»: "
-                                             + $"varilla(s) {v.Clave} del traslape puestas {como}: Revit no acepto su desvio");
+                                             + (v.Que == "baston"
+                                                 ? $"baston(es) {v.Clave} puestos {como}: Revit no los acepto con ganchos"
+                                                 : $"varilla(s) {v.Clave} del traslape puestas {como}: Revit no acepto su desvio"));
                             }
                         }
                     }
@@ -844,6 +867,13 @@ internal static class Armador
     private static List<(VarillaArmada Varilla, string Como)> Intentos(VarillaArmada v, MarcoPieza marco)
     {
         var res = new List<(VarillaArmada, string)> { (v, string.Empty) };
+
+        // El baston que Revit no acepte con sus ganchos va sin ellos: que no se pierda.
+        if (v.Que == "baston" && (v.GanchoIni != GanchoVarilla.Ninguno || v.GanchoFin != GanchoVarilla.Ninguno))
+        {
+            res.Add((v with { GanchoIni = GanchoVarilla.Ninguno, GanchoFin = GanchoVarilla.Ninguno }, "sin ganchos"));
+            return res;
+        }
 
         if (v.Que != "traslape" || v.Puntos.Count < 3)
         {

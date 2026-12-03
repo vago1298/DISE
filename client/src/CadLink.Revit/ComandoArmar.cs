@@ -91,6 +91,7 @@ public sealed class ComandoArmar : IExternalCommand
         sb.Append("Piezas armadas: ").Append(r.Piezas).Append(" de ").Append(conArmado)
           .AppendLine(" que se pidieron");
         sb.Append("Varillas y juegos de estribos creados: ").Append(r.Varillas).AppendLine();
+        sb.Append("De ellas, bastones: ").Append(r.Bastones).AppendLine();
 
         if (r.SinArmado > 0)
         {

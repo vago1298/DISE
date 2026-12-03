@@ -366,6 +366,7 @@ public partial class MainWindow
         var armados = new List<ArmadoJson>();
         var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var saltadas = new List<string>();
+        var bastonesFuera = new List<string>();
 
         foreach (var s in _datos.SeccionesConcreto)
         {
@@ -389,7 +390,16 @@ public partial class MainWindow
                 continue;
             }
 
-            armados.Add(ArmadoConReceta(s, tipo.Value));
+            var a = ArmadoConReceta(s, tipo.Value);
+            armados.Add(a);
+
+            // LOS BASTONES QUE NO VAN, y por que: antes se quedaban fuera sin decir nada.
+            if (s.Bastones.Count > a.Bastones.Count)
+            {
+                bastonesFuera.Add(!LlevaBastones(s)
+                    ? $"{id} (solo trabes y contratrabes llevan bastones)"
+                    : $"{id} ({a.Bastones.Count} de {s.Bastones.Count}: sin diametro o largo, repetido en su lecho, o no cabe dentro del estribo)");
+            }
         }
 
         if (armados.Count == 0)
@@ -443,6 +453,10 @@ public partial class MainWindow
             + "En Revit: pestaña CadLink → «Armar por tipo», abre este archivo, elige la seccion de "
             + "cada tipo de columna y de trabe, y pulsa Armar. Se arman todas las piezas de cada "
             + "tipo de un jalon."
+            + $"\n\nBastones: {armados.Sum(a => a.Bastones.Count)} en {armados.Count(a => a.Bastones.Count > 0)} seccion(es)."
+            + (bastonesFuera.Count == 0 ? string.Empty
+                : "\nNo van todos los bastones de: " + string.Join("; ", bastonesFuera.Take(10))
+                  + (bastonesFuera.Count > 10 ? "…" : string.Empty))
             + (saltadas.Count == 0 ? string.Empty
                 : "\n\nNo van (circulares, sin ID de elemento conocido o repetidas; las formas especiales en L o T tampoco): " + string.Join(", ", saltadas.Take(12))
                   + (saltadas.Count > 12 ? "…" : string.Empty)),
