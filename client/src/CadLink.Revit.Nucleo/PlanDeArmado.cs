@@ -114,6 +114,35 @@ public sealed record MarcoPieza(V3 Origen, V3 Eje, V3 Ex, V3 Ey, double LargoM)
         return new MarcoPieza(origen, eje, ex, V3.Arriba, plano.Largo);
     }
 
+    /// <summary>
+    /// El marco de una trabe INCLINADA: el eje sigue su linea con la pendiente, X de lado (siempre
+    /// horizontal) e Y perpendicular al eje hacia arriba. La seccion se acomoda con su SOLIDO: la
+    /// cara de abajo y el centro de lado salen de los puntos, porque la linea de Revit puede ir arriba,
+    /// al centro o abajo de la pieza. Los estribos quedan perpendiculares al eje.
+    /// </summary>
+    /// <returns>Null si la linea es vertical o no hay solido que medir.</returns>
+    public static MarcoPieza? DeTrabeInclinada(V3 p1, V3 p2, IReadOnlyList<V3> puntosDelSolido, double baseCm)
+    {
+        var d = p2 - p1;
+        var eje = d.Unitario();
+        var ex = V3.Arriba.Cruz(eje);
+
+        if (d.Largo < 0.05 || ex.Largo < 1e-6 || puntosDelSolido.Count < 4)
+        {
+            return null;
+        }
+
+        ex = ex.Unitario();
+        var ey = eje.Cruz(ex).Unitario();
+
+        var lados = puntosDelSolido.Select(p => (p - p1).Punto(ex)).ToList();
+        var alto = puntosDelSolido.Select(p => (p - p1).Punto(ey)).ToList();
+        var centroLado = (lados.Min() + lados.Max()) / 2;
+        var origen = p1 + (ex * (centroLado - (baseCm / 200))) + (ey * alto.Min());
+
+        return new MarcoPieza(origen, eje, ex, ey, d.Largo).AlLargoDe(puntosDelSolido);
+    }
+
     /// <summary>El marco de una columna vertical: su centro, sus caras y sus dos lados.</summary>
     /// <param name="centro">El centro de la seccion en planta, a cualquier cota.</param>
     /// <param name="ladoX">Hacia donde va su base -el lado X de la familia-.</param>

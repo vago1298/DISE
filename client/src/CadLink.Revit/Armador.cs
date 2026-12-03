@@ -689,12 +689,18 @@ internal static class Armador
             var p2 = P(linea.GetEndPoint(1));
             var enPlanta = Math.Sqrt(Math.Pow(p2.X - p1.X, 2) + Math.Pow(p2.Y - p1.Y, 2));
 
-            // Fase 1: solo trabes horizontales. Con pendiente, la seccion ya no se apoya en
-            // la cara de abajo de la caja, y armarla asi la dejaria torcida.
+            // INCLINADA: el eje con su pendiente y la seccion acomodada con su solido (la cara de
+            // abajo de la caja ya no es la de la seccion). Estribos perpendiculares al eje.
             if (enPlanta < 1e-6 || Math.Abs(p2.Z - p1.Z) / enPlanta > 0.02)
             {
-                r.Avisos.Add($"«inclinada, no se armo»: {etiqueta}. La fase 1 arma trabes horizontales");
-                return null;
+                var inclinada = MarcoPieza.DeTrabeInclinada(p1, p2, Geometria.PuntosDelSolido(inst).Select(P).ToList(), armado.BaseCm);
+
+                if (inclinada is null)
+                {
+                    r.Avisos.Add($"«inclinada, no se armo»: {etiqueta}. No se pudo medir su solido");
+                }
+
+                return inclinada;
             }
 
             // De cara a cara de columna, no de centro a centro: ver MarcoPieza.AlLargoDe.

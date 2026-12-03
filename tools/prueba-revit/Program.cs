@@ -2961,6 +2961,31 @@ internal static partial class Programa
         Check("la lateral de la trabe va recta, sin gancho (se pidio asi)",
             v.Single(x => x.Que == "lateral").GanchoIni == GanchoVarilla.Ninguno && v.Single(x => x.Que == "lateral").GanchoFin == GanchoVarilla.Ninguno);
 
+        // TRABE INCLINADA: linea arriba al centro (como Revit por omision), 5 m en planta y sube 1 m.
+        {
+            var q1 = new V3(0, 0, 3);
+            var q2 = new V3(5, 0, 4);
+            var ej = (q2 - q1).Unitario();
+            var exI = V3.Arriba.Cruz(ej).Unitario();
+            var eyI = ej.Cruz(exI).Unitario();
+            var caja = new List<V3>();
+
+            foreach (var s0 in new[] { 0.2, (q2 - q1).Largo - 0.2 })
+            foreach (var lx in new[] { -0.10, 0.10 })
+            foreach (var ly in new[] { -0.60, 0.0 })
+            {
+                caja.Add(q1 + (ej * s0) + (exI * lx) + (eyI * ly));
+            }
+
+            var mi = MarcoPieza.DeTrabeInclinada(q1, q2, caja, 20);
+            Check("la trabe inclinada tiene marco", mi is not null);
+            Casi("su eje lleva la pendiente", mi!.Eje.Z, ej.Z, 1e-9);
+            Casi("la cara de abajo de la seccion queda 60 cm bajo la linea", (mi.Origen - q1).Punto(eyI), -0.60, 1e-9);
+            Casi("y el ancho centrado en la linea", (mi.Origen - q1).Punto(exI), -0.10, 1e-9);
+            Casi("de cara a cara de su solido", mi.LargoM, (q2 - q1).Largo - 0.4, 1e-9);
+            Check("una vertical no", MarcoPieza.DeTrabeInclinada(q1, q1 + new V3(0, 0, 3), caja, 20) is null);
+        }
+
         // Con columna en las puntas, el armado ENTRA en ella hasta su cara de atras menos el recubrimiento.
         var an = PlanDeArmado.Armar(t01, new ArmadoBarraJson(), marco, 0, null, (0.42, 0.30));
         var cAn = an.First(x => x.Que == "corrida");
