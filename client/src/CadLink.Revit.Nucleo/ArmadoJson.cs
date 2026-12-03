@@ -100,6 +100,17 @@ public sealed class ArmadoJson
     /// </summary>
     public List<string> Rotulo { get; set; } = new();
 
+    /// <summary>
+    /// El estribo que SIGUE LA FORMA de la seccion real de Revit (la cumbrera), en cm en el marco de la
+    /// pieza. Solo lo pone el complemento al armar (<see cref="SeccionReal"/>); no va en el archivo.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public List<double>? EstriboXsCm { get; set; }
+
+    /// <summary>Las Y del <see cref="EstriboXsCm"/>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public List<double>? EstriboYsCm { get; set; }
+
     /// <summary>Si trae la receta, y por tanto se puede armar en una pieza de Revit.</summary>
     public bool TieneReceta => SeparacionesCm is { Count: 3 };
 }

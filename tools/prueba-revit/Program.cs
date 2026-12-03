@@ -2986,6 +2986,40 @@ internal static partial class Programa
             Check("una vertical no", MarcoPieza.DeTrabeInclinada(q1, q1 + new V3(0, 0, 3), caja, 20) is null);
         }
 
+        // CUMBRERA: seccion de 30 de ancho a dos aguas arriba y abajo (pico 8 cm mas alto al centro).
+        {
+            var mC = MarcoPieza.DeTrabe(new V3(0, 0, 3), new V3(6, 0, 3), 2.4, 30);
+            var sec = new List<(double X, double Y)> { (0, 0), (15, 8), (30, 0), (30, 60), (15, 68), (0, 60) };
+            var aristasC = new List<(V3, V3)>();
+
+            foreach (var (x, y) in sec)
+            {
+                aristasC.Add((mC.En(x, y, 0), mC.En(x, y, mC.LargoM)));
+            }
+
+            var cont = SeccionReal.Contorno(aristasC, mC)!;
+            Check("la cumbrera se mide con sus 6 lados y no es rectangulo", cont.Count == 6 && !SeccionReal.EsRectangulo(cont));
+            Check("una trabe normal si es rectangulo", SeccionReal.EsRectangulo(new List<(double, double)> { (0, 0), (30, 0), (30, 60), (0, 60) }));
+
+            var aC = new ArmadoJson { Id = "TC", Tipo = "Trabe", BaseCm = 30, AlturaCm = 68, RecubrimientoCm = 3, DiamEstriboCm = 0.95, ClaveEstribo = "#3" };
+            foreach (var (x, y, l) in new[] { (5.0, 63.0, "Superior"), (25.0, 63.0, "Superior"), (5.0, 5.0, "Inferior"), (25.0, 5.0, "Inferior"), (5.0, 33.0, "Lateral"), (25.0, 33.0, "Lateral") })
+            {
+                aC.Varillas.Add(new VarillaJson { Clave = "#5", DiamCm = 1.59, XCm = x, YCm = y, Lecho = l });
+            }
+
+            var abC = new ArmadoBarraJson { EstribosM = new List<double> { 0.05, 0.15, 0.25 } };
+            var (ac, bc) = SeccionReal.Acomodar(aC, abC, cont)!.Value;
+            var supC = ac.Varillas.Where(v => v.Lecho == "Superior").OrderBy(v => v.XCm).ToList();
+            Check("arriba van las dos esquinas y el pico", supC.Count == 3);
+            Check("el pico al centro, mas alto que las esquinas", Math.Abs(supC[1].XCm - 15) < 0.01 && supC[1].YCm > supC[0].YCm + 4);
+            Check("abajo tambien tres (el valle del centro)", ac.Varillas.Count(v => v.Lecho == "Inferior") == 3);
+            Check("el estribo sigue la forma: 6 lados", ac.EstriboXsCm!.Count == 6);
+            var vsC = PlanDeArmado.Armar(ac, bc, mC);
+            var estC = vsC.First(v => v.Que == "estribo");
+            Check("y el estribo de Revit cierra con sus 7 puntos", estC.Puntos.Count == 7);
+            Check("el estribo queda dentro de la seccion", ac.EstriboYsCm!.All(y => y > 0 && y < 68));
+        }
+
         // Con columna en las puntas, el armado ENTRA en ella hasta su cara de atras menos el recubrimiento.
         var an = PlanDeArmado.Armar(t01, new ArmadoBarraJson(), marco, 0, null, (0.42, 0.30));
         var cAn = an.First(x => x.Que == "corrida");

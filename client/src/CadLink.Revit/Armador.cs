@@ -556,7 +556,35 @@ internal static class Armador
 
         var deEsta = porLargo(marco.LargoM);
         var anclaje = armado.EsHorizontal ? Anclaje(inst, marco, armado.RecubrimientoCm / 100, armado.BaseCm / 100) : null;
-        var varillas = PlanDeArmado.Armar(armado, deEsta, marco, radioEstribo, continuidad,
+        // LA SECCION REAL: si en Revit la trabe no es rectangular -la cumbrera, a dos aguas arriba y
+        // abajo por las losas inclinadas-, el estribo sigue su forma y las varillas se asientan en sus
+        // caras (una en cada esquina y en el pico), con los diametros y cuentas de la fila.
+        var armadoUsado = armado;
+
+        if (armado.EsHorizontal)
+        {
+            double M(double i) => Unidades.AMetros(i);
+            var aristas = Geometria.AristasDelSolido(inst)
+                .Select(x => (new V3(M(x.A.X), M(x.A.Y), M(x.A.Z)), new V3(M(x.B.X), M(x.B.Y), M(x.B.Z))));
+
+            if (SeccionReal.Contorno(aristas, marco) is { } contorno && !SeccionReal.EsRectangulo(contorno))
+            {
+                if (SeccionReal.Acomodar(armado, deEsta, contorno) is { } ajustada)
+                {
+                    armadoUsado = ajustada.Armado;
+                    deEsta = ajustada.Barra;
+                    r.Avisos.Add($"«{etiqueta.Replace("«", string.Empty).Replace("»", string.Empty)}»: no es rectangular en Revit "
+                                 + $"({contorno.Count} lados); el estribo sigue su forma y las varillas sus caras");
+                }
+                else
+                {
+                    r.Avisos.Add($"«{etiqueta.Replace("«", string.Empty).Replace("»", string.Empty)}»: no es rectangular en Revit "
+                                 + $"({contorno.Count} lados) y no se le pudo acomodar el armado; va rectangular");
+                }
+            }
+        }
+
+        var varillas = PlanDeArmado.Armar(armadoUsado, deEsta, marco, radioEstribo, continuidad,
             anclaje is null ? null : (anclaje.IniM, anclaje.FinM),
             anclaje is null ? null : (anclaje.BajaIni, anclaje.BajaFin));
 

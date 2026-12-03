@@ -395,7 +395,8 @@ public static class PlanDeArmado
             var aba = Math.Abs(y - yMin) < 0.5;
             var arr = Math.Abs(y - yMax) < 0.5;
 
-            if (a.DiamEstriboCm > 0 && (izq || der) && (aba || arr) && xMax - xMin > 1 && yMax - yMin > 1)
+            if (a.EstriboXsCm is null
+                && a.DiamEstriboCm > 0 && (izq || der) && (aba || arr) && xMax - xMin > 1 && yMax - yMin > 1)
             {
                 var d = AsientoEnElDoblez(radioInteriorEstriboCm, v.DiamCm / 2);
                 x += izq ? d : -d;
@@ -602,7 +603,30 @@ public static class PlanDeArmado
             var y1 = c;
             var y2 = a.AlturaCm - c;
 
-            if (x2 > x1 && y2 > y1)
+            // EL ESTRIBO QUE SIGUE LA FORMA (cumbrera): el contorno real, cerrado, con sus 135°.
+            if (a.EstriboXsCm is { Count: >= 3 } fx && a.EstriboYsCm is { } fy && fy.Count == fx.Count)
+            {
+                var cxE = fx.Average();
+                var cyE = fy.Average();
+
+                foreach (var j in Juegos(ab.EstribosM))
+                {
+                    var s = j.InicioM;
+                    var puntos = fx.Select((xx, k) => m.En(xx, fy[k], s)).ToList();
+                    puntos.Add(puntos[0]);
+
+                    var haciaDentro = (m.En(cxE, cyE, s) - puntos[0]).Unitario();
+                    var tIni = (puntos[1] - puntos[0]).Unitario();
+                    var tFin = (puntos[^1] - puntos[^2]).Unitario();
+
+                    res.Add(new VarillaArmada(
+                        a.ClaveEstribo, de / 100, EstiloVarilla.Estribo, puntos,
+                        GanchoVarilla.De135, GanchoVarilla.De135,
+                        Lado(m.Eje, tIni, haciaDentro), Lado(m.Eje, tFin, haciaDentro),
+                        m.Eje, j.Cuenta, j.PasoM, "estribo"));
+                }
+            }
+            else if (x2 > x1 && y2 > y1)
             {
                 foreach (var j in Juegos(ab.EstribosM))
                 {
