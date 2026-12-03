@@ -364,7 +364,8 @@ public static class PlanDeArmado
     /// </param>
     public static List<VarillaArmada> Armar(
         ArmadoJson a, ArmadoBarraJson ab, MarcoPieza m, double radioInteriorEstriboCm = 0,
-        ContinuidadColumna? continuidad = null, (double IniM, double FinM)? anclaje = null)
+        ContinuidadColumna? continuidad = null, (double IniM, double FinM)? anclaje = null,
+        (bool Ini, bool Fin)? bajarEnColumna = null)
     {
         // TRABES: cuanto entra el armado en la columna de cada punta, desde el PAÑO hasta la cara de
         // atras menos el recubrimiento. Cero = sin columna: acaba en su recubrimiento, como antes.
@@ -514,6 +515,52 @@ public static class PlanDeArmado
                     ganchoIni ? GanchoVarilla.De90 : GanchoVarilla.Ninguno, GanchoVarilla.Ninguno,
                     lado, lado, nPlano, 1, 0, "traslape"));
                 continue;
+            }
+
+            // CRUCE EN LA COLUMNA: si otra trabe llega a la misma columna de lado, las de arriba
+            // de ESTA bajan un diametro (y las de abajo suben uno) dentro de la columna, con su
+            // desvio 1:6 justo antes del paño, para no chocar con las de la otra direccion.
+            if (horizontal && bajarEnColumna is { } bj && v.Lecho is "Superior" or "Inferior"
+                && ((bj.Ini && anIni > 0) || (bj.Fin && anFin > 0)))
+            {
+                var db = v.DiamCm / 100;
+                var o = hacia * db;
+                var rampa = 6 * db;
+                var pts = new List<V3>();
+                var bIni = bj.Ini && anIni > 0;
+                var bFin = bj.Fin && anFin > 0;
+
+                if (m.LargoM > (bIni ? rampa : 0) + (bFin ? rampa : 0) + 0.10)
+                {
+                    if (bIni)
+                    {
+                        pts.Add(p1 + o);
+                        pts.Add(m.En(x, y, 0) + o);
+                        pts.Add(m.En(x, y, rampa));
+                    }
+                    else
+                    {
+                        pts.Add(p1);
+                    }
+
+                    if (bFin)
+                    {
+                        pts.Add(m.En(x, y, m.LargoM - rampa));
+                        pts.Add(m.En(x, y, m.LargoM) + o);
+                        pts.Add(p2 + o);
+                    }
+                    else
+                    {
+                        pts.Add(p2);
+                    }
+
+                    var ladoB = Lado(normal, tan, hacia);
+                    res.Add(new VarillaArmada(v.Clave, db, EstiloVarilla.Longitudinal, pts,
+                        ganchoIni ? GanchoVarilla.De90 : GanchoVarilla.Ninguno,
+                        ganchoFin ? GanchoVarilla.De90 : GanchoVarilla.Ninguno,
+                        ladoB, ladoB, normal, 1, 0, "corrida"));
+                    continue;
+                }
             }
 
             res.Add(Longitudinal(v.Clave, v.DiamCm, p1, p2, ganchoIni, ganchoFin, hacia, normal,

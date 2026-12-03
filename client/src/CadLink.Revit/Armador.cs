@@ -59,6 +59,7 @@ internal static class Armador
         _hechas.Clear();
         _ejes.Clear();
         _columnas = null;
+        _trabes = null;
         _armadoDe.Clear();
         _queEs.Clear();
 
@@ -336,6 +337,7 @@ internal static class Armador
         _hechas.Clear();
         _ejes.Clear();
         _columnas = null;
+        _trabes = null;
         _armadoDe.Clear();
         _queEs.Clear();
 
@@ -554,7 +556,9 @@ internal static class Armador
 
         var deEsta = porLargo(marco.LargoM);
         var anclaje = armado.EsHorizontal ? Anclaje(inst, marco, armado.RecubrimientoCm / 100, armado.BaseCm / 100) : null;
-        var varillas = PlanDeArmado.Armar(armado, deEsta, marco, radioEstribo, continuidad, anclaje);
+        var varillas = PlanDeArmado.Armar(armado, deEsta, marco, radioEstribo, continuidad,
+            anclaje is null ? null : (anclaje.IniM, anclaje.FinM),
+            anclaje is null ? null : (anclaje.BajaIni, anclaje.BajaFin));
 
         // La seccion trae bastones y en esta pieza no salio ninguno: se dice, no se calla.
         if (armado.Bastones.Count > 0 && deEsta.Bastones.Count == 0)
@@ -617,7 +621,9 @@ internal static class Armador
                                 r.Avisos.Add($"«{etiqueta.Replace("«", string.Empty).Replace("»", string.Empty)}»: "
                                              + (v.Que == "baston"
                                                  ? $"baston(es) {v.Clave} puestos {como}: Revit no los acepto con ganchos"
-                                                 : $"varilla(s) {v.Clave} del traslape puestas {como}: Revit no acepto su desvio"));
+                                                 : v.Que == "corrida"
+                                                     ? $"corrida(s) {v.Clave} puestas {como}: Revit no acepto su desvio en la columna"
+                                                     : $"varilla(s) {v.Clave} del traslape puestas {como}: Revit no acepto su desvio"));
                             }
                         }
                     }
@@ -882,6 +888,13 @@ internal static class Armador
             return res;
         }
 
+        // La corrida que baja en la columna: si Revit no la acepta con su desvio, recta (ya abajo).
+        if (v.Que == "corrida" && v.Puntos.Count > 2)
+        {
+            res.Add((v with { Puntos = new List<V3> { v.Puntos[0], v.Puntos[^1] } }, "recta"));
+            return res;
+        }
+
         if (v.Que != "traslape" || v.Puntos.Count < 3)
         {
             return res;
@@ -926,12 +939,21 @@ internal static class Armador
         _queEs.Clear();
     }
 
+    /// <summary>Las trabes del proyecto (Id, caja y direccion en planta), para los encuentros trabe-trabe.</summary>
+    private static List<(long Id, BoundingBoxXYZ Caja, V3 Dir)>? _trabes;
+
+    /// <summary>Lo que hace el armado de una trabe en cada punta.</summary>
+    /// <param name="IniM">Cuanto pasa del paño de arranque (0 = acaba en su recubrimiento).</param>
+    /// <param name="BajaIni">En esa punta hay COLUMNA con otra trabe de lado: bajar un diametro.</param>
+    internal sealed record Puntas(double IniM, double FinM, bool BajaIni, bool BajaFin);
+
     /// <summary>
-    /// Cuanto entra el armado de una trabe en la COLUMNA de cada punta: del paño (donde Revit corta
-    /// la trabe) a la cara de atras de la columna, menos el recubrimiento. La trabe se modela a eje,
-    /// pero su solido acaba en el paño, y el armado se quedaba ahi sin anclar.
+    /// A donde llega el armado de una trabe en cada punta. Con COLUMNA: del paño (donde Revit corta la
+    /// trabe) a la cara de atras de la columna menos el recubrimiento. Con otra TRABE que la recibe
+    /// (trabe-trabe): hasta el EJE de esa trabe, no al paño. La trabe se modela a eje, pero su solido
+    /// acaba en el paño, y el armado se quedaba ahi sin anclar.
     /// </summary>
-    private static (double IniM, double FinM)? Anclaje(FamilyInstance trabe, MarcoPieza m, double rec, double anchoM)
+    private static Puntas? Anclaje(FamilyInstance trabe, MarcoPieza m, double rec, double anchoM)
     {
         try
         {
@@ -942,66 +964,114 @@ internal static class Armador
                 return null;
             }
 
-            _columnas ??= new FilteredElementCollector(trabe.Document)
+            var doc = trabe.Document;
+
+            _columnas ??= new FilteredElementCollector(doc)
                 .OfCategory(BuiltInCategory.OST_StructuralColumns).WhereElementIsNotElementType()
                 .Select(e => (e.Id.Value, e.get_BoundingBox(null)))
                 .Where(x => x.Item2 is not null)
                 .Select(x => (x.Value, x.Item2!))
                 .ToList();
 
+            _trabes ??= new FilteredElementCollector(doc)
+                .OfCategory(BuiltInCategory.OST_StructuralFraming).WhereElementIsNotElementType()
+                .OfType<FamilyInstance>()
+                .Where(e => e.get_BoundingBox(null) is not null && e.Location is LocationCurve { Curve: Line })
+                .Select(e =>
+                {
+                    var l = (Line)((LocationCurve)e.Location).Curve;
+                    var d = l.GetEndPoint(1) - l.GetEndPoint(0);
+                    return (e.Id.Value, e.get_BoundingBox(null)!, new V3(d.X, d.Y, 0).Unitario());
+                })
+                .ToList();
+
             var tol = Unidades.AInternas(0.02);
             var eje = m.Eje.Unitario();
             var lado = m.Ex.Unitario();
-            double ini = 0, fin = 0;
+            var yoDir = new V3(eje.X, eje.Y, 0).Unitario();
 
-            foreach (var (id, caja) in _columnas)
+            // La pieza medida en el marco de ESTA trabe: a lo largo (desde su paño de arranque) y de lado.
+            (double SMin, double SMax, double LMin, double LMax)? Medir(long id)
             {
-                // Que la columna cruce la altura de la trabe.
-                if (caja.Max.Z < yo.Min.Z - tol || caja.Min.Z > yo.Max.Z + tol)
+                if (doc.GetElement(new ElementId(id)) is not FamilyInstance otra)
                 {
-                    continue;
+                    return null;
                 }
 
-                if (trabe.Document.GetElement(new ElementId(id)) is not FamilyInstance col)
-                {
-                    continue;
-                }
-
-                var pts = Geometria.PuntosDelSolido(col)
+                var pts = Geometria.PuntosDelSolido(otra)
                     .Select(p => new V3(Unidades.AMetros(p.X), Unidades.AMetros(p.Y), Unidades.AMetros(p.Z)))
                     .ToList();
 
                 if (pts.Count < 4)
                 {
-                    continue;
+                    return null;
                 }
 
-                // A lo largo de la trabe (desde su paño de arranque) y de lado (desde su costado).
-                var sMin = pts.Min(p => (p - m.Origen).Punto(eje));
-                var sMax = pts.Max(p => (p - m.Origen).Punto(eje));
-                var lMin = pts.Min(p => (p - m.Origen).Punto(lado));
-                var lMax = pts.Max(p => (p - m.Origen).Punto(lado));
+                return (pts.Min(p => (p - m.Origen).Punto(eje)), pts.Max(p => (p - m.Origen).Punto(eje)),
+                        pts.Min(p => (p - m.Origen).Punto(lado)), pts.Max(p => (p - m.Origen).Punto(lado)));
+            }
 
-                // El ancho de la trabe tiene que caer en la columna.
-                if (lMax < 0.02 || lMin > anchoM - 0.02)
+            bool CruzaAltura(BoundingBoxXYZ c) => !(c.Max.Z < yo.Min.Z - tol || c.Min.Z > yo.Max.Z + tol);
+
+            double ini = 0, fin = 0;
+            BoundingBoxXYZ? colIni = null, colFin = null;
+
+            foreach (var (id, caja) in _columnas)
+            {
+                if (!CruzaAltura(caja) || Medir(id) is not { } k || k.LMax < 0.02 || k.LMin > anchoM - 0.02)
                 {
                     continue;
                 }
 
                 // Columna en el ARRANQUE: llega al paño (s ~ 0) y queda antes.
-                if (Math.Abs(sMax) < 0.03 && sMin < -0.05)
+                if (Math.Abs(k.SMax) < 0.03 && k.SMin < -0.05 && -k.SMin - rec > ini)
                 {
-                    ini = Math.Max(ini, -sMin - rec);
+                    ini = -k.SMin - rec;
+                    colIni = caja;
                 }
 
                 // Columna en el FINAL.
-                if (Math.Abs(sMin - m.LargoM) < 0.03 && sMax > m.LargoM + 0.05)
+                if (Math.Abs(k.SMin - m.LargoM) < 0.03 && k.SMax > m.LargoM + 0.05 && k.SMax - m.LargoM - rec > fin)
                 {
-                    fin = Math.Max(fin, sMax - m.LargoM - rec);
+                    fin = k.SMax - m.LargoM - rec;
+                    colFin = caja;
                 }
             }
 
-            return ini > 0 || fin > 0 ? (ini, fin) : null;
+            // TRABE-TRABE: donde no hay columna, la trabe que la recibe de lado. El armado llega a su EJE.
+            if (ini <= 0 || fin <= 0)
+            {
+                foreach (var (id, caja, dir) in _trabes)
+                {
+                    if (id == trabe.Id.Value || Math.Abs(dir.Punto(yoDir)) > 0.7 || !CruzaAltura(caja)
+                        || Medir(id) is not { } k || k.LMax < 0.02 || k.LMin > anchoM - 0.02)
+                    {
+                        continue;
+                    }
+
+                    if (ini <= 0 && Math.Abs(k.SMax) < 0.03 && k.SMin < -0.05)
+                    {
+                        ini = -(k.SMin + k.SMax) / 2;
+                    }
+
+                    if (fin <= 0 && Math.Abs(k.SMin - m.LargoM) < 0.03 && k.SMax > m.LargoM + 0.05)
+                    {
+                        fin = ((k.SMin + k.SMax) / 2) - m.LargoM;
+                    }
+                }
+            }
+
+            // EL CRUCE: a la columna llega otra trabe de lado. Bajan las de UNA direccion -las que van
+            // mas en Y-, las de la otra siguen en su lugar.
+            var enY = Math.Abs(yoDir.Y) > Math.Abs(yoDir.X) + 1e-6;
+
+            bool OtraDeLado(BoundingBoxXYZ? col) =>
+                col is not null && enY && _trabes.Any(t => t.Id != trabe.Id.Value && Math.Abs(t.Dir.Punto(yoDir)) < 0.7
+                    && CruzaAltura(t.Caja)
+                    && t.Caja.Min.X <= col.Max.X + tol && t.Caja.Max.X >= col.Min.X - tol
+                    && t.Caja.Min.Y <= col.Max.Y + tol && t.Caja.Max.Y >= col.Min.Y - tol);
+
+            return ini > 0 || fin > 0 ? new Puntas(Math.Max(0, ini), Math.Max(0, fin), OtraDeLado(colIni), OtraDeLado(colFin)) : null;
         }
         catch (Exception)
         {
