@@ -2958,8 +2958,14 @@ internal static partial class Programa
         Casi("hasta el otro extremo", corridas[0].Puntos[1].X, 5.975, 1e-12);
         Check("las corridas de la trabe llevan gancho de 90 en las dos puntas",
             corridas.All(c => c.GanchoIni == GanchoVarilla.De90 && c.GanchoFin == GanchoVarilla.De90));
-        Check("la lateral tambien lleva su gancho de 90 en las dos puntas (se pidio en todas)",
-            v.Single(x => x.Que == "lateral").GanchoIni == GanchoVarilla.De90 && v.Single(x => x.Que == "lateral").GanchoFin == GanchoVarilla.De90);
+        Check("la lateral de la trabe va recta, sin gancho (se pidio asi)",
+            v.Single(x => x.Que == "lateral").GanchoIni == GanchoVarilla.Ninguno && v.Single(x => x.Que == "lateral").GanchoFin == GanchoVarilla.Ninguno);
+
+        // Con columna en las puntas, el armado ENTRA en ella hasta su cara de atras menos el recubrimiento.
+        var an = PlanDeArmado.Armar(t01, new ArmadoBarraJson(), marco, 0, null, (0.42, 0.30));
+        var cAn = an.First(x => x.Que == "corrida");
+        Casi("la corrida entra 42 cm en la columna del arranque", cAn.Puntos[0].X, -0.42, 1e-9);
+        Casi("y 30 cm en la del final", cAn.Puntos[^1].X, marco.LargoM + 0.30, 1e-9);
 
         // El gancho dobla HACIA DENTRO: arriba hacia abajo, abajo hacia arriba. Deben quedar en
         // lados opuestos, porque la normal y la direccion son las mismas.

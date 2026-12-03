@@ -335,8 +335,11 @@ public static class PlanDeArmado
     /// </param>
     public static List<VarillaArmada> Armar(
         ArmadoJson a, ArmadoBarraJson ab, MarcoPieza m, double radioInteriorEstriboCm = 0,
-        ContinuidadColumna? continuidad = null)
+        ContinuidadColumna? continuidad = null, (double IniM, double FinM)? anclaje = null)
     {
+        // TRABES: cuanto entra el armado en la columna de cada punta, desde el PAÑO hasta la cara de
+        // atras menos el recubrimiento. Cero = sin columna: acaba en su recubrimiento, como antes.
+        var (anIni, anFin) = a.EsHorizontal && anclaje is { } an ? (Math.Max(0, an.IniM), Math.Max(0, an.FinM)) : (0.0, 0.0);
         var res = new List<VarillaArmada>();
         var rec = a.RecubrimientoCm / 100;
         var horizontal = a.EsHorizontal;
@@ -369,8 +372,8 @@ public static class PlanDeArmado
                 y += aba ? d : -d;
             }
 
-            var p1 = m.En(x, y, rec);
-            var p2 = m.En(x, y, m.LargoM - rec);
+            var p1 = m.En(x, y, anIni > 0 ? -anIni : rec);
+            var p2 = m.En(x, y, anFin > 0 ? m.LargoM + anFin : m.LargoM - rec);
 
             // Hacia el centro: en la trabe, arriba/abajo como antes; si no, hacia el centro de la seccion.
             V3 hacia;
@@ -388,8 +391,10 @@ public static class PlanDeArmado
 
             var tan = (p2 - p1).Unitario();
             var normal = tan.Cruz(hacia).Unitario();
-            var ganchoIni = true;
-            var ganchoFin = true;
+            // Las LATERALES de la trabe (las del medio de los costados) van RECTAS, sin gancho.
+            var lateral = horizontal && v.Lecho == "Lateral";
+            var ganchoIni = !lateral;
+            var ganchoFin = !lateral;
 
             // CONTINUIDAD DE COLUMNAS: un TRASLAPE DE VERDAD, no una varilla corrida. La de abajo
             // sube, se desvia un diametro hacia dentro con la pendiente 1:6 de norma justo antes de la
@@ -494,10 +499,14 @@ public static class PlanDeArmado
         {
             var hacia = t.Lecho == "Superior" ? m.Ey * -1 : m.Ey;
 
+            // El baston de la punta entra en la columna igual que las corridas, con su gancho.
+            var ini = anIni > 0 && t.IniM <= a.MargenBastonesM + 0.02 ? -anIni : t.IniM;
+            var fin = anFin > 0 && t.FinM >= m.LargoM - a.MargenBastonesM - 0.02 ? m.LargoM + anFin : t.FinM;
+
             foreach (var x in t.XsCm)
             {
                 res.Add(Longitudinal(t.Clave, t.DiamCm,
-                    m.En(x, t.YCm, t.IniM), m.En(x, t.YCm, t.FinM),
+                    m.En(x, t.YCm, ini), m.En(x, t.YCm, fin),
                     t.GanchoIni, t.GanchoFin, hacia, m.Ex, "baston"));
             }
         }

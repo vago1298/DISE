@@ -553,7 +553,8 @@ internal static class Armador
         var continuidad = !armado.EsHorizontal && TraslapeColumnas ? Continuidad(inst, armado, tipos) : null;
 
         var deEsta = porLargo(marco.LargoM);
-        var varillas = PlanDeArmado.Armar(armado, deEsta, marco, radioEstribo, continuidad);
+        var anclaje = armado.EsHorizontal ? Anclaje(inst, marco, armado.RecubrimientoCm / 100, armado.BaseCm / 100) : null;
+        var varillas = PlanDeArmado.Armar(armado, deEsta, marco, radioEstribo, continuidad, anclaje);
 
         // La seccion trae bastones y en esta pieza no salio ninguno: se dice, no se calla.
         if (armado.Bastones.Count > 0 && deEsta.Bastones.Count == 0)
@@ -917,6 +918,89 @@ internal static class Armador
         }
 
         _queEs.Clear();
+    }
+
+    /// <summary>
+    /// Cuanto entra el armado de una trabe en la COLUMNA de cada punta: del paño (donde Revit corta
+    /// la trabe) a la cara de atras de la columna, menos el recubrimiento. La trabe se modela a eje,
+    /// pero su solido acaba en el paño, y el armado se quedaba ahi sin anclar.
+    /// </summary>
+    private static (double IniM, double FinM)? Anclaje(FamilyInstance trabe, MarcoPieza m, double rec, double anchoM)
+    {
+        try
+        {
+            var yo = trabe.get_BoundingBox(null);
+
+            if (yo is null)
+            {
+                return null;
+            }
+
+            _columnas ??= new FilteredElementCollector(trabe.Document)
+                .OfCategory(BuiltInCategory.OST_StructuralColumns).WhereElementIsNotElementType()
+                .Select(e => (e.Id.Value, e.get_BoundingBox(null)))
+                .Where(x => x.Item2 is not null)
+                .Select(x => (x.Value, x.Item2!))
+                .ToList();
+
+            var tol = Unidades.AInternas(0.02);
+            var eje = m.Eje.Unitario();
+            var lado = m.Ex.Unitario();
+            double ini = 0, fin = 0;
+
+            foreach (var (id, caja) in _columnas)
+            {
+                // Que la columna cruce la altura de la trabe.
+                if (caja.Max.Z < yo.Min.Z - tol || caja.Min.Z > yo.Max.Z + tol)
+                {
+                    continue;
+                }
+
+                if (trabe.Document.GetElement(new ElementId(id)) is not FamilyInstance col)
+                {
+                    continue;
+                }
+
+                var pts = Geometria.PuntosDelSolido(col)
+                    .Select(p => new V3(Unidades.AMetros(p.X), Unidades.AMetros(p.Y), Unidades.AMetros(p.Z)))
+                    .ToList();
+
+                if (pts.Count < 4)
+                {
+                    continue;
+                }
+
+                // A lo largo de la trabe (desde su paño de arranque) y de lado (desde su costado).
+                var sMin = pts.Min(p => (p - m.Origen).Punto(eje));
+                var sMax = pts.Max(p => (p - m.Origen).Punto(eje));
+                var lMin = pts.Min(p => (p - m.Origen).Punto(lado));
+                var lMax = pts.Max(p => (p - m.Origen).Punto(lado));
+
+                // El ancho de la trabe tiene que caer en la columna.
+                if (lMax < 0.02 || lMin > anchoM - 0.02)
+                {
+                    continue;
+                }
+
+                // Columna en el ARRANQUE: llega al paño (s ~ 0) y queda antes.
+                if (Math.Abs(sMax) < 0.03 && sMin < -0.05)
+                {
+                    ini = Math.Max(ini, -sMin - rec);
+                }
+
+                // Columna en el FINAL.
+                if (Math.Abs(sMin - m.LargoM) < 0.03 && sMax > m.LargoM + 0.05)
+                {
+                    fin = Math.Max(fin, sMax - m.LargoM - rec);
+                }
+            }
+
+            return ini > 0 || fin > 0 ? (ini, fin) : null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
     }
 
     /// <summary>Castillos y cabezales: el gancho de abajo abre hacia fuera.</summary>
