@@ -2424,7 +2424,7 @@ internal static partial class Programa
             c.Min.X < -0.075 - 0.3 && c.Min.Y < -0.15 - 0.3 && c.Max.Z == 0 && c.Min.Z < 0);
         Igual("una llamada por renglon y diametro", c.Llamadas.Count, 2);
         Check("la de arriba primero, con su cantidad",
-            c.Llamadas[0].Texto == "1 vars. #3C" && c.Llamadas[1].Texto == "2 vars. #4C");
+            c.Llamadas[0].Texto == "1 var. #3C" && c.Llamadas[1].Texto == "2 vars. #4C");
         Check("a la izquierda de la seccion y a la altura de su renglon",
             c.Llamadas.All(l => l.X < -0.075) && c.Llamadas[0].Y > 0 && c.Llamadas[1].Y < 0);
         Check("la etiqueta, debajo de la seccion", c.PuntoDeEtiqueta.Y < -0.15);
@@ -2455,6 +2455,29 @@ internal static partial class Programa
         Check("y la linea sube de la espina a la base de la flecha, sin taparla",
             ll[0].Lineas.Skip(1).All(t => Math.Abs(t.Y1 - ll[0].Y) < 1e-9 && Math.Abs(t.Y2 - tri[1].Y) < 1e-9));
 
+        // EL BASTON DEL CORTE: el de abajo al centro pasa por media trabe y sale con su llamada; el de
+        // arriba en los extremos no llega.
+        {
+            var tb = new ArmadoJson { Id = "T-01", Tipo = "Trabe", BaseCm = 25, AlturaCm = 50, MargenBastonesM = 0.05,
+                                      SeparacionesCm = new List<double> { 6, 10, 6 } };
+            foreach (var x in new[] { 5.0, 12.5, 20.0 })
+            {
+                tb.Varillas.Add(new VarillaJson { Clave = "#6", DiamCm = 1.91, XCm = x, YCm = 45, Lecho = "Superior" });
+                tb.Varillas.Add(new VarillaJson { Clave = "#6", DiamCm = 1.91, XCm = x, YCm = 5, Lecho = "Inferior" });
+            }
+            tb.Bastones.Add(new BastonRecetaJson { Clave = "#5", DiamCm = 1.59, Lecho = "Inferior", XsCm = new() { 12.5 }, YCm = 8, Ubicacion = "AlCentro", DistanciaM = 2 });
+            tb.Bastones.Add(new BastonRecetaJson { Clave = "#5", DiamCm = 1.59, Lecho = "Superior", XsCm = new() { 12.5 }, YCm = 42, Ubicacion = "Extremos", DistanciaM = 1 });
+
+            var conB = PlanDespiece.ConBastonesDelCorte(tb, 5);
+            Check("en el corte entra el baston del centro y no el de los extremos",
+                conB.Varillas.Count(v => v.Lecho == "Baston") == 1 && conB.Varillas.Single(v => v.Lecho == "Baston").YCm == 8);
+            var lb = PlanDespiece.Llamadas(conB);
+            Check("y sale con su llamada: «1 var. #5C»", lb.Any(l => l.Texto == "1 var. #5C"));
+            Check("la seccion original no cambia", tb.Varillas.Count == 6);
+            Check("en una trabe corta el de los extremos llega al centro y tambien sale",
+                PlanDespiece.ConBastonesDelCorte(tb, 2).Varillas.Count(v => v.Lecho == "Baston") == 2);
+        }
+
         // Dos diametros en el lecho de arriba: el segundo sube y se corre, como en AutoCAD.
         var dos = new ArmadoJson { Id = "T", Tipo = "Trabe", BaseCm = 20, AlturaCm = 40 };
         foreach (var (x, cl, d) in new[] { (4.0, "#5", 1.59), (10.0, "#3", 0.95), (16.0, "#5", 1.59) })
@@ -2464,7 +2487,7 @@ internal static partial class Programa
         dos.Varillas.Add(new VarillaJson { Clave = "#5", DiamCm = 1.59, XCm = 4, YCm = 4 });
         var ld = PlanDespiece.Llamadas(dos);
         Check("con dos diametros en un renglon, el grueso primero y el otro escalonado",
-            ld[0].Texto == "2 vars. #5C" && ld[1].Texto == "1 vars. #3C"
+            ld[0].Texto == "2 vars. #5C" && ld[1].Texto == "1 var. #3C"
             && Math.Abs(ld[1].Y - ld[0].Y - 0.032) < 1e-9 && Math.Abs(ld[0].X - ld[1].X - 0.045) < 1e-9);
         Check("el escalonado de arriba queda encima de la varilla y su flecha apunta hacia abajo",
             ld[1].Y > 0.16 && !ld[1].Flechas.Single().DesdeAbajo);

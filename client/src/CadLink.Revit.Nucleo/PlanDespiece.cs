@@ -134,6 +134,7 @@ public static class PlanDespiece
         if (varillas.Count == 0)
         {
             varillas = a.Varillas
+                .Where(v => v.Lecho != "Baston")
                 .GroupBy(v => v.Clave)
                 .OrderByDescending(g => g.First().DiamCm)
                 .Select(g => $"{g.Count()} vars. {g.Key}C")
@@ -184,6 +185,45 @@ public static class PlanDespiece
     }
 
     /// <summary>
+    /// La seccion con los BASTONES que pasan por el corte (a media trabe), como varillas de lecho
+    /// «Baston», para que salgan con su llamada: el «1 var. #5C» del baston al centro. Los de los
+    /// extremos no llegan a media trabe y no se ponen. Sin bastones, la misma seccion.
+    /// </summary>
+    public static ArmadoJson ConBastonesDelCorte(ArmadoJson a, double largoM)
+    {
+        if (!a.EsHorizontal || a.Bastones.Count == 0 || largoM <= 0)
+        {
+            return a;
+        }
+
+        var s = largoM / 2;
+        var pasan = a.Bastones
+            .Where(b => RecetaArmado.Tramos(b.Ubicacion, b.DistanciaM, largoM, a.MargenBastonesM)
+                .Any(t => t.Ini <= s + 0.01 && t.Fin >= s - 0.01))
+            .ToList();
+
+        if (pasan.Count == 0)
+        {
+            return a;
+        }
+
+        var c = System.Text.Json.JsonSerializer.Deserialize<ArmadoJson>(System.Text.Json.JsonSerializer.Serialize(a)) ?? a;
+
+        foreach (var b in pasan)
+        {
+            foreach (var x in b.XsCm)
+            {
+                c.Varillas.Add(new VarillaJson { Clave = b.Clave, DiamCm = b.DiamCm, XCm = x, YCm = b.YCm, Lecho = "Baston" });
+            }
+        }
+
+        return c;
+    }
+
+    /// <summary>«1 var. #5C», «3 vars. #6C».</summary>
+    private static string Texto(int n, string clave) => $"{n} {(n == 1 ? "var." : "vars.")} {clave}C";
+
+    /// <summary>
     /// Las llamadas de los lechos, a la izquierda de la seccion: una por renglon de varillas
     /// del mismo diametro, con su cantidad -«2 vars. #3C»-, a la altura de su renglon.
     /// </summary>
@@ -208,8 +248,9 @@ public static class PlanDespiece
             // varillas; los demas hacia abajo. Es el LeaderLecho de AutoCAD.
             var haciaArriba = r == 0 && renglones.Count > 1;
 
+            // El baston va en SU llamada aunque comparta diametro y altura con una corrida.
             var grupos = renglones[r]
-                .GroupBy(v => v.Clave)
+                .GroupBy(v => (v.Clave, Baston: v.Lecho == "Baston"))
                 .OrderByDescending(g => g.First().DiamCm)
                 .ToList();
 
@@ -241,7 +282,7 @@ public static class PlanDespiece
                     flechas.Add(flecha);
                 }
 
-                res.Add(new LlamadaDeCorte($"{g.Count()} vars. {g.Key}C", xTexto, yEspina, lineas, flechas));
+                res.Add(new LlamadaDeCorte(Texto(g.Count(), g.Key.Clave), xTexto, yEspina, lineas, flechas));
             }
         }
 

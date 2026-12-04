@@ -162,7 +162,10 @@ internal static class Despiece
 
         for (var i = 0; i < cortes.Count; i++)
         {
-            var (a, pieza, marco) = cortes[i];
+            var (a0, pieza, marco) = cortes[i];
+
+            // Los bastones que pasan por el corte salen con su llamada, como las corridas.
+            var a = PlanDespiece.ConBastonesDelCorte(a0, marco.LargoM);
             var plan = PlanDespiece.Corte(a, marco);
 
             if (nombres is not null && i < nombres.Count && nombres[i].Trim().Length > 0)
