@@ -431,7 +431,8 @@ internal static class Armador
     /// la pieza que se le da. Van en una transaccion: un Ctrl+Z.
     /// </summary>
     public static (ResultadoArmado Resultado, List<View> Vistas) Cortes(
-        Document doc, IReadOnlyList<(ArmadoJson Armado, FamilyInstance Pieza, string Nombre)> pedidos)
+        Document doc, IReadOnlyList<(ArmadoJson Armado, FamilyInstance Pieza, string Nombre)> pedidos,
+        bool reemplazar = false)
     {
         var r = new ResultadoArmado();
         var vistas = new List<View>();
@@ -461,7 +462,7 @@ internal static class Armador
                 }
             }
 
-            vistas = Despiece.Crear(doc, cortes, r, nombres, false);
+            vistas = Despiece.Crear(doc, cortes, r, nombres, false, false, reemplazar);
             t.Commit();
             r.Piezas = vistas.Count;
         }

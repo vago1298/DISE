@@ -119,9 +119,12 @@ internal static class Despiece
     /// <returns>Las vistas creadas.</returns>
     public static List<View> Crear(
         Document doc, IReadOnlyList<(ArmadoJson Armado, FamilyInstance Pieza, MarcoPieza Marco)> cortes,
-        ResultadoArmado r, IReadOnlyList<string>? nombres = null, bool enHoja = true, bool unaVista = false)
+        ResultadoArmado r, IReadOnlyList<string>? nombres = null, bool enHoja = true, bool unaVista = false,
+        bool reemplazar = false)
     {
         var creadas = new List<View>();
+        _reemplazar = reemplazar;
+        _reemplazadas = 0;
 
         if (cortes.Count == 0)
         {
@@ -219,7 +222,48 @@ internal static class Despiece
             }
         }
 
+        if (_reemplazadas > 0)
+        {
+            r.Avisos.Add($"«cortes actualizados»: {_reemplazadas} vista(s) que ya existian se rehicieron con el armado de ahora, en su misma hoja");
+        }
+
         return creadas;
+    }
+
+    /// <summary>
+    /// ACTUALIZAR en vez de duplicar: el corte o alzado que ya existe con ese nombre se borra y se
+    /// rehace con el armado de ahora, y vuelve a su hoja en el mismo lugar. Lo que se le dibujo a mano
+    /// en esa vista se pierde con ella.
+    /// </summary>
+    private static bool _reemplazar;
+
+    private static int _reemplazadas;
+
+    /// <summary>Si hay una vista de corte con ese nombre: se borra y se dice en que hojas y donde estaba.</summary>
+    private static List<(ElementId Hoja, XYZ Centro)> QuitarLaDeAntes(Document doc, string nombre, HashSet<string> nombres)
+    {
+        var res = new List<(ElementId, XYZ)>();
+        var vieja = new FilteredElementCollector(doc).OfClass(typeof(ViewSection)).OfType<ViewSection>()
+            .FirstOrDefault(v => !v.IsTemplate && string.Equals(v.Name, nombre, StringComparison.OrdinalIgnoreCase));
+
+        if (vieja is null)
+        {
+            return res;
+        }
+
+        foreach (var vp in new FilteredElementCollector(doc).OfClass(typeof(Viewport)).OfType<Viewport>())
+        {
+            if (vp.ViewId == vieja.Id)
+            {
+                res.Add((vp.SheetId, vp.GetBoxCenter()));
+            }
+        }
+
+        doc.Delete(new List<ElementId> { vieja.Id });
+        nombres.Remove(nombre);
+        _reemplazadas++;
+
+        return res;
     }
 
     /// <summary>
@@ -453,11 +497,26 @@ internal static class Despiece
         vista.CropBoxActive = true;
         vista.CropBoxVisible = false;
 
+        // Actualizar: la de antes con ese nombre se quita, y la nueva vuelve a su hoja.
+        var enHojas = _reemplazar ? QuitarLaDeAntes(doc, plan.Nombre.Trim(), nombres) : new List<(ElementId, XYZ)>();
+
         // El nombre tiene que ser unico en el proyecto: si ya hay uno, «(2)», «(3)»...
         var nombre = PlanDespiece.NombreLibre(plan.Nombre, nombres);
 
         vista.Name = nombre;
         nombres.Add(nombre);
+
+        foreach (var (hoja, centro) in enHojas)
+        {
+            try
+            {
+                Viewport.Create(doc, hoja, vista.Id, centro);
+            }
+            catch (Exception)
+            {
+                // Si no cabe en su hoja, queda en el navegador.
+            }
+        }
 
         return vista;
     }

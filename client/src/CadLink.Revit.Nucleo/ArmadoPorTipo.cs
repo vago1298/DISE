@@ -955,6 +955,21 @@ public sealed class VistaCortes : Avisador
 
     public IEnumerable<FilaCorte> ACrear => Filas.Where(f => f.Crear);
 
+    /// <summary>
+    /// ACTUALIZAR: el corte y el alzado que ya existen con ese nombre se rehacen con el armado de
+    /// ahora, en su misma hoja, en vez de salir otro «(2)».
+    /// </summary>
+    public bool Reemplazar { get; set; } = true;
+
+    /// <summary>Marca o desmarca todas.</summary>
+    public void Todas(bool si)
+    {
+        foreach (var f in Filas)
+        {
+            f.Crear = si;
+        }
+    }
+
     public string Resumen
     {
         get

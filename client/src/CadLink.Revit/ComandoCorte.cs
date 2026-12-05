@@ -159,7 +159,7 @@ public class ComandoCorte : IExternalCommand
             .ToList();
 
         // ---- 4. Los cortes ----
-        var (r, vistas) = Armador.Cortes(doc, pedidos);
+        var (r, vistas) = Armador.Cortes(doc, pedidos, vista.Reemplazar);
 
         // Se abre el primero: es lo que se queria ver.
         if (vistas.Count > 0)
@@ -265,7 +265,26 @@ public class ComandoCorte : IExternalCommand
         vista.PropertyChanged += (_, _) => Refrescar();
         Refrescar();
 
+        // ACTUALIZAR lo que ya hay: el corte y el alzado con el mismo nombre se rehacen, en su hoja.
+        var actualizar = new CheckBox
+        {
+            Content = "Actualizar los cortes y alzados que ya existen (se rehacen con el armado de ahora, en su misma hoja; "
+                      + "lo dibujado a mano en esas vistas se pierde)",
+            IsChecked = vista.Reemplazar,
+            Margin = new Thickness(0, 0, 0, 8)
+        };
+        actualizar.Checked += (_, _) => vista.Reemplazar = true;
+        actualizar.Unchecked += (_, _) => vista.Reemplazar = false;
+
+        var todas = new Button { Content = "Marcar todas", Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 0, 8, 0) };
+        todas.Click += (_, _) =>
+        {
+            vista.Todas(!vista.Filas.All(f => f.Crear));
+            Refrescar();
+        };
+
         var botones = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        botones.Children.Add(todas);
         botones.Children.Add(crear);
         botones.Children.Add(cancelar);
 
@@ -281,8 +300,10 @@ public class ComandoCorte : IExternalCommand
         DockPanel.SetDock(titulo, Dock.Top);
         DockPanel.SetDock(botones, Dock.Bottom);
         DockPanel.SetDock(resumen, Dock.Bottom);
+        DockPanel.SetDock(actualizar, Dock.Bottom);
         raiz.Children.Add(titulo);
         raiz.Children.Add(botones);
+        raiz.Children.Add(actualizar);
         raiz.Children.Add(resumen);
         raiz.Children.Add(reja);
 

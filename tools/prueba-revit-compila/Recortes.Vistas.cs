@@ -126,6 +126,14 @@ public sealed class Viewport : Element
     public static Viewport Create(Document doc, ElementId hoja, ElementId vista, XYZ punto) => new();
 
     public static bool CanAddViewToSheet(Document doc, ElementId hoja, ElementId vista) => true;
+
+    // Revit API: Viewport.SheetId, Viewport.ViewId, Viewport.GetBoxCenter(). Para reponer un corte
+    // en su hoja al actualizarlo.
+    public ElementId SheetId => new(0L);
+
+    public ElementId ViewId => new(0L);
+
+    public XYZ GetBoxCenter() => new(0, 0, 0);
 }
 
 // Las COTAS del corte. Sin comprobar contra la DLL:
