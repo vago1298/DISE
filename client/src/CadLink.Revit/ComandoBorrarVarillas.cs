@@ -47,7 +47,7 @@ public sealed class ComandoBorrarVarillas : IExternalCommand
         var raiz = new DockPanel { Margin = new Thickness(12) };
         var titulo = new TextBlock
         {
-            Text = "Marca los tipos de varilla que quieres borrar:",
+            Text = "Elige de que piezas y marca los tipos de varilla que quieres borrar:",
             FontSize = 14,
             FontWeight = FontWeights.SemiBold,
             Margin = new Thickness(0, 0, 0, 8)
@@ -66,7 +66,17 @@ public sealed class ComandoBorrarVarillas : IExternalCommand
             Margin = new Thickness(0, 4, 0, 0)
         };
 
-        List<Rebar> Alcance() => soloSeleccion.IsChecked == true ? deSeleccion : todas;
+        // DE QUE PIEZAS: todas (la general), solo las de Structural Framing o solo las de Structural Columns.
+        var deTodas = new RadioButton { Content = "Todas las varillas del modelo", IsChecked = true, GroupName = "anfitrion", Margin = new Thickness(0, 2, 0, 2) };
+        var deFraming = new RadioButton { Content = "Solo las de trabes (Structural Framing)", GroupName = "anfitrion", Margin = new Thickness(0, 2, 0, 2) };
+        var deColumns = new RadioButton { Content = "Solo las de columnas (Structural Columns)", GroupName = "anfitrion", Margin = new Thickness(0, 2, 0, 2) };
+
+        BorrarVarillas.Anfitrion Cual() =>
+            deFraming.IsChecked == true ? BorrarVarillas.Anfitrion.Framing
+            : deColumns.IsChecked == true ? BorrarVarillas.Anfitrion.Columns
+            : BorrarVarillas.Anfitrion.Todas;
+
+        List<Rebar> Alcance() => BorrarVarillas.DeAnfitrion(doc, soloSeleccion.IsChecked == true ? deSeleccion : todas, Cual());
 
         List<Rebar> ABorrar() => BorrarVarillas.Elegidas(
             Alcance(),
@@ -107,6 +117,9 @@ public sealed class ComandoBorrarVarillas : IExternalCommand
 
         soloCadLink.Checked += (_, _) => Refrescar();
         soloCadLink.Unchecked += (_, _) => Refrescar();
+        deTodas.Checked += (_, _) => Llenar();
+        deFraming.Checked += (_, _) => Llenar();
+        deColumns.Checked += (_, _) => Llenar();
         soloSeleccion.Checked += (_, _) => Llenar();
         soloSeleccion.Unchecked += (_, _) => Llenar();
 
@@ -131,6 +144,9 @@ public sealed class ComandoBorrarVarillas : IExternalCommand
         botones.Children.Add(cancelar);
 
         var opciones = new StackPanel();
+        opciones.Children.Add(deTodas);
+        opciones.Children.Add(deFraming);
+        opciones.Children.Add(deColumns);
         opciones.Children.Add(soloCadLink);
         opciones.Children.Add(soloSeleccion);
         opciones.Children.Add(resumen);

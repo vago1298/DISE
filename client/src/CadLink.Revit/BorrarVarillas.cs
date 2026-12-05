@@ -61,6 +61,53 @@ internal static class BorrarVarillas
         return res;
     }
 
+    /// <summary>De que se aloja la varilla: el elemento que la tiene.</summary>
+    public enum Anfitrion
+    {
+        /// <summary>Cualquiera: la opcion general.</summary>
+        Todas,
+
+        /// <summary>Trabes y vigas (Structural Framing).</summary>
+        Framing,
+
+        /// <summary>Columnas (Structural Columns).</summary>
+        Columns
+    }
+
+    /// <summary>Solo las varillas que aloja esa categoria.</summary>
+    public static List<Rebar> DeAnfitrion(Document doc, IEnumerable<Rebar> varillas, Anfitrion a)
+    {
+        if (a == Anfitrion.Todas)
+        {
+            return varillas.ToList();
+        }
+
+        var cat = a == Anfitrion.Framing ? BuiltInCategory.OST_StructuralFraming : BuiltInCategory.OST_StructuralColumns;
+        var cache = new Dictionary<long, bool>();
+
+        return varillas.Where(v =>
+        {
+            long id;
+
+            try
+            {
+                id = v.GetHostId().Value;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+
+            if (!cache.TryGetValue(id, out var es))
+            {
+                es = doc.GetElement(new ElementId(id)) is { Category: { } c } && c.BuiltInCategory == cat;
+                cache[id] = es;
+            }
+
+            return es;
+        }).ToList();
+    }
+
     /// <summary>Los tipos de armadura en uso, con sus cuentas, ordenados por nombre.</summary>
     public static List<TipoEnUso> Tipos(Document doc, IEnumerable<Rebar> varillas)
     {
