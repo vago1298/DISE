@@ -120,6 +120,14 @@ public sealed class Aplicacion : IExternalApplication
             + "y sus cotas.",
             TextoCorte("columna o trabe"), "corte-seccion");
 
+        Boton(todo, dll, "CadLinkBorrarVarillas", "Borrar\nvarillas", typeof(ComandoBorrarVarillas).FullName,
+            "Borra las varillas de los tipos de armadura que marques, o todas las del modelo.",
+            "Sale un renglon por cada tipo de armadura del modelo con cuantas varillas tiene. Marca los "
+            + "tipos -o «Marcar todas»- y pulsa Borrar.\n\n"
+            + "Puedes limitarlo a las que puso CadLink y, si seleccionas piezas antes, solo a las de esas "
+            + "piezas. Un Ctrl+Z las regresa.",
+            "soltar-piezas");
+
         // ---- Detalles: lo que va DEBAJO y ENTRE las piezas ya modeladas ----
         //
         // Placas base, zapatas y soldaduras. Las tablas de CadLink son de tipos, asi que se eligen

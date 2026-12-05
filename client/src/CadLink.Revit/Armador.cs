@@ -586,8 +586,7 @@ internal static class Armador
         }
 
         var varillas = PlanDeArmado.Armar(armadoUsado, deEsta, marco, radioEstribo, continuidad,
-            anclaje is null ? null : (anclaje.IniM, anclaje.FinM),
-            anclaje is null ? null : (anclaje.BajaIni, anclaje.BajaFin));
+            anclaje is null ? null : (anclaje.IniM, anclaje.FinM));
 
         // La seccion trae bastones y en esta pieza no salio ninguno: se dice, no se calla.
         if (armado.Bastones.Count > 0 && deEsta.Bastones.Count == 0)
@@ -917,13 +916,6 @@ internal static class Armador
             return res;
         }
 
-        // La corrida que baja en la columna: si Revit no la acepta con su desvio, recta (ya abajo).
-        if (v.Que == "corrida" && v.Puntos.Count > 2)
-        {
-            res.Add((v with { Puntos = new List<V3> { v.Puntos[0], v.Puntos[^1] } }, "recta"));
-            return res;
-        }
-
         if (v.Que != "traslape" || v.Puntos.Count < 3)
         {
             return res;
@@ -973,8 +965,7 @@ internal static class Armador
 
     /// <summary>Lo que hace el armado de una trabe en cada punta.</summary>
     /// <param name="IniM">Cuanto pasa del paño de arranque (0 = acaba en su recubrimiento).</param>
-    /// <param name="BajaIni">En esa punta hay COLUMNA con otra trabe de lado: bajar un diametro.</param>
-    internal sealed record Puntas(double IniM, double FinM, bool BajaIni, bool BajaFin);
+    internal sealed record Puntas(double IniM, double FinM);
 
     /// <summary>
     /// A donde llega el armado de una trabe en cada punta. Con COLUMNA: del paño (donde Revit corta la
@@ -1043,7 +1034,6 @@ internal static class Armador
             bool CruzaAltura(BoundingBoxXYZ c) => !(c.Max.Z < yo.Min.Z - tol || c.Min.Z > yo.Max.Z + tol);
 
             double ini = 0, fin = 0;
-            BoundingBoxXYZ? colIni = null, colFin = null;
 
             foreach (var (id, caja) in _columnas)
             {
@@ -1056,14 +1046,12 @@ internal static class Armador
                 if (Math.Abs(k.SMax) < 0.03 && k.SMin < -0.05 && -k.SMin - rec > ini)
                 {
                     ini = -k.SMin - rec;
-                    colIni = caja;
                 }
 
                 // Columna en el FINAL.
                 if (Math.Abs(k.SMin - m.LargoM) < 0.03 && k.SMax > m.LargoM + 0.05 && k.SMax - m.LargoM - rec > fin)
                 {
                     fin = k.SMax - m.LargoM - rec;
-                    colFin = caja;
                 }
             }
 
@@ -1090,17 +1078,7 @@ internal static class Armador
                 }
             }
 
-            // EL CRUCE: a la columna llega otra trabe de lado. Bajan las de UNA direccion -las que van
-            // mas en Y-, las de la otra siguen en su lugar.
-            var enY = Math.Abs(yoDir.Y) > Math.Abs(yoDir.X) + 1e-6;
-
-            bool OtraDeLado(BoundingBoxXYZ? col) =>
-                col is not null && enY && _trabes.Any(t => t.Id != trabe.Id.Value && Math.Abs(t.Dir.Punto(yoDir)) < 0.7
-                    && CruzaAltura(t.Caja)
-                    && t.Caja.Min.X <= col.Max.X + tol && t.Caja.Max.X >= col.Min.X - tol
-                    && t.Caja.Min.Y <= col.Max.Y + tol && t.Caja.Max.Y >= col.Min.Y - tol);
-
-            return ini > 0 || fin > 0 ? new Puntas(Math.Max(0, ini), Math.Max(0, fin), OtraDeLado(colIni), OtraDeLado(colFin)) : null;
+            return ini > 0 || fin > 0 ? new Puntas(Math.Max(0, ini), Math.Max(0, fin)) : null;
         }
         catch (Exception)
         {

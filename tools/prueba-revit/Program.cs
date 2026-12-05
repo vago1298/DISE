@@ -3062,14 +3062,6 @@ internal static partial class Programa
         Casi("la corrida entra 42 cm en la columna del arranque", cAn.Puntos[0].X, -0.42, 1e-9);
         Casi("y 30 cm en la del final", cAn.Puntos[^1].X, marco.LargoM + 0.30, 1e-9);
 
-        // Otra trabe llega de lado a la columna: las de arriba bajan un diametro dentro de ella.
-        var cruce = PlanDeArmado.Armar(t01, new ArmadoBarraJson(), marco, 0, null, (0.42, 0.30), (true, false));
-        var arribaC = cruce.Where(x => x.Que == "corrida").OrderByDescending(x => x.Puntos[^1].Z).First();
-        var dbC = arribaC.DiamM;
-        Check("con cruce, la de arriba lleva su desvio en el arranque", arribaC.Puntos.Count == 4);
-        Casi("y dentro de la columna va un diametro mas abajo", arribaC.Puntos[0].Z, arribaC.Puntos[^1].Z - dbC, 1e-9);
-        Casi("el desvio acaba a 6 diametros del paño", arribaC.Puntos[2].X, 6 * dbC, 1e-9);
-        Check("y es plana", arribaC.Puntos.All(q => Math.Abs((q - arribaC.Puntos[0]).Punto(arribaC.Normal)) < 1e-9));
 
         // El gancho dobla HACIA DENTRO: arriba hacia abajo, abajo hacia arriba. Deben quedar en
         // lados opuestos, porque la normal y la direccion son las mismas.
