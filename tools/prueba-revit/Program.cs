@@ -2478,6 +2478,19 @@ internal static partial class Programa
                 PlanDespiece.ConBastonesDelCorte(tb, 2).Varillas.Count(v => v.Lecho == "Baston") == 2);
         }
 
+        // EL ALZADO DE LA TRABE: a lo largo, por media seccion, con las columnas de cada lado.
+        {
+            var ta = new ArmadoJson { Id = "T-01", Tipo = "Trabe", BaseCm = 25, AlturaCm = 50, Elemento = "TRABE" };
+            var ma = MarcoPieza.DeTrabe(new V3(0, 0, 3), new V3(5, 0, 3), 2.5, 25);
+            var al = PlanDespiece.Alzado(ta, ma);
+            Check("el alzado mira la trabe de lado: su derecha va a lo largo", Math.Abs(al.EjeX.X - 1) < 1e-9 && Math.Abs(al.EjeY.Z - 1) < 1e-9);
+            Check("y abarca la trabe y 60 cm de cada columna", Math.Abs(al.Max.X - al.Min.X - 6.2) < 1e-9);
+            Check("se llama por su seccion y largo", al.Nombre == "Alzado T-01 - 5.00m");
+            Check("las trabes y contratrabes llevan alzado; la cadena no",
+                PlanDespiece.LlevaAlzado(ta) && !PlanDespiece.LlevaAlzado(new ArmadoJson { Tipo = "Trabe", Elemento = "CADENA" })
+                && !PlanDespiece.LlevaAlzado(new ArmadoJson { Tipo = "Columna" }));
+        }
+
         // Dos diametros en el lecho de arriba: el segundo sube y se corre, como en AutoCAD.
         var dos = new ArmadoJson { Id = "T", Tipo = "Trabe", BaseCm = 20, AlturaCm = 40 };
         foreach (var (x, cl, d) in new[] { (4.0, "#5", 1.59), (10.0, "#3", 0.95), (16.0, "#5", 1.59) })

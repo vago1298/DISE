@@ -184,6 +184,44 @@ public static class PlanDespiece
             (b / 2) + 0.06);
     }
 
+    /// <summary>La escala de los alzados de trabe: caben a lo largo en la hoja.</summary>
+    public const int EscalaAlzado = 25;
+
+    /// <summary>Si la seccion es de TRABE o CONTRATRABE (no cadena ni cabezal): las que llevan alzado.</summary>
+    public static bool LlevaAlzado(ArmadoJson a)
+    {
+        if (!a.EsHorizontal)
+        {
+            return false;
+        }
+
+        var e = (a.Elemento ?? string.Empty).ToUpperInvariant();
+        return !e.Contains("CADENA") && !e.Contains("CABEZAL");
+    }
+
+    /// <summary>
+    /// EL ALZADO EN CORTE de una trabe: un corte A LO LARGO por la mitad de su ancho, mirando su
+    /// armado de lado -corridas, bastones, estribos y el anclaje en las columnas-, con 60 cm de mas
+    /// en cada punta para que se vean las columnas y aire arriba y abajo.
+    /// </summary>
+    public static CorteDeSeccion Alzado(ArmadoJson a, MarcoPieza m)
+    {
+        var b = a.BaseCm / 100;
+        var h = a.AlturaCm / 100;
+        var l = m.LargoM;
+
+        var origen = m.En(a.BaseCm / 2, a.AlturaCm / 2, l / 2);
+        var x = m.Eje.Unitario();
+        var y = m.Ey.Unitario();
+        var z = x.Cruz(y).Unitario();
+
+        return new CorteDeSeccion(
+            $"Alzado {a.Id.Trim()} - {l:0.00}m", origen, x, y, z,
+            new V3(-(l / 2) - 0.60, -(h / 2) - 0.20, -(b / 2) - 0.02),
+            new V3((l / 2) + 0.60, (h / 2) + 0.20, 0),
+            new List<LlamadaDeCorte>(), new V3(0, -(h / 2) - 0.10, 0));
+    }
+
     /// <summary>
     /// La seccion con los BASTONES que pasan por el corte (a media trabe), como varillas de lecho
     /// «Baston», para que salgan con su llamada: el «1 var. #5C» del baston al centro. Los de los

@@ -200,6 +200,25 @@ internal static class Despiece
             Hoja(doc, hechas, r);
         }
 
+        // UN ALZADO EN CORTE POR TIPO DE TRABE Y CONTRATRABE, cada uno su propia vista: a lo largo de
+        // la pieza que representa la seccion, con su armado a la vista. Van fuera de la hoja de cortes.
+        foreach (var (a, pieza, marco) in cortes.Where(c => PlanDespiece.LlevaAlzado(c.Armado)))
+        {
+            var plan = PlanDespiece.Alzado(a, marco);
+
+            try
+            {
+                var vista = Vista(doc, tipoDeCorte, plan, enUso);
+                vista.Scale = PlanDespiece.EscalaAlzado;
+                creadas.Add(vista);
+                r.Avisos.Add($"«alzados de trabe»: se creo «{vista.Name}»");
+            }
+            catch (Exception ex)
+            {
+                r.Errores.Add($"«alzado»: {plan.Nombre}: {ex.Message}");
+            }
+        }
+
         return creadas;
     }
 
