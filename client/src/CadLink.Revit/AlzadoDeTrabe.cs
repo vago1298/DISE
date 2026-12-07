@@ -66,7 +66,7 @@ internal static class AlzadoDeTrabe
                     ? Line.CreateBound(P(c.Puntos[0], c.En), P(c.Puntos[^1], c.En))
                     : Line.CreateBound(P(c.En, c.Puntos[0]), P(c.En, c.Puntos[^1]));
 
-                if (marcas != c.Puntos.Count || !Cota(doc, vista, linea, refs, c.Textos))
+                if (marcas != c.Puntos.Count || !Cota(doc, vista, linea, refs, c.Textos, c.Encima))
                 {
                     sinCota++;
                 }
@@ -101,7 +101,7 @@ internal static class AlzadoDeTrabe
     }
 
     /// <summary>La cota entre todas las marcas, con el texto de cada tramo en lugar del numero.</summary>
-    private static bool Cota(Document doc, View vista, Line linea, ReferenceArray refs, IReadOnlyList<string?> textos)
+    private static bool Cota(Document doc, View vista, Line linea, ReferenceArray refs, IReadOnlyList<string?> textos, string? encima = null)
     {
         using var sub = new SubTransaction(doc);
         sub.Start();
@@ -119,6 +119,11 @@ internal static class AlzadoDeTrabe
 
             try
             {
+                if (encima is { Length: > 0 })
+                {
+                    cota.Above = encima;
+                }
+
                 if (cota.NumberOfSegments <= 1)
                 {
                     if (textos.Count > 0 && textos[0] is { Length: > 0 } t)

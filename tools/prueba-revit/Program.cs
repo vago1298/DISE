@@ -2491,7 +2491,9 @@ internal static partial class Programa
                 && pa.Cotas.Any(k => k.Textos[0] == "2 Varillas Intermedias #3C") && pa.Cotas.Any(k => k.Textos[0] == "3 Varillas Inferiores #5C"));
             Check("las superiores arriba de las inferiores",
                 pa.Cotas.First(k => k.Textos[0] == "3 Varillas Superiores #5C").En > pa.Cotas.First(k => k.Textos[0] == "3 Varillas Inferiores #5C").En);
-            Check("los bastones con su largo", pa.Cotas.Count(k => k.Textos[0] == "1 Bastón Superior #5C L=1.20 m") == 2);
+            Check("los bastones de los extremos y del centro con su largo en la cota y su nombre encima",
+                pa.Cotas.Count(k => k.Encima == "1 Bastón Superior #5C" && k.Textos[0] is null && Math.Abs(k.Puntos[1] - k.Puntos[0] - 1.20) < 1e-9) == 2
+                && pa.Cotas.Count(k => k.Encima == "1 Bastón Inferior #5C" && Math.Abs(k.Puntos[1] - k.Puntos[0] - 2.0) < 1e-9) == 1);
             var ce = pa.Cotas.First(k => k.Horizontal && k.En < 0);
             Check("abajo la cadena de estribos con su separacion", ce.Textos[0] == "Est. #3 @ 6 cm" && ce.Textos[1] == "Est. #3 @ 12 cm" && ce.Puntos.Count == 6);
             Check("y debajo los largos, L/4 en los extremos", pa.Cotas.Any(k => k.Horizontal && k.En < ce.En && k.Textos[0] == "L/4" && k.Textos[^1] == "L/4"));

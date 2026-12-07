@@ -570,7 +570,10 @@ internal static class Armador
                              + "ahi los estribos se juntaron a la separacion de los extremos, un peralte a cada lado");
             }
         }
-        var anclaje = armado.EsHorizontal ? Anclaje(inst, marco, armado.RecubrimientoCm / 100, armado.BaseCm / 100) : null;
+        // AL PAÑO: las varillas de la trabe acaban en su paño (a su recubrimiento), no entran en el nodo
+        // de la columna ni llegan al eje de la trabe que la recibe. Se pidio asi: el nodo se detalla a
+        // mano. (Anclaje() queda por si se vuelve a pedir.)
+        Puntas? anclaje = null;
         // LA SECCION REAL: si en Revit la trabe no es rectangular -la cumbrera, a dos aguas arriba y
         // abajo por las losas inclinadas-, el estribo sigue su forma y las varillas se asientan en sus
         // caras (una en cada esquina y en el pico), con los diametros y cuentas de la fila.

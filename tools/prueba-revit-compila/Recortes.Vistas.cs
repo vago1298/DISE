@@ -161,6 +161,9 @@ public sealed class Dimension : Element
     public DimensionSegmentArray Segments => new();
 
     public string ValueOverride { get; set; } = string.Empty;
+
+    /// <summary>Revit API: Dimension.Above, el texto encima del numero.</summary>
+    public string Above { get; set; } = string.Empty;
 }
 
 public sealed class DimensionSegment

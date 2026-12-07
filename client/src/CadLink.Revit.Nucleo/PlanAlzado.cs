@@ -2,7 +2,8 @@ namespace CadLink.Revit.Nucleo;
 
 /// <summary>Una cota del alzado: horizontal (puntos a lo largo, en S) a la altura En, o vertical (puntos en V) en la S En.</summary>
 /// <param name="Textos">Un texto por tramo, en lugar del numero; null = el numero.</param>
-public sealed record CotaDeAlzado(bool Horizontal, double En, List<double> Puntos, List<string?> Textos);
+/// <param name="Encima">Un texto encima del numero (el de los bastones, que conservan su largo).</param>
+public sealed record CotaDeAlzado(bool Horizontal, double En, List<double> Puntos, List<string?> Textos, string? Encima = null);
 
 /// <summary>Una zona de estribos de la misma separacion, de Ini a Fin (m desde el paño de arranque).</summary>
 public readonly record struct ZonaDeEstribos(double Ini, double Fin, double PasoM);
@@ -212,7 +213,7 @@ public static class PlanAlzado
         var h = a.AlturaCm / 100;
         var paso = Renglon;
         var cotas = new List<CotaDeAlzado>();
-        var renglones = new List<(string Texto, double Ini, double Fin)>();
+        var renglones = new List<(string Texto, double Ini, double Fin, bool Baston)>();
 
         string Var(string clave) => $"#{clave.Trim().TrimStart('#')}C";
 
@@ -228,7 +229,7 @@ public static class PlanAlzado
 
                 foreach (var (ini, fin) in RecetaArmado.Tramos(b.Ubicacion, b.DistanciaM, largoM, a.MargenBastonesM))
                 {
-                    renglones.Add(($"{texto} L={fin - ini:0.00} m", ini, fin));
+                    renglones.Add((texto, ini, fin, true));
                 }
             }
         }
@@ -238,7 +239,7 @@ public static class PlanAlzado
             foreach (var g in a.Varillas.Where(v => v.Lecho == lecho).GroupBy(v => v.Clave).OrderByDescending(g => g.First().DiamCm))
             {
                 var n = g.Count();
-                renglones.Add(($"{n} {Plural(n, "Varilla", "Varillas")} {Plural(n, uno, varios)} {Var(g.Key)}", 0, largoM));
+                renglones.Add(($"{n} {Plural(n, "Varilla", "Varillas")} {Plural(n, uno, varios)} {Var(g.Key)}", 0, largoM, false));
             }
         }
 
@@ -252,7 +253,7 @@ public static class PlanAlzado
         var v = h;
         string? anterior = null;
 
-        foreach (var (texto, ini, fin) in renglones)
+        foreach (var (texto, ini, fin, baston) in renglones)
         {
             if (texto != anterior)
             {
@@ -260,7 +261,11 @@ public static class PlanAlzado
                 anterior = texto;
             }
 
-            cotas.Add(new CotaDeAlzado(true, v, new List<double> { ini, fin }, new List<string?> { texto }));
+            // El baston (de los extremos o del centro) con su LARGO en la cota y su nombre encima; las
+            // corridas con su texto en lugar del numero.
+            cotas.Add(baston
+                ? new CotaDeAlzado(true, v, new List<double> { ini, fin }, new List<string?> { null }, texto)
+                : new CotaDeAlzado(true, v, new List<double> { ini, fin }, new List<string?> { texto }));
         }
 
         var vMax = v + paso;
