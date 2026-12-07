@@ -29,10 +29,30 @@ internal static class ArmadorDeMuros
         var tipoArea = new FilteredElementCollector(doc).OfClass(typeof(AreaReinforcementType)).FirstElementId();
         var varillas = Varillas(doc);
 
+        // SIN TIPO DE AREA REINFORCEMENT (plantilla de arquitectura, o Revit 2026 sin la estructural):
+        // se crea el de por omision de Revit, en su propia transaccion.
         if (tipoArea == ElementId.InvalidElementId)
         {
-            r.Errores.Add("El proyecto no tiene ningun tipo de Area Reinforcement. Carga la plantilla estructural.");
-            return r;
+            using var tt = new Transaction(doc, "Tipo de Area Reinforcement de CadLink");
+            tt.Start();
+
+            try
+            {
+                tipoArea = AreaReinforcementType.CreateDefaultAreaReinforcementType(doc);
+                tt.Commit();
+                r.Avisos.Add("«tipo de area»: el proyecto no tenia tipo de Area Reinforcement; se creo el de por omision de Revit.");
+            }
+            catch (Exception e)
+            {
+                tt.RollBack();
+                tipoArea = ElementId.InvalidElementId;
+                r.Errores.Add("El proyecto no tiene ningun tipo de Area Reinforcement y Revit no dejo crearlo: " + e.Message);
+            }
+
+            if (tipoArea == ElementId.InvalidElementId)
+            {
+                return r;
+            }
         }
 
         if (!varillas.TryGetValue(o.VarillaVertical, out var vertical) || !varillas.TryGetValue(o.VarillaHorizontal, out var horizontal))

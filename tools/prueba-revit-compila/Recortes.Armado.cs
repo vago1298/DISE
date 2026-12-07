@@ -89,7 +89,11 @@ public enum MultiplanarOption { IncludeOnlyPlanarCurves, IncludeAllMultiplanarCu
 //   AreaReinforcement.Create(Document, Element anfitrion, IList<Curve> contorno, XYZ direccionMayor,
 //       ElementId tipoDeArea, ElementId tipoDeVarilla, ElementId tipoDeGancho)
 //   Y los BuiltInParameter REBAR_SYSTEM_* de las cuatro capas, en Recortes.cs.
-public sealed class AreaReinforcementType : ElementType { }
+public sealed class AreaReinforcementType : ElementType
+{
+    /// <summary>Revit API: AreaReinforcementType.CreateDefaultAreaReinforcementType(Document), el Id del tipo nuevo.</summary>
+    public static ElementId CreateDefaultAreaReinforcementType(Document doc) => new(0L);
+}
 
 public sealed class AreaReinforcement : Element
 {
