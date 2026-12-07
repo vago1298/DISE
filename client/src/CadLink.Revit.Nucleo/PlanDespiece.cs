@@ -205,7 +205,9 @@ public static class PlanDespiece
     /// armado de lado -corridas, bastones, estribos y el anclaje en las columnas-, con 60 cm de mas
     /// en cada punta para que se vean las columnas y aire arriba y abajo.
     /// </summary>
-    public static CorteDeSeccion Alzado(ArmadoJson a, MarcoPieza m)
+    /// <param name="vMin">Hasta donde baja lo dibujado, desde la cara de abajo (las cotas de estribos y el titulo); null = 20 cm.</param>
+    /// <param name="vMax">Hasta donde sube, desde la cara de abajo (las cotas de varillas); null = 20 cm sobre la trabe.</param>
+    public static CorteDeSeccion Alzado(ArmadoJson a, MarcoPieza m, double? vMin = null, double? vMax = null)
     {
         var b = a.BaseCm / 100;
         var h = a.AlturaCm / 100;
@@ -218,8 +220,8 @@ public static class PlanDespiece
 
         return new CorteDeSeccion(
             $"Alzado {a.Id.Trim()} - {l:0.00}m", origen, x, y, z,
-            new V3(-(l / 2) - 0.60, -(h / 2) - 0.20, -(b / 2) - 0.02),
-            new V3((l / 2) + 0.60, (h / 2) + 0.20, 0),
+            new V3(-(l / 2) - 0.60, vMin is { } v0 ? v0 - (h / 2) - 0.10 : -(h / 2) - 0.20, -(b / 2) - 0.02),
+            new V3((l / 2) + 0.60, vMax is { } v1 ? v1 - (h / 2) + 0.05 : (h / 2) + 0.20, 0),
             new List<LlamadaDeCorte>(), new V3(0, -(h / 2) - 0.10, 0));
     }
 

@@ -14,32 +14,16 @@ internal static class AlzadoDeTrabe
 {
     public static void Dibujar(
         Document doc, View vista, CorteDeSeccion plan, ArmadoJson a, FamilyInstance pieza, MarcoPieza m,
-        ElementId tipoDeTexto, ResultadoArmado r)
+        PlanDeAlzado p, IReadOnlyList<double> estribos, ElementId tipoDeTexto, ResultadoArmado r)
     {
         try
         {
-            var estribos = Armador.EstribosDe(pieza, a, m);
-            var cortes = PlanAlzado.PuntosDeCorte(a, m.LargoM);
-            var p = PlanAlzado.Plan(a, m.LargoM, estribos, cortes);
 
             // En el corte: S a lo largo desde el paño de arranque, V desde la cara de abajo, por el
             // medio del ancho (el plano de la vista).
             XYZ P(double sM, double vM) => Punto(m.En(a.BaseCm / 2, vM * 100, sM));
 
-            // El recorte: lo que ocupan las cotas, y 60 cm de columna a cada lado.
             var h = a.AlturaCm / 100;
-
-            try
-            {
-                var caja = vista.CropBox;
-                caja.Min = new XYZ(caja.Min.X, Unidades.AInternas(p.VMin - (h / 2) - 0.10), caja.Min.Z);
-                caja.Max = new XYZ(caja.Max.X, Unidades.AInternas(p.VMax - (h / 2) + 0.05), caja.Max.Z);
-                vista.CropBox = caja;
-            }
-            catch (Exception)
-            {
-                // Se queda el recorte de antes.
-            }
 
             var sinCota = 0;
 

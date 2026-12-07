@@ -219,7 +219,6 @@ public static class PlanAlzado
 
         string Plural(int n, string uno, string varios) => n == 1 ? uno : varios;
 
-        // Los bastones de abajo, pegados a la trabe; luego inferiores, intermedias, superiores, y los bastones de arriba.
         void Bastones(string lecho)
         {
             foreach (var b in a.Bastones.Where(b => b.Lecho == lecho))
@@ -243,43 +242,63 @@ public static class PlanAlzado
             }
         }
 
-        Bastones("Inferior");
-        Corridas("Inferior", "Inferior", "Inferiores");
-        Corridas("Lateral", "Intermedia", "Intermedias");
+        // ARRIBA, de arriba hacia la trabe: superiores, intermedias, inferiores y, pegados a la trabe,
+        // los bastones de arriba (los de los extremos y los del centro, cada uno con su cota).
         Corridas("Superior", "Superior", "Superiores");
+        Corridas("Lateral", "Intermedia", "Intermedias");
+        Corridas("Inferior", "Inferior", "Inferiores");
+        var nCorridas = renglones.Count;
         Bastones("Superior");
+        var arriba = renglones.ToList();
 
-        // Los bastones del mismo renglon (los dos de los extremos) comparten altura.
-        var v = h;
-        string? anterior = null;
+        // ABAJO, pegados a la trabe: los bastones de abajo; luego los estribos.
+        renglones.Clear();
+        Bastones("Inferior");
+        var abajoB = renglones.ToList();
 
-        foreach (var (texto, ini, fin, baston) in renglones)
+        void Poner(List<(string Texto, double Ini, double Fin, bool Baston)> lista, Func<int, double> enRenglon)
         {
-            if (texto != anterior)
-            {
-                v += paso;
-                anterior = texto;
-            }
+            // Los del mismo texto (los dos bastones de los extremos) comparten renglon.
+            var k = -1;
+            string? anterior = null;
 
-            // El baston (de los extremos o del centro) con su LARGO en la cota y su nombre encima; las
-            // corridas con su texto en lugar del numero.
-            cotas.Add(baston
-                ? new CotaDeAlzado(true, v, new List<double> { ini, fin }, new List<string?> { null }, texto)
-                : new CotaDeAlzado(true, v, new List<double> { ini, fin }, new List<string?> { texto }));
+            foreach (var (texto, ini, fin, baston) in lista)
+            {
+                if (texto != anterior)
+                {
+                    k++;
+                    anterior = texto;
+                }
+
+                var v0 = enRenglon(k);
+
+                // El baston con su LARGO en la cota y su nombre encima; las corridas con su texto en
+                // lugar del numero.
+                cotas.Add(baston
+                    ? new CotaDeAlzado(true, v0, new List<double> { ini, fin }, new List<string?> { null }, texto)
+                    : new CotaDeAlzado(true, v0, new List<double> { ini, fin }, new List<string?> { texto }));
+            }
         }
 
-        var vMax = v + paso;
+        var renglonesArriba = arriba.Select(x => x.Texto).Distinct().Count();
+        Poner(arriba, k => h + ((renglonesArriba - k) * paso));
+        var vMax = h + ((renglonesArriba + 1) * paso);
+
+        var renglonesAbajo = abajoB.Select(x => x.Texto).Distinct().Count();
+        Poner(abajoB, k => -(k + 1) * paso);
+        _ = nCorridas;
 
         // Abajo: la cadena de las zonas de estribos con su separacion, y debajo sus largos.
         var zonas = Zonas(estribos, largoM);
-        var vMin = -paso;
+        var vEst = -(renglonesAbajo + 1) * paso;
+        var vMin = vEst + paso;
 
         if (zonas.Count > 0)
         {
             var pts = new List<double> { zonas[0].Ini };
             pts.AddRange(zonas.Select(z => z.Fin));
             var est = $"Est. #{a.ClaveEstribo.Trim().TrimStart('#')}";
-            cotas.Add(new CotaDeAlzado(true, -paso, pts, zonas.Select(z => (string?)$"{est} @ {z.PasoM * 100:0.#} cm").ToList()));
+            cotas.Add(new CotaDeAlzado(true, vEst, pts, zonas.Select(z => (string?)$"{est} @ {z.PasoM * 100:0.#} cm").ToList()));
 
             var largos = zonas.Select(z =>
             {
@@ -288,8 +307,8 @@ public static class PlanAlzado
                     : Math.Abs(l - (largoM / 2)) < largoM * 0.03 ? "L/2"
                     : (string?)null;
             }).ToList();
-            cotas.Add(new CotaDeAlzado(true, -2 * paso, pts, largos));
-            vMin = -2 * paso;
+            cotas.Add(new CotaDeAlzado(true, vEst - paso, pts, largos));
+            vMin = vEst - paso;
         }
 
         // El peralte, a la derecha.

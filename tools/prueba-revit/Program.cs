@@ -2494,7 +2494,16 @@ internal static partial class Programa
             Check("los bastones de los extremos y del centro con su largo en la cota y su nombre encima",
                 pa.Cotas.Count(k => k.Encima == "1 Bastón Superior #5C" && k.Textos[0] is null && Math.Abs(k.Puntos[1] - k.Puntos[0] - 1.20) < 1e-9) == 2
                 && pa.Cotas.Count(k => k.Encima == "1 Bastón Inferior #5C" && Math.Abs(k.Puntos[1] - k.Puntos[0] - 2.0) < 1e-9) == 1);
-            var ce = pa.Cotas.First(k => k.Horizontal && k.En < 0);
+            double En(Func<CotaDeAlzado, bool> f) => pa.Cotas.First(f).En;
+            var vSup = En(k => k.Textos[0] == "3 Varillas Superiores #5C");
+            var vInt = En(k => k.Textos[0] == "2 Varillas Intermedias #3C");
+            var vInf = En(k => k.Textos[0] == "3 Varillas Inferiores #5C");
+            var vBs = En(k => k.Encima == "1 Bastón Superior #5C");
+            var vBi = En(k => k.Encima == "1 Bastón Inferior #5C");
+            var ce = pa.Cotas.First(k => k.Textos[0] is { } t0 && t0.StartsWith("Est."));
+            Check("el orden de arriba abajo: superiores, intermedias, inferiores y, pegado a la trabe, el baston de arriba",
+                vSup > vInt && vInt > vInf && vInf > vBs && vBs > 0.30);
+            Check("y debajo de la trabe: el baston de abajo y luego los estribos", vBi < 0 && ce.En < vBi);
             Check("abajo la cadena de estribos con su separacion", ce.Textos[0] == "Est. #3 @ 6 cm" && ce.Textos[1] == "Est. #3 @ 12 cm" && ce.Puntos.Count == 6);
             Check("y debajo los largos, L/4 en los extremos", pa.Cotas.Any(k => k.Horizontal && k.En < ce.En && k.Textos[0] == "L/4" && k.Textos[^1] == "L/4"));
             Check("el peralte a la derecha y las dos marcas de corte", pa.Cotas.Any(k => !k.Horizontal) && pa.Cortes.Count == 2);

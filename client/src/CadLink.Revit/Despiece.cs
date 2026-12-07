@@ -221,7 +221,11 @@ internal static class Despiece
         // la pieza que representa la seccion, con su armado a la vista. Van fuera de la hoja de cortes.
         foreach (var (a, pieza, marco) in cortes.Where(c => PlanDespiece.LlevaAlzado(c.Armado)))
         {
-            var plan = PlanDespiece.Alzado(a, marco);
+            // Lo que se va a dibujar, ANTES de la vista: su recorte tiene que alcanzar todas las cotas
+            // (ajustarlo despues no siempre se respeta, y se perdian las de arriba y las de estribos).
+            var estribos = Armador.EstribosDe(pieza, a, marco);
+            var dibujo = PlanAlzado.Plan(a, marco.LargoM, estribos, PlanAlzado.PuntosDeCorte(a, marco.LargoM));
+            var plan = PlanDespiece.Alzado(a, marco, dibujo.VMin, dibujo.VMax);
 
             try
             {
@@ -230,7 +234,7 @@ internal static class Despiece
 
                 // Como en AutoCAD: las varillas acotadas arriba, las zonas de estribos abajo, el
                 // peralte, las marcas de los cortes y el titulo.
-                AlzadoDeTrabe.Dibujar(doc, vista, plan, a, pieza, marco, tipoDeTexto, r);
+                AlzadoDeTrabe.Dibujar(doc, vista, plan, a, pieza, marco, dibujo, estribos, tipoDeTexto, r);
                 creadas.Add(vista);
                 r.Avisos.Add($"«alzados de trabe»: se creo «{vista.Name}»");
             }
