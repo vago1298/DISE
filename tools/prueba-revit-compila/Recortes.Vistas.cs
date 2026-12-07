@@ -153,6 +153,24 @@ public sealed class Dimension : Element
 
     /// <summary>Revit API: Dimension.TextPosition, de lectura y escritura en las de un tramo.</summary>
     public XYZ TextPosition { get; set; } = new(0, 0, 0);
+
+    // Revit API: Dimension.NumberOfSegments, Dimension.Segments (DimensionSegmentArray) y el texto en
+    // lugar del numero, ValueOverride, en la cota y en cada tramo.
+    public int NumberOfSegments => 0;
+
+    public DimensionSegmentArray Segments => new();
+
+    public string ValueOverride { get; set; } = string.Empty;
+}
+
+public sealed class DimensionSegment
+{
+    public string ValueOverride { get; set; } = string.Empty;
+}
+
+public sealed class DimensionSegmentArray : System.Collections.IEnumerable
+{
+    public System.Collections.IEnumerator GetEnumerator() => new List<DimensionSegment>().GetEnumerator();
 }
 
 /// <summary>Revit API: CurveElement.GeometryCurve, la curva de la linea de detalle (con su Reference).</summary>

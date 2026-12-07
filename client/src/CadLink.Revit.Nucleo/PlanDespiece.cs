@@ -161,12 +161,13 @@ public static class PlanDespiece
     /// El corte de una pieza ya armada: a media longitud en la trabe, a media altura en la
     /// columna, mirando la seccion como en el plano.
     /// </summary>
-    public static CorteDeSeccion Corte(ArmadoJson a, MarcoPieza m)
+    /// <param name="enM">Donde va el corte a lo largo de la trabe, desde su paño; null = a la mitad.</param>
+    public static CorteDeSeccion Corte(ArmadoJson a, MarcoPieza m, double? enM = null)
     {
         var b = a.BaseCm / 100;
         var h = a.AlturaCm / 100;
 
-        var origen = m.En(a.BaseCm / 2, a.AlturaCm / 2, m.LargoM / 2);
+        var origen = m.En(a.BaseCm / 2, a.AlturaCm / 2, enM ?? (m.LargoM / 2));
         var z = m.Ex.Cruz(m.Ey).Unitario();
 
         var nombre = a.EsHorizontal
@@ -227,14 +228,14 @@ public static class PlanDespiece
     /// «Baston», para que salgan con su llamada: el «1 var. #5C» del baston al centro. Los de los
     /// extremos no llegan a media trabe y no se ponen. Sin bastones, la misma seccion.
     /// </summary>
-    public static ArmadoJson ConBastonesDelCorte(ArmadoJson a, double largoM)
+    public static ArmadoJson ConBastonesDelCorte(ArmadoJson a, double largoM, double? enM = null)
     {
         if (!a.EsHorizontal || a.Bastones.Count == 0 || largoM <= 0)
         {
             return a;
         }
 
-        var s = largoM / 2;
+        var s = enM ?? (largoM / 2);
         var pasan = a.Bastones
             .Where(b => RecetaArmado.Tramos(b.Ubicacion, b.DistanciaM, largoM, a.MargenBastonesM)
                 .Any(t => t.Ini <= s + 0.01 && t.Fin >= s - 0.01))

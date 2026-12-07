@@ -2455,6 +2455,50 @@ internal static partial class Programa
         Check("y la linea sube de la espina a la base de la flecha, sin taparla",
             ll[0].Lineas.Skip(1).All(t => Math.Abs(t.Y1 - ll[0].Y) < 1e-9 && Math.Abs(t.Y2 - tri[1].Y) < 1e-9));
 
+        // ALZADO DE TRABE COMO AUTOCAD: la T-02 de 5 m, estribos 6-12-6, con una trabe secundaria al centro.
+        {
+            var t2 = new ArmadoJson { Id = "T-02", Tipo = "Trabe", BaseCm = 20, AlturaCm = 30, ClaveEstribo = "#3",
+                                      SeparacionesCm = new List<double> { 6, 12, 6 }, MargenBastonesM = 0.05 };
+            foreach (var (x, y, l, cl, d) in new[] { (4.0, 26.0, "Superior", "#5", 1.59), (10.0, 26.0, "Superior", "#5", 1.59), (16.0, 26.0, "Superior", "#5", 1.59),
+                                                     (4.0, 15.0, "Lateral", "#3", 0.95), (16.0, 15.0, "Lateral", "#3", 0.95),
+                                                     (4.0, 4.0, "Inferior", "#5", 1.59), (10.0, 4.0, "Inferior", "#5", 1.59), (16.0, 4.0, "Inferior", "#5", 1.59) })
+            {
+                t2.Varillas.Add(new VarillaJson { XCm = x, YCm = y, Lecho = l, Clave = cl, DiamCm = d });
+            }
+
+            var e2 = RecetaArmado.ParaLargo(t2, 5).EstribosM;
+            var z2 = PlanAlzado.Zonas(e2, 5);
+            Check("tres zonas de estribos: 6, 12 y 6 cm, de paño a paño",
+                z2.Count == 3 && Math.Abs(z2[0].PasoM - 0.06) < 1e-6 && Math.Abs(z2[1].PasoM - 0.12) < 1e-6 && z2[0].Ini == 0 && z2[^1].Fin == 5);
+
+            var c2 = PlanAlzado.Confinar(e2, new[] { (2.40, 2.60) }, 0.06, 0.30, 5);
+            var zc = PlanAlzado.Zonas(c2, 5);
+            Check("con la secundaria al centro, ahi se juntan a 6 cm: cinco zonas", zc.Count == 5 && Math.Abs(zc[2].PasoM - 0.06) < 1e-6);
+            Check("la zona junta cubre la secundaria y un peralte a cada lado", zc[2].Ini < 2.11 && zc[2].Fin > 2.89);
+            Check("y junto a la zona ningun estribo queda pegado a otro", c2.Where(x => x > 1.5 && x < 3.5).Zip(c2.Where(x => x > 1.5 && x < 3.5).Skip(1), (a, b) => b - a).All(dd => dd > 0.05));
+
+            Check("sin bastones, un solo corte a media trabe y sin letra",
+                PlanAlzado.PuntosDeCorte(t2, 5) is { Count: 1 } u && Math.Abs(u[0].S - 2.5) < 1e-9 && u[0].Letra == "");
+            t2.Bastones.Add(new BastonRecetaJson { Clave = "#5", DiamCm = 1.59, Lecho = "Superior", XsCm = new() { 10 }, YCm = 24, Ubicacion = "Extremos", DistanciaM = 1.2 });
+            t2.Bastones.Add(new BastonRecetaJson { Clave = "#5", DiamCm = 1.59, Lecho = "Inferior", XsCm = new() { 10 }, YCm = 6, Ubicacion = "AlCentro", DistanciaM = 2 });
+            var pc2 = PlanAlzado.PuntosDeCorte(t2, 5);
+            Check("con baston arriba en los extremos y abajo al centro: dos cortes, A en el extremo y B al centro",
+                pc2.Count == 2 && pc2[0].Letra == "A" && pc2[0].S < 1.25 && pc2[1].Letra == "B" && Math.Abs(pc2[1].S - 2.5) < 1e-9);
+
+            var pa = PlanAlzado.Plan(t2, 5, c2, pc2);
+            Check("arriba: superiores, intermedias e inferiores de lado a lado, como AutoCAD",
+                pa.Cotas.Any(k => k.Textos[0] == "3 Varillas Superiores #5C" && k.Puntos.SequenceEqual(new[] { 0.0, 5.0 }))
+                && pa.Cotas.Any(k => k.Textos[0] == "2 Varillas Intermedias #3C") && pa.Cotas.Any(k => k.Textos[0] == "3 Varillas Inferiores #5C"));
+            Check("las superiores arriba de las inferiores",
+                pa.Cotas.First(k => k.Textos[0] == "3 Varillas Superiores #5C").En > pa.Cotas.First(k => k.Textos[0] == "3 Varillas Inferiores #5C").En);
+            Check("los bastones con su largo", pa.Cotas.Count(k => k.Textos[0] == "1 Bastón Superior #5C L=1.20 m") == 2);
+            var ce = pa.Cotas.First(k => k.Horizontal && k.En < 0);
+            Check("abajo la cadena de estribos con su separacion", ce.Textos[0] == "Est. #3 @ 6 cm" && ce.Textos[1] == "Est. #3 @ 12 cm" && ce.Puntos.Count == 6);
+            Check("y debajo los largos, L/4 en los extremos", pa.Cotas.Any(k => k.Horizontal && k.En < ce.En && k.Textos[0] == "L/4" && k.Textos[^1] == "L/4"));
+            Check("el peralte a la derecha y las dos marcas de corte", pa.Cotas.Any(k => !k.Horizontal) && pa.Cortes.Count == 2);
+            Check("el titulo", pa.Titulo.StartsWith("DETALLE DE ALZADO DE TRABE \"T-02\""));
+        }
+
         // CORTE DE CIMENTACION: la ZC-01 del usuario, 1.30 x 0.20, contratrabe 0.20, muro y cadena.
         {
             var pz = new List<PiezaDeCimentacion>

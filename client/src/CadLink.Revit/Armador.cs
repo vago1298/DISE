@@ -436,6 +436,7 @@ internal static class Armador
     {
         var r = new ResultadoArmado();
         var vistas = new List<View>();
+        _trabes = null;
 
         using var t = new Transaction(doc, "Cortes de CadLink");
         t.Start();
@@ -556,6 +557,19 @@ internal static class Armador
         var continuidad = !armado.EsHorizontal && TraslapeColumnas ? Continuidad(inst, armado, tipos) : null;
 
         var deEsta = porLargo(marco.LargoM);
+
+        // DONDE LLEGA UNA TRABE SECUNDARIA los estribos se vuelven a juntar, un peralte a cada lado.
+        if (armado.EsHorizontal && deEsta.EstribosM.Count > 0)
+        {
+            var antes = deEsta.EstribosM.Count;
+            deEsta.EstribosM = Confinados(inst, armado, marco, deEsta.EstribosM);
+
+            if (deEsta.EstribosM.Count != antes)
+            {
+                r.Avisos.Add($"«{etiqueta.Replace("«", string.Empty).Replace("»", string.Empty)}»: le llega una trabe secundaria; "
+                             + "ahi los estribos se juntaron a la separacion de los extremos, un peralte a cada lado");
+            }
+        }
         var anclaje = armado.EsHorizontal ? Anclaje(inst, marco, armado.RecubrimientoCm / 100, armado.BaseCm / 100) : null;
         // LA SECCION REAL: si en Revit la trabe no es rectangular -la cumbrera, a dos aguas arriba y
         // abajo por las losas inclinadas-, el estribo sigue su forma y las varillas se asientan en sus
@@ -963,6 +977,107 @@ internal static class Armador
     /// <summary>Las trabes del proyecto (Id, caja y direccion en planta), para los encuentros trabe-trabe.</summary>
     private static List<(long Id, BoundingBoxXYZ Caja, V3 Dir)>? _trabes;
 
+    private static List<(long Id, BoundingBoxXYZ Caja, V3 Dir)> TrabesDe(Document doc) =>
+        new FilteredElementCollector(doc)
+            .OfCategory(BuiltInCategory.OST_StructuralFraming).WhereElementIsNotElementType()
+            .OfType<FamilyInstance>()
+            .Where(e => e.get_BoundingBox(null) is not null && e.Location is LocationCurve { Curve: Line })
+            .Select(e =>
+            {
+                var l = (Line)((LocationCurve)e.Location).Curve;
+                var d = l.GetEndPoint(1) - l.GetEndPoint(0);
+                return (e.Id.Value, e.get_BoundingBox(null)!, new V3(d.X, d.Y, 0).Unitario());
+            })
+            .ToList();
+
+    /// <summary>
+    /// LAS TRABES SECUNDARIAS que llegan de lado a esta, lejos de sus puntas: de que S a que S ocupan a
+    /// lo largo (desde su paño de arranque). Ahi se vuelven a juntar los estribos.
+    /// </summary>
+    internal static List<(double S1, double S2)> Secundarias(FamilyInstance trabe, MarcoPieza m, double anchoM)
+    {
+        var res = new List<(double, double)>();
+
+        try
+        {
+            var doc = trabe.Document;
+            _trabes ??= TrabesDe(doc);
+            var yo = trabe.get_BoundingBox(null);
+
+            if (yo is null)
+            {
+                return res;
+            }
+
+            var tol = Unidades.AInternas(0.05);
+            var eje = m.Eje.Unitario();
+            var lado = m.Ex.Unitario();
+            var yoDir = new V3(eje.X, eje.Y, 0).Unitario();
+
+            foreach (var (id, caja, dir) in _trabes)
+            {
+                if (id == trabe.Id.Value || Math.Abs(dir.Punto(yoDir)) > 0.7
+                    || caja.Max.Z < yo.Min.Z - tol || caja.Min.Z > yo.Max.Z + tol
+                    || caja.Max.X < yo.Min.X - tol || caja.Min.X > yo.Max.X + tol
+                    || caja.Max.Y < yo.Min.Y - tol || caja.Min.Y > yo.Max.Y + tol
+                    || doc.GetElement(new ElementId(id)) is not FamilyInstance otra)
+                {
+                    continue;
+                }
+
+                var pts = Geometria.PuntosDelSolido(otra)
+                    .Select(p => new V3(Unidades.AMetros(p.X), Unidades.AMetros(p.Y), Unidades.AMetros(p.Z)))
+                    .ToList();
+
+                if (pts.Count < 4)
+                {
+                    continue;
+                }
+
+                var s1 = pts.Min(p => (p - m.Origen).Punto(eje));
+                var s2 = pts.Max(p => (p - m.Origen).Punto(eje));
+                var l1 = pts.Min(p => (p - m.Origen).Punto(lado));
+                var l2 = pts.Max(p => (p - m.Origen).Punto(lado));
+
+                // Que llegue al costado de esta (o la cruce), lejos de las puntas y que sea angosta.
+                var llega = l2 >= -0.05 && l1 <= anchoM + 0.05;
+
+                if (llega && s1 > 0.15 && s2 < m.LargoM - 0.15 && s2 - s1 < 1.0)
+                {
+                    res.Add((s1, s2));
+                }
+            }
+        }
+        catch (Exception)
+        {
+            res.Clear();
+        }
+
+        return res;
+    }
+
+    /// <summary>
+    /// Los estribos de una trabe como van en Revit: los de su receta, juntados junto a cada trabe
+    /// secundaria a la separacion de los extremos, un peralte a cada lado.
+    /// </summary>
+    internal static List<double> Confinados(FamilyInstance trabe, ArmadoJson a, MarcoPieza m, IReadOnlyList<double> estribos)
+    {
+        if (!a.EsHorizontal || a.SeparacionesCm is not { Count: 3 } sep || estribos.Count == 0)
+        {
+            return estribos.ToList();
+        }
+
+        var secundarias = Secundarias(trabe, m, a.BaseCm / 100);
+
+        return secundarias.Count == 0
+            ? estribos.ToList()
+            : PlanAlzado.Confinar(estribos, secundarias, sep[0] / 100, a.AlturaCm / 100, m.LargoM);
+    }
+
+    /// <summary>Los estribos de la trabe para su alzado: los de su receta con el confinamiento.</summary>
+    internal static List<double> EstribosDe(FamilyInstance trabe, ArmadoJson a, MarcoPieza m) =>
+        Confinados(trabe, a, m, RecetaArmado.ParaLargo(a, m.LargoM).EstribosM);
+
     /// <summary>Lo que hace el armado de una trabe en cada punta.</summary>
     /// <param name="IniM">Cuanto pasa del paño de arranque (0 = acaba en su recubrimiento).</param>
     internal sealed record Puntas(double IniM, double FinM);
@@ -993,17 +1108,7 @@ internal static class Armador
                 .Select(x => (x.Value, x.Item2!))
                 .ToList();
 
-            _trabes ??= new FilteredElementCollector(doc)
-                .OfCategory(BuiltInCategory.OST_StructuralFraming).WhereElementIsNotElementType()
-                .OfType<FamilyInstance>()
-                .Where(e => e.get_BoundingBox(null) is not null && e.Location is LocationCurve { Curve: Line })
-                .Select(e =>
-                {
-                    var l = (Line)((LocationCurve)e.Location).Curve;
-                    var d = l.GetEndPoint(1) - l.GetEndPoint(0);
-                    return (e.Id.Value, e.get_BoundingBox(null)!, new V3(d.X, d.Y, 0).Unitario());
-                })
-                .ToList();
+            _trabes ??= TrabesDe(doc);
 
             var tol = Unidades.AInternas(0.02);
             var eje = m.Eje.Unitario();

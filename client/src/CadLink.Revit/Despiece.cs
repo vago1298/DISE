@@ -167,34 +167,48 @@ internal static class Despiece
         {
             var (a0, pieza, marco) = cortes[i];
 
-            // Los bastones que pasan por el corte salen con su llamada, como las corridas.
-            var a = PlanDespiece.ConBastonesDelCorte(a0, marco.LargoM);
-            var plan = PlanDespiece.Corte(a, marco);
+            // UN CORTE POR CADA COMBINACION DE BASTONES: en el extremo con el de arriba, al centro con
+            // el de abajo… Con letra A-A', B-B'. Si no cambian, uno a media trabe, como siempre.
+            var puntos = a0.EsHorizontal
+                ? PlanAlzado.PuntosDeCorte(a0, marco.LargoM)
+                : new List<(double S, string Letra)> { (marco.LargoM / 2, string.Empty) };
 
-            if (nombres is not null && i < nombres.Count && nombres[i].Trim().Length > 0)
+            foreach (var (enM, letra) in puntos)
             {
-                plan = plan with { Nombre = nombres[i].Trim() };
-            }
+                // Los bastones que pasan por el corte salen con su llamada, como las corridas.
+                var a = PlanDespiece.ConBastonesDelCorte(a0, marco.LargoM, enM);
+                var plan = PlanDespiece.Corte(a, marco, enM);
 
-            try
-            {
-                var vista = Vista(doc, tipoDeCorte, plan, enUso);
+                if (nombres is not null && i < nombres.Count && nombres[i].Trim().Length > 0)
+                {
+                    plan = plan with { Nombre = nombres[i].Trim() };
+                }
 
-                // Como quedo la vista DE VERDAD: con eso las cotas van arriba y a la derecha, las
-                // llamadas a la izquierda y la etiqueta abajo, como en AutoCAD.
-                var (der, arr) = ComoSeVe(doc, vista, plan, tipoDeTexto);
-                var (enVista, aVista) = PlanDespiece.ALaVista(plan, a, der, arr);
-                plan = enVista;
+                if (letra.Length > 0)
+                {
+                    plan = plan with { Nombre = $"{plan.Nombre} {letra}-{letra}'" };
+                }
 
-                Llamadas(doc, vista, plan, tipoDeTexto, r);
-                Etiqueta(doc, vista, pieza, plan, aVista, r);
-                Cotas(doc, vista, pieza, plan, aVista, r);
-                hechas.Add((vista, plan));
-                creadas.Add(vista);
-            }
-            catch (Exception ex)
-            {
-                r.Errores.Add($"«despiece»: {plan.Nombre}: {ex.Message}");
+                try
+                {
+                    var vista = Vista(doc, tipoDeCorte, plan, enUso);
+
+                    // Como quedo la vista DE VERDAD: con eso las cotas van arriba y a la derecha, las
+                    // llamadas a la izquierda y la etiqueta abajo, como en AutoCAD.
+                    var (der, arr) = ComoSeVe(doc, vista, plan, tipoDeTexto);
+                    var (enVista, aVista) = PlanDespiece.ALaVista(plan, a, der, arr);
+                    plan = enVista;
+
+                    Llamadas(doc, vista, plan, tipoDeTexto, r);
+                    Etiqueta(doc, vista, pieza, plan, aVista, r);
+                    Cotas(doc, vista, pieza, plan, aVista, r);
+                    hechas.Add((vista, plan));
+                    creadas.Add(vista);
+                }
+                catch (Exception ex)
+                {
+                    r.Errores.Add($"«despiece»: {plan.Nombre}: {ex.Message}");
+                }
             }
         }
 
@@ -213,6 +227,10 @@ internal static class Despiece
             {
                 var vista = Vista(doc, tipoDeCorte, plan, enUso);
                 vista.Scale = PlanDespiece.EscalaAlzado;
+
+                // Como en AutoCAD: las varillas acotadas arriba, las zonas de estribos abajo, el
+                // peralte, las marcas de los cortes y el titulo.
+                AlzadoDeTrabe.Dibujar(doc, vista, plan, a, pieza, marco, tipoDeTexto, r);
                 creadas.Add(vista);
                 r.Avisos.Add($"«alzados de trabe»: se creo «{vista.Name}»");
             }

@@ -69,6 +69,7 @@
     <Compile Include="..\..\client\src\CadLink.Revit\MuroConMalla.cs" />
     <Compile Include="..\..\client\src\CadLink.Revit\BorrarVarillas.cs" />
     <Compile Include="..\..\client\src\CadLink.Revit\CorteCimentacion.cs" />
+    <Compile Include="..\..\client\src\CadLink.Revit\AlzadoDeTrabe.cs" />
   </ItemGroup>
 
 </Project>
