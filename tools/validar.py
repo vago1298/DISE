@@ -15974,7 +15974,7 @@ def v30_armado_por_tipo() -> None:
           and "public static ArmadoJson? SeccionDe(" in nuc and ".Select(f => (f.Armado, piezaDe[f], f.Nombre))" in cor)
     check("solo crea las vistas, en su transaccion, sin rearmar ni hoja",
           'new Transaction(doc, "Cortes de CadLink")' in arm
-          and "Despiece.Crear(doc, cortes, r, nombres, false, false, reemplazar)" in arm and "&& enHoja" in des)
+          and "Despiece.Crear(doc, cortes, r, nombres, false, false, reemplazar)" in arm and "_ = enHoja;" in des)
     check("el corte sale acotado: la base arriba y el peralte a la derecha",
           "doc.Create.NewDimension(vista, linea, refs)" in des
           and "FamilyInstanceReferenceType.Left, FamilyInstanceReferenceType.Right" in des

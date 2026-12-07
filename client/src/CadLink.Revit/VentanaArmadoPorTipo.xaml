@@ -169,8 +169,8 @@
 
             <CheckBox DockPanel.Dock="Left" x:Name="DespieceChk" IsChecked="True"
                       VerticalAlignment="Center" Margin="14,0,0,0"
-                      Content="Crear el despiece (cortes en una hoja)"
-                      ToolTip="Un corte por sección a escala 1:10, con las llamadas de sus lechos («2 vars. #3C») y su etiqueta,&#10;acomodados en la hoja «DESPIECE DE SECCIONES - CadLink»." />
+                      Content="Crear los cortes y alzados de las secciones"
+                      ToolTip="Un corte por sección a escala 1:10, con las llamadas de sus lechos («2 vars. #3C») y su etiqueta,&#10;en el navegador de proyecto (no se crea ninguna hoja)." />
 
             <CheckBox DockPanel.Dock="Left" x:Name="TraslapeChk" IsChecked="True"
                       VerticalAlignment="Center" Margin="14,0,0,0"

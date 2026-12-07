@@ -119,7 +119,7 @@ internal static class Despiece
     /// <returns>Las vistas creadas.</returns>
     public static List<View> Crear(
         Document doc, IReadOnlyList<(ArmadoJson Armado, FamilyInstance Pieza, MarcoPieza Marco)> cortes,
-        ResultadoArmado r, IReadOnlyList<string>? nombres = null, bool enHoja = true, bool unaVista = false,
+        ResultadoArmado r, IReadOnlyList<string>? nombres = null, bool enHoja = false, bool unaVista = false,
         bool reemplazar = false)
     {
         var creadas = new List<View>();
@@ -134,7 +134,7 @@ internal static class Despiece
         // Se pidio: todas las secciones en UNA vista, no un corte por cada una.
         if (unaVista)
         {
-            if (Juntas(doc, cortes.Select(c => c.Armado).ToList(), r, enHoja) is { } junta)
+            if (Juntas(doc, cortes.Select(c => c.Armado).ToList(), r, false) is { } junta)
             {
                 creadas.Add(junta);
             }
@@ -212,10 +212,9 @@ internal static class Despiece
             }
         }
 
-        if (hechas.Count > 0 && enHoja)
-        {
-            Hoja(doc, hechas, r);
-        }
+        // SIN HOJA: se pidio no crear la hoja de secciones; los cortes quedan en el navegador de
+        // proyecto para ponerlos donde se quiera. (enHoja ya no se usa.)
+        _ = enHoja;
 
         // UN ALZADO EN CORTE POR TIPO DE TRABE Y CONTRATRABE, cada uno su propia vista: a lo largo de
         // la pieza que representa la seccion, con su armado a la vista. Van fuera de la hoja de cortes.
