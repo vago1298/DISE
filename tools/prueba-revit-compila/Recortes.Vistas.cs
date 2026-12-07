@@ -179,9 +179,16 @@ public sealed class FillPatternElement : Element
     public FillPattern GetFillPattern() => new();
 }
 
+public enum FillPatternTarget { Drafting, Model }
+
 public sealed class FillPattern
 {
     public bool IsSolidFill => false;
+
+    /// <summary>Revit API: FillPattern.Target y FillPattern.Name.</summary>
+    public FillPatternTarget Target => FillPatternTarget.Drafting;
+
+    public string Name => string.Empty;
 }
 
 /// <summary>Revit API: SubTransaction(Document), Start, Commit, RollBack. Dentro de una Transaction.</summary>

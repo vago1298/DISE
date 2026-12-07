@@ -108,6 +108,9 @@ public abstract class Curve
 {
     public XYZ GetEndPoint(int i) => new(0, 0, 0);
 
+    /// <summary>Revit API: Curve.Length, en unidades internas.</summary>
+    public double Length => 0;
+
     /// <summary>Revit API: Curve.Tessellate() devuelve IList&lt;XYZ&gt;.</summary>
     public IList<XYZ> Tessellate() => new List<XYZ>();
 
@@ -258,6 +261,9 @@ public class View : Element
     public bool CropBoxActive { get; set; }
 
     public bool CropBoxVisible { get; set; }
+
+    /// <summary>Revit API: View.CropBox, la caja de recorte (en el sistema de la vista).</summary>
+    public BoundingBoxXYZ CropBox { get; set; } = new();
 
     /// <summary>Revit API: View.RightDirection, la derecha de la vista en el modelo.</summary>
     public XYZ RightDirection => new(1, 0, 0);

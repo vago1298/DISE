@@ -2455,6 +2455,37 @@ internal static partial class Programa
         Check("y la linea sube de la espina a la base de la flecha, sin taparla",
             ll[0].Lineas.Skip(1).All(t => Math.Abs(t.Y1 - ll[0].Y) < 1e-9 && Math.Abs(t.Y2 - tri[1].Y) < 1e-9));
 
+        // CORTE DE CIMENTACION: la ZC-01 del usuario, 1.30 x 0.20, contratrabe 0.20, muro y cadena.
+        {
+            var pz = new List<PiezaDeCimentacion>
+            {
+                new("trabe", "CONTRATRABE \"CT-01\"", -0.10, 0.10, 0.20, 0.55),
+                new("muro", "MURO DE ENRASE DE BLOCK", -0.075, 0.075, 0.55, 1.05),
+                new("trabe", "CADENA DE DESPLANTE \"CD-01\"", -0.075, 0.075, 1.05, 1.25)
+            };
+            var pc = PlanCimentacion.Plan(1.30, 0.20, 1.20, 0.05, pz,
+                new List<(string, double, bool)> { ("PARRILLA INFERIOR", 0.06, true), ("PARRILLA SUPERIOR", 0.13, false) });
+            Check("cotas abajo: volado, contratrabe, volado",
+                pc.Cotas[0].Horizontal && pc.Cotas[0].Puntos.SequenceEqual(new[] { -0.65, -0.10, 0.10, 0.65 }));
+            Check("y el ancho total", pc.Cotas[1].Puntos.SequenceEqual(new[] { -0.65, 0.65 }));
+            Check("a la izquierda: plantilla, zapata y hasta el terreno",
+                !pc.Cotas[2].Horizontal && pc.Cotas[2].Puntos.SequenceEqual(new[] { -0.05, 0.0, 0.20, 1.20 }));
+            Check("y el total, 1.25", Math.Abs(pc.Cotas[3].Puntos[^1] - pc.Cotas[3].Puntos[0] - 1.25) < 1e-9);
+            Check("el terreno a los dos lados, del fondo de la plantilla a su nivel",
+                pc.Terreno.Count == 2 && pc.Terreno.All(t => t.Min(q => q.V) == -0.05 && t.Max(q => q.V) == 1.20));
+            Check("pegado a la silueta: toca la zapata, la contratrabe y el muro",
+                pc.Terreno[0].Any(q => q.U == -0.65) && pc.Terreno[0].Any(q => q.U == -0.10) && pc.Terreno[0].Any(q => q.U == -0.075));
+            Check("y la cadena que sale del terreno no lo atraviesa", pc.Terreno[0].All(q => q.V <= 1.20));
+            Igual("una nota por pieza y por parrilla", pc.Notas.Count, 5);
+            Check("las notas no se enciman", pc.Notas.GroupBy(x => x.ALaIzquierda)
+                .All(g => g.OrderBy(x => x.Y).Zip(g.OrderBy(x => x.Y).Skip(1), (a, b) => b.Y - a.Y).All(d => d > 0.06)));
+            Check("la nota de parrilla", PlanCimentacion.NotaParrilla(true, new[] { ("VAR #3C", 0.15, false), ("VAR #3C", 0.20, true) })
+                == "PARRILLA INFERIOR\rVAR #3C @ 15 cm TRANSVERSAL\rVAR #3C @ 20 cm LONGITUDINAL");
+            Check("la varilla por su tipo", PlanCimentacion.Varilla("VAR #3C ZAPATAS") == "VAR #3C" && PlanCimentacion.Varilla("Varilla 10") == "Varilla 10");
+            var sinNada = PlanCimentacion.Plan(1.0, 0.25, 0.80, 0.05, new List<PiezaDeCimentacion>(), new List<(string, double, bool)>());
+            Check("sin nada encima, el terreno cierra sobre la zapata", sinNada.Terreno.All(t => t.Max(q => q.V) == 0.80) && sinNada.Cotas[0].Puntos.Count == 2);
+        }
+
         // EL BASTON DEL CORTE: el de abajo al centro pasa por media trabe y sale con su llamada; el de
         // arriba en los extremos no llega.
         {

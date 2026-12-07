@@ -239,6 +239,15 @@ internal static class Despiece
 
     private static int _reemplazadas;
 
+    /// <summary>Para los cortes de otros botones: actualizar los que ya existen, y cuantos fueron.</summary>
+    internal static void Reemplazando(bool si)
+    {
+        _reemplazar = si;
+        _reemplazadas = 0;
+    }
+
+    internal static int Reemplazadas => _reemplazadas;
+
     /// <summary>Si hay una vista de corte con ese nombre: se borra y se dice en que hojas y donde estaba.</summary>
     private static List<(ElementId Hoja, XYZ Centro)> QuitarLaDeAntes(Document doc, string nombre, HashSet<string> nombres)
     {
@@ -335,7 +344,7 @@ internal static class Despiece
     /// -«hay una o varias referencias de cota que no son validas»-, se deshace sin dejar el
     /// aviso en el informe y se prueba la otra forma.
     /// </summary>
-    private static bool Acotar(Document doc, View vista, Line linea, Reference r1, Reference r2, V3? texto)
+    internal static bool Acotar(Document doc, View vista, Line linea, Reference r1, Reference r2, V3? texto)
     {
         using var sub = new SubTransaction(doc);
         sub.Start();
@@ -454,7 +463,7 @@ internal static class Despiece
         }
     }
 
-    private static ViewSection Vista(
+    internal static ViewSection Vista(
         Document doc, ViewFamilyType tipo, CorteDeSeccion plan, HashSet<string> nombres)
     {
         var t = Transform.Identity;
@@ -625,7 +634,7 @@ internal static class Despiece
     /// Lo que ocupa un elemento en el corte, en metros de la vista -X a la derecha y Y arriba
     /// desde el centro de la seccion-. Null si Revit no lo dice.
     /// </summary>
-    private static (double XMin, double XMax, double YMin, double YMax)? EnLaVista(Element e, View vista, CorteDeSeccion plan)
+    internal static (double XMin, double XMax, double YMin, double YMax)? EnLaVista(Element e, View vista, CorteDeSeccion plan)
     {
         try
         {
@@ -658,7 +667,7 @@ internal static class Despiece
         }
     }
 
-    private static void Mover(Document doc, Element e, CorteDeSeccion plan, double dx, double dy)
+    internal static void Mover(Document doc, Element e, CorteDeSeccion plan, double dx, double dy)
     {
         if (Math.Abs(dx) + Math.Abs(dy) < 1e-4)
         {
@@ -679,7 +688,7 @@ internal static class Despiece
     /// El tipo de region rellena para las flechas: uno con relleno SOLIDO; si no hay, se crea
     /// duplicando el primero. Null si el proyecto no tiene ninguno.
     /// </summary>
-    private static ElementId? TipoDeRellenoSolido(Document doc)
+    internal static ElementId? TipoDeRellenoSolido(Document doc)
     {
         try
         {
@@ -870,7 +879,7 @@ internal static class Despiece
     }
 
     /// <summary>Una linea de detalle, si Revit la acepta (no muy corta).</summary>
-    private static DetailCurve? Linea(Document doc, View vista, XYZ a, XYZ b)
+    internal static DetailCurve? Linea(Document doc, View vista, XYZ a, XYZ b)
     {
         if (a.DistanceTo(b) < Unidades.AInternas(0.0008))
         {

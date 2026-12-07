@@ -152,6 +152,15 @@ public sealed class Aplicacion : IExternalApplication
             + "bajo su grout. Bajo cada muro recto: la zapata corrida con su contratrabe o su enrase.",
             "cimentacion");
 
+        Boton(detalles, dll, "CadLinkCorteCimentacion", "Corte\ncimentación", typeof(ComandoCorteCimentacion).FullName,
+            "Un corte de cimentación por cada tipo de zapata corrida, como el de AutoCAD.",
+            "Las zapatas corridas son Floors. Por cada tipo sale un corte a media zapata, perpendicular a su "
+            + "eje, a 1:10: la zapata con su parrilla, la contratrabe, el muro de enrase y la cadena de "
+            + "desplante, y encima el terreno hasta el desplante que escribas, la plantilla de concreto "
+            + "pobre, las cotas, las notas con su flecha y el titulo.\n\n"
+            + "Con «Actualizar», el corte que ya existe con ese nombre se rehace en su misma hoja.",
+            "cimentacion");
+
         Boton(detalles, dll, "CadLinkSoldarVigas", "Conectar\nvigas", typeof(ComandoSoldarVigas).FullName,
             "Conecta los extremos de las vigas: a una columna con filete o a momento; a un muro, con placa embebida.",
             "A una COLUMNA: filete todo alrededor del perfil, o a momento IR a IR con placa en cada patin "

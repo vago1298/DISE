@@ -42,6 +42,9 @@ public sealed class RebarHostData
 /// <summary>El reparto de un juego de varillas.</summary>
 public sealed class RebarShapeDrivenAccessor
 {
+    /// <summary>Revit API: RebarShapeDrivenAccessor.ArrayLength, de la primera a la ultima del juego.</summary>
+    public double ArrayLength => 0;
+
     public void SetLayoutAsNumberWithSpacing(
         int cuantas, double separacion, bool haciaLaNormal, bool conLaPrimera, bool conLaUltima) { }
 }
@@ -60,6 +63,9 @@ public sealed class Rebar : Element
         bool usarFormaExistente, bool crearFormaNueva) => new();
 
     public RebarShapeDrivenAccessor GetShapeDrivenAccessor() => new();
+
+    /// <summary>Revit API: Rebar.Quantity, cuantas varillas tiene el juego.</summary>
+    public int Quantity => 1;
 
     /// <summary>Revit API: Rebar.GetHostId(), la pieza que la aloja.</summary>
     public ElementId GetHostId() => new(0L);
