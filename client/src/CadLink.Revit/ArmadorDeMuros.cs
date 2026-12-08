@@ -174,10 +174,16 @@ internal static class ArmadorDeMuros
                     // cada vertical se le pone el de arriba en su punta de arriba. La de abajo ya trae
                     // el inferior, con la orientacion del sistema -hacia dentro-, y la de arriba copia
                     // esa orientacion.
-                    if (!o.MismosGanchos)
+                    // LAS HORIZONTALES AL CABEZAL: la columna de cada punta del muro.
+                    var cabezales = o.AnclarEnCabezales ? Cabezales(doc, muro, p0, dir, normal, largo, caja) : (0.0, 0.0, false, false);
+                    var anclar = cabezales.Item3 || cabezales.Item4;
+                    List<ElementId>? sueltasYa = null;
+
+                    if (!o.MismosGanchos || anclar)
                     {
                         doc.Regenerate();
-                        var sueltas = AreaReinforcement.RemoveAreaReinforcementSystem(doc, area);
+                        var sueltas = AreaReinforcement.RemoveAreaReinforcementSystem(doc, area).ToList();
+                        sueltasYa = sueltas;
                         var llave = ArmadoDeMuros.Llave(muro.Id.Value);
 
                         foreach (var id in sueltas)
@@ -213,8 +219,19 @@ internal static class ArmadorDeMuros
                             varilla.SetHookOrientation(arriba, varilla.GetHookOrientation(abajo));
                         }
 
-                        r.Avisos.Add($"«{nombre}»: Lleva ganchos distintos arriba y abajo, asi que va en varillas sueltas "
-                                     + "y no como Area Reinforcement: ya no se edita con su contorno.");
+                        if (!o.MismosGanchos)
+                        {
+                            r.Avisos.Add($"«{nombre}»: Lleva ganchos distintos arriba y abajo, asi que va en varillas sueltas "
+                                         + "y no como Area Reinforcement: ya no se edita con su contorno.");
+                        }
+                    }
+
+                    if (anclar && sueltasYa is not null)
+                    {
+                        var hechas = AlCabezal(doc, muro, sueltasYa, p0, dir, normal, largo, cabezales, o, ArmadoDeMuros.Llave(muro.Id.Value));
+                        r.Avisos.Add(hechas > 0
+                            ? $"«{nombre}»: {hechas} juego(s) de horizontales entran al cabezal con gancho de 90°; van como varillas sueltas."
+                            : $"«{nombre}»: tiene cabezal pero Revit no dejo alargar las horizontales; quedaron al paño.");
                     }
 
                     if (reemplazadas > 0)
@@ -307,5 +324,157 @@ internal static class ArmadorDeMuros
         }
 
         return ids.Count;
+    }
+
+    /// <summary>
+    /// Los CABEZALES de las puntas del muro: columnas que tocan su arranque o su final, cruzan su
+    /// espesor y su altura. Cuanto pasan de la punta del muro (unidades internas), y si hay.
+    /// </summary>
+    private static (double Ini, double Fin, bool HayIni, bool HayFin) Cabezales(
+        Document doc, Wall muro, XYZ p0, XYZ dir, XYZ normal, double largo, BoundingBoxXYZ caja)
+    {
+        double ini = 0, fin = 0;
+        var tol = Unidades.AInternas(0.03);
+        var espesor = muro.Width;
+
+        foreach (var e in new FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_StructuralColumns).WhereElementIsNotElementType())
+        {
+            if (e.get_BoundingBox(null) is not { } c || c.Max.Z < caja.Min.Z + tol || c.Min.Z > caja.Max.Z - tol)
+            {
+                continue;
+            }
+
+            var pts = Geometria.PuntosDelSolido(e);
+
+            if (pts.Count < 4)
+            {
+                continue;
+            }
+
+            var s = pts.Select(q => (q - p0).DotProduct(dir)).ToList();
+            var n = pts.Select(q => (q - p0).DotProduct(normal)).ToList();
+
+            // Que cruce el espesor del muro.
+            if (n.Max() < -espesor / 2 + tol || n.Min() > espesor / 2 - tol)
+            {
+                continue;
+            }
+
+            if (Math.Abs(s.Max()) < tol && s.Min() < -tol)
+            {
+                ini = Math.Max(ini, -s.Min());
+            }
+
+            if (Math.Abs(s.Min() - largo) < tol && s.Max() > largo + tol)
+            {
+                fin = Math.Max(fin, s.Max() - largo);
+            }
+        }
+
+        return (ini, fin, ini > 0, fin > 0);
+    }
+
+    /// <summary>
+    /// Rehace cada juego de horizontales ya suelto alargado hasta la cara de atras del cabezal (menos el
+    /// recubrimiento), con gancho de 90° hacia la otra cara del muro. Cuantos juegos se rehicieron.
+    /// </summary>
+    private static int AlCabezal(
+        Document doc, Wall muro, List<ElementId> sueltas, XYZ p0, XYZ dir, XYZ normal, double largo,
+        (double Ini, double Fin, bool HayIni, bool HayFin) cab, OpcionesArmadoMuro o, string llave)
+    {
+        var gancho = Gancho(doc, new GanchoMuro(90, 12));
+        var rec = Unidades.AInternas(o.RecubrimientoCabezalM);
+        var hechas = 0;
+
+        foreach (var id in sueltas)
+        {
+            if (doc.GetElement(id) is not Rebar v)
+            {
+                continue;
+            }
+
+            try
+            {
+                var eje = v.GetCenterlineCurves(false, true, true, MultiplanarOption.IncludeOnlyPlanarCurves, 0);
+
+                if (eje.Count == 0)
+                {
+                    continue;
+                }
+
+                var a = eje[0].GetEndPoint(0);
+                var b = eje[eje.Count - 1].GetEndPoint(1);
+                var enPlanta = Math.Sqrt(Math.Pow(b.X - a.X, 2) + Math.Pow(b.Y - a.Y, 2));
+
+                if (ArmadoDeMuros.EsVertical(b.Z - a.Z, enPlanta) || enPlanta < 1e-6)
+                {
+                    continue;
+                }
+
+                // La de mas abajo del juego, para repartir hacia arriba.
+                var n = v.Quantity;
+                var ultima = n > 1 ? v.GetCenterlineCurves(false, true, true, MultiplanarOption.IncludeOnlyPlanarCurves, n - 1) : eje;
+                var subir = n > 1 && ultima.Count > 0 ? ultima[0].GetEndPoint(0).Z - a.Z : 0;
+
+                if (subir < 0)
+                {
+                    a = ultima[0].GetEndPoint(0);
+                    b = ultima[ultima.Count - 1].GetEndPoint(1);
+                }
+
+                // De la punta de arranque a la del final, a lo largo del muro.
+                if ((b - a).DotProduct(dir) < 0)
+                {
+                    (a, b) = (b, a);
+                }
+
+                var sa = (a - p0).DotProduct(dir);
+                var sb = (b - p0).DotProduct(dir);
+                var nuevaA = cab.HayIni ? a + (dir * (-(cab.Ini - rec) - sa)) : a;
+                // Las caras de atras: el cabezal del arranque acaba en -Ini y el del final en largo + Fin.
+                var nuevaB = cab.HayFin ? b + (dir * ((largo + cab.Fin - rec) - sb)) : b;
+
+                var paso = n > 1 ? v.GetShapeDrivenAccessor().ArrayLength / (n - 1) : 0;
+                var tipo = v.GetTypeId();
+
+                // Hacia la otra cara: del lado de la varilla hacia el plano medio del muro.
+                var lado = (a - p0).DotProduct(normal) >= 0 ? normal.Negate() : normal;
+                var t = (nuevaB - nuevaA).Normalize();
+                var izquierda = XYZ.BasisZ.CrossProduct(t).DotProduct(lado) >= 0;
+                var orient = izquierda ? RebarHookOrientation.Left : RebarHookOrientation.Right;
+
+                if (doc.GetElement(tipo) is not RebarBarType bt)
+                {
+                    continue;
+                }
+
+                var nueva = Rebar.CreateFromCurves(
+                    doc, RebarStyle.Standard, bt,
+                    cab.HayIni ? doc.GetElement(gancho) as RebarHookType : null,
+                    cab.HayFin ? doc.GetElement(gancho) as RebarHookType : null,
+                    muro, XYZ.BasisZ, new List<Curve> { Line.CreateBound(nuevaA, nuevaB) },
+                    orient, orient, true, true);
+
+                if (nueva is null)
+                {
+                    continue;
+                }
+
+                if (n > 1 && paso > 0)
+                {
+                    nueva.GetShapeDrivenAccessor().SetLayoutAsNumberWithSpacing(n, paso, true, true, true);
+                }
+
+                nueva.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.Set(llave);
+                doc.Delete(new List<ElementId> { v.Id });
+                hechas++;
+            }
+            catch (Exception)
+            {
+                // Esa se queda al paño.
+            }
+        }
+
+        return hechas;
     }
 }

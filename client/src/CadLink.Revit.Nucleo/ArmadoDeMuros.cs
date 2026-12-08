@@ -35,6 +35,15 @@ public sealed class OpcionesArmadoMuro
 
     /// <summary>Lo que el contorno se queda antes del canto del muro en cada orilla. Cero = al canto.</summary>
     public double LibreM { get; set; }
+
+    /// <summary>
+    /// Las horizontales entran en el CABEZAL (la columna de cada punta del muro) hasta su cara de atras
+    /// menos el recubrimiento, con gancho de 90°. Van como varillas sueltas, no Area Reinforcement.
+    /// </summary>
+    public bool AnclarEnCabezales { get; set; } = true;
+
+    /// <summary>El recubrimiento en la cara de atras del cabezal.</summary>
+    public double RecubrimientoCabezalM { get; set; } = 0.04;
 }
 
 /// <summary>Un gancho: su angulo y lo que mide su pata, en diametros de la varilla.</summary>

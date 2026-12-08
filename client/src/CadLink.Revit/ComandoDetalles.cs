@@ -779,6 +779,9 @@ public sealed class ComandoArmarMuros : IExternalCommand
         ganchoAbajo.SelectedIndex = 1;
         var largoAbajo = ventana.Numero("(B) Largo del gancho de abajo, en diametros (desarrollo):", o.GanchoInferior.Diametros);
         var libre = ventana.Numero("Libre en las orillas del muro, en cm (0 = al canto, con su recubrimiento):", 0);
+        var anclar = ventana.Lista("Horizontales en los cabezales (columnas de las puntas):",
+            new[] { "Entran al cabezal con gancho de 90°", "Llegan al paño del cabezal" });
+        var recCab = ventana.Numero("Recubrimiento en la cara de atras del cabezal, en cm:", o.RecubrimientoCabezalM * 100);
         ventana.Guia("Guia", 300, 260, CroquisDeGuia.ArmadoMuro);
 
         if (!ventana.Mostrar(commandData!.Application?.MainWindowHandle, "Armar"))
@@ -796,6 +799,8 @@ public sealed class ComandoArmarMuros : IExternalCommand
         o.GanchoInferior = new GanchoMuro(GanchoMuro.Angulos[Math.Max(0, ganchoAbajo.SelectedIndex)],
             VentanaDetalle.Leer(largoAbajo, o.GanchoInferior.Diametros));
         o.LibreM = VentanaDetalle.Leer(libre, 0) / 100;
+        o.AnclarEnCabezales = anclar.SelectedIndex != 1;
+        o.RecubrimientoCabezalM = VentanaDetalle.Leer(recCab, 4) / 100;
 
         var falta = ArmadoDeMuros.Falta(o);
 
