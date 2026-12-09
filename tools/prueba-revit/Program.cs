@@ -2455,6 +2455,24 @@ internal static partial class Programa
         Check("y la linea sube de la espina a la base de la flecha, sin taparla",
             ll[0].Lineas.Skip(1).All(t => Math.Abs(t.Y1 - ll[0].Y) < 1e-9 && Math.Abs(t.Y2 - tri[1].Y) < 1e-9));
 
+        // ENLACE EN VIVO: solo cuentan las secciones que cambiaron.
+        {
+            var ruta = Path.Combine(Path.GetTempPath(), "cadlink-prueba-" + Guid.NewGuid().ToString("N") + ArchivoArmado.Extension);
+            var a1 = new ArchivoArmadoJson { Armados = new List<ArmadoJson> { new() { Id = "T-01", Tipo = "Trabe", BaseCm = 20, AlturaCm = 40 }, new() { Id = "C-01", Tipo = "Columna", BaseCm = 50, AlturaCm = 50 } } };
+            EnlaceEnVivo.Escribir(a1, ruta);
+            var antes = EnlaceEnVivo.Huellas(EnlaceEnVivo.Leer(ruta));
+            a1.Armados[0].AlturaCm = 45;
+            a1.Armados.Add(new ArmadoJson { Id = "K-01", Tipo = "Columna", BaseCm = 15, AlturaCm = 15 });
+            EnlaceEnVivo.Escribir(a1, ruta);
+            var ahora = EnlaceEnVivo.Huellas(EnlaceEnVivo.Leer(ruta));
+            var cam = EnlaceEnVivo.Cambiadas(antes, ahora);
+            Check("enlace en vivo: la que cambio y la nueva, no la que sigue igual",
+                cam.SetEquals(new[] { "T-01", "K-01" }));
+            Check("sin cambios, nada", EnlaceEnVivo.Cambiadas(ahora, ahora).Count == 0);
+            Check("se escribe entero, sin dejar el temporal", !File.Exists(ruta + ".tmp"));
+            File.Delete(ruta);
+        }
+
         // ALZADO DE TRABE COMO AUTOCAD: la T-02 de 5 m, estribos 6-12-6, con una trabe secundaria al centro.
         {
             var t2 = new ArmadoJson { Id = "T-02", Tipo = "Trabe", BaseCm = 20, AlturaCm = 30, ClaveEstribo = "#3",

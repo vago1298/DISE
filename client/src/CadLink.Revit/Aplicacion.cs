@@ -29,7 +29,11 @@ public sealed class Aplicacion : IExternalApplication
         return Result.Succeeded;
     }
 
-    public Result OnShutdown(UIControlledApplication app) => Result.Succeeded;
+    public Result OnShutdown(UIControlledApplication app)
+    {
+        ComandoEnlaceEnVivo.Apagar();
+        return Result.Succeeded;
+    }
 
     /// <summary>
     /// La cinta, por ELEMENTO, como se pidio: Entrada, Columnas, Vigas... Cada panel con lo que
@@ -119,6 +123,15 @@ public sealed class Aplicacion : IExternalApplication
             "Crea una vista de corte transversal de la seccion que pidas, con su nombre "
             + "y sus cotas.",
             TextoCorte("columna o trabe"), "corte-seccion");
+
+        ComandoEnlaceEnVivo.Boton = Boton(todo, dll, "CadLinkEnlaceEnVivo", "Enlace\nen vivo", typeof(ComandoEnlaceEnVivo).FullName,
+            "Enciende o apaga el enlace con CadLink: al guardar en CadLink, Revit se actualiza solo.",
+            "Encendido, cada vez que guardas el trabajo en CadLink, Revit rehace el armado de las secciones "
+            + "que cambiaron -en los tipos que ya armaste con Armar por tipo- con los tipos de armadura que "
+            + "elegiste la ultima vez, y rehace sus cortes y alzados si ya existen, en su misma hoja.\n\n"
+            + "Lo que no esta armado no se arma solo. Revit espera a que termines lo que estes haciendo. "
+            + "Un Ctrl+Z deshace cada actualizacion.",
+            "armar-tipo");
 
         Boton(todo, dll, "CadLinkBorrarVarillas", "Borrar\nvarillas", typeof(ComandoBorrarVarillas).FullName,
             "Borra las varillas de los tipos de armadura que marques, o todas las del modelo.",
@@ -257,7 +270,7 @@ public sealed class Aplicacion : IExternalApplication
     /// panel, y la de 16 cuando lo apila o lo mete en un desplegable. Dandole solo la grande,
     /// Revit la reduce al vuelo y a 16 px queda una mancha.
     /// </remarks>
-    private static void Boton(
+    private static PushButton? Boton(
         RibbonPanel panel, string dll, string nombre, string texto, string? clase,
         string ayuda, string ayudaLarga, string icono)
     {
@@ -271,7 +284,7 @@ public sealed class Aplicacion : IExternalApplication
         boton.LargeImage = grande;
         boton.Image = chica;
 
-        panel.AddItem(boton);
+        return panel.AddItem(boton) as PushButton;
     }
 
     /// <summary>

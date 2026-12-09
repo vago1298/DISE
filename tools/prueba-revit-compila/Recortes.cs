@@ -398,6 +398,9 @@ public sealed class Document
 {
     public bool IsFamilyDocument => false;
 
+    /// <summary>Revit API: Document.IsReadOnly.</summary>
+    public bool IsReadOnly => false;
+
     public Creation Create => new();
 
     public Element? GetElement(ElementId id) => null;

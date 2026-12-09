@@ -70,6 +70,8 @@
     <Compile Include="..\..\client\src\CadLink.Revit\BorrarVarillas.cs" />
     <Compile Include="..\..\client\src\CadLink.Revit\CorteCimentacion.cs" />
     <Compile Include="..\..\client\src\CadLink.Revit\AlzadoDeTrabe.cs" />
+    <Compile Include="..\..\client\src\CadLink.Revit\ActualizarEnVivo.cs" />
+    <Compile Include="..\..\client\src\CadLink.Revit\ComandoEnlaceEnVivo.cs" />
   </ItemGroup>
 
 </Project>

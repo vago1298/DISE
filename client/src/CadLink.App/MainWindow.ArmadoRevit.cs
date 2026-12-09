@@ -363,44 +363,7 @@ public partial class MainWindow
     {
         CerrarEdicionDeLasHojas();
 
-        var armados = new List<ArmadoJson>();
-        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var saltadas = new List<string>();
-        var bastonesFuera = new List<string>();
-
-        foreach (var s in _datos.SeccionesConcreto)
-        {
-            var tipo = TipoParaRevit(s.Elemento, s.Id);
-            var id = (s.Id ?? string.Empty).Trim();
-
-            if (id.Length == 0)
-            {
-                continue;
-            }
-
-            if (tipo is null || s.EsCircular)
-            {
-                saltadas.Add(id);
-                continue;
-            }
-
-            if (!ids.Add(id))
-            {
-                saltadas.Add(id + " (repetido)");
-                continue;
-            }
-
-            var a = ArmadoConReceta(s, tipo.Value);
-            armados.Add(a);
-
-            // LOS BASTONES QUE NO VAN, y por que: antes se quedaban fuera sin decir nada.
-            if (s.Bastones.Count > a.Bastones.Count)
-            {
-                bastonesFuera.Add(!LlevaBastones(s)
-                    ? $"{id} (solo trabes y contratrabes llevan bastones)"
-                    : $"{id} ({a.Bastones.Count} de {s.Bastones.Count}: sin diametro o largo, repetido en su lecho, o no cabe dentro del estribo)");
-            }
-        }
+        var armados = ArmadosParaRevit(out var saltadas, out var bastonesFuera);
 
         if (armados.Count == 0)
         {
@@ -461,6 +424,84 @@ public partial class MainWindow
                 : "\n\nNo van (circulares, sin ID de elemento conocido o repetidas; las formas especiales en L o T tampoco): " + string.Join(", ", saltadas.Take(12))
                   + (saltadas.Count > 12 ? "…" : string.Empty)),
             AppInfo.ProductName, MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    /// <summary>
+    /// Todas las secciones de la tabla como van a Revit, con su receta. Lo usan «Armado para Revit» y
+    /// el enlace en vivo.
+    /// </summary>
+    private List<ArmadoJson> ArmadosParaRevit(out List<string> saltadas, out List<string> bastonesFuera)
+    {
+        var armados = new List<ArmadoJson>();
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        saltadas = new List<string>();
+        bastonesFuera = new List<string>();
+
+        foreach (var s in _datos.SeccionesConcreto)
+        {
+            var tipo = TipoParaRevit(s.Elemento, s.Id);
+            var id = (s.Id ?? string.Empty).Trim();
+
+            if (id.Length == 0)
+            {
+                continue;
+            }
+
+            if (tipo is null || s.EsCircular)
+            {
+                saltadas.Add(id);
+                continue;
+            }
+
+            if (!ids.Add(id))
+            {
+                saltadas.Add(id + " (repetido)");
+                continue;
+            }
+
+            var a = ArmadoConReceta(s, tipo.Value);
+            armados.Add(a);
+
+            // LOS BASTONES QUE NO VAN, y por que: antes se quedaban fuera sin decir nada.
+            if (s.Bastones.Count > a.Bastones.Count)
+            {
+                bastonesFuera.Add(!LlevaBastones(s)
+                    ? $"{id} (solo trabes y contratrabes llevan bastones)"
+                    : $"{id} ({a.Bastones.Count} de {s.Bastones.Count}: sin diametro o largo, repetido en su lecho, o no cabe dentro del estribo)");
+            }
+        }
+
+        return armados;
+    }
+
+    /// <summary>
+    /// EL ENLACE EN VIVO: al guardar, todas las secciones van al archivo que vigila el complemento de
+    /// Revit. Si el enlace esta apagado en Revit no pasa nada; si falla, no estorba al guardar.
+    /// </summary>
+    private void EnviarAlEnlaceEnVivo()
+    {
+        try
+        {
+            CerrarEdicionDeLasHojas();
+            var armados = ArmadosParaRevit(out _, out _);
+
+            if (armados.Count == 0)
+            {
+                return;
+            }
+
+            EnlaceEnVivo.Escribir(new ArchivoArmadoJson
+            {
+                Aplicacion = AppInfo.ProductName + " " + AppInfo.Version,
+                Fecha = DateTime.Now,
+                Origen = _archivoActual ?? string.Empty,
+                Armados = armados
+            });
+        }
+        catch (Exception)
+        {
+            // Es una comodidad: guardar el trabajo ya salio bien.
+        }
     }
 
     private static double RecubrimientoDe(SeccionConcretoRow s) =>

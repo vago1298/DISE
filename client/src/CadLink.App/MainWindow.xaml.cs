@@ -2335,6 +2335,9 @@ public partial class MainWindow : Window
             _archivoActual = ruta;
             ArchivoText.Text = "Guardado: " + Path.GetFileName(ruta);
             StatusText.Text = $"Trabajo guardado en {Path.GetFileName(ruta)}.";
+
+            // Y a Revit, si ahi esta encendido el enlace en vivo.
+            EnviarAlEnlaceEnVivo();
         }
         catch (Exception ex)
         {

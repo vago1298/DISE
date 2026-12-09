@@ -729,12 +729,16 @@ public sealed class VistaArmadoPorTipo : Avisador
     /// El tipo de armadura elegido para esta varilla de esta seccion, o null para que el
     /// complemento lo busque por diametro.
     /// </summary>
-    public long? IdDeVarilla(ArmadoJson a, VarillaArmada v)
+    public long? IdDeVarilla(ArmadoJson a, VarillaArmada v) =>
+        _todasLasVarillas.TryGetValue(LlaveDeVarilla(a, v), out var f) ? f.IdElegido : null;
+
+    /// <summary>La llave con la que se recuerda el tipo de armadura de una varilla: «Trabe|Baston|#5».</summary>
+    public static string LlaveDeVarilla(ArmadoJson a, VarillaArmada v)
     {
         var uso = v.Que switch { "diamante" => "Diamante", "estribo" or "grapa" => "Estribo", "baston" => "Baston", _ => "Corrida" }; // "traslape" = corrida
         var pieza = a.EsHorizontal ? "Trabe" : "Columna";
 
-        return _todasLasVarillas.TryGetValue($"{pieza}|{uso}|{v.Clave}", out var f) ? f.IdElegido : null;
+        return $"{pieza}|{uso}|{v.Clave}";
     }
 
     private void ActualizarVarillas()
