@@ -52,3 +52,7 @@ desktop.ini
 #  despues  tools/verificar_ifc.py.  No se versionan, igual que no se versiona bin/.
 #  Para regenerarlos:  cd tools/prueba-ifc && dotnet run
 tools/prueba-ifc/salida/
+
+# El complemento compilado que empaqueta 9-crear-instalador-revit.bat
+installer/revit-publicado/
+crear-instalador-revit.log
