@@ -110,6 +110,12 @@ internal static class ArmadorDeLosas
                     // lee bien de ahi, pero la altura no. Se toma «Thickness» y, si no lo trae, la caja.
                     m = ConSuEspesor(losa, m);
 
+                    // LOSA INCLINADA: su pendiente, del solido. El armado se calcula en planta como siempre
+                    // y cada punto se lleva a la losa (perpendicular a ella); el reparto va sobre la pendiente.
+                    double Mm(double i) => Unidades.AMetros(i);
+                    var plano = PlanoDeLosa.Ajustar(Geometria.PuntosDelSolido(losa).Select(q => new V3(Mm(q.X), Mm(q.Y), Mm(q.Z))).ToList());
+                    var inclinada = plano is { Inclinada: true } && plano.Value.Espesor > 0.03;
+
                     var cimentacion = armado.Cimentacion
                                       ?? losa.Category?.BuiltInCategory == BuiltInCategory.OST_StructuralFoundation;
                     var llave = LlaveDetalle.De(ClaseDetalle.ArmadoLosa, losa.Id.Value);
@@ -120,7 +126,7 @@ internal static class ArmadorDeLosas
                     // Ex es el lado mayor y Ey el menor. Las varillas del CORTO (que corren en Ey) van por fuera.
                     var largo = Unidades.AMetros(m.Mayor);
                     var ancho = Unidades.AMetros(m.Menor);
-                    var h = Unidades.AMetros(m.Alto);
+                    var h = inclinada ? plano!.Value.Espesor : Unidades.AMetros(m.Alto);
 
                     // Cada sentido del proyecto con su fila: X es el que mas se parece al eje X de Revit.
                     var exEsX = Math.Abs(m.Ex.X) >= Math.Abs(m.Ex.Y);
@@ -199,16 +205,40 @@ internal static class ArmadorDeLosas
                         foreach (var v in varillas)
                         {
                             var vTipo = v.Que.StartsWith("baston", StringComparison.Ordinal) ? armado.Baston ?? tipo : tipo;
-                            var (primera, cuantas) = ArmadoDeLosas.Reparto(lV, armado.RecInfM, v.DiamM, sep, v.Desfase);
+                            // Inclinada: lo ancho y la separacion se miden SOBRE la losa.
+                            var dV = new V3(dirV.X, dirV.Y, 0).Unitario();
+                            var dU = new V3(dirU.X, dirU.Y, 0).Unitario();
+                            var estiraV = inclinada ? plano!.Value.Estira(dV) : 1;
+                            var (primera, cuantas) = ArmadoDeLosas.Reparto(lV * estiraV, armado.RecInfM, v.DiamM, sep, v.Desfase);
 
                             if (cuantas == 0)
                             {
                                 continue;
                             }
 
-                            XYZ P(double s, double z) =>
-                                origen + (dirU * Unidades.AInternas(pIni + s)) + (dirV * Unidades.AInternas(primera))
-                                + new XYZ(0, 0, Unidades.AInternas(z));
+                            XYZ P(double s, double z)
+                            {
+                                if (!inclinada)
+                                {
+                                    return origen + (dirU * Unidades.AInternas(pIni + s)) + (dirV * Unidades.AInternas(primera))
+                                           + new XYZ(0, 0, Unidades.AInternas(z));
+                                }
+
+                                var q = origen + (dirU * Unidades.AInternas(pIni + s)) + (dirV * Unidades.AInternas(primera / estiraV));
+                                var e = plano!.Value.En(Mm(q.X), Mm(q.Y), z);
+                                return new XYZ(Unidades.AInternas(e.X), Unidades.AInternas(e.Y), Unidades.AInternas(e.Z));
+                            }
+
+                            // El reparto va perpendicular a la varilla, sobre la losa.
+                            var reparto = dirV;
+
+                            if (inclinada)
+                            {
+                                var tu = plano!.Value.Sobre(dU);
+                                var nr = tu.Cruz(plano.Value.Normal).Unitario();
+                                nr = nr.Punto(dV) < 0 ? nr * -1 : nr;
+                                reparto = new XYZ(nr.X, nr.Y, nr.Z);
+                            }
 
                             var curvas = new List<Curve>();
 
@@ -233,7 +263,7 @@ internal static class ArmadorDeLosas
                                 // Como solidos: un cilindro por tramo y por cada posicion del reparto.
                                 for (var k = 0; k < cuantas; k++)
                                 {
-                                    var corre = dirV * Unidades.AInternas(2 * sep * k);
+                                    var corre = reparto * Unidades.AInternas(2 * sep * k);
 
                                     foreach (var c in curvas)
                                     {
@@ -257,7 +287,7 @@ internal static class ArmadorDeLosas
                             {
                                 // POSICIONALES, como todas las llamadas a la Revit API del complemento.
                                 var varilla = Rebar.CreateFromCurves(
-                                    doc, RebarStyle.Standard, vTipo, null, null, losa, dirV, curvas,
+                                    doc, RebarStyle.Standard, vTipo, null, null, losa, reparto, curvas,
                                     RebarHookOrientation.Left, RebarHookOrientation.Left, true, true);
 
                                 if (varilla is null)
@@ -307,6 +337,12 @@ internal static class ArmadorDeLosas
                                      + "el armado va como SOLIDOS: se ve en 3D y en cortes, pero no se cuantifica. "
                                      + "Suele pasar si la losa esta dividida en partes (Parts) o si su tipo no tiene la "
                                      + "capa de estructura en el nucleo (Core Boundary).");
+                    }
+
+                    if (inclinada)
+                    {
+                        r.Avisos.Add($"«{nombre}»: es INCLINADA ({Math.Atan(Math.Sqrt((plano!.Value.A * plano.Value.A) + (plano.Value.B * plano.Value.B))) * 180 / Math.PI:0.#}°): "
+                                     + $"el armado sigue su pendiente, con espesor de {h * 100:0.#} cm perpendicular a ella.");
                     }
 
                     r.Avisos.Add($"«{nombre}»: losa de {(cimentacion ? "CIMENTACION" : "ENTREPISO")} ({armado.Origen}). "

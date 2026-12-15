@@ -2455,6 +2455,29 @@ internal static partial class Programa
         Check("y la linea sube de la espina a la base de la flecha, sin taparla",
             ll[0].Lineas.Skip(1).All(t => Math.Abs(t.Y1 - ll[0].Y) < 1e-9 && Math.Abs(t.Y2 - tri[1].Y) < 1e-9));
 
+        // LOSA INCLINADA: 12 cm de espesor perpendicular, sube 1 m en 5 m hacia X.
+        {
+            var pend = 0.2;
+            var hv = 0.12 * Math.Sqrt(1 + (pend * pend));
+            var pts = new List<V3>();
+            foreach (var x in new[] { 0.0, 5.0 })
+            foreach (var y in new[] { 0.0, 4.0 })
+            foreach (var arriba in new[] { true, false })
+            {
+                pts.Add(new V3(x, y, 3 + (pend * x) - (arriba ? 0 : hv)));
+            }
+
+            var pl = PlanoDeLosa.Ajustar(pts)!.Value;
+            Check("la losa inclinada se reconoce", pl.Inclinada && Math.Abs(pl.A - pend) < 1e-9 && Math.Abs(pl.B) < 1e-9);
+            Casi("su espesor perpendicular", pl.Espesor, 0.12, 1e-9);
+            var c1 = pl.En(1, 2, 0.03);
+            var c2 = pl.En(4, 2, 0.03);
+            Casi("la cama sigue la pendiente", (c2.Z - c1.Z) / (c2.X - c1.X), pend, 1e-9);
+            Casi("a 3 cm de la cara de abajo, perpendicular", (pl.ZArriba(c1.X, c1.Y) - c1.Z) / Math.Sqrt(1 + (pend * pend)), 0.09, 1e-6);
+            Casi("un metro de planta a lo largo de la pendiente mide mas", pl.Estira(new V3(1, 0, 0)), Math.Sqrt(1.04), 1e-9);
+            Check("una losa plana no", !PlanoDeLosa.Ajustar(pts.Select(q => new V3(q.X, q.Y, 3 - (q.Z < 3 + (pend * q.X) - 0.01 ? 0.12 : 0))).ToList())!.Value.Inclinada);
+        }
+
         // ENLACE EN VIVO: solo cuentan las secciones que cambiaron.
         {
             var ruta = Path.Combine(Path.GetTempPath(), "cadlink-prueba-" + Guid.NewGuid().ToString("N") + ArchivoArmado.Extension);
