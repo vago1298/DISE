@@ -87,6 +87,43 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- LAS MEMORIAS DE CALCULO Y EL VIENTO.
+
+         WebView2 pinta la vista previa de la memoria y la interfaz de MDOC Viento. Es el
+         primer paquete de NuGet de la aplicacion: «dotnet publish» lo baja solo (hace falta
+         internet la primera vez). El motor, el «WebView2 Runtime», ya viene con Windows 10 y 11. -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3719.77" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Las hojas de calculo de la empresa y la plantilla de Word, SUELTAS junto al
+         ejecutable (Plantillas\Hojas\*.xlsm, Plantillas\plantilla-memoria.docx). Cada memoria
+         trabaja sobre una COPIA en su carpeta: estas no se tocan. Para actualizar una hoja de la
+         empresa basta reemplazar el archivo aqui y volver a crear el instalador. -->
+    <None Update="Plantillas\**\*.xlsm;Plantillas\**\*.xlsx;Plantillas\**\*.docx">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </None>
+
+    <!-- MDOC Viento 2020 (Python), desde la carpeta mdoc-viento de la raiz del repo, a
+         MdocViento\ junto al ejecutable. Sin las pruebas ni su instalador propio. -->
+    <None Include="..\..\..\mdoc-viento\**\*.py;..\..\..\mdoc-viento\**\*.pyw;..\..\..\mdoc-viento\icono.ico;..\..\..\mdoc-viento\README.md;..\..\..\mdoc-viento\requirements.txt"
+          Exclude="..\..\..\mdoc-viento\tests\**;..\..\..\mdoc-viento\instalador\**;..\..\..\mdoc-viento\**\__pycache__\**">
+      <Link>MdocViento\%(RecursiveDir)%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </None>
+
+    <!-- La interfaz web va aparte porque %(RecursiveDir) se cuenta desde donde empieza el
+         comodin: con el de arriba, app\web\index.html quedaria en MdocViento\index.html. -->
+    <None Include="..\..\..\mdoc-viento\app\web\**\*">
+      <Link>MdocViento\app\web\%(RecursiveDir)%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </None>
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- IMPORTANTE: en un proyecto de WPF, System.IO NO viene entre los using
          implicitos, a diferencia de una libreria de clases normal. Sin esta
          linea, cualquier archivo de este proyecto que use Path, File o
@@ -112,6 +149,10 @@
          RevitAPI.dll y no compilaria en una maquina sin Revit. Tambien es net8.0, asi que
          no ata esta aplicacion a nada. -->
     <ProjectReference Include="..\CadLink.Revit.Nucleo\CadLink.Revit.Nucleo.csproj" />
+
+    <!-- Las memorias de calculo: lector de Excel con formato, armado, HTML y Word. net8.0
+         pelado, como el de IFC, para probarlo en Linux (tools/prueba-memorias). -->
+    <ProjectReference Include="..\CadLink.Memorias\CadLink.Memorias.csproj" />
   </ItemGroup>
 
   <PropertyGroup>

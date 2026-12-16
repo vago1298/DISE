@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="fondo" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#16345c"/>
+      <stop offset="1" stop-color="#0b1a2e"/>
+    </linearGradient>
+    <linearGradient id="nave" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#cfe2fb"/>
+    </linearGradient>
+    <linearGradient id="viento" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#7cc4ff" stop-opacity="0.2"/>
+      <stop offset="1" stop-color="#7cc4ff"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="54" fill="url(#fondo)"/>
+  <rect x="8" y="8" width="240" height="240" rx="54" fill="none" stroke="#2f81f7" stroke-width="6" stroke-opacity="0.55"/>
+  <!-- nave industrial a dos aguas -->
+  <path d="M92 196 V128 L156 92 L220 128 V196 Z" fill="url(#nave)"/>
+  <path d="M92 128 L156 92 L220 128" fill="none" stroke="#2f81f7" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M124 196 V146 M156 196 V140 M188 196 V146" stroke="#9cc3f5" stroke-width="5" stroke-linecap="round"/>
+  <rect x="142" y="160" width="28" height="36" rx="3" fill="#1f6feb"/>
+  <!-- viento -->
+  <path d="M28 104 H96 a15 15 0 1 0 -15 -15" fill="none" stroke="url(#viento)" stroke-width="11" stroke-linecap="round"/>
+  <path d="M28 140 H78" fill="none" stroke="#7cc4ff" stroke-width="11" stroke-linecap="round"/>
+  <path d="M28 176 H64 a14 14 0 1 1 -14 14" fill="none" stroke="#2f81f7" stroke-width="11" stroke-linecap="round"/>
+  <!-- flechas de presión en el muro -->
+  <path d="M60 140 l18 0 m-9 -9 l9 9 l-9 9" fill="none" stroke="#7cc4ff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M30 224 H226" stroke="#7cc4ff" stroke-width="5" stroke-linecap="round" stroke-opacity="0.6"/>
+</svg>
