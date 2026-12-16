@@ -53,6 +53,12 @@ public static class GeneradorHtml
         Info(sb, "PROPIETARIO", d.Propietario);
         Info(sb, "CALCULÓ", d.Calculo);
         Info(sb, "FECHA", d.Fecha);
+
+        if (doc.ImagenPortada is { } imgPortada)
+        {
+            sb.Append("<img class=\"img-portada\" src=\"").Append(H(new Uri(imgPortada).AbsoluteUri)).Append("\" alt=\"\">");
+        }
+
         sb.Append("</div>");
 
         // ---- indice
@@ -85,15 +91,41 @@ public static class GeneradorHtml
             switch (b)
             {
                 case BloqueTitulo t:
-                    if (t.Nivel == 1 && !primero)
+                {
+                    // La misma paginacion que el Word (GeneradorWord.Titulo): capitulo, seccion y
+                    // subseccion abren hoja, salvo la subseccion pegada al titulo de su seccion.
+                    var nueva = t.Nivel switch { 1 => !primero, 2 => true, _ => !t.PegadoAlPadre };
+
+                    if (nueva && !primero)
                     {
                         sb.Append("</div><div class=\"pagina cuerpo\">");
                     }
 
-                    sb.Append("<h").Append(t.Nivel.ToString(Inv)).Append(" id=\"s-").Append(H(t.Id)).Append("\">")
-                      .Append(H(t.Numero)).Append(t.Nivel == 1 ? ". " : " ").Append(H(t.Texto))
+                    if (t.Nivel == 2 && t.Rotulo.Length > 0)
+                    {
+                        sb.Append("<p class=\"rotulo2\">").Append(H(t.Rotulo)).Append("</p>");
+                    }
+                    else if (t.Nivel == 3 && nueva && t.Rotulo.Length > 0)
+                    {
+                        sb.Append("<p class=\"rotulo3\">").Append(H(t.Rotulo)).Append("</p>");
+                    }
+
+                    var portada = t.Nivel == 1 && t.Contenido.Count > 0;
+                    sb.Append("<h").Append(t.Nivel.ToString(Inv)).Append(" id=\"s-").Append(H(t.Id)).Append('"')
+                      .Append(portada ? " class=\"cap\"" : string.Empty).Append('>')
+                      .Append(H(t.Completo))
                       .Append("</h").Append(t.Nivel.ToString(Inv)).Append('>');
+
+                    if (portada)
+                    {
+                        foreach (var (nivel, texto) in t.Contenido)
+                        {
+                            sb.Append("<p class=\"lista-cap").Append(nivel == 3 ? " n3" : string.Empty).Append("\">").Append(H(texto)).Append(".</p>");
+                        }
+                    }
+
                     break;
+                }
                 case BloqueParrafo p:
                     var clase = p.Tipo switch
                     {
@@ -288,9 +320,16 @@ public static class GeneradorHtml
 html,body{{margin:0;background:{fondo};}}
 body{{padding:18px 0;font-family:Arial,Helvetica,sans-serif;font-size:12pt;color:#000;}}
 .pagina{{background:#fff;width:{Pt(anchoUtilPt)};min-height:200pt;margin:0 auto 18px auto;padding:54pt {Pt(margen)};box-shadow:0 1px 4px rgba(0,0,0,.35);}}
-.portada{{min-height:560pt;display:flex;flex-direction:column;justify-content:center;}}
-.tit-portada{{text-align:center;font-weight:bold;font-size:36pt;margin:0 0 24pt 0;}}
-.proy-portada{{text-align:center;font-weight:bold;font-size:18pt;margin:0 0 30pt 0;}}
+.portada{{min-height:640pt;}}
+.tit-portada{{text-align:center;font-weight:bold;font-size:36pt;margin:12pt 0 0 0;}}
+.proy-portada{{text-align:center;font-weight:bold;font-size:18pt;margin:0 0 24pt 0;}}
+.img-portada{{display:block;margin:12pt auto 0 auto;max-width:323pt;max-height:337pt;opacity:.95;}}
+h1.cap{{margin-top:180pt;}}
+.lista-cap{{text-align:right;margin:0 192pt 3pt 0;color:#002060;font-weight:bold;font-size:18pt;}}
+.lista-cap.n3{{font-size:14pt;}}
+.rotulo2{{font-weight:bold;margin:0 0 14pt 85pt;text-indent:-50pt;}}
+.rotulo3{{font-weight:bold;text-align:center;margin:0 0 10pt 0;}}
+h2{{text-align:center;}}
 .info{{text-align:center;font-weight:bold;margin:6pt 68pt;line-height:1.5;}}
 .tit-indice{{color:#2F5496;font-size:16pt;margin:0 0 10pt 0;}}
 .toc1{{color:#800000;font-weight:bold;text-transform:uppercase;font-size:14pt;margin:10pt 0 0 0;}}

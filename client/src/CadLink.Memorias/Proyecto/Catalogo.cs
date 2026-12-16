@@ -17,6 +17,12 @@ namespace CadLink.Memorias.Proyecto;
 
 public sealed record CapituloCatalogo(string Clave, int Orden, string Titulo);
 
+/// <summary>
+/// Una hoja de calculo de la empresa. «Clave» es tambien la de su lugar en la memoria modelo
+/// (la seccion 3.1 de la losa maciza tiene Plantilla = "losa-maciza"): al agregar la hoja se
+/// llena ese lugar. «Adicionales» llena otros lugares con otras hojas del mismo libro (el libro
+/// de acero llena 4.4 Viga de acero y 4.5 Placa base).
+/// </summary>
 public sealed record HojaCatalogo(
     string Clave,
     string Archivo,
@@ -24,7 +30,8 @@ public sealed record HojaCatalogo(
     string Titulo,
     string Descripcion,
     IReadOnlyList<string>? HojasPorOmision,
-    string Texto);
+    string Texto,
+    IReadOnlyList<(string Lugar, string Hoja)>? Adicionales = null);
 
 public static class CatalogoMemoria
 {
@@ -32,6 +39,9 @@ public static class CatalogoMemoria
 
     /// <summary>La seccion del analisis por viento: su fuente es el reporte .xlsx de MDOC Viento.</summary>
     public const string ClaveViento = "viento";
+
+    /// <summary>El lugar 4.5 Diseño de placa base, que llena el libro de acero con su hoja PLACA BASE.</summary>
+    public const string PlacaBase = "placa-base";
 
     public static readonly IReadOnlyList<CapituloCatalogo> Capitulos = new[]
     {
@@ -66,9 +76,10 @@ public static class CatalogoMemoria
         new HojaCatalogo("trabes", "TRABES DE CONCRETO - NTC 2023 - CORREGIDO.xlsm", "elementos", "DISEÑO DE TRABES DE CONCRETO",
             "Flexión y cortante de trabes (NTC-Concreto 2023)", null,
             "Las trabes se diseñaron por flexión y cortante con los elementos mecánicos obtenidos del análisis."),
-        new HojaCatalogo("acero", "Conexiones de Acero.xlsm", "elementos", "DISEÑO DE ELEMENTOS Y CONEXIONES DE ACERO",
-            "Vigas, conexiones, contravientos y placa base (NTC-Acero 2023)", new[] { "RESUMEN" },
-            "Los elementos y las conexiones de acero se diseñaron conforme a las Normas Técnicas Complementarias para Diseño y Construcción de Estructuras de Acero."),
+        new HojaCatalogo("acero", "Conexiones de Acero.xlsm", "elementos", "DISEÑO DE VIGA DE ACERO",
+            "Vigas, conexiones, contravientos y placa base (NTC-Acero 2023)", new[] { "REVISION DE VIGAS", "RESUMEN" },
+            "Los elementos y las conexiones de acero se diseñaron conforme a las Normas Técnicas Complementarias para Diseño y Construcción de Estructuras de Acero.",
+            new[] { (PlacaBase, "PLACA BASE") }),
         new HojaCatalogo("losa-cimentacion", "LOSA DE CIMENTACION NTC2023.xlsm", "cimentacion", "DISEÑO DE LOSA DE CIMENTACIÓN",
             "Presiones, volteo y armado de la losa de cimentación", null,
             "La losa de cimentación se revisó por presiones de contacto, volteo y resistencia de la losa."),

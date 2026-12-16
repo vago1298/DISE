@@ -96,11 +96,11 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Las hojas de calculo de la empresa y la plantilla de Word, SUELTAS junto al
-         ejecutable (Plantillas\Hojas\*.xlsm, Plantillas\plantilla-memoria.docx). Cada memoria
-         trabaja sobre una COPIA en su carpeta: estas no se tocan. Para actualizar una hoja de la
-         empresa basta reemplazar el archivo aqui y volver a crear el instalador. -->
-    <None Update="Plantillas\**\*.xlsm;Plantillas\**\*.xlsx;Plantillas\**\*.docx">
+    <!-- Las hojas de calculo de la empresa, SUELTAS junto al ejecutable (Plantillas\Hojas).
+         Cada memoria trabaja sobre una COPIA en su carpeta: estas no se tocan. Para actualizar
+         una hoja de la empresa basta reemplazar el archivo aqui y volver a crear el instalador.
+         El formato del Word NO es archivo suelto: va dentro de CadLink.Memorias. -->
+    <None Update="Plantillas\**\*.xlsm;Plantillas\**\*.xlsx">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
     </None>

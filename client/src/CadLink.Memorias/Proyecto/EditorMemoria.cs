@@ -66,32 +66,65 @@ public static class EditorMemoria
             p.Datos.Fecha = $"{Mes(hoy.Month).ToUpperInvariant()} {hoy.Year}";
         }
 
+        // La estructura COMPLETA de la memoria modelo (Casa Thania Ramos), con todos sus
+        // lugares. Lo que no tiene contenido no aparece: «2.3.4 Revisión cortante basal»
+        // aparece en cuanto se le pone una figura o un texto, «3.1 Losa maciza» en cuanto se
+        // agrega su hoja de calculo. Asi la numeracion siempre queda corrida, sin huecos.
+        void S(int nivel, string titulo, string? lugar = null, string texto = "") =>
+            p.Secciones.Add(new SeccionMemoria { Nivel = nivel, Titulo = titulo, Plantilla = lugar, Texto = texto });
+
         Capitulo(p, "consideraciones");
-        p.Secciones.Add(new SeccionMemoria { Nivel = 2, Titulo = "INTRODUCCIÓN", Texto = TextosModelo.Introduccion });
-        p.Secciones.Add(new SeccionMemoria
-        {
-            Nivel = 2,
-            Titulo = "PLANTAS ARQUITECTÓNICAS",
-            Texto = "A continuación se presentan las plantas, cortes y fachadas del proyecto arquitectónico.",
-        });
+        S(2, "INTRODUCCIÓN", "introduccion", TextosModelo.Introduccion);
+        S(2, "PLANTAS ARQUITECTÓNICAS", "plantas");
+        S(2, "ANÁLISIS DE CARGAS", "cargas");
 
         Capitulo(p, "analisis");
-        p.Secciones.Add(new SeccionMemoria
-        {
-            Nivel = 2,
-            Titulo = "DATOS DE ENTRADA",
-            Texto = "Modelo tridimensional de la estructura, estados de carga y combinaciones empleados en el análisis.",
-        });
-        p.Secciones.Add(new SeccionMemoria { Nivel = 2, Titulo = "ANÁLISIS SÍSMICO DINÁMICO MODAL-ESPECTRAL", Texto = TextosModelo.Sismo });
+        S(2, "DATOS DE ENTRADA", "datos-entrada");
+        S(3, "RENDERIZADO Y MODELO EN 3D", "modelo-3d");
+        S(3, "ESTADOS DE CARGA Y COMBINACIONES", "combinaciones");
+        S(2, "DATOS DE SALIDA", "datos-salida");
+        S(3, "IDENTIFICACIÓN DE ELEMENTOS", "identificacion");
+        S(2, "ANÁLISIS SÍSMICO DINÁMICO MODAL-ESPECTRAL", "sismo");
+        S(3, "CONDICIONES DE REGULARIDAD", "regularidad");
+        S(3, "ESPECTRO DE DISEÑO SÍSMICO", "espectro");
+        S(3, "MODOS DE VIBRAR DE LA ESTRUCTURA", "modos");
+        S(3, "REVISIÓN CORTANTE BASAL", "cortante-basal");
+        S(3, "MOMENTOS TORSIONANTES", "torsion");
+        S(3, "DESPLAZAMIENTOS (ELS)", "desplazamientos-els");
+        S(3, "DESPLAZAMIENTOS (PREVENCIÓN COLAPSO)", "desplazamientos-colapso");
+        S(2, "ANÁLISIS POR VIENTO", CatalogoMemoria.ClaveViento);
 
         Capitulo(p, "piso");
+        S(2, "DISEÑO DE LOSA MACIZA DE CONCRETO", "losa-maciza");
+        S(2, "DISEÑO DE LOSA DE ESCALERA", "escalera");
+
         Capitulo(p, "elementos");
+        S(2, "DISEÑO DE MUROS DE CARGA", "muros");
+        S(2, "DISEÑO DE TRABES DE CONCRETO", "trabes");
+        S(2, "DISEÑO DE CADENAS Y CASTILLOS", "cadenas");
+        S(2, "DISEÑO DE VIGA DE ACERO", "acero");
+        S(2, "DISEÑO DE PLACA BASE", CatalogoMemoria.PlacaBase);
+
         Capitulo(p, "cimentacion");
+        S(2, "DISEÑO DE LOSA DE CIMENTACIÓN", "losa-cimentacion");
+        S(2, "DISEÑO DE ZAPATA CORRIDA", "zapata-corrida");
+        S(2, "DISEÑO DE CONTRATRABES", "contratrabes");
 
         var esp = Capitulo(p, "especificaciones");
         esp.Texto = TextosModelo.Especificaciones;
         return p;
     }
+
+    /// <summary>
+    /// Una seccion «tiene algo» si trae texto, figuras u hojas de calculo. Solo esas (y las
+    /// marcadas «aparece siempre») salen en el documento, con sus capitulos y padres.
+    /// </summary>
+    public static bool TieneContenido(SeccionMemoria s) =>
+        s.Siempre || s.Texto.Trim().Length > 0 || s.Imagenes.Count > 0 || (s.Fuente is { } f && f.Hojas.Count > 0);
+
+    /// <summary>El lugar vacio de la memoria modelo con esa clave (para llenarlo), o null.</summary>
+    public static SeccionMemoria? LugarLibre(ProyectoMemoria p, string? clave) =>
+        clave is null ? null : p.Secciones.FirstOrDefault(s => s.Plantilla == clave && s.Fuente is null);
 
     private static SeccionMemoria Capitulo(ProyectoMemoria p, string clave)
     {
@@ -114,21 +147,66 @@ public static class EditorMemoria
     public static SeccionMemoria AgregarHoja(ProyectoMemoria p, HojaCatalogo? entrada, string archivoRelativo,
         IEnumerable<string> hojas, string? titulo = null, string? capitulo = null)
     {
-        var clave = capitulo ?? entrada?.Capitulo ?? "elementos";
-        var s = new SeccionMemoria
+        var fuente = new FuenteExcel
         {
-            Nivel = 2,
-            Titulo = titulo ?? entrada?.Titulo ?? Path.GetFileNameWithoutExtension(archivoRelativo).ToUpperInvariant(),
-            Texto = entrada?.Texto ?? string.Empty,
-            Plantilla = entrada?.Clave,
-            Fuente = new FuenteExcel
-            {
-                Archivo = archivoRelativo,
-                Hojas = hojas.Select(h => new HojaIncluida { Nombre = h }).ToList(),
-            },
+            Archivo = archivoRelativo,
+            Hojas = hojas.Select(h => new HojaIncluida { Nombre = h }).ToList(),
         };
 
-        Insertar(p, clave, s);
+        // Si la memoria tiene el lugar de esta hoja vacio (3.1 para la losa maciza), se llena
+        // ese lugar, con su titulo y su numero. Si ya esta lleno (una segunda trabe), va una
+        // seccion nueva justo despues.
+        SeccionMemoria s;
+        var libre = LugarLibre(p, entrada?.Clave);
+
+        if (libre is not null)
+        {
+            s = libre;
+            s.Fuente = fuente;
+
+            if (s.Texto.Trim().Length == 0)
+            {
+                s.Texto = entrada?.Texto ?? string.Empty;
+            }
+
+            if (titulo is not null && titulo != entrada?.Titulo)
+            {
+                s.Titulo = titulo;
+            }
+        }
+        else
+        {
+            s = new SeccionMemoria
+            {
+                Nivel = 2,
+                Titulo = titulo ?? entrada?.Titulo ?? Path.GetFileNameWithoutExtension(archivoRelativo).ToUpperInvariant(),
+                Texto = entrada?.Texto ?? string.Empty,
+                Plantilla = entrada?.Clave,
+                Fuente = fuente,
+            };
+
+            var ultimaIgual = entrada is null ? -1 : p.Secciones.FindLastIndex(x => x.Plantilla == entrada.Clave);
+
+            if (ultimaIgual >= 0)
+            {
+                s.Nivel = p.Secciones[ultimaIgual].Nivel;
+                p.Secciones.Insert(ultimaIgual + Bloque(p, ultimaIgual).Count, s);
+            }
+            else
+            {
+                Insertar(p, capitulo ?? entrada?.Capitulo ?? "elementos", s);
+            }
+        }
+
+        // Otras hojas del mismo libro que llenan otros lugares (acero: la PLACA BASE va en 4.5).
+        foreach (var (lugar, hoja) in entrada?.Adicionales ?? Array.Empty<(string, string)>())
+        {
+            if (LugarLibre(p, lugar) is { } otro)
+            {
+                otro.Fuente = new FuenteExcel { Archivo = archivoRelativo, Hojas = { new HojaIncluida { Nombre = hoja } } };
+            }
+        }
+
         return s;
     }
 
@@ -291,9 +369,6 @@ public static class EditorMemoria
 
             incluidas.Add(s);
         }
-
-        bool TieneContenido(SeccionMemoria s) =>
-            s.Texto.Trim().Length > 0 || s.Imagenes.Count > 0 || (s.Fuente is { } f && f.Hojas.Count > 0);
 
         var visibles = new List<SeccionMemoria>();
 

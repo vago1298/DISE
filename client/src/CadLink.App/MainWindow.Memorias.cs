@@ -362,6 +362,7 @@ public partial class MainWindow
             MemFechaBox.Text = d.Fecha;
             MemCiudadBox.Text = d.Ciudad;
             MemEmpresaBox.Text = d.Empresa;
+            MemPortadaText.Text = string.IsNullOrWhiteSpace(d.ImagenPortada) ? "sin imagen" : Path.GetFileName(d.ImagenPortada);
         }
         finally
         {
@@ -500,7 +501,7 @@ public partial class MainWindow
         {
             MemTituloBox.Text = s?.Titulo ?? string.Empty;
             MemNivelCombo.SelectedIndex = s is null ? -1 : Math.Clamp(s.Nivel, 1, 3) - 1;
-            MemIncluirCheck.IsChecked = s?.Incluir ?? false;
+            MemApareceCombo.SelectedIndex = s is null ? -1 : !s.Incluir ? 2 : s.Siempre ? 1 : 0;
             MemTextoBox.Text = s?.Texto ?? string.Empty;
             MemImagenesList.ItemsSource = s?.Imagenes.ToList();
             MemPieBox.Text = string.Empty;
@@ -553,10 +554,14 @@ public partial class MainWindow
             return;
         }
 
-        var antes = (s.Titulo, s.Nivel, s.Incluir);
+        var antes = (s.Titulo, s.Nivel, s.Incluir, s.Siempre);
         s.Titulo = MemTituloBox.Text;
         s.Nivel = MemNivelCombo.SelectedIndex < 0 ? s.Nivel : MemNivelCombo.SelectedIndex + 1;
-        s.Incluir = MemIncluirCheck.IsChecked == true;
+
+        // Aparece: 0 = automatico (si tiene contenido), 1 = siempre, 2 = nunca.
+        var aparece = MemApareceCombo.SelectedIndex < 0 ? 0 : MemApareceCombo.SelectedIndex;
+        s.Incluir = aparece != 2;
+        s.Siempre = aparece == 1;
         s.Texto = MemTextoBox.Text;
 
         if (s.Fuente is not null)
@@ -566,7 +571,7 @@ public partial class MainWindow
 
         // La lista solo se rehace si cambio algo que se ve en ella (y el texto, que puede
         // hacer aparecer un capitulo que estaba vacio).
-        MarcarCambio(refrescarLista: antes != (s.Titulo, s.Nivel, s.Incluir) || ReferenceEquals(sender, MemTextoBox));
+        MarcarCambio(refrescarLista: antes != (s.Titulo, s.Nivel, s.Incluir, s.Siempre) || ReferenceEquals(sender, MemTextoBox));
     }
 
     private void OnHojaElegibleCambiada(object? sender, PropertyChangedEventArgs e)
@@ -681,7 +686,8 @@ public partial class MainWindow
             return;
         }
 
-        if (_memoria!.Secciones.Any(s => s.Plantilla == entrada.Clave)
+        // Su lugar en la memoria modelo ya tiene libro: ¿otra copia (otra trabe, otro nivel)?
+        if (_memoria!.Secciones.Any(s => s.Plantilla == entrada.Clave && s.Fuente is not null)
             && MessageBox.Show(this, $"La memoria ya tiene «{entrada.Titulo}».\n¿Agregar otra copia de la hoja (por ejemplo, para otra trabe u otro nivel)?",
                 AppInfo.ProductName, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
         {
@@ -968,6 +974,10 @@ public partial class MainWindow
     //  EXPORTAR
     // ==================================================================
 
+    /// <summary>
+    /// El .docx de otro formato que eligio el usuario, o null: lo normal, el Word se arma con
+    /// el formato de la empresa que va dentro de CadLink (GeneradorWord.RecursoFormato).
+    /// </summary>
     private string? PlantillaWord()
     {
         if (_memoria?.PlantillaWord is { Length: > 0 } propia && _rutaMemoria is not null)
@@ -980,8 +990,54 @@ public partial class MainWindow
             }
         }
 
-        var empresa = Path.Combine(CarpetaPlantillas, "plantilla-memoria.docx");
-        return File.Exists(empresa) ? empresa : null;
+        return null;
+    }
+
+    private void OnMemoriaImagenPortada(object sender, RoutedEventArgs e)
+    {
+        if (!HayMemoria())
+        {
+            return;
+        }
+
+        var dlg = new OpenFileDialog
+        {
+            Title = "Imagen de la portada (por ejemplo, el modelo 3D de ETABS). Cancelar = quitarla",
+            Filter = "Imágenes (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg",
+        };
+
+        if (dlg.ShowDialog(this) != true)
+        {
+            if (!string.IsNullOrEmpty(_memoria!.Datos.ImagenPortada)
+                && MessageBox.Show(this, "¿Quitar la imagen de la portada?", AppInfo.ProductName, MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+            {
+                _memoria.Datos.ImagenPortada = string.Empty;
+                MemPortadaText.Text = "sin imagen";
+                MarcarCambio();
+            }
+
+            return;
+        }
+
+        try
+        {
+            var destino = dlg.FileName;
+
+            if (!DentroDeLaMemoria(destino))
+            {
+                destino = Path.Combine(CarpetaMemoria, ArchivoMemoria.CarpetaImagenes, "portada" + Path.GetExtension(dlg.FileName).ToLowerInvariant());
+                Directory.CreateDirectory(Path.GetDirectoryName(destino)!);
+                File.Copy(dlg.FileName, destino, overwrite: true);
+            }
+
+            _memoria!.Datos.ImagenPortada = ArchivoMemoria.Relativa(CarpetaMemoria, destino);
+            MemPortadaText.Text = Path.GetFileName(destino);
+            MarcarCambio();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Estado("No se pudo copiar la imagen de la portada: " + ex.Message);
+        }
     }
 
     private void OnMemoriaPlantillaWord(object sender, RoutedEventArgs e)
@@ -994,7 +1050,7 @@ public partial class MainWindow
         if (!string.IsNullOrEmpty(_memoria!.PlantillaWord))
         {
             var r = MessageBox.Show(this,
-                $"Esta memoria usa la plantilla:\n{_memoria.PlantillaWord}\n\nSí = elegir otra.\nNo = volver a la plantilla de la empresa.",
+                $"Esta memoria toma el formato de:\n{_memoria.PlantillaWord}\n\nSí = elegir otro .docx.\nNo = volver al formato de la empresa (el de tu memoria, incluido en CadLink).",
                 AppInfo.ProductName, MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
 
             if (r == MessageBoxResult.Cancel)
@@ -1007,14 +1063,14 @@ public partial class MainWindow
                 _memoria.PlantillaWord = null;
                 _anchoUtilPt = null;
                 MarcarCambio();
-                Estado("Se usará la plantilla de Word de la empresa.");
+                Estado("El Word se armará con el formato de la empresa.");
                 return;
             }
         }
 
         var dlg = new OpenFileDialog
         {
-            Title = "Plantilla de Word: un .docx con los encabezados, pies y estilos que quieras",
+            Title = "Tomar el formato (encabezados, pies, estilos, márgenes) de otro .docx",
             Filter = "Documentos de Word (*.docx)|*.docx",
         };
 

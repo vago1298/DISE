@@ -17,17 +17,30 @@ CadLink tiene ahora dos pestañas más:
      imagenes\                 plantas, renders, capturas de ETABS
    ```
 
-   La memoria nueva trae los capítulos de la memoria modelo (Casa Thania Ramos), con su texto de introducción y sus especificaciones:
-   1. Consideraciones de proyecto
-   2. Análisis de la estructura
-   3. Sistema de piso
-   4. Diseño de elementos estructurales
-   5. Cimentación
-   6. Especificaciones
+   La memoria nueva trae **toda la estructura de la memoria modelo** (Casa Thania Ramos), con su texto de introducción y sus especificaciones:
 
-   Los datos del proyecto (nombre, ubicación, quién calculó, cédula, fecha...) se escriben una vez. Los textos los usan con campos como `{PROYECTO}` o `{UBICACION}`.
+   ```
+   1. CONSIDERACIONES DE PROYECTO     1.1 Introducción · 1.2 Plantas arquitectónicas · 1.3 Análisis de cargas
+   2. ANÁLISIS DE LA ESTRUCTURA       2.1 Datos de entrada (2.1.1 Modelo 3D, 2.1.2 Estados de carga)
+                                      2.2 Datos de salida (2.2.1 Identificación de elementos)
+                                      2.3 Análisis sísmico (regularidad, espectro, modos, cortante basal,
+                                          torsión, desplazamientos ELS y colapso) · 2.4 Análisis por viento
+   3. SISTEMA DE PISO                 3.1 Losa maciza · 3.2 Losa de escalera
+   4. DISEÑO DE ELEMENTOS             4.1 Muros · 4.2 Trabes · 4.3 Cadenas y castillos · 4.4 Viga de acero · 4.5 Placa base
+   5. CIMENTACIÓN                     5.1 Losa de cimentación · 5.2 Zapata corrida · 5.3 Contratrabes
+   6. ESPECIFICACIONES
+   ```
 
-2. **Agregar hoja**. Elige una hoja de cálculo de la lista y pulsa «Agregar hoja». CadLink copia el libro a `hojas\` y crea su sección **al final de su capítulo**: la losa maciza en el 3, las trabes en el 4, la zapata corrida en el 5. La numeración (3.1, 4.2...) se recalcula sola. Un capítulo sin secciones no sale en el documento.
+   **Qué aparece y qué no.** Cada sección tiene «Aparece: Automático / Siempre / Nunca».
+   - **Automático** (lo normal): la sección aparece en cuanto tiene algo, sea texto, figuras o una hoja de cálculo. Un capítulo aparece si aparece alguna de sus secciones.
+   - **Siempre**: la sección sale aunque esté vacía.
+   - **Nunca**: la sección no sale.
+
+   La numeración se corre sola. Si la obra no tiene escalera ni viento, no aparecen, y la zapata corrida queda como 5.1 si no hay losa de cimentación. En la lista de la izquierda, las secciones en gris son las que no aparecen.
+
+   Los datos del proyecto (nombre, ubicación, quién calculó, cédula, fecha, imagen de portada...) se escriben una vez. Los textos los usan con campos como `{PROYECTO}` o `{UBICACION}`.
+
+2. **Agregar hoja**. Elige una hoja de cálculo de la lista y pulsa «Agregar hoja». CadLink copia el libro a `hojas\` y **llena su lugar** en la memoria: la losa maciza en «Losa maciza», los modos en «2.3 → Modos de vibrar», y el libro de acero llena «Viga de acero» y también «Placa base» con su hoja PLACA BASE. Si su lugar ya tiene libro (una segunda trabe), la sección nueva va justo después.
 
    | Hoja de la empresa | Capítulo | Hojas que salen al agregarla |
    |---|---|---|
@@ -50,13 +63,16 @@ CadLink tiene ahora dos pestañas más:
 
    Marcas del texto: cada renglón es un párrafo, `# ` hace un subtítulo en negritas, `- ` una viñeta y `> ` un párrafo centrado.
 
-5. **Exportar Word**. Genera un `.docx` con la plantilla de la empresa (`Plantillas\plantilla-memoria.docx`, sacada de la memoria modelo). De la plantilla se toman los encabezados y pies con los logos, los estilos y los márgenes, y se arma lo siguiente:
-   - portada con los datos;
-   - índice de contenido e índice de figuras como campos de Word. Al abrir el archivo, Word pregunta si actualiza los campos: hay que decir que sí para que salgan los números de página;
-   - cada capítulo en hoja nueva;
+5. **Exportar Word**. CadLink **arma el documento completo desde cero**, con el formato de tu memoria: no abre ni copia ninguna memoria existente. El formato va dentro del programa, en el recurso `CadLink.Memorias/Formato/formato-memoria.docx`, sacado de la memoria modelo sin su contenido. Trae los estilos (Título 1, 2 y 3, INFO, Fuerte...), los encabezados y pies con los logos, el campo REF NOM del encabezado, los márgenes y los tres apartados de página. Igual que la memoria modelo, el documento lleva:
+   - **portada**: «MEMORIA DE CÁLCULO», el proyecto, los renglones INFO y la imagen grande del modelo detrás del texto;
+   - **índice** de contenido e **índice de figuras**, como campos de Word. Al abrir el archivo, Word pregunta si actualiza los campos: di que Sí para que salgan los números de página;
+   - **portada de cada capítulo**: el título a media altura y abajo la lista de sus secciones que aparecen, en azul y alineada a la derecha;
+   - **cada sección en hoja nueva**, con el rótulo de su capítulo arriba («1.CONSIDERACIONES DE PROYECTO») y su título centrado;
+   - **cada subsección en hoja nueva**, con el rótulo de su sección («2.3 ANÁLISIS SÍSMICO...»), salvo que vaya justo debajo del título de su sección;
+   - figuras con «Fig. 1.1», numeradas por capítulo;
    - los cálculos de Excel como **tablas de Word con su formato**: fuentes, rellenos, bordes, celdas combinadas y anchos. No son imágenes, así que se pueden corregir en Word.
 
-   Con «Plantilla de Word...» se puede usar otro `.docx`.
+   Con «Otro formato...» se pueden tomar los encabezados y estilos de otro `.docx`.
 
 6. **Exportar Excel**. Copia todos los libros de la memoria, con sus fórmulas y sus macros, a la carpeta que se elija. Avisa si algún libro tiene cambios sin guardar en Excel.
 
@@ -100,7 +116,7 @@ La prueba lee los 9 libros reales y arma una memoria completa. Escribe el HTML y
 - que cada celda tenga párrafo;
 - los campos del índice, el marcador `NOM` del encabezado y los apartados.
 
-Para regenerar la plantilla de Word desde otra memoria terminada, se pasan a la prueba los argumentos `plantilla RUTA.docx`.
+Para regenerar el formato incrustado desde otra memoria terminada (por ejemplo, si cambian el logo o el encabezado), se pasan a la prueba los argumentos `plantilla RUTA.docx`. Eso reescribe `CadLink.Memorias/Formato/formato-memoria.docx`; después hay que volver a compilar.
 
 `CadLink.App` sí usa un paquete de NuGet nuevo: `Microsoft.Web.WebView2`. `dotnet publish` lo baja la primera vez.
 

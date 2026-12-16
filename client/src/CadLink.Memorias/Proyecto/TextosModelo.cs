@@ -75,9 +75,6 @@ Se revisaron los requisitos reglamentarios para el diseño de vigas y losas maci
 > {CARGO}
 > CED. PROF. {CEDULA}";
 
-    public const string Sismo =
-@"El análisis sísmico se realizó con el método dinámico modal espectral en dos direcciones ortogonales. Se revisaron las condiciones de regularidad, el espectro de diseño, los modos de vibrar, el cortante basal, los momentos torsionantes y los desplazamientos de servicio y de prevención de colapso.";
-
     public const string Especificaciones =
 @"# GENERALES:
 - Cualquier cambio en lo especificado deberá ser consultado con el director responsable de obra y/o corresponsable en seguridad estructural.

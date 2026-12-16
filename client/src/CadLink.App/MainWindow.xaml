@@ -4358,8 +4358,8 @@
                                     Click="OnMemoriaExportarWord" ToolTip="Genera la memoria en Word (.docx editable) con la plantilla de la empresa." />
                             <Button Content="Exportar Excel" Style="{StaticResource SecondaryButtonStyle}" Margin="0,2,6,2"
                                     Click="OnMemoriaExportarExcel" ToolTip="Copia todos los libros de Excel de la memoria, con sus fórmulas y macros, a la carpeta que elijas." />
-                            <Button Content="Plantilla de Word..." Style="{StaticResource SecondaryButtonStyle}" Margin="0,2,6,2"
-                                    Click="OnMemoriaPlantillaWord" ToolTip="Elige otro .docx con los encabezados y estilos que quieras. Sin elegir, se usa la de la empresa." />
+                            <Button Content="Otro formato..." Style="{StaticResource SecondaryButtonStyle}" Margin="0,2,6,2"
+                                    Click="OnMemoriaPlantillaWord" ToolTip="El Word se arma con el formato de tu memoria (va dentro de CadLink). Aquí puedes tomar el formato de otro .docx." />
 
                             <TextBlock x:Name="MemoriaEstadoText" VerticalAlignment="Center" Margin="10,0,0,0" FontSize="11.5"
                                        TextWrapping="Wrap" MaxWidth="420" Foreground="{DynamicResource MutedTextBrush}" />
@@ -4400,6 +4400,7 @@
                                         <RowDefinition Height="Auto" />
                                         <RowDefinition Height="Auto" />
                                         <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
                                     </Grid.RowDefinitions>
                                     <TextBlock Grid.Row="0" Text="Proyecto" VerticalAlignment="Center" />
                                     <TextBox x:Name="MemProyectoBox" Grid.Row="0" Grid.Column="1" Margin="0,1" TextChanged="OnMemoriaDatoCambiado" />
@@ -4421,11 +4422,19 @@
                                     <TextBox x:Name="MemCiudadBox" Grid.Row="8" Grid.Column="1" Margin="0,1" TextChanged="OnMemoriaDatoCambiado" />
                                     <TextBlock Grid.Row="9" Text="Empresa" VerticalAlignment="Center" />
                                     <TextBox x:Name="MemEmpresaBox" Grid.Row="9" Grid.Column="1" Margin="0,1" TextChanged="OnMemoriaDatoCambiado" />
+                                    <TextBlock Grid.Row="10" Text="Portada" VerticalAlignment="Center" />
+                                    <DockPanel Grid.Row="10" Grid.Column="1" Margin="0,2">
+                                        <Button DockPanel.Dock="Right" Content="Elegir..." Style="{StaticResource SecondaryButtonStyle}"
+                                                Click="OnMemoriaImagenPortada"
+                                                ToolTip="La imagen grande de la portada (en la memoria modelo, el modelo 3D de ETABS)." />
+                                        <TextBlock x:Name="MemPortadaText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                                   Foreground="{DynamicResource MutedTextBrush}" Text="sin imagen" />
+                                    </DockPanel>
                                 </Grid>
                             </Expander>
 
                             <ListBox x:Name="MemoriaSeccionesList" Grid.Row="1" SelectionChanged="OnMemoriaSeccionElegida"
-                                     ToolTip="Los capítulos y secciones de la memoria. Los grises no salen en el documento.">
+                                     ToolTip="Toda la estructura de la memoria modelo. Las grises no aparecen en el documento (están vacías o en «Nunca»); en cuanto tienen algo, aparecen y se numeran solas.">
                                 <ListBox.ItemTemplate>
                                     <DataTemplate>
                                         <TextBlock Text="{Binding Texto}" Margin="{Binding Sangria}" FontWeight="{Binding Peso}"
@@ -4455,8 +4464,19 @@
                                         <ComboBoxItem Content="2 - Sección" />
                                         <ComboBoxItem Content="3 - Subsección" />
                                     </ComboBox>
-                                    <CheckBox x:Name="MemIncluirCheck" Content="Sale en la memoria" Margin="14,0,0,0" VerticalAlignment="Center"
-                                              Checked="OnMemoriaSeccionCambiada" Unchecked="OnMemoriaSeccionCambiada" />
+                                </WrapPanel>
+
+                                <!-- Que aparece y que no: en automatico, una seccion sale en cuanto tiene
+                                     algo (texto, figuras o una hoja de calculo), y un capitulo en cuanto
+                                     sale alguna de sus secciones. La numeracion se corre sola. -->
+                                <WrapPanel Margin="0,0,0,6">
+                                    <TextBlock Text="Aparece" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <ComboBox x:Name="MemApareceCombo" Width="250" SelectionChanged="OnMemoriaSeccionCambiada"
+                                              ToolTip="Automático: sale cuando tiene texto, figuras u hojas de cálculo. Siempre: sale aunque esté vacía. Nunca: no sale, aunque tenga algo.">
+                                        <ComboBoxItem Content="Automático (si tiene contenido)" />
+                                        <ComboBoxItem Content="Siempre" />
+                                        <ComboBoxItem Content="Nunca" />
+                                    </ComboBox>
                                 </WrapPanel>
 
                                 <TextBlock Text="Texto" FontWeight="SemiBold" />

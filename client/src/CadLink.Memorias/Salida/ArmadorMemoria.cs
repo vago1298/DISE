@@ -18,8 +18,27 @@ namespace CadLink.Memorias.Salida;
 
 public abstract record Bloque;
 
-/// <summary>Un titulo numerado. «Id» es el de la seccion, para saltar a ella desde la lista.</summary>
-public sealed record BloqueTitulo(int Nivel, string Numero, string Texto, string Id) : Bloque;
+/// <summary>
+/// Un titulo numerado, con lo que hace falta para paginarlo como la memoria modelo:
+/// <list type="bullet">
+/// <item>«Rotulo»: el renglon que va arriba de la pagina de una seccion (el capitulo para
+/// una 1.2, la seccion para una 2.3.4);</item>
+/// <item>«Contenido»: en un capitulo, la lista de sus secciones que aparecen (su portada);</item>
+/// <item>«PegadoAlPadre»: va en la misma pagina que el titulo de arriba, porque este no
+/// trae nada (2.1 DATOS DE ENTRADA seguido de 2.1.1).</item>
+/// </list>
+/// «Id» es el de la seccion, para saltar a ella desde la lista.
+/// </summary>
+public sealed record BloqueTitulo(int Nivel, string Numero, string Texto, string Id) : Bloque
+{
+    public string Rotulo { get; init; } = string.Empty;
+
+    public IReadOnlyList<(int Nivel, string Texto)> Contenido { get; init; } = Array.Empty<(int, string)>();
+
+    public bool PegadoAlPadre { get; init; }
+
+    public string Completo => Numero + (Nivel == 1 ? ". " : " ") + Texto;
+}
 
 public enum TipoParrafo
 {
@@ -43,6 +62,9 @@ public sealed record BloqueAviso(string Texto) : Bloque;
 public sealed class MemoriaArmada
 {
     public DatosMemoria Datos { get; init; } = new();
+
+    /// <summary>Ruta absoluta de la imagen de la portada, o null.</summary>
+    public string? ImagenPortada { get; init; }
     public List<BloqueTitulo> Indice { get; } = new();
     public List<BloqueImagen> Figuras { get; } = new();
     public List<Bloque> Cuerpo { get; } = new();
@@ -170,17 +192,68 @@ public sealed class ArmadorMemoria
     public MemoriaArmada Armar(ProyectoMemoria p,
         IReadOnlyDictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>? vivos = null)
     {
-        var doc = new MemoriaArmada { Datos = p.Datos };
+        var portada = string.IsNullOrWhiteSpace(p.Datos.ImagenPortada) ? null : ArchivoMemoria.Absoluta(Carpeta, p.Datos.ImagenPortada);
+        var doc = new MemoriaArmada { Datos = p.Datos, ImagenPortada = portada is not null && File.Exists(portada) ? portada : null };
+
+        if (portada is not null && doc.ImagenPortada is null)
+        {
+            Avisar(doc, $"No se encontró la imagen de la portada «{p.Datos.ImagenPortada}».");
+        }
         var visibles = EditorMemoria.Visibles(p);
         var numeros = EditorMemoria.Numerar(new ProyectoMemoria { Secciones = visibles });
         var capitulo = "1";
         var figura = 0;
 
-        foreach (var s in visibles)
+        string Completo(SeccionMemoria x) =>
+            (numeros.TryGetValue(x, out var nx) ? nx : string.Empty) + (x.Nivel <= 1 ? ". " : " ") + Campos.Sustituir(x.Titulo, p.Datos).Trim();
+
+        for (var i = 0; i < visibles.Count; i++)
         {
+            var s = visibles[i];
+            var nivel = Math.Clamp(s.Nivel, 1, 3);
             var numero = numeros.TryGetValue(s, out var n) ? n : string.Empty;
             var titulo = Campos.Sustituir(s.Titulo, p.Datos).Trim();
-            var bt = new BloqueTitulo(Math.Clamp(s.Nivel, 1, 3), numero, titulo, s.Id);
+
+            // El padre que aparece (el capitulo de una seccion, la seccion de una subseccion).
+            SeccionMemoria? padre = null;
+
+            for (var j = i - 1; j >= 0; j--)
+            {
+                if (Math.Clamp(visibles[j].Nivel, 1, 3) < nivel)
+                {
+                    padre = visibles[j];
+                    break;
+                }
+            }
+
+            // La portada del capitulo lista sus secciones y subsecciones que aparecen.
+            var contenido = new List<(int, string)>();
+
+            if (nivel == 1)
+            {
+                for (var j = i + 1; j < visibles.Count && Math.Clamp(visibles[j].Nivel, 1, 3) > 1; j++)
+                {
+                    contenido.Add((Math.Clamp(visibles[j].Nivel, 1, 3), Completo(visibles[j])));
+                }
+            }
+
+            // Una subseccion que sigue directo al titulo de su padre, sin nada en medio, va en
+            // la misma pagina (asi esta en la memoria modelo: 2.1 y 2.1.1 juntos).
+            var pegado = nivel == 3 && i > 0 && ReferenceEquals(visibles[i - 1], padre) && !EditorMemoria.TieneContenido(padre!);
+
+            var rotulo = padre is null
+                ? string.Empty
+                : nivel == 2
+                    ? (numeros.TryGetValue(padre, out var np) ? np + "." : string.Empty) + Campos.Sustituir(padre.Titulo, p.Datos).Trim()
+                    : Completo(padre);
+
+            var bt = new BloqueTitulo(nivel, numero, titulo, s.Id)
+            {
+                Rotulo = rotulo,
+                Contenido = contenido,
+                PegadoAlPadre = pegado,
+            };
+
             doc.Cuerpo.Add(bt);
             doc.Indice.Add(bt);
 

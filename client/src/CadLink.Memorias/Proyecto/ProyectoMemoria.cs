@@ -31,6 +31,12 @@ public sealed class DatosMemoria
     public string Fecha { get; set; } = string.Empty;
     public string Ciudad { get; set; } = string.Empty;
     public string Empresa { get; set; } = string.Empty;
+
+    /// <summary>
+    /// La imagen grande de la portada (en la memoria modelo, el modelo 3D de ETABS), relativa a
+    /// la carpeta de la memoria. Vacio = portada sin imagen.
+    /// </summary>
+    public string ImagenPortada { get; set; } = string.Empty;
 }
 
 /// <summary>Una hoja de un libro que entra en la memoria, con su rango si no se quiere el automatico.</summary>
@@ -80,7 +86,15 @@ public sealed class SeccionMemoria
     /// </summary>
     public string Texto { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Que aparezca en el documento. Con Incluir = false NO aparece nunca. Con Incluir = true
+    /// aparece si tiene algo (texto, figuras, hojas de calculo o subsecciones que aparecen), o
+    /// siempre si <see cref="Siempre"/>.
+    /// </summary>
     public bool Incluir { get; set; } = true;
+
+    /// <summary>Aparece aunque este vacia (solo su titulo).</summary>
+    public bool Siempre { get; set; }
 
     public FuenteExcel? Fuente { get; set; }
 

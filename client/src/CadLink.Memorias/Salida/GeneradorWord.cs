@@ -43,10 +43,43 @@ public static class GeneradorWord
         "/footnotes", "/endnotes", "/header", "/footer", "/customXml", "/glossaryDocument",
     };
 
-    /// <summary>Escribe el .docx. «plantilla» = ruta del .docx de la empresa; null = una basica.</summary>
-    public static void Escribir(MemoriaArmada doc, string rutaSalida, string? plantilla)
+    /// <summary>
+    /// El formato de la memoria de la empresa VA DENTRO DE CADLINK (recurso incrustado
+    /// Formato/formato-memoria.docx): estilos, tema, encabezados y pies con los logos, margenes y
+    /// apartados de pagina, sacados de la memoria Casa Thania Ramos, sin su contenido. No se
+    /// abre ni se copia ninguna memoria existente: el documento se arma completo aqui.
+    /// </summary>
+    public const string RecursoFormato = "CadLink.Memorias.Formato.formato-memoria.docx";
+
+    /// <summary>Hay formato de la empresa incrustado.</summary>
+    public static bool HayFormatoEmpresa => typeof(GeneradorWord).Assembly.GetManifestResourceInfo(RecursoFormato) is not null;
+
+    private static Dictionary<string, byte[]>? FormatoEmpresa()
     {
-        var partes = plantilla is not null && File.Exists(plantilla) ? LeerPaquete(plantilla) : PlantillaBasica();
+        using var s = typeof(GeneradorWord).Assembly.GetManifestResourceStream(RecursoFormato);
+
+        if (s is null)
+        {
+            return null;
+        }
+
+        using var ms = new MemoryStream();
+        s.CopyTo(ms);
+        ms.Position = 0;
+        return LeerPaquete(ms);
+    }
+
+    /// <summary>
+    /// Escribe el .docx con el formato de la empresa. «plantilla» = otro .docx elegido por el
+    /// usuario para tomar su formato en lugar del de la empresa; null = el de la empresa.
+    /// </summary>
+    public static void Escribir(MemoriaArmada doc, string rutaSalida, string? plantilla = null, bool formatoBasico = false)
+    {
+        var partes = formatoBasico
+            ? PlantillaBasica()
+            : plantilla is not null && File.Exists(plantilla)
+                ? LeerPaquete(plantilla)
+                : FormatoEmpresa() ?? PlantillaBasica();
         var paquete = new Paquete(partes);
         var bytes = paquete.Generar(doc);
 
@@ -73,16 +106,18 @@ public static class GeneradorWord
     }
 
     /// <summary>El ancho util de la pagina del cuerpo de la plantilla, en puntos.</summary>
-    public static double AnchoUtilPt(string? plantilla)
+    public static double AnchoUtilPt(string? plantilla = null)
     {
-        if (plantilla is null || !File.Exists(plantilla))
-        {
-            return EscalaTabla.AnchoUtilCartaPt;
-        }
-
         try
         {
-            var p = new Paquete(LeerPaquete(plantilla));
+            var partes = plantilla is not null && File.Exists(plantilla) ? LeerPaquete(plantilla) : FormatoEmpresa();
+
+            if (partes is null)
+            {
+                return EscalaTabla.AnchoUtilCartaPt;
+            }
+
+            var p = new Paquete(partes);
             return p.AnchoUtilTwips() / 20.0;
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or System.Xml.XmlException)
@@ -93,8 +128,13 @@ public static class GeneradorWord
 
     private static Dictionary<string, byte[]> LeerPaquete(string ruta)
     {
-        var partes = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         using var fs = new FileStream(ruta, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        return LeerPaquete(fs);
+    }
+
+    private static Dictionary<string, byte[]> LeerPaquete(Stream fs)
+    {
+        var partes = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
 
         try
         {
@@ -294,31 +334,33 @@ public static class GeneradorWord
 
         private void Portada(StringBuilder sb, MemoriaArmada doc)
         {
+            // La portada de la memoria modelo: «MEMORIA DE CÁLCULO» en 36 pt, el proyecto en 18 pt,
+            // los renglones INFO (proyecto, ubicacion, propietario, calculo, fecha) y abajo la
+            // imagen grande del modelo, detras del texto.
             var d = doc.Datos;
             var info = Estilo("INFO", "INFO");
 
-            sb.Append("<w:p><w:pPr><w:spacing w:before=\"2400\" w:after=\"480\"/><w:jc w:val=\"center\"/></w:pPr>")
+            sb.Append("<w:p/>");
+            sb.Append("<w:p><w:pPr><w:jc w:val=\"center\"/></w:pPr>")
               .Append(Run("MEMORIA DE CÁLCULO", negrita: true, mediosPuntos: 72)).Append("</w:p>");
 
-            // El nombre del proyecto lleva el marcador NOM: el encabezado de la plantilla lo
-            // repite en cada pagina con un campo REF NOM.
+            // El nombre del proyecto lleva el marcador NOM: el encabezado lo repite en cada
+            // pagina con su campo REF NOM.
             var id = _marcador++;
-            sb.Append("<w:p><w:pPr><w:spacing w:after=\"720\"/><w:jc w:val=\"center\"/></w:pPr>")
+            sb.Append("<w:p><w:pPr><w:jc w:val=\"center\"/></w:pPr>")
               .Append("<w:bookmarkStart w:id=\"").Append(id.ToString(Inv)).Append("\" w:name=\"NOM\"/>")
               .Append(Run(d.Proyecto, negrita: true, mediosPuntos: 36))
               .Append("<w:bookmarkEnd w:id=\"").Append(id.ToString(Inv)).Append("\"/></w:p>");
+            sb.Append("<w:p><w:pPr><w:jc w:val=\"center\"/></w:pPr></w:p>");
+
+            var lineas = new List<string>();
 
             void Linea(string etiqueta, string valor)
             {
-                if (string.IsNullOrWhiteSpace(valor))
+                if (!string.IsNullOrWhiteSpace(valor))
                 {
-                    return;
+                    lineas.Add(etiqueta + ": " + valor);
                 }
-
-                sb.Append("<w:p><w:pPr>").Append(info is null ? string.Empty : $"<w:pStyle w:val=\"{A(info)}\"/>")
-                  .Append(info is null ? "<w:spacing w:before=\"120\" w:after=\"120\"/><w:jc w:val=\"center\"/>" : string.Empty)
-                  .Append("</w:pPr>")
-                  .Append(Run(etiqueta + ": " + valor, negrita: info is null)).Append("</w:p>");
             }
 
             Linea("PROYECTO", d.Proyecto);
@@ -327,7 +369,111 @@ public static class GeneradorWord
             Linea("CALCULÓ", d.Calculo);
             Linea("FECHA", d.Fecha);
 
+            if (lineas.Count == 0)
+            {
+                lineas.Add(string.Empty);
+            }
+
+            for (var i = 0; i < lineas.Count; i++)
+            {
+                sb.Append("<w:p><w:pPr>").Append(info is null ? string.Empty : $"<w:pStyle w:val=\"{A(info)}\"/>")
+                  .Append(info is null ? "<w:spacing w:before=\"120\" w:after=\"120\"/><w:jc w:val=\"center\"/>" : string.Empty)
+                  .Append("</w:pPr>");
+
+                // La imagen va anclada al ultimo renglon, como en la memoria modelo.
+                if (i == lineas.Count - 1 && doc.ImagenPortada is { } img)
+                {
+                    sb.Append(ImagenDePortada(img));
+                }
+
+                sb.Append(Run(lineas[i], negrita: info is null)).Append("</w:p>");
+            }
+
             sb.Append("<w:p><w:pPr>").Append(SeccionXml(Seccion(0))).Append("</w:pPr></w:p>");
+        }
+
+        /// <summary>
+        /// La imagen de la portada: flotante detras del texto, centrada en el ancho de la pagina,
+        /// en la misma caja que en la memoria modelo (11.4 x 11.9 cm), sin deformarla.
+        /// </summary>
+        private string ImagenDePortada(string ruta)
+        {
+            var rid = RegistrarImagen(ruta);
+
+            if (rid is null)
+            {
+                return string.Empty;
+            }
+
+            var (px, py) = MedidasImagen.Pixeles(_partes["word/" + _imagenes.First(x => x.Id == rid).Destino]);
+
+            if (px <= 0 || py <= 0)
+            {
+                (px, py) = (659, 688);
+            }
+
+            const double cajaX = 4488873, cajaY = 4686411;
+            var k = Math.Min(cajaX / px, cajaY / py);
+            var cx = (long)(px * k);
+            var cy = (long)(py * k);
+            var x = (long)Math.Max(0, ((AnchoUtilTwips() * 635) - cx) / 2);
+            var dib = _dibujo++;
+
+            return "<w:r><w:rPr><w:noProof/></w:rPr><w:drawing>" +
+                   "<wp:anchor distT=\"0\" distB=\"0\" distL=\"114300\" distR=\"114300\" simplePos=\"0\" relativeHeight=\"251659264\" " +
+                   "behindDoc=\"1\" locked=\"0\" layoutInCell=\"1\" allowOverlap=\"1\">" +
+                   "<wp:simplePos x=\"0\" y=\"0\"/>" +
+                   $"<wp:positionH relativeFrom=\"margin\"><wp:posOffset>{x.ToString(Inv)}</wp:posOffset></wp:positionH>" +
+                   "<wp:positionV relativeFrom=\"paragraph\"><wp:posOffset>152722</wp:posOffset></wp:positionV>" +
+                   $"<wp:extent cx=\"{cx.ToString(Inv)}\" cy=\"{cy.ToString(Inv)}\"/>" +
+                   "<wp:effectExtent l=\"0\" t=\"0\" r=\"0\" b=\"0\"/><wp:wrapNone/>" +
+                   $"<wp:docPr id=\"{dib.ToString(Inv)}\" name=\"Portada\"/>" +
+                   "<wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect=\"1\"/></wp:cNvGraphicFramePr>" +
+                   "<a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic>" +
+                   $"<pic:nvPicPr><pic:cNvPr id=\"{dib.ToString(Inv)}\" name=\"portada\"/><pic:cNvPicPr/></pic:nvPicPr>" +
+                   $"<pic:blipFill><a:blip r:embed=\"{rid}\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>" +
+                   $"<pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{cx.ToString(Inv)}\" cy=\"{cy.ToString(Inv)}\"/></a:xfrm>" +
+                   "<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr>" +
+                   "</pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>";
+        }
+
+        /// <summary>Mete la imagen en el paquete (una sola vez por archivo) y devuelve su relacion, o null.</summary>
+        private string? RegistrarImagen(string ruta)
+        {
+            if (_imagenPorRuta.TryGetValue(ruta, out var ya))
+            {
+                return ya;
+            }
+
+            var ext = Path.GetExtension(ruta).TrimStart('.').ToLowerInvariant();
+
+            if (ext == "jpeg")
+            {
+                ext = "jpg";
+            }
+
+            if (ext is not ("png" or "jpg" or "gif" or "bmp" or "tif" or "tiff" or "emf" or "wmf"))
+            {
+                return null;
+            }
+
+            byte[] datos;
+
+            try
+            {
+                datos = File.ReadAllBytes(ruta);
+            }
+            catch (IOException)
+            {
+                return null;
+            }
+
+            var rid = "rIdClk" + (_imagenes.Count + 1).ToString(Inv);
+            var destino = $"media/clk{_imagenes.Count + 1}.{ext}";
+            _partes["word/" + destino] = datos;
+            _imagenes.Add((rid, destino));
+            _imagenPorRuta[ruta] = rid;
+            return rid;
         }
 
         // ---- indices
@@ -401,42 +547,9 @@ public static class GeneradorWord
                 switch (b)
                 {
                     case BloqueTitulo t:
-                    {
-                        var st = Estilo($"heading {t.Nivel}", $"Ttulo{t.Nivel}");
-                        var id = _marcador++;
-                        sb.Append("<w:p><w:pPr>");
-
-                        if (st is not null)
-                        {
-                            sb.Append("<w:pStyle w:val=\"").Append(A(st)).Append("\"/>");
-                        }
-                        else
-                        {
-                            sb.Append("<w:keepNext/>");
-                        }
-
-                        // Cada capitulo empieza en hoja nueva, como en la memoria modelo. El
-                        // primero ya empieza en hoja nueva por el cambio de apartado.
-                        if (t.Nivel == 1 && !primero)
-                        {
-                            sb.Append("<w:pageBreakBefore/>");
-                        }
-
-                        if (st is null)
-                        {
-                            sb.Append("<w:spacing w:before=\"240\" w:after=\"120\"/><w:outlineLvl w:val=\"")
-                              .Append((t.Nivel - 1).ToString(Inv)).Append("\"/>");
-                        }
-
-                        sb.Append("</w:pPr>")
-                          .Append("<w:bookmarkStart w:id=\"").Append(id.ToString(Inv)).Append("\" w:name=\"_Sec_").Append(A(t.Id)).Append("\"/>")
-                          .Append(st is null
-                              ? Run(t.Numero + (t.Nivel == 1 ? ". " : " ") + t.Texto, negrita: true, mediosPuntos: t.Nivel switch { 1 => 44, 2 => 36, _ => 28 }, color: "002060")
-                              : Run(t.Numero + (t.Nivel == 1 ? ". " : " ") + t.Texto))
-                          .Append("<w:bookmarkEnd w:id=\"").Append(id.ToString(Inv)).Append("\"/></w:p>");
+                        Titulo(sb, t, primero);
                         primero = false;
                         break;
-                    }
                     case BloqueParrafo p:
                         Parrafo(sb, p, vineta);
                         break;
@@ -454,6 +567,95 @@ public static class GeneradorWord
                     case BloqueAviso:
                         // Los avisos son para quien edita; no salen en el documento.
                         break;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Los titulos, paginados como la memoria modelo:
+        /// <list type="bullet">
+        /// <item>capitulo: hoja nueva, el titulo a media altura y abajo la lista de sus
+        /// secciones en azul, alineada a la derecha (la «portada» del capitulo);</item>
+        /// <item>seccion: hoja nueva, arriba el rotulo del capitulo («1.CONSIDERACIONES DE
+        /// PROYECTO») y el titulo centrado;</item>
+        /// <item>subseccion: hoja nueva con el rotulo de su seccion centrado, salvo que vaya
+        /// justo debajo del titulo de su seccion.</item>
+        /// </list>
+        /// </summary>
+        private void Titulo(StringBuilder sb, BloqueTitulo t, bool primero)
+        {
+            var st = Estilo($"heading {t.Nivel}", $"Ttulo{t.Nivel}");
+            var fuerte = Estilo("Strong", "Fuerte");
+            var lista = Estilo("List Paragraph", "Prrafodelista");
+            var nueva = t.Nivel switch { 1 => !primero, 2 => true, _ => !t.PegadoAlPadre };
+            var salto = nueva ? "<w:pageBreakBefore/>" : string.Empty;
+
+            string RunFuerte(string texto) => fuerte is null
+                ? Run(texto, negrita: true)
+                : $"<w:r><w:rPr><w:rStyle w:val=\"{A(fuerte)}\"/></w:rPr><w:t xml:space=\"preserve\">{T(texto)}</w:t></w:r>";
+
+            if (t.Nivel == 2 && t.Rotulo.Length > 0)
+            {
+                sb.Append("<w:p><w:pPr>").Append(lista is null ? string.Empty : $"<w:pStyle w:val=\"{A(lista)}\"/>")
+                  .Append(salto).Append("<w:ind w:left=\"1713\" w:hanging=\"1004\"/></w:pPr>").Append(RunFuerte(t.Rotulo)).Append("</w:p><w:p/>");
+                salto = string.Empty;
+            }
+            else if (t.Nivel == 3 && nueva && t.Rotulo.Length > 0)
+            {
+                sb.Append("<w:p><w:pPr>").Append(salto).Append("<w:jc w:val=\"center\"/></w:pPr>").Append(RunFuerte(t.Rotulo)).Append("</w:p>");
+                salto = string.Empty;
+            }
+
+            var portada = t.Nivel == 1 && t.Contenido.Count > 0;
+            var id = _marcador++;
+            sb.Append("<w:p><w:pPr>");
+
+            if (st is not null)
+            {
+                sb.Append("<w:pStyle w:val=\"").Append(A(st)).Append("\"/>");
+            }
+            else
+            {
+                sb.Append("<w:keepNext/>");
+            }
+
+            sb.Append(salto);
+
+            if (portada)
+            {
+                // A media altura, como los ocho renglones en blanco de la memoria modelo.
+                sb.Append("<w:spacing w:before=\"3600\"/>");
+            }
+            else if (st is null)
+            {
+                sb.Append("<w:spacing w:before=\"240\" w:after=\"120\"/>");
+            }
+
+            if (t.Nivel == 2)
+            {
+                sb.Append("<w:jc w:val=\"center\"/>");
+            }
+
+            if (st is null)
+            {
+                sb.Append("<w:outlineLvl w:val=\"").Append((t.Nivel - 1).ToString(Inv)).Append("\"/>");
+            }
+
+            sb.Append("</w:pPr>")
+              .Append("<w:bookmarkStart w:id=\"").Append(id.ToString(Inv)).Append("\" w:name=\"_Sec_").Append(A(t.Id)).Append("\"/>")
+              .Append(st is null
+                  ? Run(t.Completo, negrita: true, mediosPuntos: t.Nivel switch { 1 => 44, 2 => 40, _ => 32 }, color: "002060")
+                  : Run(t.Completo))
+              .Append("<w:bookmarkEnd w:id=\"").Append(id.ToString(Inv)).Append("\"/></w:p>");
+
+            if (portada)
+            {
+                sb.Append("<w:p/>");
+
+                foreach (var (nivel, texto) in t.Contenido)
+                {
+                    sb.Append("<w:p><w:pPr><w:spacing w:after=\"60\"/><w:ind w:right=\"3843\"/><w:jc w:val=\"right\"/></w:pPr>")
+                      .Append(Run(texto + ".", negrita: true, mediosPuntos: nivel == 2 ? 36 : 28, color: "002060")).Append("</w:p>");
                 }
             }
         }
@@ -487,38 +689,14 @@ public static class GeneradorWord
 
         private void Imagen(StringBuilder sb, BloqueImagen im, string? estiloPie, double anchoUtilTwips)
         {
-            byte[] datos;
+            var rid = RegistrarImagen(im.Ruta);
 
-            try
-            {
-                datos = File.ReadAllBytes(im.Ruta);
-            }
-            catch (IOException)
+            if (rid is null)
             {
                 return;
             }
 
-            var ext = Path.GetExtension(im.Ruta).TrimStart('.').ToLowerInvariant();
-
-            if (ext == "jpeg")
-            {
-                ext = "jpg";
-            }
-
-            if (ext is not ("png" or "jpg" or "gif" or "bmp" or "tif" or "tiff" or "emf" or "wmf"))
-            {
-                return;
-            }
-
-            if (!_imagenPorRuta.TryGetValue(im.Ruta, out var rid))
-            {
-                rid = "rIdClk" + (_imagenes.Count + 1).ToString(Inv);
-                var destino = $"media/clk{_imagenes.Count + 1}.{ext}";
-                _partes["word/" + destino] = datos;
-                _imagenes.Add((rid, destino));
-                _imagenPorRuta[im.Ruta] = rid;
-            }
-
+            var datos = _partes["word/" + _imagenes.First(x => x.Id == rid).Destino];
             var (px, py) = MedidasImagen.Pixeles(datos);
 
             if (px <= 0 || py <= 0)

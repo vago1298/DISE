@@ -14,6 +14,14 @@
 
        Lo que necesita Windows (Excel abierto por COM, WebView2) se queda en CadLink.App. -->
 
+  <ItemGroup>
+    <!-- El FORMATO de la memoria de la empresa, dentro del ensamblado: estilos, tema,
+         encabezados y pies con los logos, margenes y apartados, sacados de la memoria Casa
+         Thania Ramos sin su contenido (tools/prueba-memorias lo regenera). CadLink arma cada
+         Word completo con el; no depende de ningun archivo suelto. -->
+    <EmbeddedResource Include="Formato\formato-memoria.docx" LogicalName="CadLink.Memorias.Formato.formato-memoria.docx" />
+  </ItemGroup>
+
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>

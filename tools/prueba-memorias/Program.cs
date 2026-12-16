@@ -53,7 +53,7 @@ internal static class Program
     {
         var raiz = Raiz();
         var plantillas = Path.Combine(raiz, "client", "src", "CadLink.App", "Plantillas");
-        var plantillaWord = Path.Combine(plantillas, "plantilla-memoria.docx");
+        var plantillaWord = Path.Combine(raiz, "client", "src", "CadLink.Memorias", "Formato", "formato-memoria.docx");
 
         if (args.Length >= 2 && args[0] == "plantilla")
         {
@@ -80,7 +80,7 @@ internal static class Program
 
         Console.WriteLine();
         Console.WriteLine("[3] Memoria completa");
-        Memoria(Path.Combine(plantillas, "Hojas"), plantillaWord, salida);
+        Memoria(Path.Combine(plantillas, "Hojas"), salida);
 
         Console.WriteLine();
         Console.WriteLine("[4] Proyecto");
@@ -205,7 +205,7 @@ internal static class Program
 
     // ------------------------------------------------------------------ 3
 
-    private static void Memoria(string carpetaHojas, string plantillaWord, string salida)
+    private static void Memoria(string carpetaHojas, string salida)
     {
         var carpeta = Path.Combine(salida, "Casa de prueba");
         Directory.CreateDirectory(carpeta);
@@ -242,6 +242,9 @@ internal static class Program
         File.WriteAllBytes(png, Png(400, 250));
         var plantas = p.Secciones.First(s => s.Titulo == "PLANTAS ARQUITECTÓNICAS");
         plantas.Imagenes.Add(new ImagenMemoria { Archivo = ArchivoMemoria.Relativa(carpeta, png), Pie = "PLANTA ARQUITECTÓNICA BAJA" });
+        var modelo = Path.Combine(carpeta, ArchivoMemoria.CarpetaImagenes, "modelo 3d.png");
+        File.WriteAllBytes(modelo, Png(330, 344));
+        p.Datos.ImagenPortada = ArchivoMemoria.Relativa(carpeta, modelo);
 
         // Una seccion que apunta a un libro que no existe da aviso, no error.
         EditorMemoria.Insertar(p, "elementos", new SeccionMemoria
@@ -255,10 +258,31 @@ internal static class Program
         Console.WriteLine("        " + string.Join("\n        ", titulos));
 
         Check("1. CONSIDERACIONES DE PROYECTO", titulos[0] == "1 CONSIDERACIONES DE PROYECTO");
-        Check("el análisis de cargas queda en 1.3", titulos.Contains("1.3 ANÁLISIS DE CARGAS"));
+        Check("el análisis de cargas llena su lugar 1.3", titulos.Contains("1.3 ANÁLISIS DE CARGAS"));
+        Check("los modos llenan su lugar dentro del análisis sísmico (2.1.1)",
+            titulos.Contains("2.1 ANÁLISIS SÍSMICO DINÁMICO MODAL-ESPECTRAL") && titulos.Contains("2.1.1 MODOS DE VIBRAR DE LA ESTRUCTURA"));
+        Check("lo vacío no aparece (datos de entrada, cortante basal, viento, cadenas, contratrabes)",
+            !titulos.Any(t => t.Contains("DATOS DE ENTRADA") || t.Contains("CORTANTE BASAL") || t.Contains("VIENTO")
+                              || t.Contains("CADENAS") || t.Contains("CONTRATRABES")));
         Check("las losas abren el capítulo 3", titulos.Contains("3 SISTEMA DE PISO") && titulos.Contains("3.1 DISEÑO DE LOSA MACIZA DE CONCRETO"));
+        Check("el libro de acero llena viga de acero y placa base",
+            titulos.Contains("4.3 DISEÑO DE VIGA DE ACERO") && titulos.Contains("4.4 DISEÑO DE PLACA BASE"));
         Check("la zapata corrida es la 5.2", titulos.Contains("5.2 DISEÑO DE ZAPATA CORRIDA"));
         Check("especificaciones al final", titulos[^1] == "6 ESPECIFICACIONES");
+
+        // «Aparece siempre»: una seccion vacia sale con su titulo.
+        var cortante = p.Secciones.First(s => s.Plantilla == "cortante-basal");
+        cortante.Siempre = true;
+        var conCortante = EditorMemoria.NumerarVisibles(p);
+        Check("«aparece siempre» saca una sección vacía (2.1.2 revisión cortante basal)",
+            conCortante.TryGetValue(cortante, out var nc) && nc == "2.1.2", conCortante.GetValueOrDefault(cortante) ?? "no sale");
+        cortante.Siempre = false;
+
+        // Una segunda trabe va justo despues de la primera.
+        var otraTrabe = EditorMemoria.AgregarHoja(p, CatalogoMemoria.Buscar("trabes"), @"hojas\TRABES (2).xlsm", new[] { "TRABE" }, "DISEÑO DE TRABES DE CONCRETO (EJE B)");
+        var nt = EditorMemoria.NumerarVisibles(p);
+        Check("una segunda trabe queda junto a la primera (4.3)", nt[otraTrabe] == "4.3", nt[otraTrabe]);
+        p.Secciones.Remove(otraTrabe);
 
         var armador = new ArmadorMemoria(carpeta);
         var reloj = System.Diagnostics.Stopwatch.StartNew();
@@ -296,13 +320,13 @@ internal static class Program
         Check("el HTML escapa los datos", html.Contains("C. PROPIETARIO &amp; ASOCIADOS &lt;S.A.&gt;"));
 
         // WORD con la plantilla de la empresa y con la basica.
-        Check("existe la plantilla de Word de la empresa", File.Exists(plantillaWord), plantillaWord);
+        Check("el formato de la empresa va dentro de CadLink (recurso incrustado)", GeneradorWord.HayFormatoEmpresa);
         var docx = Path.Combine(salida, "memoria.docx");
-        GeneradorWord.Escribir(doc, docx, File.Exists(plantillaWord) ? plantillaWord : null);
-        RevisarDocx(docx, doc, conPlantilla: File.Exists(plantillaWord));
+        GeneradorWord.Escribir(doc, docx);
+        RevisarDocx(docx, doc, conPlantilla: true);
 
         var basico = Path.Combine(salida, "memoria-basica.docx");
-        GeneradorWord.Escribir(doc, basico, null);
+        GeneradorWord.Escribir(doc, basico, formatoBasico: true);
         RevisarDocx(basico, doc, conPlantilla: false);
 
         ArchivoMemoria.Guardar(p, Path.Combine(carpeta, "Casa de prueba" + ArchivoMemoria.Extension));
@@ -449,8 +473,16 @@ internal static class Program
 
         Check($"{nombre}: los campos se actualizan al abrir", settings.Contains("updateFields"));
 
+        Check($"{nombre}: la portada lleva la imagen del modelo detrás del texto", documento.Contains("behindDoc=\"1\"") && documento.Contains("name=\"Portada\""));
+        Check($"{nombre}: cada sección abre hoja con el rótulo de su capítulo", documento.Contains(">1.CONSIDERACIONES DE PROYECTO<"));
+        Check($"{nombre}: la portada del capítulo lista sus secciones", documento.Contains(">1.1 INTRODUCCIÓN.<"));
+        Check($"{nombre}: la subsección abre hoja con el rótulo de su sección", documento.Contains(">2.1 ANÁLISIS SÍSMICO DINÁMICO MODAL-ESPECTRAL<"));
+        var saltos = System.Text.RegularExpressions.Regex.Matches(documento, "<w:pageBreakBefore/>").Count;
+        Check($"{nombre}: saltos de hoja por capítulo y sección ({saltos})", saltos >= doc.Indice.Count - 2);
+
         if (conPlantilla)
         {
+            Check($"{nombre}: usa el estilo Fuerte de la memoria modelo en los rótulos", documento.Contains("w:val=\"Fuerte\""));
             Check($"{nombre}: conserva los encabezados de la plantilla", partes.Keys.Count(k => k.StartsWith("word/header")) >= 1
                                                                        && documento.Contains("headerReference"));
             Check($"{nombre}: usa el estilo Título 1 de la plantilla", documento.Contains("w:val=\"Ttulo1\""));
