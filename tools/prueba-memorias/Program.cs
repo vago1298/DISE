@@ -319,6 +319,14 @@ internal static class Program
         Check($"vista previa HTML ({html.Length / 1024} KB)", html.Contains("<table class=\"xl\"") && html.Contains("MEMORIA DE CÁLCULO"));
         Check("el HTML escapa los datos", html.Contains("C. PROPIETARIO &amp; ASOCIADOS &lt;S.A.&gt;"));
 
+        // La pestaña «Hojas de cálculo» pinta una hoja sola a tamaño real.
+        var unaTabla = tablas.First().Tabla;
+        var hojaHtml = GeneradorHtml.Hoja(unaTabla, "prueba", "aviso <x>", oscuro: false);
+        File.WriteAllText(Path.Combine(salida, "hoja.html"), hojaHtml, Encoding.UTF8);
+        Check("la vista de una hoja sola sale a tamaño real y con su aviso",
+            hojaHtml.Contains("<table class=\"xl\"") && hojaHtml.Contains("aviso &lt;x&gt;")
+            && hojaHtml.Contains($"width:{unaTabla.AnchoTotalPt.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)}pt"));
+
         // WORD con la plantilla de la empresa y con la basica.
         Check("el formato de la empresa va dentro de CadLink (recurso incrustado)", GeneradorWord.HayFormatoEmpresa);
         var docx = Path.Combine(salida, "memoria.docx");

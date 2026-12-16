@@ -149,6 +149,7 @@ public partial class MainWindow
         }
 
         MemoriaCatalogoCombo.SelectedIndex = 0;
+        IniciarHojas();
         MemHojasList.ItemsSource = _hojasElegibles;
 
         _timerVista = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
@@ -166,7 +167,11 @@ public partial class MainWindow
         };
 
         _timerVivo = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
-        _timerVivo.Tick += (_, _) => RevisarExcelEnVivo();
+        _timerVivo.Tick += (_, _) =>
+        {
+            RevisarExcelEnVivo();
+            RevisarHojaEnVivo();
+        };
         _timerVivo.Start();
 
         // SelectionChanged sube desde las listas y combos de adentro de las pestañas: solo
@@ -185,6 +190,12 @@ public partial class MainWindow
             else if (ReferenceEquals(Sheets.SelectedItem, MemoriasTab) && _memoria is not null)
             {
                 ProgramarVista();
+            }
+            else if (ReferenceEquals(Sheets.SelectedItem, HojasTab) && _hojaEntrada is not null)
+            {
+                // La copia de trabajo depende de la memoria abierta: se vuelve a buscar.
+                _hojaRuta = CopiaDeTrabajo(_hojaEntrada);
+                LlenarPestanasDeHoja();
             }
         };
 

@@ -162,6 +162,43 @@ public static class GeneradorHtml
         return sb.ToString();
     }
 
+    /// <summary>
+    /// Una hoja de calculo sola, a su tamaño real (sin encoger), para la pestaña «Hojas de
+    /// cálculo»: es lo que se ve mientras se calcula en Excel, con los valores en vivo.
+    /// </summary>
+    public static string Hoja(TablaMemoria? tabla, string titulo, string? aviso, bool oscuro)
+    {
+        var sb = new StringBuilder(64 * 1024);
+        var fondo = oscuro ? "#1e1f22" : "#e9ebee";
+        sb.Append("<!DOCTYPE html><html lang=\"es\"><head><meta charset=\"utf-8\"><title>").Append(H(titulo)).Append("</title><style>")
+          .Append("html,body{margin:0;background:").Append(fondo).Append(";}")
+          .Append("body{padding:14px;font-family:Segoe UI,Arial,sans-serif;}")
+          .Append(".hoja{background:#fff;display:inline-block;padding:12px;box-shadow:0 1px 4px rgba(0,0,0,.35);}")
+          .Append(".aviso{background:#fff4ce;border:1px solid #e0b100;color:#5c4400;padding:6px 8px;margin:0 0 10px 0;font-size:12px;}")
+          .Append("table.xl{border-collapse:collapse;table-layout:fixed;}")
+          .Append("table.xl td{overflow:hidden;white-space:nowrap;padding:0 1.5pt;line-height:1.15;}")
+          .Append("</style></head><body>");
+
+        if (!string.IsNullOrEmpty(aviso))
+        {
+            sb.Append("<div class=\"aviso\">").Append(H(aviso)).Append("</div>");
+        }
+
+        sb.Append("<div class=\"hoja\">");
+
+        if (tabla is null || tabla.Filas.Count == 0)
+        {
+            sb.Append("<p>La hoja está vacía.</p>");
+        }
+        else
+        {
+            Tabla(sb, tabla, double.MaxValue);
+        }
+
+        sb.Append("</div></body></html>");
+        return sb.ToString();
+    }
+
     private static string Vacio(string s, string reemplazo) => string.IsNullOrWhiteSpace(s) ? reemplazo : s;
 
     private static void Info(StringBuilder sb, string etiqueta, string valor)
