@@ -234,8 +234,7 @@
                                     Click="OnMemoriaAgregarHoja" ToolTip="Copia la hoja de cálculo a la carpeta de la memoria y agrega su sección." />
                             <Button Content="Libro propio..." Style="{StaticResource SecondaryButtonStyle}" Margin="0,2,6,2"
                                     Click="OnMemoriaAgregarLibro" ToolTip="Agrega cualquier libro de Excel (.xlsx o .xlsm) como una sección nueva." />
-                            <Button Content="Sección de texto" Style="{StaticResource SecondaryButtonStyle}" Margin="0,2,14,2"
-                                    Click="OnMemoriaAgregarTexto" ToolTip="Agrega una sección solo con texto e imágenes debajo de la seleccionada." />
+                            <Border Width="8" />
 
                             <Button Content="Exportar Word" Style="{StaticResource PrimaryButtonStyle}" Margin="0,2,6,2"
                                     Click="OnMemoriaExportarWord" ToolTip="Genera la memoria en Word (.docx editable) con la plantilla de la empresa." />
@@ -317,6 +316,7 @@
                             </Expander>
 
                             <ListBox x:Name="MemoriaSeccionesList" Grid.Row="1" SelectionChanged="OnMemoriaSeccionElegida"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                      ToolTip="Toda la estructura de la memoria modelo. Las grises no aparecen en el documento (están vacías o en «Nunca»); en cuanto tienen algo, aparecen y se numeran solas.">
                                 <ListBox.ItemTemplate>
                                     <DataTemplate>
@@ -326,12 +326,25 @@
                                 </ListBox.ItemTemplate>
                             </ListBox>
 
-                            <WrapPanel Grid.Row="2" Margin="0,6,0,0">
-                                <Button Content="Subir" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,4,0" Click="OnMemoriaSubir" />
-                                <Button Content="Bajar" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,4,0" Click="OnMemoriaBajar" />
-                                <Button Content="Quitar" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,4,0" Click="OnMemoriaQuitar"
-                                        ToolTip="Quita la sección de la memoria. El libro de Excel se queda en la carpeta." />
-                            </WrapPanel>
+                            <!-- El indice se edita aqui, como en Word: agregar capitulos, secciones y
+                                 subsecciones, cambiarles el nombre (a la derecha), moverlas y quitarlas.
+                                 Lo que se agrega aparece en el indice y en el documento al momento. -->
+                            <StackPanel Grid.Row="2" Margin="0,6,0,0">
+                                <WrapPanel>
+                                    <Button Content="+ Capítulo" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,4,4" Click="OnMemoriaAgregarCapitulo"
+                                            ToolTip="Agrega un capítulo después del capítulo elegido." />
+                                    <Button Content="+ Sección" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,4,4" Click="OnMemoriaAgregarSeccion"
+                                            ToolTip="Agrega una sección (como 3.3) dentro del capítulo elegido, después de la sección elegida." />
+                                    <Button Content="+ Subsección" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,4,4" Click="OnMemoriaAgregarSubseccion"
+                                            ToolTip="Agrega una subsección (como 2.3.8) dentro de la sección elegida." />
+                                </WrapPanel>
+                                <WrapPanel>
+                                    <Button Content="Subir" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,4,0" Click="OnMemoriaSubir" />
+                                    <Button Content="Bajar" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,4,0" Click="OnMemoriaBajar" />
+                                    <Button Content="Quitar" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,4,0" Click="OnMemoriaQuitar"
+                                            ToolTip="Quita el capítulo o la sección (con lo que tenga dentro). Los libros de Excel se quedan en la carpeta." />
+                                </WrapPanel>
+                            </StackPanel>
                         </Grid>
 
                         <!-- En medio: la seccion elegida -->

@@ -275,7 +275,8 @@ public static class GeneradorHtml
             // Como en el Word: el logo arriba a la izquierda; «REALIZA:» y la empresa arriba a la
             // derecha; abajo, a la misma altura, el nombre (a 2 in del margen) y la direccion; y
             // la raya de 6.25 in pegada al margen derecho.
-            sb.Append("<div class=\"enc\">");
+            // La raya va debajo del logo, sin cortarlo (en el Word el logo queda arriba de ella).
+            sb.Append(enc.Proyecto is null ? "<div class=\"enc\">" : "<div class=\"enc con-proy\">");
 
             if (enc.Logo is { } logo)
             {
@@ -536,14 +537,16 @@ html,body{{margin:0;background:{fondo};}}
 body{{padding:18px 0;font-family:Arial,Helvetica,sans-serif;font-size:12pt;color:#000;}}
 .pagina{{background:#fff;width:{Pt(anchoUtilPt)};min-height:{Pt(792 - 2 * 28)};margin:0 auto 18px auto;padding:28pt {Pt(margen)} 22pt {Pt(margen)};box-shadow:0 1px 4px rgba(0,0,0,.35);display:flex;flex-direction:column;}}
 .contenido{{flex:1;padding-top:18pt;}}
-.enc{{position:relative;font-family:Arial,Helvetica,sans-serif;line-height:1.15;opacity:.62;}}
+.enc{{position:relative;font-family:Arial,Helvetica,sans-serif;line-height:1.15;opacity:.62;min-height:80pt;}}
 .logo{{position:absolute;left:0;top:0;width:97pt;height:77pt;}}
 .enc-arriba{{text-align:right;}}
 .enc-abajo{{display:flex;justify-content:space-between;margin-top:12pt;}}
 .enc-nombre{{margin-left:153pt;width:126pt;text-align:center;}}
 .enc-dir{{text-align:right;}}
-.enc-raya{{border-top:0.75pt solid #000;margin:10pt 0 0 54pt;}}
-.enc-proy{{text-align:center;margin-top:3pt;}}
+.enc-raya{{position:absolute;left:54pt;right:18pt;top:86pt;border-top:0.75pt solid #000;}}
+.enc-proy{{position:absolute;left:0;right:0;top:90pt;}}
+.enc.con-proy{{min-height:102pt;}}
+.enc-proy{{text-align:center;}}
 .pie{{font-family:Arial,Helvetica,sans-serif;margin-top:12pt;opacity:.62;}}
 .pie-raya{{border-top:0.75pt solid #000;margin:0 18pt 4pt 18pt;}}
 .pie-textos{{display:flex;justify-content:space-between;}}
@@ -558,7 +561,7 @@ h1.cap{{margin:{Pt(DisenoMemoria.BlancosCapitulo * 13.8 + 12)} 0 14pt 40pt;}}
 .lista-cap{{margin-top:0;margin-bottom:0;color:#002060;font-weight:bold;line-height:1.15;}}
 .hoja-titulo{{padding-top:{Pt(DisenoMemoria.BlancosSeccion * 13.8)};}}
 .barra{{width:{Pt(DisenoMemoria.Pt(DisenoMemoria.BarraAncho))};height:{Pt(DisenoMemoria.Pt(DisenoMemoria.BarraAlto))};background:#{DisenoMemoria.BarraColor};margin-bottom:14pt;}}
-.rotulo{{font-weight:bold;margin:0 0 4pt 0;}}
+.rotulo{{font-weight:bold;color:#002060;font-size:20pt;margin:0 0 4pt 0;}}
 h2.arriba{{text-align:left;margin:0 0 4pt 0;}}
 h2.centro,h3.centro{{text-align:center;margin:0 0 4pt 0;}}
 h3.centro{{color:#002060;}}

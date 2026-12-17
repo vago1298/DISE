@@ -646,10 +646,10 @@ public partial class MainWindow
         var i = _memoria.Secciones.IndexOf(_seccionActual);
         var bloque = EditorMemoria.Bloque(_memoria, i);
         var texto = bloque.Count > 1
-            ? $"¿Quitar «{_seccionActual.Titulo}» y sus {bloque.Count - 1} secciones?"
+            ? $"¿Quitar «{_seccionActual.Titulo}» y lo que tiene dentro ({bloque.Count - 1} secciones)?"
             : $"¿Quitar «{_seccionActual.Titulo}»?";
 
-        if (MessageBox.Show(this, texto + "\n\nLos libros de Excel se quedan en la carpeta de la memoria.\nPara solo ocultarla, desmarca «Sale en la memoria».",
+        if (MessageBox.Show(this, texto + "\n\nLos libros de Excel se quedan en la carpeta de la memoria.\nPara solo ocultarla, pon «Aparece: Nunca».",
                 AppInfo.ProductName, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
         {
             return;
@@ -794,7 +794,18 @@ public partial class MainWindow
         _rutaMemoria is not null
         && Path.GetFullPath(ruta).StartsWith(CarpetaMemoria + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
-    private void OnMemoriaAgregarTexto(object sender, RoutedEventArgs e)
+    private void OnMemoriaAgregarCapitulo(object sender, RoutedEventArgs e) => AgregarTitulo(1);
+
+    private void OnMemoriaAgregarSeccion(object sender, RoutedEventArgs e) => AgregarTitulo(2);
+
+    private void OnMemoriaAgregarSubseccion(object sender, RoutedEventArgs e) => AgregarTitulo(3);
+
+    /// <summary>
+    /// Agrega un capitulo, seccion o subseccion como en el indice de Word, despues de lo elegido
+    /// y dentro de su padre. Lo nuevo «aparece siempre» para que se vea al momento en el indice y
+    /// en el documento, aunque todavia no tenga nada.
+    /// </summary>
+    private void AgregarTitulo(int nivel)
     {
         if (!HayMemoria())
         {
@@ -802,24 +813,56 @@ public partial class MainWindow
         }
 
         var p = _memoria!;
-        var nivel = _seccionActual is null ? 2 : Math.Max(2, Math.Min(3, _seccionActual.Nivel == 1 ? 2 : _seccionActual.Nivel));
-        var s = new SeccionMemoria { Nivel = nivel, Titulo = "NUEVA SECCIÓN" };
+        var actual = _seccionActual;
 
-        if (_seccionActual is null)
+        if (nivel == 3 && (actual is null || actual.Nivel < 2))
         {
-            p.Secciones.Add(s);
+            Estado("Elige primero la sección donde va la subsección (por ejemplo, 2.3).");
+            return;
+        }
+
+        if (nivel == 2 && actual is null && !p.Secciones.Any(x => x.Nivel == 1))
+        {
+            nivel = 1;
+        }
+
+        var s = new SeccionMemoria
+        {
+            Nivel = nivel,
+            Titulo = nivel switch { 1 => "NUEVO CAPÍTULO", 2 => "NUEVA SECCIÓN", _ => "NUEVA SUBSECCIÓN" },
+            Siempre = true,
+        };
+
+        // Donde va: despues del bloque del ancestro de lo elegido que tenga el mismo nivel
+        // (o, si lo elegido es el padre, al final de su contenido).
+        int destino;
+
+        if (actual is null)
+        {
+            destino = p.Secciones.Count;
         }
         else
         {
-            var i = p.Secciones.IndexOf(_seccionActual);
-            p.Secciones.Insert(i + EditorMemoria.Bloque(p, i).Count, s);
+            var i = p.Secciones.IndexOf(actual);
+            var ancla = i;
+
+            while (ancla > 0 && p.Secciones[ancla].Nivel > nivel)
+            {
+                ancla--;
+            }
+
+            // Si el ancla es el padre, va al final de su contenido; si es hermana, despues de ella.
+            destino = ancla + EditorMemoria.Bloque(p, ancla).Count;
         }
 
+        p.Secciones.Insert(Math.Min(destino, p.Secciones.Count), s);
         _seccionActual = s;
         MarcarCambio(refrescarLista: true);
         MostrarSeccion();
+        MemoriaSeccionesList.ScrollIntoView(MemoriaSeccionesList.SelectedItem);
         MemTituloBox.Focus();
         MemTituloBox.SelectAll();
+        Estado("Escribe el nombre a la derecha. Ya aparece en el índice; el número se pone solo.");
     }
 
     private void OnMemoriaAgregarImagen(object sender, RoutedEventArgs e)

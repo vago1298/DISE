@@ -336,7 +336,7 @@ internal static class Program
         Check($"vista previa HTML ({html.Length / 1024} KB)", html.Contains("<table class=\"xl\"") && html.Contains("MEMORIA DE CÁLCULO"));
         Check("el HTML escapa los datos", html.Contains("C. PROPIETARIO &amp; ASOCIADOS &lt;S.A.&gt;"));
         Check("la vista lleva barras rojas y la barra azul del capítulo", html.Contains("class=\"barra\"") && html.Contains("class=\"lateral\""));
-        Check("cada hoja de la vista lleva encabezado y pie", System.Text.RegularExpressions.Regex.Matches(html, "class=\"enc\"").Count
+        Check("cada hoja de la vista lleva encabezado y pie", System.Text.RegularExpressions.Regex.Matches(html, "class=\"enc[ \"]").Count
                                                          == System.Text.RegularExpressions.Regex.Matches(html, "class=\"pie\"").Count
                                                          && html.Contains("class=\"enc-proy\""));
 
