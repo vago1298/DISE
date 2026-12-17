@@ -546,17 +546,18 @@ html,body{{margin:0;background:{fondo};}}
 body{{padding:18px 0;font-family:Arial,Helvetica,sans-serif;font-size:12pt;color:#000;}}
 .pagina{{background:#fff;width:{Pt(anchoUtilPt)};min-height:{Pt(792 - 2 * 28)};margin:0 auto 18px auto;padding:28pt {Pt(margen)} 22pt {Pt(margen)};box-shadow:0 1px 4px rgba(0,0,0,.35);display:flex;flex-direction:column;}}
 .contenido{{flex:1;padding-top:18pt;}}
-.enc{{position:relative;font-family:Arial,Helvetica,sans-serif;line-height:1.15;opacity:.62;min-height:80pt;}}
+.enc{{position:relative;font-family:Arial,Helvetica,sans-serif;line-height:1.15;opacity:.5;min-height:92pt;}}
 .logo{{position:absolute;left:0;top:0;width:97pt;height:77pt;}}
 .enc-arriba{{text-align:right;}}
 .enc-abajo{{display:flex;justify-content:space-between;margin-top:12pt;}}
 .enc-nombre{{margin-left:153pt;width:126pt;text-align:center;}}
 .enc-dir{{text-align:right;}}
-.enc-raya{{position:absolute;left:54pt;right:18pt;top:86pt;border-top:0.75pt solid #000;}}
-.enc-proy{{position:absolute;left:0;right:0;top:90pt;}}
-.enc.con-proy{{min-height:102pt;}}
+.enc-raya{{position:absolute;left:54pt;right:0;top:86pt;border-top:1pt solid #000;}}
+.enc-proy{{position:absolute;left:0;right:0;top:88pt;text-align:center;}}
+.enc.con-proy{{min-height:110pt;}}
+.enc.con-proy .enc-raya{{left:36pt;right:18pt;top:104pt;}}
 .enc-proy{{text-align:center;}}
-.pie{{font-family:Arial,Helvetica,sans-serif;margin-top:12pt;opacity:.62;}}
+.pie{{font-family:Arial,Helvetica,sans-serif;margin-top:12pt;opacity:.5;}}
 .pie-raya{{border-top:0.75pt solid #000;margin:0 18pt 4pt 18pt;}}
 .pie-textos{{display:flex;justify-content:space-between;}}
 .portada .contenido{{padding-top:20pt;}}

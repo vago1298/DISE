@@ -42,7 +42,7 @@ public sealed class EncabezadoFormato
     public LineaEncabezado? PieDerecha { get; private set; }
 
     private const string W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
-    private const string Gris = "595959";
+    private const string Gris = "000000";
 
     private static readonly Regex Huecos = new(@"\s{3,}", RegexOptions.CultureInvariant);
 
@@ -186,7 +186,8 @@ public sealed class EncabezadoFormato
             var negrita = rpr?.Element(w + "b") is { } b && (string?)b.Attribute(w + "val") is null or "1" or "true";
             var color = (string?)rpr?.Element(w + "color")?.Attribute(w + "val");
 
-            // Sin color propio, el texto de los cuadros de texto sale gris en la memoria modelo.
+            // Sin color propio el texto es negro; Word lo ve gris porque atenua todo el encabezado (la
+            // vista previa hace lo mismo con la opacidad).
             if (color is null or "auto")
             {
                 color = Gris;
