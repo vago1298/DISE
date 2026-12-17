@@ -243,7 +243,8 @@ internal static class Program
         var plantas = p.Secciones.First(s => s.Titulo == "PLANTAS ARQUITECTÓNICAS");
         plantas.Imagenes.Add(new ImagenMemoria { Archivo = ArchivoMemoria.Relativa(carpeta, png), Pie = "PLANTA ARQUITECTÓNICA BAJA" });
         var modelo = Path.Combine(carpeta, ArchivoMemoria.CarpetaImagenes, "modelo 3d.png");
-        File.WriteAllBytes(modelo, Png(330, 344));
+        var real = Path.Combine(Path.GetTempPath(), "portada.png");
+        File.WriteAllBytes(modelo, File.Exists(real) ? File.ReadAllBytes(real) : Png(330, 344));
         p.Datos.ImagenPortada = ArchivoMemoria.Relativa(carpeta, modelo);
 
         // Una seccion que apunta a un libro que no existe da aviso, no error.
@@ -314,10 +315,23 @@ internal static class Program
             docVivo.Cuerpo.OfType<BloqueTabla>().Any(t => t.Tabla.Filas.Any(f => f.Celdas.Any(c => c?.Texto == "VALOR EN VIVO 123"))));
 
         // HTML
-        var html = GeneradorHtml.Escribir(doc);
+        var encabezados = GeneradorWord.Encabezados();
+        Check("el encabezado de la empresa se lee del formato (logo, GRUPO INTEGRAL, ROLANDO ORTIZ RAMOS, TEL, CED. PROF.)",
+            encabezados.Count == 3 && encabezados[0] is { Logo: not null } e0
+            && e0.Derecha.Any(l => l.Texto.Contains("GRUPO INTEGRAL DE PROYECTOS Y CONSTRUCCIONES") && l.Color == "32339A" && l.Negrita)
+            && e0.Derecha.Any(l => l.Texto.Contains("C.P. 68030"))
+            && e0.Izquierda.Any(l => l.Texto == "ROLANDO ORTIZ RAMOS") && e0.Izquierda.Any(l => l.Texto == "INGENIERO CIVIL")
+            && e0.PieIzquierda?.Texto == "TEL  951 508 1309" && e0.PieDerecha?.Texto == "CED. PROF. 1718634",
+            encabezados[0] is { } x ? $"izq: {string.Join(" | ", x.Izquierda.Select(l => l.Texto))}; der: {string.Join(" | ", x.Derecha.Select(l => l.Texto))}; pie: {x.PieIzquierda?.Texto} / {x.PieDerecha?.Texto}" : "nulo");
+        Check("la portada no lleva el renglón PROYECTO del encabezado y el cuerpo sí",
+            encabezados[0]?.Proyecto is null && encabezados[2]?.Proyecto is not null);
+        var html = GeneradorHtml.Escribir(doc, encabezados: encabezados);
         File.WriteAllText(Path.Combine(salida, "vista.html"), html, Encoding.UTF8);
         Check($"vista previa HTML ({html.Length / 1024} KB)", html.Contains("<table class=\"xl\"") && html.Contains("MEMORIA DE CÁLCULO"));
         Check("el HTML escapa los datos", html.Contains("C. PROPIETARIO &amp; ASOCIADOS &lt;S.A.&gt;"));
+        Check("cada hoja de la vista lleva encabezado y pie", System.Text.RegularExpressions.Regex.Matches(html, "class=\"enc\"").Count
+                                                         == System.Text.RegularExpressions.Regex.Matches(html, "class=\"pie\"").Count
+                                                         && html.Contains("class=\"enc-proy\""));
 
         // La pestaña «Hojas de cálculo» pinta una hoja sola a tamaño real.
         var unaTabla = tablas.First().Tabla;

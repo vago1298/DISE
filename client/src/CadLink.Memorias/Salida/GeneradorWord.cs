@@ -105,6 +105,40 @@ public static class GeneradorWord
         Escribir(vacio, destino, origen);
     }
 
+    /// <summary>
+    /// El encabezado y el pie de la portada, el indice y el cuerpo, para pintarlos en la vista
+    /// previa igual que en el Word. «plantilla» = otro formato elegido; null = el de la empresa.
+    /// </summary>
+    public static IReadOnlyList<EncabezadoFormato?> Encabezados(string? plantilla = null)
+    {
+        Stream? Abrir()
+        {
+            if (plantilla is not null && File.Exists(plantilla))
+            {
+                return new FileStream(plantilla, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            }
+
+            return typeof(GeneradorWord).Assembly.GetManifestResourceStream(RecursoFormato);
+        }
+
+        var lista = new List<EncabezadoFormato?>();
+
+        for (var i = 0; i < 3; i++)
+        {
+            try
+            {
+                using var s = Abrir();
+                lista.Add(s is null ? null : EncabezadoFormato.Leer(s, i));
+            }
+            catch (IOException)
+            {
+                lista.Add(null);
+            }
+        }
+
+        return lista;
+    }
+
     /// <summary>El ancho util de la pagina del cuerpo de la plantilla, en puntos.</summary>
     public static double AnchoUtilPt(string? plantilla = null)
     {

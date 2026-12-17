@@ -127,6 +127,7 @@ public partial class MainWindow
     private Dictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>? _ultimosVivos;
     private string _firmaVivos = string.Empty;
     private double? _anchoUtilPt;
+    private IReadOnlyList<EncabezadoFormato?>? _encabezados;
 
     private static CoreWebView2Environment? _entornoWeb;
 
@@ -249,7 +250,8 @@ public partial class MainWindow
 
         var p = EditorMemoria.Nueva(new DatosMemoria
         {
-            Proyecto = nombre.ToUpperInvariant(),
+            // «Memoria de cálculo» es el nombre que trae el cuadro de guardar, no el del proyecto.
+            Proyecto = nombre.StartsWith("memoria de c", StringComparison.OrdinalIgnoreCase) ? string.Empty : nombre.ToUpperInvariant(),
             Empresa = AppInfo.CompanyName ?? string.Empty,
         });
 
@@ -352,6 +354,7 @@ public partial class MainWindow
         _ultimosVivos = null;
         _firmaVivos = string.Empty;
         _anchoUtilPt = null;
+        _encabezados = null;
 
         foreach (var sub in new[] { ArchivoMemoria.CarpetaHojas, ArchivoMemoria.CarpetaViento, ArchivoMemoria.CarpetaImagenes })
         {
@@ -1073,6 +1076,7 @@ public partial class MainWindow
             {
                 _memoria.PlantillaWord = null;
                 _anchoUtilPt = null;
+                _encabezados = null;
                 MarcarCambio();
                 Estado("El Word se armará con el formato de la empresa.");
                 return;
@@ -1092,6 +1096,7 @@ public partial class MainWindow
 
         _memoria.PlantillaWord = ArchivoMemoria.Relativa(CarpetaMemoria, dlg.FileName);
         _anchoUtilPt = null;
+        _encabezados = null;
         MarcarCambio();
         Estado("Plantilla de Word: " + dlg.FileName + ". De ella se toman estilos, encabezados, pies y márgenes; su contenido no se copia.");
     }
@@ -1518,13 +1523,15 @@ public partial class MainWindow
             var oscuro = Tema.Oscuro;
             var plantilla = PlantillaWord();
             _anchoUtilPt ??= await Task.Run(() => GeneradorWord.AnchoUtilPt(plantilla));
+            _encabezados ??= await Task.Run(() => GeneradorWord.Encabezados(plantilla));
             var ancho = _anchoUtilPt.Value;
+            var encabezados = _encabezados;
             var ruta = RutaVista();
 
             var avisos = await Task.Run(() =>
             {
                 var doc = armador.Armar(copia, vivos);
-                File.WriteAllText(ruta, GeneradorHtml.Escribir(doc, ancho, oscuro), new UTF8Encoding(false));
+                File.WriteAllText(ruta, GeneradorHtml.Escribir(doc, ancho, oscuro, encabezados), new UTF8Encoding(false));
                 return doc.Avisos.Count;
             });
 

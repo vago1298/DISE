@@ -33,10 +33,19 @@ public static class GeneradorHtml
 {
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
-    public static string Escribir(MemoriaArmada doc, double anchoUtilPt = EscalaTabla.AnchoUtilCartaPt, bool oscuro = false)
+    /// <summary>
+    /// «encabezados»: el encabezado y el pie del formato para la portada, el indice y el cuerpo
+    /// (EncabezadoFormato.Leer con 0, 1 y 2). Null = hojas sin encabezado.
+    /// </summary>
+    public static string Escribir(MemoriaArmada doc, double anchoUtilPt = EscalaTabla.AnchoUtilCartaPt, bool oscuro = false,
+        IReadOnlyList<EncabezadoFormato?>? encabezados = null)
     {
         var sb = new StringBuilder(64 * 1024);
         var d = doc.Datos;
+        EncabezadoFormato? Enc(int i) => encabezados is null || encabezados.Count == 0 ? null : encabezados[Math.Min(i, encabezados.Count - 1)];
+        var encPortada = Enc(0);
+        var encIndice = Enc(1);
+        var encCuerpo = Enc(2);
 
         sb.Append("<!DOCTYPE html><html lang=\"es\"><head><meta charset=\"utf-8\"><title>")
           .Append(H(string.IsNullOrWhiteSpace(d.Proyecto) ? "Memoria de cálculo" : d.Proyecto))
@@ -45,7 +54,7 @@ public static class GeneradorHtml
           .Append("</style></head><body>");
 
         // ---- portada
-        sb.Append("<div class=\"pagina portada\">");
+        Abrir(sb, encPortada, d.Proyecto, "portada");
         sb.Append("<p class=\"tit-portada\">MEMORIA DE CÁLCULO</p>");
         sb.Append("<p class=\"proy-portada\">").Append(H(Vacio(d.Proyecto, "(nombre del proyecto)"))).Append("</p>");
         Info(sb, "PROYECTO", d.Proyecto);
@@ -56,13 +65,32 @@ public static class GeneradorHtml
 
         if (doc.ImagenPortada is { } imgPortada)
         {
-            sb.Append("<img class=\"img-portada\" src=\"").Append(H(new Uri(imgPortada).AbsoluteUri)).Append("\" alt=\"\">");
+            // Dentro del HTML (data URI): asi se ve aunque la vista previa no pueda leer la carpeta.
+            string src;
+
+            try
+            {
+                var ext = Path.GetExtension(imgPortada).TrimStart('.').ToLowerInvariant();
+                src = $"data:image/{(ext is "jpg" or "jpeg" ? "jpeg" : ext)};base64,{Convert.ToBase64String(File.ReadAllBytes(imgPortada))}";
+            }
+            catch (IOException)
+            {
+                src = new Uri(imgPortada).AbsoluteUri;
+            }
+
+            sb.Append("<img class=\"img-portada\" src=\"").Append(H(src)).Append("\" alt=\"\">");
+        }
+        else
+        {
+            // Sin imagen, se marca su lugar: en la memoria modelo es el modelo 3D de ETABS.
+            sb.Append("<div class=\"sin-portada\">Imagen de la portada<br><small>Datos del proyecto → Portada → Elegir...</small></div>");
         }
 
-        sb.Append("</div>");
+        Cerrar(sb, encPortada);
 
         // ---- indice
-        sb.Append("<div class=\"pagina\"><p class=\"tit-indice\">Contenido</p>");
+        Abrir(sb, encIndice, d.Proyecto, null);
+        sb.Append("<p class=\"tit-indice\">Contenido</p>");
 
         foreach (var t in doc.Indice)
         {
@@ -80,10 +108,11 @@ public static class GeneradorHtml
             }
         }
 
-        sb.Append("<p class=\"nota-indice\">Los números de página los pone Word al abrir el documento exportado.</p></div>");
+        sb.Append("<p class=\"nota-indice\">Los números de página los pone Word al abrir el documento exportado.</p>");
+        Cerrar(sb, encIndice);
 
         // ---- cuerpo
-        sb.Append("<div class=\"pagina cuerpo\">");
+        Abrir(sb, encCuerpo, d.Proyecto, "cuerpo");
         var primero = true;
 
         foreach (var b in doc.Cuerpo)
@@ -98,7 +127,8 @@ public static class GeneradorHtml
 
                     if (nueva && !primero)
                     {
-                        sb.Append("</div><div class=\"pagina cuerpo\">");
+                        Cerrar(sb, encCuerpo);
+                        Abrir(sb, encCuerpo, d.Proyecto, "cuerpo");
                     }
 
                     if (t.Nivel == 2 && t.Rotulo.Length > 0)
@@ -158,8 +188,68 @@ public static class GeneradorHtml
             primero = false;
         }
 
-        sb.Append("</div></body></html>");
+        Cerrar(sb, encCuerpo);
+        sb.Append("</body></html>");
         return sb.ToString();
+    }
+
+    /// <summary>Abre una hoja carta: el encabezado de la empresa y el cuerpo.</summary>
+    private static void Abrir(StringBuilder sb, EncabezadoFormato? enc, string proyecto, string? clase)
+    {
+        sb.Append("<div class=\"pagina").Append(clase is null ? string.Empty : " " + clase).Append("\">");
+
+        if (enc is not null)
+        {
+            sb.Append("<div class=\"enc\"><div class=\"enc-izq\">");
+
+            if (enc.Logo is { } logo)
+            {
+                sb.Append("<img class=\"logo\" src=\"").Append(logo).Append("\" alt=\"\">");
+            }
+
+            foreach (var l in enc.Izquierda)
+            {
+                Linea(sb, l, "enc-l");
+            }
+
+            sb.Append("</div><div class=\"enc-der\">");
+
+            foreach (var l in enc.Derecha)
+            {
+                Linea(sb, l, "enc-l");
+            }
+
+            sb.Append("</div></div><div class=\"enc-raya\"></div>");
+
+            if (enc.Proyecto is { } pr)
+            {
+                Linea(sb, pr with { Texto = "PROYECTO: " + proyecto }, "enc-proy");
+            }
+        }
+
+        sb.Append("<div class=\"contenido\">");
+    }
+
+    /// <summary>Cierra la hoja: el pie de la empresa.</summary>
+    private static void Cerrar(StringBuilder sb, EncabezadoFormato? enc)
+    {
+        sb.Append("</div>");
+
+        if (enc is not null && (enc.PieIzquierda is not null || enc.PieDerecha is not null))
+        {
+            sb.Append("<div class=\"pie\"><div class=\"pie-raya\"></div><div class=\"pie-textos\">");
+            Linea(sb, enc.PieIzquierda ?? new LineaEncabezado(string.Empty, 11, false, "595959"), "pie-l");
+            Linea(sb, enc.PieDerecha ?? new LineaEncabezado(string.Empty, 11, false, "595959"), "pie-l");
+            sb.Append("</div></div>");
+        }
+
+        sb.Append("</div>");
+    }
+
+    private static void Linea(StringBuilder sb, LineaEncabezado l, string clase)
+    {
+        sb.Append("<div class=\"").Append(clase).Append("\" style=\"font-size:").Append(Pt(l.TamanoPt)).Append(";color:#").Append(l.Color)
+          .Append(l.Negrita ? ";font-weight:bold" : string.Empty).Append("\">").Append(H(l.Texto)).Append("</div>");
     }
 
     /// <summary>
@@ -356,18 +446,29 @@ public static class GeneradorHtml
         return $@"
 html,body{{margin:0;background:{fondo};}}
 body{{padding:18px 0;font-family:Arial,Helvetica,sans-serif;font-size:12pt;color:#000;}}
-.pagina{{background:#fff;width:{Pt(anchoUtilPt)};min-height:200pt;margin:0 auto 18px auto;padding:54pt {Pt(margen)};box-shadow:0 1px 4px rgba(0,0,0,.35);}}
-.portada{{min-height:640pt;}}
-.tit-portada{{text-align:center;font-weight:bold;font-size:36pt;margin:12pt 0 0 0;}}
+.pagina{{background:#fff;width:{Pt(anchoUtilPt)};min-height:{Pt(792 - 2 * 28)};margin:0 auto 18px auto;padding:28pt {Pt(margen)} 22pt {Pt(margen)};box-shadow:0 1px 4px rgba(0,0,0,.35);display:flex;flex-direction:column;}}
+.contenido{{flex:1;padding-top:18pt;}}
+.enc{{display:flex;justify-content:space-between;align-items:flex-start;font-family:Arial,Helvetica,sans-serif;line-height:1.15;}}
+.enc-izq{{text-align:center;min-width:120pt;}}
+.enc-der{{text-align:right;padding-top:4pt;}}
+.logo{{display:block;width:97pt;height:auto;margin:0 0 4pt 0;}}
+.enc-raya{{border-top:0.75pt solid #7f7f7f;margin:6pt 0 0 36pt;}}
+.enc-proy{{text-align:center;margin-top:4pt;}}
+.pie{{font-family:Arial,Helvetica,sans-serif;margin-top:12pt;}}
+.pie-raya{{border-top:0.75pt solid #7f7f7f;margin:0 18pt 4pt 18pt;}}
+.pie-textos{{display:flex;justify-content:space-between;}}
+.portada .contenido{{padding-top:20pt;}}
+.tit-portada{{text-align:center;font-weight:bold;font-size:36pt;margin:0;}}
 .proy-portada{{text-align:center;font-weight:bold;font-size:18pt;margin:0 0 24pt 0;}}
-.img-portada{{display:block;margin:12pt auto 0 auto;max-width:323pt;max-height:337pt;opacity:.95;}}
+.img-portada{{display:block;margin:12pt auto 0 auto;max-width:323pt;max-height:337pt;}}
+.sin-portada{{width:323pt;height:300pt;margin:16pt auto 0 auto;border:1.5pt dashed #b9c3d6;color:#8a94a6;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;font-family:Segoe UI,Arial,sans-serif;font-size:13pt;}}
 h1.cap{{margin-top:180pt;}}
 .lista-cap{{text-align:right;margin:0 192pt 3pt 0;color:#002060;font-weight:bold;font-size:18pt;}}
 .lista-cap.n3{{font-size:14pt;}}
 .rotulo2{{font-weight:bold;margin:0 0 14pt 85pt;text-indent:-50pt;}}
 .rotulo3{{font-weight:bold;text-align:center;margin:0 0 10pt 0;}}
 h2{{text-align:center;}}
-.info{{text-align:center;font-weight:bold;margin:6pt 68pt;line-height:1.5;}}
+.info{{text-align:center;font-weight:bold;margin:3pt 68pt;line-height:1.4;}}
 .tit-indice{{color:#2F5496;font-size:16pt;margin:0 0 10pt 0;}}
 .toc1{{color:#800000;font-weight:bold;text-transform:uppercase;font-size:14pt;margin:10pt 0 0 0;}}
 .toc2{{margin:3pt 0 0 18pt;text-transform:uppercase;font-size:11pt;}}
@@ -388,7 +489,7 @@ figure{{margin:12pt 0;text-align:center;}}
 figure img{{max-width:100%;max-height:640pt;}}
 figcaption{{font-style:italic;margin-top:4pt;}}
 .origen{{font-size:8pt;color:#8a8a8a;margin:10pt 0 2pt 0;font-family:Segoe UI,Arial,sans-serif;}}
-.salto{{border-top:2px dashed #b9c3d6;margin:18pt -{Pt(margen)} 8pt -{Pt(margen)};}}
+.salto{{border-top:2px dashed #b9c3d6;margin:18pt 0 8pt 0;}}
 .aviso{{background:#fff4ce;border:1px solid #e0b100;color:#5c4400;padding:6pt 8pt;margin:8pt 0;font-size:10pt;font-family:Segoe UI,Arial,sans-serif;}}
 table.xl{{border-collapse:collapse;table-layout:fixed;margin:0 auto 6pt auto;}}
 table.xl td{{overflow:hidden;white-space:nowrap;padding:0 1.5pt;line-height:1.15;}}
