@@ -265,55 +265,129 @@
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
 
-                            <Expander Grid.Row="0" Header="Datos del proyecto" IsExpanded="True" Margin="0,0,0,6">
-                                <Grid Margin="2,4,2,2">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="88" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                    </Grid.RowDefinitions>
-                                    <TextBlock Grid.Row="0" Text="Proyecto" VerticalAlignment="Center" />
-                                    <TextBox x:Name="MemProyectoBox" Grid.Row="0" Grid.Column="1" Margin="0,1" TextChanged="OnMemoriaDatoCambiado" />
-                                    <TextBlock Grid.Row="1" Text="Ubicación" VerticalAlignment="Center" />
-                                    <TextBox x:Name="MemUbicacionBox" Grid.Row="1" Grid.Column="1" Margin="0,1" TextChanged="OnMemoriaDatoCambiado" />
-                                    <TextBlock Grid.Row="2" Text="Propietario" VerticalAlignment="Center" />
-                                    <TextBox x:Name="MemPropietarioBox" Grid.Row="2" Grid.Column="1" Margin="0,1" TextChanged="OnMemoriaDatoCambiado" />
-                                    <TextBlock Grid.Row="3" Text="Solicitó" VerticalAlignment="Center" />
-                                    <TextBox x:Name="MemSolicitanteBox" Grid.Row="3" Grid.Column="1" Margin="0,1" TextChanged="OnMemoriaDatoCambiado" />
-                                    <TextBlock Grid.Row="4" Text="Calculó" VerticalAlignment="Center" />
-                                    <TextBox x:Name="MemCalculoBox" Grid.Row="4" Grid.Column="1" Margin="0,1" TextChanged="OnMemoriaDatoCambiado" />
-                                    <TextBlock Grid.Row="5" Text="Cargo" VerticalAlignment="Center" />
-                                    <TextBox x:Name="MemCargoBox" Grid.Row="5" Grid.Column="1" Margin="0,1" TextChanged="OnMemoriaDatoCambiado" />
-                                    <TextBlock Grid.Row="6" Text="Cédula" VerticalAlignment="Center" />
-                                    <TextBox x:Name="MemCedulaBox" Grid.Row="6" Grid.Column="1" Margin="0,1" TextChanged="OnMemoriaDatoCambiado" />
-                                    <TextBlock Grid.Row="7" Text="Fecha" VerticalAlignment="Center" />
-                                    <TextBox x:Name="MemFechaBox" Grid.Row="7" Grid.Column="1" Margin="0,1" TextChanged="OnMemoriaDatoCambiado" />
-                                    <TextBlock Grid.Row="8" Text="Ciudad" VerticalAlignment="Center" />
-                                    <TextBox x:Name="MemCiudadBox" Grid.Row="8" Grid.Column="1" Margin="0,1" TextChanged="OnMemoriaDatoCambiado" />
-                                    <TextBlock Grid.Row="9" Text="Empresa" VerticalAlignment="Center" />
-                                    <TextBox x:Name="MemEmpresaBox" Grid.Row="9" Grid.Column="1" Margin="0,1" TextChanged="OnMemoriaDatoCambiado" />
-                                    <TextBlock Grid.Row="10" Text="Portada" VerticalAlignment="Center" />
-                                    <DockPanel Grid.Row="10" Grid.Column="1" Margin="0,2">
+                            <!-- Los datos de la memoria en tres grupos:
+                                   - del proyecto (portada y encabezado);
+                                   - de la obra: lo que pregunta el Word de la empresa al abrirse
+                                     (sus campos FILLIN), que se repite en la introduccion;
+                                   - del ingeniero y la empresa: el encabezado, el pie y la firma.
+                                     Se recuerdan para la siguiente memoria; si cambia el ingeniero,
+                                     se cambian aqui una vez. -->
+                            <StackPanel Grid.Row="0" Margin="0,0,0,6">
+                            <Expander Header="Datos del proyecto" IsExpanded="True">
+                                <StackPanel Margin="2,4,2,2">
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Proyecto" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemProyectoBox" TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Ubicación" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemUbicacionBox" TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Propietario" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemPropietarioBox" TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Solicitó" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemSolicitanteBox" ToolTip="Quien solicitó el cálculo (por ejemplo, la Arq. Amelia García López)." TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Fecha" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemFechaBox" TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Ciudad" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemCiudadBox" ToolTip="Donde se firma, por ejemplo «Oaxaca de Juárez, Oax.»." TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,2">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Portada" VerticalAlignment="Center" />
                                         <Button DockPanel.Dock="Right" Content="Elegir..." Style="{StaticResource SecondaryButtonStyle}"
                                                 Click="OnMemoriaImagenPortada"
                                                 ToolTip="La imagen grande de la portada (en la memoria modelo, el modelo 3D de ETABS)." />
                                         <TextBlock x:Name="MemPortadaText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                                                    Foreground="{DynamicResource MutedTextBrush}" Text="sin imagen" />
                                     </DockPanel>
-                                </Grid>
+                                </StackPanel>
                             </Expander>
+                            <Expander Header="Datos de la obra (los que pide el Word)" IsExpanded="False"
+                                      ToolTip="Los mismos datos que pregunta tu memoria de Word al abrirse. Se usan en la introducción.">
+                                <StackPanel Margin="2,4,2,2">
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Área (m²)" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemAreaBox" TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Altura (m)" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemAlturaBox" TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Longitud X (m)" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemLongXBox" TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Longitud Y (m)" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemLongYBox" TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Cap. suelo (t/m²)" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemCapacidadBox" ToolTip="Capacidad de carga del suelo" TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Zona sísmica" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemZonaBox" TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Tipo de suelo" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemSueloBox" TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Clasificación" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemGrupoBox" ToolTip="Grupo de la estructura: A, B..." TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Q" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemQBox" ToolTip="Factor de comportamiento sísmico" TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                </StackPanel>
+                            </Expander>
+                            <Expander Header="Ingeniero y empresa (encabezado y pie)" IsExpanded="False"
+                                      ToolTip="Lo que va en el encabezado, el pie y la firma. Se recuerda para la siguiente memoria.">
+                                <StackPanel Margin="2,4,2,2">
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Calculó (firma)" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemCalculoBox" ToolTip="Como va en la portada y la firma: «ING. ROLANDO ORTIZ RAMOS»." TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Cargo" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemCargoBox" TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Cédula" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemCedulaBox" ToolTip="Va en la firma y en el pie." TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Nombre (encab.)" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemIngenieroBox" ToolTip="El nombre debajo del logo en el encabezado." TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Profesión" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemProfesionBox" TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Empresa" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemEmpresaBox" TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Dirección" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemDireccionBox" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="46" ToolTip="Un renglón por línea, como en el encabezado." TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Teléfono" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemTelefonoBox" ToolTip="Va en el pie." TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                </StackPanel>
+                            </Expander>
+                            </StackPanel>
 
                             <ListBox x:Name="MemoriaSeccionesList" Grid.Row="1" SelectionChanged="OnMemoriaSeccionElegida"
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
@@ -377,7 +451,7 @@
 
                                 <TextBlock Text="Texto" FontWeight="SemiBold" />
                                 <TextBlock FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource MutedTextBrush}" Margin="0,0,0,2"
-                                           Text="Cada renglón es un párrafo. «# » subtítulo, «- » viñeta, «> » centrado. Campos: {PROYECTO} {UBICACION} {PROPIETARIO} {SOLICITANTE} {CALCULO} {CARGO} {CEDULA} {FECHA} {CIUDAD} {EMPRESA}" />
+                                           Text="Cada renglón es un párrafo. «# » subtítulo, «- » viñeta, «> » centrado. Campos: {PROYECTO} {UBICACION} {PROPIETARIO} {SOLICITANTE} {CALCULO} {CARGO} {CEDULA} {FECHA} {CIUDAD} {EMPRESA} {AREA} {ALTURA} {LONGX} {LONGY} {CAPACIDAD} {ZONA} {SUELO} {GRUPO} {Q}. «* » sangría, «&gt;&gt; » a la derecha, «---» salto de página." />
                                 <TextBox x:Name="MemTextoBox" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="150" MaxHeight="340"
                                          VerticalScrollBarVisibility="Auto" Margin="0,0,0,8" TextChanged="OnMemoriaSeccionCambiada" />
 

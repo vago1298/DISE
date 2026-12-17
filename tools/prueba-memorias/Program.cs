@@ -350,6 +350,43 @@ internal static class Program
 
         // WORD con la plantilla de la empresa y con la basica.
         Check("el formato de la empresa va dentro de CadLink (recurso incrustado)", GeneradorWord.HayFormatoEmpresa);
+
+        // Otro ingeniero: el encabezado y el pie cambian en el Word y en la vista previa.
+        var otro = ArchivoMemoria.Copiar(p);
+        otro.Datos.Ingeniero = "JUAN PÉREZ LÓPEZ";
+        otro.Datos.Profesion = "INGENIERO ESTRUCTURISTA";
+        otro.Datos.Empresa = "PÉREZ INGENIERÍA";
+        otro.Datos.Direccion = "AV. JUÁREZ 100\nCENTRO";
+        otro.Datos.Telefono = "555 000 1111";
+        otro.Datos.Cedula = "9999999";
+        var docOtro = new ArmadorMemoria(carpeta).Armar(otro);
+        var rutaOtro = Path.Combine(salida, "memoria-otro-ingeniero.docx");
+        GeneradorWord.Escribir(docOtro, rutaOtro);
+        using (var z = ZipFile.OpenRead(rutaOtro))
+        {
+            string Leer(string n) { using var r = new StreamReader(z.GetEntry(n)!.Open()); return r.ReadToEnd(); }
+            var encs = string.Concat(z.Entries.Where(e => e.FullName.StartsWith("word/header") && e.FullName.EndsWith(".xml")).Select(e => Leer(e.FullName)));
+            var pies = string.Concat(z.Entries.Where(e => e.FullName.StartsWith("word/footer") && e.FullName.EndsWith(".xml")).Select(e => Leer(e.FullName)));
+            Check("otro ingeniero: el encabezado del Word lleva su nombre, profesión, empresa y dirección",
+                encs.Contains("JUAN PÉREZ LÓPEZ") && encs.Contains("INGENIERO ESTRUCTURISTA") && encs.Contains("PÉREZ INGENIERÍA")
+                && encs.Contains("AV. JUÁREZ 100") && !encs.Contains("ROLANDO ORTIZ RAMOS") && !encs.Contains("GRUPO INTEGRAL"));
+            Check("otro ingeniero: el pie del Word lleva su teléfono y cédula",
+                pies.Contains("555 000 1111") && pies.Contains("CED. PROF. 9999999") && !pies.Contains("1718634"));
+            Check("el encabezado del cuerpo lleva el nombre del proyecto", encs.Contains("CASA HABITACIÓN DE PRUEBA"));
+            var d0 = Leer("word/document.xml");
+            Check("las hojas de título bajan el bloque a media hoja", d0.Contains($"w:line=\"{DisenoMemoria.EspacioHojaTitulo}\" w:lineRule=\"exact\""));
+        }
+
+        var htmlOtro = GeneradorHtml.Escribir(docOtro, encabezados: GeneradorWord.Encabezados());
+        Check("otro ingeniero: la vista previa lleva sus datos", htmlOtro.Contains("JUAN P") && htmlOtro.Contains("555 000 1111") && !htmlOtro.Contains("ROLANDO ORTIZ RAMOS</div>"));
+
+        // Lo que pregunta el Word: con datos sale el dato, sin datos sale su nombre entre parentesis.
+        var conDatos = ArchivoMemoria.Copiar(p);
+        conDatos.Datos.AreaConstruccion = "245.76";
+        conDatos.Datos.CapacidadSuelo = "6.00";
+        var txt = string.Join("\n", new ArmadorMemoria(carpeta).Armar(conDatos).Cuerpo.OfType<BloqueParrafo>().Select(b => b.Texto));
+        Check("los datos de la obra se llenan en la introducción", txt.Contains("245.76 m²") && txt.Contains("Capacidad de carga 6.00 ton/m²") && txt.Contains("“Grupo B”"));
+        Check("un dato vacío sale con su nombre entre paréntesis", txt.Contains("(altura del edificio) m"));
         var docx = Path.Combine(salida, "memoria.docx");
         GeneradorWord.Escribir(doc, docx);
         RevisarDocx(docx, doc, conPlantilla: true);

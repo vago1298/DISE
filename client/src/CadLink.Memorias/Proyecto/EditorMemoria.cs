@@ -12,23 +12,44 @@ namespace CadLink.Memorias.Proyecto;
 
 public static class Campos
 {
-    /// <summary>Los campos que se pueden escribir en los textos y su descripcion.</summary>
-    public static readonly IReadOnlyList<(string Campo, string Descripcion)> Lista = new[]
-    {
-        ("{PROYECTO}", "Nombre del proyecto"),
-        ("{UBICACION}", "Ubicación de la obra"),
-        ("{PROPIETARIO}", "Propietario"),
-        ("{SOLICITANTE}", "Quien solicitó el cálculo"),
-        ("{CALCULO}", "Quien calculó"),
-        ("{CARGO}", "Cargo de quien calculó"),
-        ("{CEDULA}", "Cédula profesional"),
-        ("{FECHA}", "Fecha de la memoria"),
-        ("{CIUDAD}", "Ciudad donde se firma"),
-        ("{EMPRESA}", "Empresa"),
-    };
+    /// <summary>
+    /// Los campos que se pueden escribir en los textos y su descripcion. Los de la obra (area,
+    /// altura, capacidad, zona...) son los que pregunta el Word de la empresa al abrirse (sus
+    /// campos FILLIN); aqui se llenan una vez en «Datos de la obra» y se repiten donde vayan.
+    /// </summary>
+    public static readonly IReadOnlyList<(string Campo, string Descripcion, Func<DatosMemoria, string> Valor)> Lista =
+        new (string, string, Func<DatosMemoria, string>)[]
+        {
+            ("{PROYECTO}", "nombre del proyecto", d => d.Proyecto),
+            ("{UBICACION}", "ubicación", d => d.Ubicacion),
+            ("{PROPIETARIO}", "propietario", d => d.Propietario),
+            ("{SOLICITANTE}", "quién solicitó el cálculo", d => d.Solicitante),
+            ("{CALCULO}", "quién calculó", d => d.Calculo),
+            ("{CARGO}", "cargo", d => d.Cargo),
+            ("{CEDULA}", "cédula profesional", d => d.Cedula),
+            ("{FECHA}", "fecha", d => d.Fecha),
+            ("{CIUDAD}", "ciudad donde se firma", d => d.Ciudad),
+            ("{EMPRESA}", "empresa", d => d.Empresa),
+            ("{AREA}", "área de construcción", d => d.AreaConstruccion),
+            ("{ALTURA}", "altura del edificio", d => d.AlturaEdificio),
+            ("{LONGX}", "longitud en X", d => d.LongitudX),
+            ("{LONGY}", "longitud en Y", d => d.LongitudY),
+            ("{CAPACIDAD}", "capacidad de carga del suelo", d => d.CapacidadSuelo),
+            ("{ZONA}", "zona sísmica", d => d.ZonaSismica),
+            ("{SUELO}", "tipo de suelo", d => d.TipoSuelo),
+            ("{GRUPO}", "clasificación de la estructura", d => d.Clasificacion),
+            ("{Q}", "Q", d => d.Q),
+        };
 
     private static readonly Regex Campo = new(@"\{([A-ZÁÉÍÓÚÑ]+)\}", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+    private static string SinAcentos(string s) =>
+        s.ToUpperInvariant().Replace('Á', 'A').Replace('É', 'E').Replace('Í', 'I').Replace('Ó', 'O').Replace('Ú', 'U');
+
+    /// <summary>
+    /// Cambia los campos por su valor. Un dato vacio sale entre parentesis con su nombre
+    /// («(área de construcción)»), para que se vea que falta llenarlo.
+    /// </summary>
     public static string Sustituir(string texto, DatosMemoria d)
     {
         if (string.IsNullOrEmpty(texto) || texto.IndexOf('{') < 0)
@@ -36,19 +57,18 @@ public static class Campos
             return texto;
         }
 
-        return Campo.Replace(texto, m => m.Groups[1].Value.ToUpperInvariant() switch
+        return Campo.Replace(texto, m =>
         {
-            "PROYECTO" => d.Proyecto,
-            "UBICACION" or "UBICACIÓN" => d.Ubicacion,
-            "PROPIETARIO" => d.Propietario,
-            "SOLICITANTE" => d.Solicitante,
-            "CALCULO" or "CALCULÓ" => d.Calculo,
-            "CARGO" => d.Cargo,
-            "CEDULA" or "CÉDULA" => d.Cedula,
-            "FECHA" => d.Fecha,
-            "CIUDAD" => d.Ciudad,
-            "EMPRESA" => d.Empresa,
-            _ => m.Value,
+            var nombre = "{" + SinAcentos(m.Groups[1].Value) + "}";
+            var c = Lista.FirstOrDefault(x => x.Campo == nombre);
+
+            if (c.Campo is null)
+            {
+                return m.Value;
+            }
+
+            var v = c.Valor(d)?.Trim() ?? string.Empty;
+            return v.Length > 0 ? v : "(" + c.Descripcion + ")";
         });
     }
 }

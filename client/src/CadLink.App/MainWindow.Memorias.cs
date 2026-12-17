@@ -252,8 +252,8 @@ public partial class MainWindow
         {
             // «Memoria de cálculo» es el nombre que trae el cuadro de guardar, no el del proyecto.
             Proyecto = nombre.StartsWith("memoria de c", StringComparison.OrdinalIgnoreCase) ? string.Empty : nombre.ToUpperInvariant(),
-            Empresa = AppInfo.CompanyName ?? string.Empty,
         });
+        PonerIngeniero(p.Datos);
 
         try
         {
@@ -361,6 +361,12 @@ public partial class MainWindow
             Directory.CreateDirectory(Path.Combine(CarpetaMemoria, sub));
         }
 
+        // Las memorias de antes guardaban el nombre generico del programa como empresa.
+        if (string.IsNullOrWhiteSpace(p.Datos.Empresa) || p.Datos.Empresa == "MiEmpresa")
+        {
+            p.Datos.Empresa = RotulosEmpresa.EmpresaModelo;
+        }
+
         _cargandoMemoria = true;
 
         try
@@ -376,6 +382,19 @@ public partial class MainWindow
             MemFechaBox.Text = d.Fecha;
             MemCiudadBox.Text = d.Ciudad;
             MemEmpresaBox.Text = d.Empresa;
+            MemIngenieroBox.Text = d.Ingeniero;
+            MemProfesionBox.Text = d.Profesion;
+            MemDireccionBox.Text = d.Direccion.Replace("\r\n", "\n").Replace("\n", Environment.NewLine);
+            MemTelefonoBox.Text = d.Telefono;
+            MemAreaBox.Text = d.AreaConstruccion;
+            MemAlturaBox.Text = d.AlturaEdificio;
+            MemLongXBox.Text = d.LongitudX;
+            MemLongYBox.Text = d.LongitudY;
+            MemCapacidadBox.Text = d.CapacidadSuelo;
+            MemZonaBox.Text = d.ZonaSismica;
+            MemSueloBox.Text = d.TipoSuelo;
+            MemGrupoBox.Text = d.Clasificacion;
+            MemQBox.Text = d.Q;
             MemPortadaText.Text = string.IsNullOrWhiteSpace(d.ImagenPortada) ? "sin imagen" : Path.GetFileName(d.ImagenPortada);
         }
         finally
@@ -444,7 +463,95 @@ public partial class MainWindow
         d.Fecha = MemFechaBox.Text;
         d.Ciudad = MemCiudadBox.Text;
         d.Empresa = MemEmpresaBox.Text;
+        d.Ingeniero = MemIngenieroBox.Text;
+        d.Profesion = MemProfesionBox.Text;
+        d.Direccion = MemDireccionBox.Text.Replace("\r\n", "\n");
+        d.Telefono = MemTelefonoBox.Text;
+        d.AreaConstruccion = MemAreaBox.Text;
+        d.AlturaEdificio = MemAlturaBox.Text;
+        d.LongitudX = MemLongXBox.Text;
+        d.LongitudY = MemLongYBox.Text;
+        d.CapacidadSuelo = MemCapacidadBox.Text;
+        d.ZonaSismica = MemZonaBox.Text;
+        d.TipoSuelo = MemSueloBox.Text;
+        d.Clasificacion = MemGrupoBox.Text;
+        d.Q = MemQBox.Text;
+
+        // Lo del ingeniero se recuerda para la siguiente memoria.
+        if (sender is FrameworkElement { Name: "MemCalculoBox" or "MemCargoBox" or "MemCedulaBox" or "MemIngenieroBox" or "MemProfesionBox"
+                or "MemEmpresaBox" or "MemDireccionBox" or "MemTelefonoBox" or "MemCiudadBox" })
+        {
+            GuardarIngeniero(d);
+        }
+
         MarcarCambio();
+    }
+
+    /// <summary>Los datos del ingeniero y la empresa, recordados entre memorias.</summary>
+    private sealed class DatosIngeniero
+    {
+        public string Calculo { get; set; } = string.Empty;
+        public string Cargo { get; set; } = "ESTRUCTURISTA";
+        public string Cedula { get; set; } = string.Empty;
+        public string Ingeniero { get; set; } = RotulosEmpresa.IngenieroModelo;
+        public string Profesion { get; set; } = RotulosEmpresa.ProfesionModelo;
+        public string Empresa { get; set; } = RotulosEmpresa.EmpresaModelo;
+        public string Direccion { get; set; } = RotulosEmpresa.DireccionModelo;
+        public string Telefono { get; set; } = RotulosEmpresa.TelefonoModelo;
+        public string Ciudad { get; set; } = string.Empty;
+    }
+
+    private static string RutaIngeniero =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CadLink", "memorias-ingeniero.json");
+
+    private static void GuardarIngeniero(DatosMemoria d)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(RutaIngeniero)!);
+            var x = new DatosIngeniero
+            {
+                Calculo = d.Calculo, Cargo = d.Cargo, Cedula = d.Cedula, Ingeniero = d.Ingeniero, Profesion = d.Profesion,
+                Empresa = d.Empresa, Direccion = d.Direccion, Telefono = d.Telefono, Ciudad = d.Ciudad,
+            };
+            File.WriteAllText(RutaIngeniero, System.Text.Json.JsonSerializer.Serialize(x, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // No recordarlo no impide trabajar.
+        }
+    }
+
+    /// <summary>Pone en una memoria nueva los datos del ultimo ingeniero que se usaron.</summary>
+    private static void PonerIngeniero(DatosMemoria d)
+    {
+        DatosIngeniero? x = null;
+
+        try
+        {
+            if (File.Exists(RutaIngeniero))
+            {
+                x = System.Text.Json.JsonSerializer.Deserialize<DatosIngeniero>(File.ReadAllText(RutaIngeniero));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+        }
+
+        if (x is null)
+        {
+            return;
+        }
+
+        d.Calculo = x.Calculo;
+        d.Cargo = x.Cargo;
+        d.Cedula = x.Cedula;
+        d.Ingeniero = x.Ingeniero;
+        d.Profesion = x.Profesion;
+        d.Empresa = x.Empresa;
+        d.Direccion = x.Direccion;
+        d.Telefono = x.Telefono;
+        d.Ciudad = x.Ciudad;
     }
 
     // ==================================================================

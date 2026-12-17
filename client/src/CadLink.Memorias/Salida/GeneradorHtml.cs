@@ -54,7 +54,7 @@ public static class GeneradorHtml
           .Append("</style></head><body>");
 
         // ---- portada
-        Abrir(sb, encPortada, d.Proyecto, "portada");
+        Abrir(sb, encPortada, d, "portada");
         sb.Append("<p class=\"tit-portada\">MEMORIA DE CÁLCULO</p>");
         sb.Append("<p class=\"proy-portada\">").Append(H(Vacio(d.Proyecto, "(nombre del proyecto)"))).Append("</p>");
         Info(sb, "PROYECTO", d.Proyecto);
@@ -86,10 +86,10 @@ public static class GeneradorHtml
             sb.Append("<div class=\"sin-portada\">Imagen de la portada<br><small>Datos del proyecto → Portada → Elegir...</small></div>");
         }
 
-        Cerrar(sb, encPortada);
+        Cerrar(sb, encPortada, d);
 
         // ---- indice
-        Abrir(sb, encIndice, d.Proyecto, null);
+        Abrir(sb, encIndice, d, null);
         sb.Append("<p class=\"tit-indice\">Contenido</p>");
 
         foreach (var t in doc.Indice)
@@ -109,7 +109,7 @@ public static class GeneradorHtml
         }
 
         sb.Append("<p class=\"nota-indice\">Los números de página los pone Word al abrir el documento exportado.</p>");
-        Cerrar(sb, encIndice);
+        Cerrar(sb, encIndice, d);
 
         // ---- cuerpo (la misma paginacion que el Word: ver GeneradorWord.Cuerpo y DisenoMemoria)
         var abierta = false;
@@ -119,10 +119,10 @@ public static class GeneradorHtml
         {
             if (abierta)
             {
-                Cerrar(sb, encCuerpo);
+                Cerrar(sb, encCuerpo, d);
             }
 
-            Abrir(sb, encCuerpo, d.Proyecto, clase);
+            Abrir(sb, encCuerpo, d, clase);
             abierta = true;
             hojaNueva = true;
         }
@@ -257,16 +257,16 @@ public static class GeneradorHtml
 
         if (!abierta)
         {
-            Abrir(sb, encCuerpo, d.Proyecto, "cuerpo");
+            Abrir(sb, encCuerpo, d, "cuerpo");
         }
 
-        Cerrar(sb, encCuerpo);
+        Cerrar(sb, encCuerpo, d);
         sb.Append("</body></html>");
         return sb.ToString();
     }
 
     /// <summary>Abre una hoja carta: el encabezado de la empresa y el cuerpo.</summary>
-    private static void Abrir(StringBuilder sb, EncabezadoFormato? enc, string proyecto, string? clase)
+    private static void Abrir(StringBuilder sb, EncabezadoFormato? enc, Proyecto.DatosMemoria datos, string? clase)
     {
         sb.Append("<div class=\"pagina").Append(clase is null ? string.Empty : " " + clase).Append("\">");
 
@@ -283,8 +283,14 @@ public static class GeneradorHtml
                 sb.Append("<img class=\"logo\" src=\"").Append(logo).Append("\" alt=\"\">");
             }
 
-            var arriba = enc.Derecha.Take(2).ToList();
-            var direccion = enc.Derecha.Skip(2).ToList();
+            // Los textos son los de la memoria (otro ingeniero puede cambiarlos); el formato de
+            // cada renglon, el del Word de la empresa.
+            var arriba = enc.Derecha.Take(2).Select((l, i) => i == 1 ? l with { Texto = Proyecto.RotulosEmpresa.Empresa(datos) } : l).ToList();
+            var estiloDir = enc.Derecha.Skip(2).FirstOrDefault() ?? new LineaEncabezado(string.Empty, 8, false, "595959");
+            var direccion = Proyecto.RotulosEmpresa.Direccion(datos).Select(t => estiloDir with { Texto = t }).ToList();
+            var estiloNom = enc.Izquierda.FirstOrDefault() ?? new LineaEncabezado(string.Empty, 8, false, "595959");
+            var nombre = new[] { Proyecto.RotulosEmpresa.Ingeniero(datos), Proyecto.RotulosEmpresa.Profesion(datos) }
+                .Select(t => estiloNom with { Texto = t }).ToList();
             sb.Append("<div class=\"enc-arriba\">");
 
             foreach (var l in arriba)
@@ -294,7 +300,7 @@ public static class GeneradorHtml
 
             sb.Append("</div><div class=\"enc-abajo\"><div class=\"enc-nombre\">");
 
-            foreach (var l in enc.Izquierda)
+            foreach (var l in nombre)
             {
                 Linea(sb, l, "enc-l");
             }
@@ -310,7 +316,7 @@ public static class GeneradorHtml
 
             if (enc.Proyecto is { } pr)
             {
-                Linea(sb, pr with { Texto = "PROYECTO: " + proyecto }, "enc-proy");
+                Linea(sb, pr with { Texto = "PROYECTO: " + datos.Proyecto }, "enc-proy");
             }
 
             sb.Append("</div>");
@@ -320,15 +326,18 @@ public static class GeneradorHtml
     }
 
     /// <summary>Cierra la hoja: el pie de la empresa.</summary>
-    private static void Cerrar(StringBuilder sb, EncabezadoFormato? enc)
+    private static void Cerrar(StringBuilder sb, EncabezadoFormato? enc, Proyecto.DatosMemoria datos)
     {
         sb.Append("</div>");
 
         if (enc is not null && (enc.PieIzquierda is not null || enc.PieDerecha is not null))
         {
             sb.Append("<div class=\"pie\"><div class=\"pie-raya\"></div><div class=\"pie-textos\">");
-            Linea(sb, enc.PieIzquierda ?? new LineaEncabezado(string.Empty, 11, false, "595959"), "pie-l");
-            Linea(sb, enc.PieDerecha ?? new LineaEncabezado(string.Empty, 11, false, "595959"), "pie-l");
+            LineaEncabezado Cambiar(LineaEncabezado l) =>
+                Proyecto.RotulosEmpresa.Reemplazo(l.Texto, datos) is { } n ? l with { Texto = string.Join(" ", n) } : l;
+
+            Linea(sb, Cambiar(enc.PieIzquierda ?? new LineaEncabezado(string.Empty, 11, false, "595959")), "pie-l");
+            Linea(sb, Cambiar(enc.PieDerecha ?? new LineaEncabezado(string.Empty, 11, false, "595959")), "pie-l");
             sb.Append("</div></div>");
         }
 
@@ -559,7 +568,7 @@ body{{padding:18px 0;font-family:Arial,Helvetica,sans-serif;font-size:12pt;color
 .lateral{{position:absolute;left:0;top:{Pt(DisenoMemoria.Pt(DisenoMemoria.LateralY) + 18)};width:{Pt(DisenoMemoria.Pt(DisenoMemoria.LateralAncho))};height:{Pt(DisenoMemoria.Pt(DisenoMemoria.LateralAlto))};background:#{DisenoMemoria.LateralRelleno};border:2.25pt solid #{DisenoMemoria.LateralBorde};box-sizing:border-box;}}
 h1.cap{{margin:{Pt(DisenoMemoria.BlancosCapitulo * 13.8 + 12)} 0 14pt 40pt;}}
 .lista-cap{{margin-top:0;margin-bottom:0;color:#002060;font-weight:bold;line-height:1.15;}}
-.hoja-titulo{{padding-top:{Pt(DisenoMemoria.BlancosSeccion * 13.8)};}}
+.contenido:has(> .hoja-titulo){{display:flex;flex-direction:column;justify-content:center;padding-bottom:60pt;}}
 .barra{{width:{Pt(DisenoMemoria.Pt(DisenoMemoria.BarraAncho))};height:{Pt(DisenoMemoria.Pt(DisenoMemoria.BarraAlto))};background:#{DisenoMemoria.BarraColor};margin-bottom:14pt;}}
 .rotulo{{font-weight:bold;color:#002060;font-size:20pt;margin:0 0 4pt 0;}}
 h2.arriba{{text-align:left;margin:0 0 4pt 0;}}

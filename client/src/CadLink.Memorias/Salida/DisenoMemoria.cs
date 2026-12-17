@@ -44,6 +44,12 @@ public static class DisenoMemoria
 
     public const int BlancosSubseccion = 7;
 
+    /// <summary>
+    /// Lo que se baja el bloque de una hoja de titulo para que quede centrado en la hoja, en
+    /// twips: el alto util del cuerpo (unas 8 in) menos el del bloque (unas 2.3 in), entre dos.
+    /// </summary>
+    public const int EspacioHojaTitulo = 3900;
+
     /// <summary>Las tres barras de la hoja de titulo de una seccion (1.1 INTRODUCCIÓN).</summary>
     public static readonly Barra[] BarrasSeccion = { new(314325, 158750), new(1352550, 175895), new(2171700, 200025) };
 

@@ -30,7 +30,33 @@ public sealed class DatosMemoria
     public string Cedula { get; set; } = string.Empty;
     public string Fecha { get; set; } = string.Empty;
     public string Ciudad { get; set; } = string.Empty;
-    public string Empresa { get; set; } = string.Empty;
+    public string Empresa { get; set; } = RotulosEmpresa.EmpresaModelo;
+
+    // ---- Encabezado y pie (los del Word de la empresa, editables para otro ingeniero) ----
+
+    /// <summary>El nombre del encabezado, debajo del logo («ROLANDO ORTIZ RAMOS»).</summary>
+    public string Ingeniero { get; set; } = RotulosEmpresa.IngenieroModelo;
+
+    /// <summary>La profesion del encabezado («INGENIERO CIVIL»).</summary>
+    public string Profesion { get; set; } = RotulosEmpresa.ProfesionModelo;
+
+    /// <summary>La direccion del encabezado, un renglon por linea.</summary>
+    public string Direccion { get; set; } = RotulosEmpresa.DireccionModelo;
+
+    /// <summary>El telefono del pie.</summary>
+    public string Telefono { get; set; } = RotulosEmpresa.TelefonoModelo;
+
+    // ---- Lo que pregunta el Word de la empresa al abrirse (sus campos FILLIN) ----
+
+    public string AreaConstruccion { get; set; } = string.Empty;
+    public string AlturaEdificio { get; set; } = string.Empty;
+    public string LongitudX { get; set; } = string.Empty;
+    public string LongitudY { get; set; } = string.Empty;
+    public string CapacidadSuelo { get; set; } = string.Empty;
+    public string ZonaSismica { get; set; } = "C";
+    public string TipoSuelo { get; set; } = "II";
+    public string Clasificacion { get; set; } = "B";
+    public string Q { get; set; } = "2";
 
     /// <summary>
     /// La imagen grande de la portada (en la memoria modelo, el modelo 3D de ETABS), relativa a

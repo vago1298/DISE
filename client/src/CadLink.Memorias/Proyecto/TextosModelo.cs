@@ -45,16 +45,16 @@ public static class TextosModelo
 # 1. ANTECEDENTES.
 A través de {SOLICITANTE} se solicitó la realización de los cálculos estructurales y su representación gráfica del proyecto “{PROYECTO}” que consta de (número de niveles) niveles, ubicado en {UBICACION}. Para esto se proporcionó la información del proyecto arquitectónico realizado.
 # 2. DESCRIPCIÓN GENERAL.
-Esta entrega consta de una (uso) a base de (sistema), con un área de construcción de (área) m² aproximadamente en planta; el edificio tendrá una altura de (altura) m, una longitud en el eje “X” de (largo X) m y (largo Y) m en el eje “Y”.
+Esta entrega consta de una (uso) a base de (sistema), con un área de construcción de {AREA} m² aproximadamente en planta; el edificio tendrá una altura de {ALTURA} m, una longitud en el eje “X” de {LONGX} m y {LONGY} m en el eje “Y”.
 La estructuración principal fue a base de (sistema estructural). Una cimentación a base de (tipo de cimentación); de esta forma se tiene estabilidad de la estructura tanto para solicitaciones ante carga vertical como sísmicas.
-Para la cimentación se tuvo que considerar una capacidad de carga de (capacidad) ton/m², con un factor de seguridad de (FS), considerando un peso volumétrico del material de (peso) ton/m³ y que el lugar se encuentra localizado en la zona sísmica “(zona)” y tipo de suelo (tipo).
+Para la cimentación se tuvo que considerar una capacidad de carga de {CAPACIDAD} ton/m², con un factor de seguridad de (FS), considerando un peso volumétrico del material de (peso) ton/m³ y que el lugar se encuentra localizado en la zona sísmica “{ZONA}” y tipo de suelo {SUELO}.
 # 3. ESPECIFICACIÓN DE CARGAS BÁSICAS.
 Las estructuras se analizaron utilizando la información contenida en el proyecto arquitectónico. Con el fin de obtener los planos de carga de los diferentes niveles, se definieron las siguientes especificaciones de cargas básicas de acuerdo con el reglamento vigente de construcciones.
 # 4. PARÁMETROS DE ANÁLISIS SÍSMICO.
-* 4.1. Estructura del “Grupo B”.
-* 4.2. Terreno Tipo II.
-* 4.3. Zona Sísmica C.
-* 4.4. Factor de comportamiento sísmico: Q = 2.
+* 4.1. Estructura del “Grupo {GRUPO}”.
+* 4.2. Terreno Tipo {SUELO}.
+* 4.3. Zona Sísmica {ZONA}.
+* 4.4. Factor de comportamiento sísmico: Q = {Q}.
 * 4.5. Coeficiente de diseño (Método dinámico).
 * 4.6. Máxima distorsión permisible de entrepisos: Dr = 0.0025H.
 * 4.7. Factores de cargas:
@@ -80,7 +80,7 @@ Normas Técnicas Complementarias para Diseño y Construcción de Cimentaciones.
 - Programa de computadora para dibujo.
 - Programa de computadora para análisis sísmico.
 # 8. DATOS DEL TERRENO.
-* Capacidad de carga (capacidad) ton/m².
+* Capacidad de carga {CAPACIDAD} ton/m².
 * Prof. de desplante mínimo de (profundidad) m.
 # 9. ANÁLISIS ESTRUCTURAL.
 Se realizó un análisis modelando la estructura con ayuda de software de ingeniería civil. Las deformaciones y fuerzas internas que resultaron se combinaron entre sí como lo especifican las Normas Técnicas Complementarias, y se combinaron con los efectos de fuerzas gravitacionales que marca el Reglamento de Construcciones y Seguridad Estructural para el Estado de Oaxaca.
@@ -92,7 +92,7 @@ Estas fuerzas sísmicas se comparan con el cortante estático basal mínimo seg�
 Se realizó un análisis estructural para cada una de las condiciones básicas de cargas generadas: peso propio, carga muerta, carga viva máxima, carga viva instantánea, sismo en dirección X y sismo en dirección Y.
 En el modelo analítico se verificó que el desplazamiento lateral total de la estructura y el desplazamiento relativo de los entrepisos (distorsión de entrepisos) se encuentren dentro de los límites de servicio reglamentarios, que es menor a 25 milésimas de la altura.
 # 11. DISEÑO ESTRUCTURAL.
-Las áreas de acero de refuerzo en trabes, losas y muros de reforzamiento se obtuvieron con el método de carga última y sus respectivos factores de cargas y reducción, tal como se indica en las Normas Técnicas Complementarias para Diseño y Construcción de Estructuras de Concreto para edificaciones clasificadas en el grupo B.
+Las áreas de acero de refuerzo en trabes, losas y muros de reforzamiento se obtuvieron con el método de carga última y sus respectivos factores de cargas y reducción, tal como se indica en las Normas Técnicas Complementarias para Diseño y Construcción de Estructuras de Concreto para edificaciones clasificadas en el grupo {GRUPO}.
 Se revisaron los requisitos reglamentarios para el diseño de vigas y losas macizas de acuerdo con su geometría y con la disposición del armado de refuerzo longitudinal y transversal.
 >> Atentamente
 

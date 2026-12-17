@@ -362,6 +362,17 @@ public static class GeneradorWord
                 .Append(" xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\" mc:Ignorable=\"w14\">");
             documento.Append("<w:body>").Append(cuerpo).Append(SeccionXml(Seccion(2))).Append("</w:body></w:document>");
 
+            // El encabezado y el pie con los datos del ingeniero y la empresa de esta memoria.
+            foreach (var nombre in _partes.Keys.Where(k => System.Text.RegularExpressions.Regex.IsMatch(k, @"^word/(header|footer)\d*\.xml$")).ToList())
+            {
+                var x = Xml(_partes[nombre]);
+
+                if (Proyecto.RotulosEmpresa.Aplicar(x, doc.Datos))
+                {
+                    _partes[nombre] = Bytes(x);
+                }
+            }
+
             return Empaquetar(Encoding.UTF8.GetBytes(documento.ToString()), doc);
         }
 
@@ -711,10 +722,12 @@ public static class GeneradorWord
         private void HojaDeTitulo(StringBuilder sb, BloqueTitulo t, BloqueTitulo? padre)
         {
             var barras = DisenoMemoria.Barras(t.Nivel, padre is not null);
-            var blancos = t.Nivel <= 2 ? DisenoMemoria.BlancosSeccion : DisenoMemoria.BlancosSubseccion;
 
+            // El bloque va centrado en la hoja: un renglon de alto exacto lo baja a media pagina
+            // (los renglones en blanco dependen del estilo Normal y no darian siempre lo mismo).
             sb.Append(_hojaNueva ? "<w:p/>" : "<w:p><w:pPr><w:pageBreakBefore/></w:pPr></w:p>");
-            sb.Append(Blancos(blancos - 1));
+            sb.Append("<w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"")
+              .Append(DisenoMemoria.EspacioHojaTitulo.ToString(Inv)).Append("\" w:lineRule=\"exact\"/></w:pPr></w:p>");
             sb.Append("<w:p>").Append(BarraRoja(barras[0])).Append("</w:p><w:p/>");
 
             if (padre is not null)
