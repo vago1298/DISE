@@ -260,10 +260,16 @@ internal static class Program
 
         Check("1. CONSIDERACIONES DE PROYECTO", titulos[0] == "1 CONSIDERACIONES DE PROYECTO");
         Check("el análisis de cargas llena su lugar 1.3", titulos.Contains("1.3 ANÁLISIS DE CARGAS"));
-        Check("los modos llenan su lugar dentro del análisis sísmico (2.1.1)",
-            titulos.Contains("2.1 ANÁLISIS SÍSMICO DINÁMICO MODAL-ESPECTRAL") && titulos.Contains("2.1.1 MODOS DE VIBRAR DE LA ESTRUCTURA"));
-        Check("lo vacío no aparece (datos de entrada, cortante basal, viento, cadenas, contratrabes)",
-            !titulos.Any(t => t.Contains("DATOS DE ENTRADA") || t.Contains("CORTANTE BASAL") || t.Contains("VIENTO")
+        Check("lo común (1.1 a 2.2.1) sale siempre", new[] { "1.2 PLANTAS ARQUITECTÓNICAS", "2.1 DATOS DE ENTRADA", "2.1.1 RENDERIZADO Y MODELO EN 3D",
+            "2.1.2 ESTADOS DE CARGA Y COMBINACIONES", "2.2 DATOS DE SALIDA", "2.2.1 IDENTIFICACIÓN DE ELEMENTOS" }.All(titulos.Contains));
+        var armado0 = new ArmadorMemoria(carpeta).Armar(p);
+        Check("2.1 va arriba de 2.1.1 en la misma hoja, y 2.1.2 en hoja propia, como la memoria modelo",
+            armado0.Cuerpo.OfType<BloqueTitulo>().FirstOrDefault(t => t.Numero == "2.1.1") is { PegadoAlPadre: true }
+            && armado0.Cuerpo.OfType<BloqueTitulo>().FirstOrDefault(t => t.Numero == "2.1.2") is { PegadoAlPadre: false, Rotulo: "2.1 DATOS DE ENTRADA" });
+        Check("los modos llenan su lugar dentro del análisis sísmico (2.3.1)",
+            titulos.Contains("2.3 ANÁLISIS SÍSMICO DINÁMICO MODAL-ESPECTRAL") && titulos.Contains("2.3.1 MODOS DE VIBRAR DE LA ESTRUCTURA"));
+        Check("lo vacío después de 2.2 no aparece (cortante basal, viento, cadenas, contratrabes)",
+            !titulos.Any(t => t.Contains("CORTANTE BASAL") || t.Contains("VIENTO")
                               || t.Contains("CADENAS") || t.Contains("CONTRATRABES")));
         Check("las losas abren el capítulo 3", titulos.Contains("3 SISTEMA DE PISO") && titulos.Contains("3.1 DISEÑO DE LOSA MACIZA DE CONCRETO"));
         Check("el libro de acero llena viga de acero y placa base",
@@ -275,8 +281,8 @@ internal static class Program
         var cortante = p.Secciones.First(s => s.Plantilla == "cortante-basal");
         cortante.Siempre = true;
         var conCortante = EditorMemoria.NumerarVisibles(p);
-        Check("«aparece siempre» saca una sección vacía (2.1.2 revisión cortante basal)",
-            conCortante.TryGetValue(cortante, out var nc) && nc == "2.1.2", conCortante.GetValueOrDefault(cortante) ?? "no sale");
+        Check("«aparece siempre» saca una sección vacía (2.3.2 revisión cortante basal)",
+            conCortante.TryGetValue(cortante, out var nc) && nc == "2.3.2", conCortante.GetValueOrDefault(cortante) ?? "no sale");
         cortante.Siempre = false;
 
         // Una segunda trabe va justo despues de la primera.
@@ -300,7 +306,7 @@ internal static class Program
         Check("un libro sin resultados guardados (TRABES) pide abrirlo en Excel",
             doc.Avisos.Any(a => a.Contains("TRABES") && a.Contains("sin resultado guardado")), string.Join(" | ", doc.Avisos));
         Check("los campos se sustituyen en los textos",
-            doc.Cuerpo.OfType<BloqueParrafo>().Any(b => b.Texto.Contains("CASA HABITACIÓN DE PRUEBA, LOCALIZADO EN OAXACA DE JUÁREZ")));
+            doc.Cuerpo.OfType<BloqueParrafo>().Any(b => b.Texto.Contains("PROYECTO DE CASA HABITACIÓN DE PRUEBA LOCALIZADO EN OAXACA DE JUÁREZ")));
         Check("la figura se numera 1.1", doc.Figuras.Count == 1 && doc.Figuras[0].Numero == "1.1");
 
         // Valores en vivo: lo que Excel tiene en pantalla gana sobre lo guardado.
@@ -329,6 +335,7 @@ internal static class Program
         File.WriteAllText(Path.Combine(salida, "vista.html"), html, Encoding.UTF8);
         Check($"vista previa HTML ({html.Length / 1024} KB)", html.Contains("<table class=\"xl\"") && html.Contains("MEMORIA DE CÁLCULO"));
         Check("el HTML escapa los datos", html.Contains("C. PROPIETARIO &amp; ASOCIADOS &lt;S.A.&gt;"));
+        Check("la vista lleva barras rojas y la barra azul del capítulo", html.Contains("class=\"barra\"") && html.Contains("class=\"lateral\""));
         Check("cada hoja de la vista lleva encabezado y pie", System.Text.RegularExpressions.Regex.Matches(html, "class=\"enc\"").Count
                                                          == System.Text.RegularExpressions.Regex.Matches(html, "class=\"pie\"").Count
                                                          && html.Contains("class=\"enc-proy\""));
@@ -496,11 +503,16 @@ internal static class Program
         Check($"{nombre}: los campos se actualizan al abrir", settings.Contains("updateFields"));
 
         Check($"{nombre}: la portada lleva la imagen del modelo detrás del texto", documento.Contains("behindDoc=\"1\"") && documento.Contains("name=\"Portada\""));
-        Check($"{nombre}: cada sección abre hoja con el rótulo de su capítulo", documento.Contains(">1.CONSIDERACIONES DE PROYECTO<"));
+        Check($"{nombre}: la hoja de título de la sección lleva el rótulo de su capítulo", documento.Contains(">1.CONSIDERACIONES DE PROYECTO<"));
         Check($"{nombre}: la portada del capítulo lista sus secciones", documento.Contains(">1.1 INTRODUCCIÓN.<"));
-        Check($"{nombre}: la subsección abre hoja con el rótulo de su sección", documento.Contains(">2.1 ANÁLISIS SÍSMICO DINÁMICO MODAL-ESPECTRAL<"));
-        var saltos = System.Text.RegularExpressions.Regex.Matches(documento, "<w:pageBreakBefore/>").Count;
-        Check($"{nombre}: saltos de hoja por capítulo y sección ({saltos})", saltos >= doc.Indice.Count - 2);
+        Check($"{nombre}: la portada del capítulo lleva la barra azul", documento.Contains("val=\"0070C0\"") && documento.Contains("val=\"000099\""));
+        var barras = System.Text.RegularExpressions.Regex.Matches(documento, "srgbClr val=\"FF0000\"").Count;
+        var hojasTitulo = doc.Cuerpo.OfType<BloqueTitulo>().Count(t => t.Nivel >= 2 && !(t.Nivel == 2 && doc.Cuerpo.SkipWhile(x => x != t).Skip(1).FirstOrDefault() is BloqueTitulo { PegadoAlPadre: true }));
+        Check($"{nombre}: tres barras rojas por hoja de título ({barras} barras, {hojasTitulo} hojas)", barras == 3 * hojasTitulo);
+        Check($"{nombre}: la sección sin contenido va arriba de su primera subsección (2.3 + 2.3.1)",
+            System.Text.RegularExpressions.Regex.IsMatch(documento, ">2\\.3 ANÁLISIS SÍSMICO DINÁMICO MODAL-ESPECTRAL<.{0,4000}>2\\.3\\.1 MODOS DE VIBRAR DE LA ESTRUCTURA<", System.Text.RegularExpressions.RegexOptions.Singleline));
+        Check($"{nombre}: la introducción trae su hoja de presentación (salto de página tras la fecha)",
+            System.Text.RegularExpressions.Regex.IsMatch(documento, "DICIEMBRE 2026</w:t></w:r></w:p><w:p><w:r><w:br w:type=\"page\"/>"));
 
         if (conPlantilla)
         {

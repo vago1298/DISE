@@ -33,7 +33,10 @@ public sealed record BloqueTitulo(int Nivel, string Numero, string Texto, string
 {
     public string Rotulo { get; init; } = string.Empty;
 
-    public IReadOnlyList<(int Nivel, string Texto)> Contenido { get; init; } = Array.Empty<(int, string)>();
+    public IReadOnlyList<(int Nivel, string Texto, string? Clave)> Contenido { get; init; } = Array.Empty<(int, string, string?)>();
+
+    /// <summary>La clave de su lugar en la memoria modelo («introduccion», «datos-salida»...), o null.</summary>
+    public string? Clave { get; init; }
 
     public bool PegadoAlPadre { get; init; }
 
@@ -46,6 +49,10 @@ public enum TipoParrafo
     Subtitulo,
     Vineta,
     Centrado,
+    Sangria,
+    Derecha,
+    Vacio,
+    SaltoDePagina,
 }
 
 public sealed record BloqueParrafo(string Texto, TipoParrafo Tipo) : Bloque;
@@ -227,19 +234,19 @@ public sealed class ArmadorMemoria
             }
 
             // La portada del capitulo lista sus secciones y subsecciones que aparecen.
-            var contenido = new List<(int, string)>();
+            var contenido = new List<(int, string, string?)>();
 
             if (nivel == 1)
             {
                 for (var j = i + 1; j < visibles.Count && Math.Clamp(visibles[j].Nivel, 1, 3) > 1; j++)
                 {
-                    contenido.Add((Math.Clamp(visibles[j].Nivel, 1, 3), Completo(visibles[j])));
+                    contenido.Add((Math.Clamp(visibles[j].Nivel, 1, 3), Completo(visibles[j]), visibles[j].Plantilla));
                 }
             }
 
             // Una subseccion que sigue directo al titulo de su padre, sin nada en medio, va en
             // la misma pagina (asi esta en la memoria modelo: 2.1 y 2.1.1 juntos).
-            var pegado = nivel == 3 && i > 0 && ReferenceEquals(visibles[i - 1], padre) && !EditorMemoria.TieneContenido(padre!);
+            var pegado = nivel == 3 && i > 0 && ReferenceEquals(visibles[i - 1], padre) && !EditorMemoria.TieneContenidoPropio(padre!);
 
             var rotulo = padre is null
                 ? string.Empty
@@ -252,6 +259,7 @@ public sealed class ArmadorMemoria
                 Rotulo = rotulo,
                 Contenido = contenido,
                 PegadoAlPadre = pegado,
+                Clave = s.Plantilla,
             };
 
             doc.Cuerpo.Add(bt);
@@ -366,27 +374,50 @@ public sealed class ArmadorMemoria
         doc.Cuerpo.Add(new BloqueAviso(texto));
     }
 
-    /// <summary>Convierte el texto editado en parrafos, segun las marcas «# », «- » y «> ».</summary>
+    /// <summary>
+    /// Convierte el texto editado en parrafos. Marcas, al principio del renglon:
+    /// «# » subtitulo en negritas · «- » viñeta · «* » renglon con sangria (sin viñeta, como
+    /// «4.1. Estructura del Grupo B») · «> » centrado · «>> » a la derecha en negritas (la
+    /// firma) · «---» salto de pagina. Un renglon vacio deja un renglon en blanco.
+    /// </summary>
     public static IEnumerable<BloqueParrafo> Parrafos(string texto)
     {
-        foreach (var crudo in (texto ?? string.Empty).Replace("\r\n", "\n").Split('\n'))
+        var lineas = (texto ?? string.Empty).Replace("\r\n", "\n").Split('\n').Select(l => l.TrimEnd()).ToList();
+
+        // Los renglones vacios del principio SI cuentan (bajan el texto en la hoja, como en la
+        // presentacion de la introduccion); los del final no.
+        while (lineas.Count > 0 && lineas[^1].Trim().Length == 0)
         {
-            var linea = crudo.TrimEnd();
+            lineas.RemoveAt(lineas.Count - 1);
+        }
 
-            if (linea.Trim().Length == 0)
-            {
-                continue;
-            }
-
+        foreach (var linea in lineas)
+        {
             var t = linea.TrimStart();
 
-            if (t.StartsWith("# ", StringComparison.Ordinal))
+            if (t.Length == 0)
+            {
+                yield return new BloqueParrafo(string.Empty, TipoParrafo.Vacio);
+            }
+            else if (t == "---")
+            {
+                yield return new BloqueParrafo(string.Empty, TipoParrafo.SaltoDePagina);
+            }
+            else if (t.StartsWith("# ", StringComparison.Ordinal))
             {
                 yield return new BloqueParrafo(t[2..].Trim(), TipoParrafo.Subtitulo);
             }
-            else if (t.StartsWith("- ", StringComparison.Ordinal) || t.StartsWith("* ", StringComparison.Ordinal) || t.StartsWith("• ", StringComparison.Ordinal))
+            else if (t.StartsWith("- ", StringComparison.Ordinal) || t.StartsWith("• ", StringComparison.Ordinal))
             {
                 yield return new BloqueParrafo(t[2..].Trim(), TipoParrafo.Vineta);
+            }
+            else if (t.StartsWith("* ", StringComparison.Ordinal))
+            {
+                yield return new BloqueParrafo(t[2..].Trim(), TipoParrafo.Sangria);
+            }
+            else if (t.StartsWith(">> ", StringComparison.Ordinal))
+            {
+                yield return new BloqueParrafo(t[3..].Trim(), TipoParrafo.Derecha);
             }
             else if (t.StartsWith("> ", StringComparison.Ordinal))
             {

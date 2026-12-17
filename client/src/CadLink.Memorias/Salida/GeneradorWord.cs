@@ -358,6 +358,7 @@ public static class GeneradorWord
                 .Append(" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"")
                 .Append(" xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"")
                 .Append(" xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\"")
+                .Append(" xmlns:wps=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\"")
                 .Append(" xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\" mc:Ignorable=\"w14\">");
             documento.Append("<w:body>").Append(cuerpo).Append(SeccionXml(Seccion(2))).Append("</w:body></w:document>");
 
@@ -576,27 +577,49 @@ public static class GeneradorWord
             var pie = Estilo("Title", "Ttulo");
             var primero = true;
 
-            foreach (var b in doc.Cuerpo)
+            // Tras una hoja de titulo (que termina en salto de pagina) lo que sigue ya esta en hoja nueva.
+            _hojaNueva = true;
+            var cuerpo = doc.Cuerpo;
+
+            for (var i = 0; i < cuerpo.Count; i++)
             {
-                switch (b)
+                switch (cuerpo[i])
                 {
                     case BloqueTitulo t:
-                        Titulo(sb, t, primero);
+                        // Una seccion sin contenido propio seguida de su primera subseccion no tiene
+                        // hoja de titulo: sale arriba de la de la subseccion (2.1 + 2.1.1).
+                        if (t.Nivel == 2 && i + 1 < cuerpo.Count && cuerpo[i + 1] is BloqueTitulo { Nivel: 3, PegadoAlPadre: true } hija)
+                        {
+                            HojaDeTitulo(sb, hija, t);
+                            i++;
+                        }
+                        else if (t.Nivel == 1)
+                        {
+                            PortadaDeCapitulo(sb, t, primero);
+                        }
+                        else
+                        {
+                            HojaDeTitulo(sb, t, null);
+                        }
+
                         primero = false;
                         break;
                     case BloqueParrafo p:
                         Parrafo(sb, p, vineta);
+                        _hojaNueva = p.Tipo == TipoParrafo.SaltoDePagina;
                         break;
                     case BloqueImagen im:
                         Imagen(sb, im, pie, anchoUtilTwips);
+                        _hojaNueva = false;
                         break;
                     case BloqueTabla bt:
-                        if (bt.SaltoAntes)
+                        if (bt.SaltoAntes && !_hojaNueva)
                         {
                             sb.Append("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>");
                         }
 
                         Tabla(sb, bt.Tabla, anchoUtilTwips);
+                        _hojaNueva = false;
                         break;
                     case BloqueAviso:
                         // Los avisos son para quien edita; no salen en el documento.
@@ -605,42 +628,20 @@ public static class GeneradorWord
             }
         }
 
-        /// <summary>
-        /// Los titulos, paginados como la memoria modelo:
-        /// <list type="bullet">
-        /// <item>capitulo: hoja nueva, el titulo a media altura y abajo la lista de sus
-        /// secciones en azul, alineada a la derecha (la «portada» del capitulo);</item>
-        /// <item>seccion: hoja nueva, arriba el rotulo del capitulo («1.CONSIDERACIONES DE
-        /// PROYECTO») y el titulo centrado;</item>
-        /// <item>subseccion: hoja nueva con el rotulo de su seccion centrado, salvo que vaya
-        /// justo debajo del titulo de su seccion.</item>
-        /// </list>
-        /// </summary>
-        private void Titulo(StringBuilder sb, BloqueTitulo t, bool primero)
-        {
-            var st = Estilo($"heading {t.Nivel}", $"Ttulo{t.Nivel}");
-            var fuerte = Estilo("Strong", "Fuerte");
-            var lista = Estilo("List Paragraph", "Prrafodelista");
-            var nueva = t.Nivel switch { 1 => !primero, 2 => true, _ => !t.PegadoAlPadre };
-            var salto = nueva ? "<w:pageBreakBefore/>" : string.Empty;
+        private bool _hojaNueva;
 
-            string RunFuerte(string texto) => fuerte is null
+        private string RunFuerte(string texto)
+        {
+            var fuerte = Estilo("Strong", "Fuerte");
+            return fuerte is null
                 ? Run(texto, negrita: true)
                 : $"<w:r><w:rPr><w:rStyle w:val=\"{A(fuerte)}\"/></w:rPr><w:t xml:space=\"preserve\">{T(texto)}</w:t></w:r>";
+        }
 
-            if (t.Nivel == 2 && t.Rotulo.Length > 0)
-            {
-                sb.Append("<w:p><w:pPr>").Append(lista is null ? string.Empty : $"<w:pStyle w:val=\"{A(lista)}\"/>")
-                  .Append(salto).Append("<w:ind w:left=\"1713\" w:hanging=\"1004\"/></w:pPr>").Append(RunFuerte(t.Rotulo)).Append("</w:p><w:p/>");
-                salto = string.Empty;
-            }
-            else if (t.Nivel == 3 && nueva && t.Rotulo.Length > 0)
-            {
-                sb.Append("<w:p><w:pPr>").Append(salto).Append("<w:jc w:val=\"center\"/></w:pPr>").Append(RunFuerte(t.Rotulo)).Append("</w:p>");
-                salto = string.Empty;
-            }
-
-            var portada = t.Nivel == 1 && t.Contenido.Count > 0;
+        /// <summary>Un titulo con su estilo de la plantilla y su marcador (para el indice y para saltar a el).</summary>
+        private void Encabezado(StringBuilder sb, BloqueTitulo t, int nivelEstilo, string pPrExtra, string? color = null)
+        {
+            var st = Estilo($"heading {nivelEstilo}", $"Ttulo{nivelEstilo}");
             var id = _marcador++;
             sb.Append("<w:p><w:pPr>");
 
@@ -650,49 +651,154 @@ public static class GeneradorWord
             }
             else
             {
-                sb.Append("<w:keepNext/>");
+                sb.Append("<w:keepNext/><w:spacing w:before=\"240\" w:after=\"120\"/>");
             }
 
-            sb.Append(salto);
-
-            if (portada)
-            {
-                // A media altura, como los ocho renglones en blanco de la memoria modelo.
-                sb.Append("<w:spacing w:before=\"3600\"/>");
-            }
-            else if (st is null)
-            {
-                sb.Append("<w:spacing w:before=\"240\" w:after=\"120\"/>");
-            }
-
-            if (t.Nivel == 2)
-            {
-                sb.Append("<w:jc w:val=\"center\"/>");
-            }
+            sb.Append(pPrExtra);
 
             if (st is null)
             {
-                sb.Append("<w:outlineLvl w:val=\"").Append((t.Nivel - 1).ToString(Inv)).Append("\"/>");
+                sb.Append("<w:outlineLvl w:val=\"").Append((nivelEstilo - 1).ToString(Inv)).Append("\"/>");
             }
 
             sb.Append("</w:pPr>")
               .Append("<w:bookmarkStart w:id=\"").Append(id.ToString(Inv)).Append("\" w:name=\"_Sec_").Append(A(t.Id)).Append("\"/>")
               .Append(st is null
-                  ? Run(t.Completo, negrita: true, mediosPuntos: t.Nivel switch { 1 => 44, 2 => 40, _ => 32 }, color: "002060")
-                  : Run(t.Completo))
+                  ? Run(t.Completo, negrita: true, mediosPuntos: nivelEstilo switch { 1 => 44, 2 => 40, _ => 32 }, color: color ?? "002060")
+                  : Run(t.Completo, color: color))
               .Append("<w:bookmarkEnd w:id=\"").Append(id.ToString(Inv)).Append("\"/></w:p>");
-
-            if (portada)
-            {
-                sb.Append("<w:p/>");
-
-                foreach (var (nivel, texto) in t.Contenido)
-                {
-                    sb.Append("<w:p><w:pPr><w:spacing w:after=\"60\"/><w:ind w:right=\"3843\"/><w:jc w:val=\"right\"/></w:pPr>")
-                      .Append(Run(texto + ".", negrita: true, mediosPuntos: nivel == 2 ? 36 : 28, color: "002060")).Append("</w:p>");
-                }
-            }
         }
+
+        private static string Blancos(int n) => string.Concat(Enumerable.Repeat("<w:p/>", n));
+
+        /// <summary>
+        /// La portada del capitulo, como en la memoria modelo: la barra azul a la izquierda, el
+        /// titulo a media hoja y la lista escalonada de sus secciones; despues, hoja nueva.
+        /// </summary>
+        private void PortadaDeCapitulo(StringBuilder sb, BloqueTitulo t, bool primero)
+        {
+            sb.Append("<w:p>");
+
+            if (!primero && !_hojaNueva)
+            {
+                sb.Append("<w:pPr><w:pageBreakBefore/></w:pPr>");
+            }
+
+            sb.Append(BarraLateral()).Append("</w:p>");
+            sb.Append(Blancos(DisenoMemoria.BlancosCapitulo));
+            Encabezado(sb, t, 1, string.Empty);
+            sb.Append("<w:p/>");
+
+            var seccion = 0;
+
+            foreach (var (nivel, texto, clave) in t.Contenido)
+            {
+                var r = DisenoMemoria.Renglon(clave, nivel, nivel <= 2 ? seccion++ : seccion);
+                sb.Append("<w:p><w:pPr>").Append(Sangria(r.Izquierda, r.Derecha, r.PrimeraLinea, r.Colgante))
+                  .Append("<w:jc w:val=\"").Append(r.Jc).Append("\"/></w:pPr>")
+                  .Append(Run(texto + ".", negrita: true, mediosPuntos: r.MediosPuntos, color: "002060")).Append("</w:p>");
+            }
+
+            sb.Append("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>");
+            _hojaNueva = true;
+        }
+
+        /// <summary>
+        /// La hoja de titulo de una seccion o subseccion: barra, el renglon de arriba, barra, el
+        /// titulo centrado, barra; y el contenido en la hoja siguiente. «padre» = la seccion
+        /// que va arriba como titulo (2.1 + 2.1.1); null = arriba va el rotulo.
+        /// </summary>
+        private void HojaDeTitulo(StringBuilder sb, BloqueTitulo t, BloqueTitulo? padre)
+        {
+            var barras = DisenoMemoria.Barras(t.Nivel, padre is not null);
+            var blancos = t.Nivel <= 2 ? DisenoMemoria.BlancosSeccion : DisenoMemoria.BlancosSubseccion;
+
+            sb.Append(_hojaNueva ? "<w:p/>" : "<w:p><w:pPr><w:pageBreakBefore/></w:pPr></w:p>");
+            sb.Append(Blancos(blancos - 1));
+            sb.Append("<w:p>").Append(BarraRoja(barras[0])).Append("</w:p><w:p/>");
+
+            if (padre is not null)
+            {
+                Encabezado(sb, padre, 2, $"<w:ind w:firstLine=\"{DisenoMemoria.SeccionPegadaPrimeraLinea}\"/><w:jc w:val=\"left\"/>");
+            }
+            else if (t.Nivel <= 2)
+            {
+                var lista = Estilo("List Paragraph", "Prrafodelista");
+                sb.Append("<w:p><w:pPr>").Append(lista is null ? string.Empty : $"<w:pStyle w:val=\"{A(lista)}\"/>")
+                  .Append(Sangria(DisenoMemoria.RotuloIzquierda, 0, 0, DisenoMemoria.RotuloColgante)).Append("</w:pPr>")
+                  .Append(RunFuerte(t.Rotulo)).Append("</w:p>");
+            }
+            else
+            {
+                sb.Append("<w:p><w:pPr>").Append(Sangria(0, 0, DisenoMemoria.SeccionArribaPrimeraLinea, 0)).Append("</w:pPr>")
+                  .Append(RunFuerte(t.Rotulo)).Append("</w:p>");
+            }
+
+            sb.Append("<w:p>").Append(BarraRoja(barras[1])).Append("</w:p><w:p/>");
+            Encabezado(sb, t, t.Nivel, "<w:jc w:val=\"center\"/>", t.Nivel >= 3 ? "002060" : null);
+            sb.Append("<w:p>").Append(BarraRoja(barras[2])).Append("<w:r><w:br w:type=\"page\"/></w:r></w:p>");
+            _hojaNueva = true;
+        }
+
+        private static string Sangria(int izquierda, int derecha, int primeraLinea, int colgante)
+        {
+            if (izquierda == 0 && derecha == 0 && primeraLinea == 0 && colgante == 0)
+            {
+                return string.Empty;
+            }
+
+            var sb = new StringBuilder("<w:ind");
+
+            if (izquierda != 0)
+            {
+                sb.Append(" w:left=\"").Append(izquierda.ToString(Inv)).Append('"');
+            }
+
+            if (derecha != 0)
+            {
+                sb.Append(" w:right=\"").Append(derecha.ToString(Inv)).Append('"');
+            }
+
+            if (colgante != 0)
+            {
+                sb.Append(" w:hanging=\"").Append(colgante.ToString(Inv)).Append('"');
+            }
+            else if (primeraLinea != 0)
+            {
+                sb.Append(" w:firstLine=\"").Append(primeraLinea.ToString(Inv)).Append('"');
+            }
+
+            return sb.Append("/>").ToString();
+        }
+
+        /// <summary>Una forma flotante (rectangulo) de la memoria modelo, dentro de su run.</summary>
+        private string Forma(long x, long y, long cx, long cy, string relleno, string? borde, long bordeEmu, bool detras, string ajuste)
+        {
+            var id = _dibujo++;
+            var linea = borde is null
+                ? "<a:ln><a:noFill/></a:ln>"
+                : $"<a:ln w=\"{bordeEmu.ToString(Inv)}\"><a:solidFill><a:srgbClr val=\"{borde}\"/></a:solidFill></a:ln>";
+
+            return "<w:r><w:rPr><w:noProof/></w:rPr><mc:AlternateContent><mc:Choice Requires=\"wps\"><w:drawing>" +
+                   $"<wp:anchor distT=\"0\" distB=\"0\" distL=\"114300\" distR=\"114300\" simplePos=\"0\" relativeHeight=\"{(251650000 + id).ToString(Inv)}\" " +
+                   $"behindDoc=\"{(detras ? 1 : 0)}\" locked=\"0\" layoutInCell=\"1\" allowOverlap=\"1\">" +
+                   "<wp:simplePos x=\"0\" y=\"0\"/>" +
+                   $"<wp:positionH relativeFrom=\"column\"><wp:posOffset>{x.ToString(Inv)}</wp:posOffset></wp:positionH>" +
+                   $"<wp:positionV relativeFrom=\"paragraph\"><wp:posOffset>{y.ToString(Inv)}</wp:posOffset></wp:positionV>" +
+                   $"<wp:extent cx=\"{cx.ToString(Inv)}\" cy=\"{cy.ToString(Inv)}\"/><wp:effectExtent l=\"0\" t=\"0\" r=\"0\" b=\"0\"/>{ajuste}" +
+                   $"<wp:docPr id=\"{id.ToString(Inv)}\" name=\"Forma {id.ToString(Inv)}\"/><wp:cNvGraphicFramePr/>" +
+                   "<a:graphic><a:graphicData uri=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\"><wps:wsp><wps:cNvSpPr/>" +
+                   $"<wps:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{cx.ToString(Inv)}\" cy=\"{cy.ToString(Inv)}\"/></a:xfrm>" +
+                   $"<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val=\"{relleno}\"/></a:solidFill>{linea}</wps:spPr>" +
+                   "<wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice></mc:AlternateContent></w:r>";
+        }
+
+        private string BarraRoja(Barra b) =>
+            Forma(b.X, b.Y, DisenoMemoria.BarraAncho, DisenoMemoria.BarraAlto, DisenoMemoria.BarraColor, null, 0, true, "<wp:wrapNone/>");
+
+        private string BarraLateral() =>
+            Forma(0, DisenoMemoria.LateralY, DisenoMemoria.LateralAncho, DisenoMemoria.LateralAlto, DisenoMemoria.LateralRelleno,
+                DisenoMemoria.LateralBorde, DisenoMemoria.LateralBordeEmu, false, "<wp:wrapSquare wrapText=\"bothSides\"/>");
 
         private static void Parrafo(StringBuilder sb, BloqueParrafo p, string? vineta)
         {
@@ -705,16 +811,30 @@ public static class GeneradorWord
                 case TipoParrafo.Vineta:
                     sb.Append("<w:p><w:pPr>")
                       .Append(vineta is null ? string.Empty : $"<w:pStyle w:val=\"{A(vineta)}\"/>")
-                      .Append("<w:tabs><w:tab w:val=\"left\" w:pos=\"720\"/></w:tabs>")
-                      .Append("<w:spacing w:after=\"60\"/><w:ind w:left=\"720\" w:hanging=\"360\"/></w:pPr>")
+                      .Append("<w:tabs><w:tab w:val=\"left\" w:pos=\"1134\"/></w:tabs>")
+                      .Append("<w:spacing w:after=\"60\"/><w:ind w:left=\"1134\" w:hanging=\"360\"/></w:pPr>")
                       .Append(Run("•")).Append("<w:r><w:tab/></w:r>").Append(Run(p.Texto)).Append("</w:p>");
+                    break;
+                case TipoParrafo.Sangria:
+                    sb.Append("<w:p><w:pPr><w:spacing w:after=\"60\"/><w:ind w:left=\"").Append(DisenoMemoria.SangriaIzquierda.ToString(Inv))
+                      .Append("\" w:firstLine=\"1\"/></w:pPr>").Append(Run(p.Texto)).Append("</w:p>");
                     break;
                 case TipoParrafo.Centrado:
                     sb.Append("<w:p><w:pPr><w:spacing w:after=\"120\"/><w:jc w:val=\"center\"/></w:pPr>")
                       .Append(Run(p.Texto)).Append("</w:p>");
                     break;
+                case TipoParrafo.Derecha:
+                    sb.Append("<w:p><w:pPr><w:jc w:val=\"right\"/></w:pPr>").Append(Run(p.Texto, negrita: true)).Append("</w:p>");
+                    break;
+                case TipoParrafo.Vacio:
+                    sb.Append("<w:p/>");
+                    break;
+                case TipoParrafo.SaltoDePagina:
+                    sb.Append("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>");
+                    break;
                 default:
-                    sb.Append("<w:p><w:pPr><w:spacing w:after=\"160\"/></w:pPr>").Append(Run(p.Texto)).Append("</w:p>");
+                    sb.Append("<w:p><w:pPr><w:spacing w:after=\"160\"/><w:ind w:left=\"").Append(DisenoMemoria.TextoIzquierda.ToString(Inv))
+                      .Append("\"/></w:pPr>").Append(Run(p.Texto)).Append("</w:p>");
                     break;
             }
         }

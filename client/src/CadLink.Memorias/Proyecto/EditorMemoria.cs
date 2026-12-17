@@ -70,8 +70,19 @@ public static class EditorMemoria
         // lugares. Lo que no tiene contenido no aparece: «2.3.4 Revisión cortante basal»
         // aparece en cuanto se le pone una figura o un texto, «3.1 Losa maciza» en cuanto se
         // agrega su hoja de calculo. Asi la numeracion siempre queda corrida, sin huecos.
+        // Lo comun a todas las memorias de la empresa (del 1.1 al 2.2.1) sale SIEMPRE, aunque
+        // todavia no tenga sus figuras: es la parte fija de la memoria. De 2.3 en adelante sale
+        // lo que tenga contenido.
+        var siempre = new HashSet<string>
+        {
+            "introduccion", "plantas", "cargas", "datos-entrada", "modelo-3d", "combinaciones", "datos-salida", "identificacion",
+        };
+
         void S(int nivel, string titulo, string? lugar = null, string texto = "") =>
-            p.Secciones.Add(new SeccionMemoria { Nivel = nivel, Titulo = titulo, Plantilla = lugar, Texto = texto });
+            p.Secciones.Add(new SeccionMemoria
+            {
+                Nivel = nivel, Titulo = titulo, Plantilla = lugar, Texto = texto, Siempre = lugar is not null && siempre.Contains(lugar),
+            });
 
         Capitulo(p, "consideraciones");
         S(2, "INTRODUCCIÓN", "introduccion", TextosModelo.Introduccion);
@@ -119,8 +130,11 @@ public static class EditorMemoria
     /// Una seccion «tiene algo» si trae texto, figuras u hojas de calculo. Solo esas (y las
     /// marcadas «aparece siempre») salen en el documento, con sus capitulos y padres.
     /// </summary>
-    public static bool TieneContenido(SeccionMemoria s) =>
-        s.Siempre || s.Texto.Trim().Length > 0 || s.Imagenes.Count > 0 || (s.Fuente is { } f && f.Hojas.Count > 0);
+    public static bool TieneContenido(SeccionMemoria s) => s.Siempre || TieneContenidoPropio(s);
+
+    /// <summary>Trae texto, figuras u hojas de calculo (sin contar «aparece siempre»).</summary>
+    public static bool TieneContenidoPropio(SeccionMemoria s) =>
+        s.Texto.Trim().Length > 0 || s.Imagenes.Count > 0 || (s.Fuente is { } f && f.Hojas.Count > 0);
 
     /// <summary>El lugar vacio de la memoria modelo con esa clave (para llenarlo), o null.</summary>
     public static SeccionMemoria? LugarLibre(ProyectoMemoria p, string? clave) =>

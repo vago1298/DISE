@@ -111,81 +111,153 @@ public static class GeneradorHtml
         sb.Append("<p class=\"nota-indice\">Los números de página los pone Word al abrir el documento exportado.</p>");
         Cerrar(sb, encIndice);
 
-        // ---- cuerpo
-        Abrir(sb, encCuerpo, d.Proyecto, "cuerpo");
-        var primero = true;
+        // ---- cuerpo (la misma paginacion que el Word: ver GeneradorWord.Cuerpo y DisenoMemoria)
+        var abierta = false;
+        var hojaNueva = true;
 
-        foreach (var b in doc.Cuerpo)
+        void Nueva(string? clase = "cuerpo")
         {
-            switch (b)
+            if (abierta)
             {
+                Cerrar(sb, encCuerpo);
+            }
+
+            Abrir(sb, encCuerpo, d.Proyecto, clase);
+            abierta = true;
+            hojaNueva = true;
+        }
+
+        void Barra(Barra b) => sb.Append("<div class=\"barra\" style=\"margin-left:").Append(Pt(DisenoMemoria.Pt(b.X)))
+            .Append(";margin-top:").Append(Pt(DisenoMemoria.Pt(b.Y))).Append("\"></div>");
+
+        string Titulo(BloqueTitulo t, int nivel, string clase) =>
+            $"<h{nivel} id=\"s-{H(t.Id)}\" class=\"{clase}\">{H(t.Completo)}</h{nivel}>";
+
+        var cuerpo = doc.Cuerpo;
+
+        for (var i = 0; i < cuerpo.Count; i++)
+        {
+            switch (cuerpo[i])
+            {
+                case BloqueTitulo { Nivel: 1 } t:
+                {
+                    Nueva("cuerpo capitulo");
+                    sb.Append("<div class=\"lateral\"></div>");
+                    sb.Append(Titulo(t, 1, "cap"));
+                    var seccion = 0;
+
+                    foreach (var (nivel, texto, clave) in t.Contenido)
+                    {
+                        var r = DisenoMemoria.Renglon(clave, nivel, nivel <= 2 ? seccion++ : seccion);
+                        var jc = r.Jc == "both" ? "left" : r.Jc;
+                        sb.Append("<p class=\"lista-cap\" style=\"text-align:").Append(jc)
+                          .Append(";margin-left:").Append(Pt(DisenoMemoria.PtTw(r.Izquierda - r.Colgante)))
+                          .Append(";margin-right:").Append(Pt(DisenoMemoria.PtTw(r.Derecha)))
+                          .Append(";text-indent:").Append(Pt(DisenoMemoria.PtTw(r.PrimeraLinea)))
+                          .Append(";font-size:").Append(Pt(r.MediosPuntos / 2.0)).Append("\">").Append(H(texto)).Append(".</p>");
+                    }
+
+                    hojaNueva = false;
+                    abierta = true;
+                    Nueva();
+                    break;
+                }
                 case BloqueTitulo t:
                 {
-                    // La misma paginacion que el Word (GeneradorWord.Titulo): capitulo, seccion y
-                    // subseccion abren hoja, salvo la subseccion pegada al titulo de su seccion.
-                    var nueva = t.Nivel switch { 1 => !primero, 2 => true, _ => !t.PegadoAlPadre };
+                    BloqueTitulo? padre = null;
+                    var hija = t;
 
-                    if (nueva && !primero)
+                    if (t.Nivel == 2 && i + 1 < cuerpo.Count && cuerpo[i + 1] is BloqueTitulo { Nivel: 3, PegadoAlPadre: true } h3)
                     {
-                        Cerrar(sb, encCuerpo);
-                        Abrir(sb, encCuerpo, d.Proyecto, "cuerpo");
+                        padre = t;
+                        hija = h3;
+                        i++;
                     }
 
-                    if (t.Nivel == 2 && t.Rotulo.Length > 0)
+                    var barras = DisenoMemoria.Barras(hija.Nivel, padre is not null);
+
+                    if (!hojaNueva)
                     {
-                        sb.Append("<p class=\"rotulo2\">").Append(H(t.Rotulo)).Append("</p>");
-                    }
-                    else if (t.Nivel == 3 && nueva && t.Rotulo.Length > 0)
-                    {
-                        sb.Append("<p class=\"rotulo3\">").Append(H(t.Rotulo)).Append("</p>");
+                        Nueva();
                     }
 
-                    var portada = t.Nivel == 1 && t.Contenido.Count > 0;
-                    sb.Append("<h").Append(t.Nivel.ToString(Inv)).Append(" id=\"s-").Append(H(t.Id)).Append('"')
-                      .Append(portada ? " class=\"cap\"" : string.Empty).Append('>')
-                      .Append(H(t.Completo))
-                      .Append("</h").Append(t.Nivel.ToString(Inv)).Append('>');
+                    sb.Append("<div class=\"hoja-titulo\">");
+                    Barra(barras[0]);
 
-                    if (portada)
+                    if (padre is not null)
                     {
-                        foreach (var (nivel, texto) in t.Contenido)
-                        {
-                            sb.Append("<p class=\"lista-cap").Append(nivel == 3 ? " n3" : string.Empty).Append("\">").Append(H(texto)).Append(".</p>");
-                        }
+                        sb.Append(Titulo(padre, 2, "arriba")
+                            .Replace("class=\"arriba\"", $"class=\"arriba\" style=\"text-indent:{Pt(DisenoMemoria.PtTw(DisenoMemoria.SeccionPegadaPrimeraLinea))}\""));
+                    }
+                    else if (hija.Nivel <= 2)
+                    {
+                        sb.Append("<p class=\"rotulo\" style=\"margin-left:").Append(Pt(DisenoMemoria.PtTw(DisenoMemoria.RotuloIzquierda - DisenoMemoria.RotuloColgante)))
+                          .Append("\">").Append(H(hija.Rotulo)).Append("</p>");
+                    }
+                    else
+                    {
+                        sb.Append("<p class=\"rotulo\" style=\"text-indent:").Append(Pt(DisenoMemoria.PtTw(DisenoMemoria.SeccionArribaPrimeraLinea)))
+                          .Append("\">").Append(H(hija.Rotulo)).Append("</p>");
                     }
 
+                    Barra(barras[1]);
+                    sb.Append(Titulo(hija, hija.Nivel, "centro"));
+                    Barra(barras[2]);
+                    sb.Append("</div>");
+                    hojaNueva = false;
+                    Nueva();
                     break;
                 }
                 case BloqueParrafo p:
-                    var clase = p.Tipo switch
+                    switch (p.Tipo)
                     {
-                        TipoParrafo.Subtitulo => "sub",
-                        TipoParrafo.Vineta => "vin",
-                        TipoParrafo.Centrado => "cen",
-                        _ => "par",
-                    };
-                    sb.Append("<p class=\"").Append(clase).Append("\">").Append(H(p.Texto)).Append("</p>");
+                        case TipoParrafo.SaltoDePagina:
+                            Nueva();
+                            continue;
+                        case TipoParrafo.Vacio:
+                            sb.Append("<p class=\"vacio\">&nbsp;</p>");
+                            break;
+                        default:
+                            var clase = p.Tipo switch
+                            {
+                                TipoParrafo.Subtitulo => "sub",
+                                TipoParrafo.Vineta => "vin",
+                                TipoParrafo.Sangria => "sang",
+                                TipoParrafo.Centrado => "cen",
+                                TipoParrafo.Derecha => "der",
+                                _ => "par",
+                            };
+                            sb.Append("<p class=\"").Append(clase).Append("\">").Append(H(p.Texto)).Append("</p>");
+                            break;
+                    }
+
+                    hojaNueva = false;
                     break;
                 case BloqueImagen im:
                     sb.Append("<figure><img src=\"").Append(H(new Uri(im.Ruta).AbsoluteUri)).Append("\" alt=\"\">")
                       .Append("<figcaption>Fig. ").Append(H(im.Numero)).Append(' ').Append(H(im.Pie)).Append("</figcaption></figure>");
+                    hojaNueva = false;
                     break;
                 case BloqueTabla bt:
-                    if (bt.SaltoAntes)
+                    if (bt.SaltoAntes && !hojaNueva)
                     {
-                        sb.Append("<div class=\"salto\" title=\"Salto de página\"></div>");
+                        Nueva();
                     }
 
                     sb.Append("<div class=\"origen\">").Append(H(bt.Libro)).Append(" · hoja «").Append(H(bt.Tabla.Hoja))
                       .Append("» · ").Append(H(bt.Tabla.Rango.ToString())).Append("</div>");
                     Tabla(sb, bt.Tabla, anchoUtilPt);
+                    hojaNueva = false;
                     break;
                 case BloqueAviso a:
                     sb.Append("<div class=\"aviso\">⚠ ").Append(H(a.Texto)).Append("</div>");
                     break;
             }
+        }
 
-            primero = false;
+        if (!abierta)
+        {
+            Abrir(sb, encCuerpo, d.Proyecto, "cuerpo");
         }
 
         Cerrar(sb, encCuerpo);
@@ -200,21 +272,35 @@ public static class GeneradorHtml
 
         if (enc is not null)
         {
-            sb.Append("<div class=\"enc\"><div class=\"enc-izq\">");
+            // Como en el Word: el logo arriba a la izquierda; «REALIZA:» y la empresa arriba a la
+            // derecha; abajo, a la misma altura, el nombre (a 2 in del margen) y la direccion; y
+            // la raya de 6.25 in pegada al margen derecho.
+            sb.Append("<div class=\"enc\">");
 
             if (enc.Logo is { } logo)
             {
                 sb.Append("<img class=\"logo\" src=\"").Append(logo).Append("\" alt=\"\">");
             }
 
+            var arriba = enc.Derecha.Take(2).ToList();
+            var direccion = enc.Derecha.Skip(2).ToList();
+            sb.Append("<div class=\"enc-arriba\">");
+
+            foreach (var l in arriba)
+            {
+                Linea(sb, l, "enc-l");
+            }
+
+            sb.Append("</div><div class=\"enc-abajo\"><div class=\"enc-nombre\">");
+
             foreach (var l in enc.Izquierda)
             {
                 Linea(sb, l, "enc-l");
             }
 
-            sb.Append("</div><div class=\"enc-der\">");
+            sb.Append("</div><div class=\"enc-dir\">");
 
-            foreach (var l in enc.Derecha)
+            foreach (var l in direccion)
             {
                 Linea(sb, l, "enc-l");
             }
@@ -225,6 +311,8 @@ public static class GeneradorHtml
             {
                 Linea(sb, pr with { Texto = "PROYECTO: " + proyecto }, "enc-proy");
             }
+
+            sb.Append("</div>");
         }
 
         sb.Append("<div class=\"contenido\">");
@@ -448,26 +536,35 @@ html,body{{margin:0;background:{fondo};}}
 body{{padding:18px 0;font-family:Arial,Helvetica,sans-serif;font-size:12pt;color:#000;}}
 .pagina{{background:#fff;width:{Pt(anchoUtilPt)};min-height:{Pt(792 - 2 * 28)};margin:0 auto 18px auto;padding:28pt {Pt(margen)} 22pt {Pt(margen)};box-shadow:0 1px 4px rgba(0,0,0,.35);display:flex;flex-direction:column;}}
 .contenido{{flex:1;padding-top:18pt;}}
-.enc{{display:flex;justify-content:space-between;align-items:flex-start;font-family:Arial,Helvetica,sans-serif;line-height:1.15;}}
-.enc-izq{{text-align:center;min-width:120pt;}}
-.enc-der{{text-align:right;padding-top:4pt;}}
-.logo{{display:block;width:97pt;height:auto;margin:0 0 4pt 0;}}
-.enc-raya{{border-top:0.75pt solid #7f7f7f;margin:6pt 0 0 36pt;}}
-.enc-proy{{text-align:center;margin-top:4pt;}}
-.pie{{font-family:Arial,Helvetica,sans-serif;margin-top:12pt;}}
-.pie-raya{{border-top:0.75pt solid #7f7f7f;margin:0 18pt 4pt 18pt;}}
+.enc{{position:relative;font-family:Arial,Helvetica,sans-serif;line-height:1.15;opacity:.62;}}
+.logo{{position:absolute;left:0;top:0;width:97pt;height:77pt;}}
+.enc-arriba{{text-align:right;}}
+.enc-abajo{{display:flex;justify-content:space-between;margin-top:12pt;}}
+.enc-nombre{{margin-left:153pt;width:126pt;text-align:center;}}
+.enc-dir{{text-align:right;}}
+.enc-raya{{border-top:0.75pt solid #000;margin:10pt 0 0 54pt;}}
+.enc-proy{{text-align:center;margin-top:3pt;}}
+.pie{{font-family:Arial,Helvetica,sans-serif;margin-top:12pt;opacity:.62;}}
+.pie-raya{{border-top:0.75pt solid #000;margin:0 18pt 4pt 18pt;}}
 .pie-textos{{display:flex;justify-content:space-between;}}
 .portada .contenido{{padding-top:20pt;}}
 .tit-portada{{text-align:center;font-weight:bold;font-size:36pt;margin:0;}}
 .proy-portada{{text-align:center;font-weight:bold;font-size:18pt;margin:0 0 24pt 0;}}
 .img-portada{{display:block;margin:12pt auto 0 auto;max-width:323pt;max-height:337pt;}}
 .sin-portada{{width:323pt;height:300pt;margin:16pt auto 0 auto;border:1.5pt dashed #b9c3d6;color:#8a94a6;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;font-family:Segoe UI,Arial,sans-serif;font-size:13pt;}}
-h1.cap{{margin-top:180pt;}}
-.lista-cap{{text-align:right;margin:0 192pt 3pt 0;color:#002060;font-weight:bold;font-size:18pt;}}
-.lista-cap.n3{{font-size:14pt;}}
-.rotulo2{{font-weight:bold;margin:0 0 14pt 85pt;text-indent:-50pt;}}
-.rotulo3{{font-weight:bold;text-align:center;margin:0 0 10pt 0;}}
-h2{{text-align:center;}}
+.capitulo .contenido{{position:relative;}}
+.lateral{{position:absolute;left:0;top:{Pt(DisenoMemoria.Pt(DisenoMemoria.LateralY) + 18)};width:{Pt(DisenoMemoria.Pt(DisenoMemoria.LateralAncho))};height:{Pt(DisenoMemoria.Pt(DisenoMemoria.LateralAlto))};background:#{DisenoMemoria.LateralRelleno};border:2.25pt solid #{DisenoMemoria.LateralBorde};box-sizing:border-box;}}
+h1.cap{{margin:{Pt(DisenoMemoria.BlancosCapitulo * 13.8 + 12)} 0 14pt 40pt;}}
+.lista-cap{{margin-top:0;margin-bottom:0;color:#002060;font-weight:bold;line-height:1.15;}}
+.hoja-titulo{{padding-top:{Pt(DisenoMemoria.BlancosSeccion * 13.8)};}}
+.barra{{width:{Pt(DisenoMemoria.Pt(DisenoMemoria.BarraAncho))};height:{Pt(DisenoMemoria.Pt(DisenoMemoria.BarraAlto))};background:#{DisenoMemoria.BarraColor};margin-bottom:14pt;}}
+.rotulo{{font-weight:bold;margin:0 0 4pt 0;}}
+h2.arriba{{text-align:left;margin:0 0 4pt 0;}}
+h2.centro,h3.centro{{text-align:center;margin:0 0 4pt 0;}}
+h3.centro{{color:#002060;}}
+.sang{{margin:0 0 4pt {Pt(DisenoMemoria.PtTw(DisenoMemoria.SangriaIzquierda))};}}
+.der{{text-align:right;font-weight:bold;margin:0 0 4pt 0;}}
+.vacio{{margin:0;line-height:1.15;}}
 .info{{text-align:center;font-weight:bold;margin:3pt 68pt;line-height:1.4;}}
 .tit-indice{{color:#2F5496;font-size:16pt;margin:0 0 10pt 0;}}
 .toc1{{color:#800000;font-weight:bold;text-transform:uppercase;font-size:14pt;margin:10pt 0 0 0;}}
@@ -480,10 +577,10 @@ h2{{text-align:center;}}
 h1{{color:#002060;font-size:22pt;text-transform:uppercase;margin:12pt 0 6pt 0;}}
 h2{{color:#002060;font-size:20pt;text-transform:uppercase;margin:12pt 0 6pt 0;line-height:1.5;}}
 h3{{color:#1F3763;font-size:16pt;margin:12pt 0 4pt 0;line-height:1.5;}}
-.par{{text-align:justify;margin:0 0 8pt 0;}}
+.par{{text-align:justify;margin:0 0 8pt {Pt(DisenoMemoria.PtTw(DisenoMemoria.TextoIzquierda))};}}
 .sub{{font-weight:bold;margin:12pt 0 6pt 0;}}
-.vin{{text-align:justify;margin:0 0 4pt 36pt;text-indent:-14pt;}}
-.vin::before{{content:'•';display:inline-block;width:14pt;}}
+.vin{{text-align:justify;margin:0 0 4pt 57pt;text-indent:-18pt;}}
+.vin::before{{content:'•';display:inline-block;width:18pt;}}
 .cen{{text-align:center;margin:0 0 6pt 0;}}
 figure{{margin:12pt 0;text-align:center;}}
 figure img{{max-width:100%;max-height:640pt;}}
