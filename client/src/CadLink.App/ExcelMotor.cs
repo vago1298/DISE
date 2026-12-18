@@ -71,6 +71,17 @@ internal static class ExcelMotor
             _app.DisplayAlerts = false;
             _app.ScreenUpdating = false;
             _app.UserControl = false;
+
+            // Los libros abiertos por CadLink corren sus macros (como al abrirlos con doble clic
+            // desde una carpeta de confianza). 1 = msoAutomationSecurityLow.
+            try
+            {
+                ((object)_app).GetType().InvokeMember("AutomationSecurity", System.Reflection.BindingFlags.SetProperty, null, (object)_app, new object[] { 1 });
+            }
+            catch (Exception ex) when (ex is COMException or System.Reflection.TargetInvocationException or MissingMethodException)
+            {
+            }
+
             return _app;
         }
         catch (COMException ex)
@@ -93,7 +104,13 @@ internal static class ExcelMotor
 
         if (_libros.TryGetValue(clave, out var ya))
         {
-            return ya;
+            if (Vivo(ya))
+            {
+                return ya;
+            }
+
+            // El usuario cerro el libro o Excel (despues de correr una macro, Excel queda a la vista).
+            _libros.Remove(clave);
         }
 
         var app = App();
@@ -116,8 +133,31 @@ internal static class ExcelMotor
         }
     }
 
+    private static bool Vivo(object libro)
+    {
+        try
+        {
+            dynamic l = libro;
+            _ = (string)l.FullName;
+            return true;
+        }
+        catch (Exception ex) when (ex is COMException or InvalidComObjectException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
+        {
+            // RPC_E_CALL_REJECTED: sigue vivo, solo esta ocupado con una macro.
+            return ex is COMException { HResult: unchecked((int)0x80010001) or unchecked((int)0x8001010A) };
+        }
+    }
+
     /// <summary>Los libros que tiene abiertos el motor (para leer sus valores en vivo).</summary>
-    public static IEnumerable<(string Clave, object Libro)> Abiertos() => _libros.Select(kv => (kv.Key, kv.Value)).ToList();
+    public static IEnumerable<(string Clave, object Libro)> Abiertos()
+    {
+        foreach (var clave in _libros.Where(kv => !Vivo(kv.Value)).Select(kv => kv.Key).ToList())
+        {
+            _libros.Remove(clave);
+        }
+
+        return _libros.Select(kv => (kv.Key, kv.Value)).ToList();
+    }
 
     /// <summary>
     /// Escribe un dato en una celda y recalcula. El texto se escribe como numero si lo es
@@ -193,11 +233,20 @@ internal static class ExcelMotor
     /// <summary>Guarda el libro (el vigilante de la memoria lo vuelve a leer y la memoria se actualiza).</summary>
     public static bool Guardar(string ruta)
     {
-        dynamic? libro = ExcelEnVivo.LibroAbierto(ruta) ?? (_libros.TryGetValue(ArmadorMemoria.Clave(ruta), out var l) ? l : null);
+        var clave = ArmadorMemoria.Clave(ruta);
+
+        if (_libros.TryGetValue(clave, out var propio) && !Vivo(propio))
+        {
+            // Lo cerraron en Excel: lo que quedaba ya lo guardo (o descarto) quien lo cerro.
+            _libros.Remove(clave);
+            return true;
+        }
+
+        dynamic? libro = ExcelEnVivo.LibroAbierto(ruta) ?? (_libros.TryGetValue(clave, out var l) ? l : null);
 
         if (libro is null)
         {
-            return false;
+            return true;
         }
 
         try
@@ -323,6 +372,59 @@ internal static class ExcelMotor
             catch (COMException)
             {
             }
+        }
+    }
+
+    /// <summary>
+    /// Corre una macro del libro, como si se pulsara su boton en Excel.
+    /// </summary>
+    /// <remarks>
+    /// Antes se activan el libro y su hoja (las macros usan ActiveSheet y ActiveCell, como «Enviar
+    /// fila activa»). Excel se muestra mientras tanto: muchas macros piden datos, enseñan avisos o
+    /// formularios, conectan con ETABS o dibujan en la hoja (los modos de vibrar), y eso se tiene
+    /// que ver. La macro se lanza con Application.OnTime, que regresa al momento: asi CadLink no se
+    /// queda congelado con las macros largas o las que no terminan (la animacion de los modos), y
+    /// la hoja de CadLink se sigue actualizando con lo que la macro va escribiendo.
+    /// </remarks>
+    public static bool EjecutarMacro(string ruta, string hoja, string macro)
+    {
+        Error = null;
+        var libro = Libro(ruta);
+
+        if (libro is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            dynamic app = libro.Application;
+            app.ScreenUpdating = true;
+            app.DisplayAlerts = true;
+            app.Visible = true;
+            app.UserControl = true;
+            libro.Activate();
+
+            try
+            {
+                libro.Worksheets.Item(hoja).Activate();
+            }
+            catch (COMException)
+            {
+                // Hoja oculta: la macro corre igual, desde la hoja que este activa.
+            }
+
+            string nombre = libro.Name;
+            var completo = "'" + nombre.Replace("'", "''") + "'!" + macro;
+            app.OnTime(DateTime.Now, completo);
+            return true;
+        }
+        catch (Exception ex) when (ex is COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
+        {
+            Error = ex.HResult == unchecked((int)0x800A03EC)
+                ? $"Excel no encontró la macro «{macro}» o las macros están deshabilitadas (Centro de confianza de Excel)."
+                : "Excel está ocupado (puede haber un cuadro abierto): " + ex.Message;
+            return false;
         }
     }
 

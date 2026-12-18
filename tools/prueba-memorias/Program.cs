@@ -192,6 +192,39 @@ internal static class Program
                 tablas > 0 && celdas > 10 && conEstilo > 0);
         }
 
+        // Los botones de macro de cada libro, con su macro y su lugar.
+        var totalBotones = 0;
+
+        foreach (var ruta in archivos)
+        {
+            var bs = BotonesMacro.Leer(ruta);
+            var n = bs.Values.Sum(l => l.Count);
+            totalBotones += n;
+            Console.WriteLine($"        {Path.GetFileName(ruta)}: {n} botones " +
+                              string.Join(" ", bs.Select(kv => $"[{kv.Key}: {string.Join(", ", kv.Value.Take(3).Select(b => b.Nombre))}{(kv.Value.Count > 3 ? "…" : "")}]")));
+        }
+
+        var bCargas = BotonesMacro.Leer(Path.Combine(carpeta, "2. ANALISIS DE CARGAS.xlsm"));
+        Check("ANÁLISIS DE CARGAS: sus 5 botones de formulario con su macro y texto",
+            bCargas.TryGetValue("CARGAS", out var lc) && lc.Count == 5 && lc.Any(b => b.Nombre == "SincronizarETABS" && b.Texto.StartsWith("SINCRONIZAR")));
+        var bMuros = BotonesMacro.Leer(Path.Combine(carpeta, "Rev. Muros.Mampo.xlsm"));
+        Check("MUROS: las formas con macro del PANEL", bMuros.TryGetValue("PANEL", out var lm) && lm.Count >= 12
+            && lm.Any(b => b.Nombre == "Capturas_a_Word" && b.Texto.Contains("CAPTURAS")));
+        var bModos = BotonesMacro.Leer(Path.Combine(carpeta, "MODOS DE VIBRACION.xlsm"));
+        Check("MODOS: Conectar ETABS y Extraer modos, cada uno en su celda",
+            bModos.TryGetValue("MODOS", out var lmo) && lmo.First(b => b.Nombre == "Boton_ConectarETABS") is { Columna1: 5, Fila1: 22 });
+        Check($"todos los libros con macros traen sus botones ({totalBotones})", totalBotones >= 40);
+
+        // Y se dibujan en la vista de la hoja, en su lugar, sobre las celdas.
+        var libroC = LibroConFormato.Abrir(Path.Combine(carpeta, "2. ANALISIS DE CARGAS.xlsm"));
+        var hojaC = libroC.Hoja("CARGAS")!;
+        var tablaC = TablaDeHoja.Extraer(libroC, hojaC, TablaDeHoja.Rangos(libroC, hojaC, null)[0]);
+        var htmlC = GeneradorHtml.Hoja(tablaC, "cargas", null, false, editable: true, botones: lc);
+        File.WriteAllText(Path.Combine(Path.GetTempPath(), "prueba-memorias", "hoja-botones.html"), htmlC, Encoding.UTF8);
+        Check("la vista de la hoja dibuja sus botones y manda la macro al pulsarlos",
+            System.Text.RegularExpressions.Regex.Matches(htmlC, "<button class=\"macro\"").Count == 5
+            && htmlC.Contains("data-m=\"SincronizarETABS\"") && htmlC.Contains("postMessage({macro:"));
+
         // La de modos tiene area de impresion: se respeta.
         var modos = LibroConFormato.Abrir(Path.Combine(carpeta, "MODOS DE VIBRACION.xlsm"));
         var infoModos = modos.Info("MODOS")!;

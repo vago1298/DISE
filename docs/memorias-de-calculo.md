@@ -87,6 +87,18 @@ En «Hojas de cálculo», o con «Editar en CadLink» en una sección de la memo
 - A los 2.5 segundos del último cambio el libro se guarda solo. La memoria lo ve y se actualiza: la vista previa y el Word siguiente ya llevan los valores nuevos.
 - Si el libro está abierto en tu Excel («Abrir en Excel»), CadLink escribe en ese Excel para no tener dos copias distintas.
 
+### Los botones de macro
+
+Los botones de tus libros salen sobre la hoja, en el mismo lugar y con su texto: los de formulario («SINCRONIZAR CON ETABS», «Extraer Modos»...) y las formas con macro (los del PANEL de muros). Se leen del libro (`BotonesMacro.cs`), así que si agregas uno en Excel aparece solo. Son 51 botones en los 8 libros con macros.
+
+Al pulsar uno, CadLink corre esa macro en Excel, sobre la copia de trabajo y nunca sobre la hoja de la empresa:
+- antes activa el libro y su hoja, porque las macros usan la hoja y la celda activas (por ejemplo, «Enviar fila activa»);
+- Excel se muestra mientras la macro corre, para que veas sus avisos, formularios y preguntas, la conexión con ETABS o el dibujo de los modos de vibrar;
+- la macro se lanza con `Application.OnTime`, así CadLink no se congela con las macros largas o con la animación;
+- la hoja de CadLink se va actualizando con lo que la macro escribe, y al terminar el libro se guarda solo y la memoria se actualiza.
+
+Las macros se habilitan para los libros que abre CadLink. Las que leen de ETABS necesitan ETABS abierto, igual que en Excel.
+
 ## Cálculos como imagen, como en la memoria modelo
 
 En la memoria modelo los cálculos están pegados como imagen de Excel. Cada sección con hojas trae «Pegar como imagen de Excel» marcado:

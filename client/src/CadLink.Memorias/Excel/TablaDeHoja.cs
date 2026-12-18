@@ -45,6 +45,58 @@ public sealed class TablaMemoria
     public string Hoja { get; init; } = string.Empty;
     public RangoCeldas Rango { get; init; }
     public List<double> AnchosPt { get; } = new();
+
+    /// <summary>La columna y el renglon de Excel de cada columna y renglon de la tabla (para poner los botones).</summary>
+    public List<int> ColumnasExcel { get; } = new();
+    public List<int> FilasExcel { get; } = new();
+
+    /// <summary>
+    /// La posicion en puntos, dentro de la tabla, de un punto de la hoja (columna o renglon y su
+    /// desplazamiento). Lo que cae en columnas o renglones ocultos o fuera se pega a la orilla.
+    /// </summary>
+    public double X(int columna, double despl)
+    {
+        var x = 0.0;
+
+        for (var i = 0; i < ColumnasExcel.Count; i++)
+        {
+            if (ColumnasExcel[i] == columna)
+            {
+                return x + Math.Min(despl, AnchosPt[i]);
+            }
+
+            if (ColumnasExcel[i] > columna)
+            {
+                return x;
+            }
+
+            x += AnchosPt[i];
+        }
+
+        return x;
+    }
+
+    public double Y(int fila, double despl)
+    {
+        var y = 0.0;
+
+        for (var i = 0; i < FilasExcel.Count; i++)
+        {
+            if (FilasExcel[i] == fila)
+            {
+                return y + Math.Min(despl, Filas[i].AltoPt);
+            }
+
+            if (FilasExcel[i] > fila)
+            {
+                return y;
+            }
+
+            y += Filas[i].AltoPt;
+        }
+
+        return y;
+    }
     public List<FilaTabla> Filas { get; } = new();
     /// <summary>Se recorto porque pasaba del maximo de renglones.</summary>
     public bool Recortada { get; init; }
@@ -207,6 +259,9 @@ public static class TablaDeHoja
         {
             tabla.AnchosPt.Add(AnchoEnPuntos(hoja.AnchoColumna(c)));
         }
+
+        tabla.ColumnasExcel.AddRange(columnas);
+        tabla.FilasExcel.AddRange(filas);
 
         var indiceColumna = new Dictionary<int, int>();
 

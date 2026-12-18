@@ -67,12 +67,22 @@ public partial class MainWindow
     /// </summary>
     private void OnHojaCeldaEditada(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
-        int fila, columna;
-        string valor;
+        var fila = 0;
+        var columna = 0;
+        var valor = string.Empty;
 
         try
         {
             using var j = System.Text.Json.JsonDocument.Parse(e.WebMessageAsJson);
+
+            // Un boton de macro de la hoja.
+            if (j.RootElement.TryGetProperty("macro", out var macro))
+            {
+                EjecutarBoton(macro.GetString() ?? string.Empty,
+                    j.RootElement.TryGetProperty("texto", out var tx) ? tx.GetString() ?? string.Empty : string.Empty);
+                return;
+            }
+
             fila = j.RootElement.GetProperty("f").GetInt32();
             columna = j.RootElement.GetProperty("c").GetInt32();
             valor = j.RootElement.GetProperty("v").GetString() ?? string.Empty;
@@ -121,6 +131,39 @@ public partial class MainWindow
         _firmaVivos = string.Empty;
     }
 
+    /// <summary>Corre la macro de un boton de la hoja en Excel, sobre la copia de trabajo.</summary>
+    private void EjecutarBoton(string macro, string texto)
+    {
+        if (macro.Length == 0 || _hojaEntrada is null || (HojaPestanaCombo.SelectedItem as ComboBoxItem)?.Tag is not string hoja)
+        {
+            return;
+        }
+
+        // Las macros escriben en el libro: nunca en la hoja de la empresa, siempre en la copia.
+        _hojaRuta ??= CopiaDeTrabajo(_hojaEntrada) ?? NuevaCopia(_hojaEntrada);
+
+        if (_hojaRuta is null)
+        {
+            return;
+        }
+
+        if (!ExcelMotor.EjecutarMacro(_hojaRuta, hoja, macro))
+        {
+            HojaEstadoText.Text = ExcelMotor.Error ?? "No se pudo correr la macro.";
+            return;
+        }
+
+        var leyenda = string.IsNullOrWhiteSpace(texto) ? macro : texto.Replace('\n', ' ').Trim();
+        HojaEstadoText.Text = $"▶ Corriendo «{leyenda}» en Excel. Si la macro pregunta algo, contesta en la ventana de Excel; " +
+                              "lo que escriba se ve aquí y se guarda solo al terminar.";
+
+        // Lo que haga la macro se guarda en cuanto Excel quede libre (el guardado reintenta).
+        _hojasPorGuardar.Add(_hojaRuta);
+        _timerGuardarHoja?.Stop();
+        _timerGuardarHoja?.Start();
+        _hojaFirma = string.Empty;
+    }
+
     private void GuardarHojasEditadas()
     {
         _timerGuardarHoja?.Stop();
@@ -137,8 +180,14 @@ public partial class MainWindow
             }
             else
             {
-                HojaEstadoText.Text = ExcelMotor.Error ?? "No se pudo guardar el libro.";
+                // Excel ocupado (una macro corriendo o un cuadro abierto): se vuelve a intentar.
+                HojaEstadoText.Text = "Esperando a que Excel termine para guardar…";
             }
+        }
+
+        if (_hojasPorGuardar.Count > 0)
+        {
+            _timerGuardarHoja?.Start();
         }
 
         ProgramarVista();
@@ -486,7 +535,7 @@ public partial class MainWindow
             }
 
             var rango = TablaDeHoja.Rangos(libro, hoja, null).FirstOrDefault();
-            IReadOnlyDictionary<(int Fila, int Columna), object?>? vivos = null;
+            var vivos = (IReadOnlyDictionary<(int Fila, int Columna), object?>?)null;
 
             if (rango != default && _hojaRuta is not null)
             {
@@ -511,11 +560,21 @@ public partial class MainWindow
 
             await Task.Run(() =>
             {
+                List<BotonMacro>? botones = null;
+
+                try
+                {
+                    BotonesMacro.Leer(ruta).TryGetValue(hoja.Nombre, out botones);
+                }
+                catch (IOException)
+                {
+                }
+
                 var tabla = rango == default ? null : TablaDeHoja.Extraer(libro, hoja, rango, vivos);
                 var aviso = tabla is { FormulasSinValor: > 0 } && vivos is null
                     ? "Esta hoja no trae resultados guardados: escribe cualquier dato (o pulsa «Calcular en Excel») y Excel los calcula."
                     : null;
-                File.WriteAllText(destino, GeneradorHtml.Hoja(tabla, titulo, aviso, oscuro, editable: true), new UTF8Encoding(false));
+                File.WriteAllText(destino, GeneradorHtml.Hoja(tabla, titulo, aviso, oscuro, editable: true, botones: botones), new UTF8Encoding(false));
             });
 
             if (await AsegurarVistaHojaAsync() && _vistaHoja?.CoreWebView2 is { } core)

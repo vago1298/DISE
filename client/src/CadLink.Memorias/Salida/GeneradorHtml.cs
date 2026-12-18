@@ -366,7 +366,8 @@ public static class GeneradorHtml
     /// Una hoja de calculo sola, a su tamaño real (sin encoger), para la pestaña «Hojas de
     /// cálculo»: es lo que se ve mientras se calcula en Excel, con los valores en vivo.
     /// </summary>
-    public static string Hoja(TablaMemoria? tabla, string titulo, string? aviso, bool oscuro, bool editable = false)
+    public static string Hoja(TablaMemoria? tabla, string titulo, string? aviso, bool oscuro, bool editable = false,
+        IReadOnlyList<Excel.BotonMacro>? botones = null)
     {
         var sb = new StringBuilder(64 * 1024);
         var fondo = oscuro ? "#1e1f22" : "#e9ebee";
@@ -380,6 +381,11 @@ public static class GeneradorHtml
           .Append("td.ed{cursor:text;}td.ed:hover{outline:1px solid #4a90e2;outline-offset:-1px;}")
           .Append("td.ed:focus{outline:2px solid #1a73e8;outline-offset:-2px;background:#fff !important;white-space:pre;}")
           .Append("td.calc{animation:calc 1s;}@keyframes calc{from{background:#fff3b0;}}")
+          .Append(".lienzo{position:relative;display:inline-block;}")
+          .Append("button.macro{position:absolute;box-sizing:border-box;font:8.5pt 'Segoe UI',Arial,sans-serif;white-space:normal;line-height:1.1;")
+          .Append("padding:1px 3px;border:1px solid #8a8a8a;border-radius:2px;background:linear-gradient(#fdfdfd,#e1e1e1);color:#000;cursor:pointer;overflow:hidden;}")
+          .Append("button.macro:hover{border-color:#1a73e8;background:linear-gradient(#eef5ff,#cfe2ff);}")
+          .Append("button.macro:active{background:#bcd4f6;}")
           .Append("</style></head><body>");
 
         if (!string.IsNullOrEmpty(aviso))
@@ -395,7 +401,40 @@ public static class GeneradorHtml
         }
         else
         {
+            sb.Append("<div class=\"lienzo\">");
             Tabla(sb, tabla, double.MaxValue, editable);
+
+            // Los botones de macro, donde estan en la hoja. Al pulsarlos, CadLink corre la macro en Excel.
+            foreach (var b in botones ?? Array.Empty<Excel.BotonMacro>())
+            {
+                var x1 = tabla.X(b.Columna1, b.DesplX1);
+                var y1 = tabla.Y(b.Fila1, b.DesplY1);
+                var x2 = tabla.X(b.Columna2, b.DesplX2);
+                var y2 = tabla.Y(b.Fila2, b.DesplY2);
+
+                if (x2 - x1 < 4 || y2 - y1 < 4)
+                {
+                    continue;
+                }
+
+                sb.Append("<button class=\"macro\" data-m=\"").Append(H(b.Nombre)).Append("\" title=\"Macro: ").Append(H(b.Nombre))
+                  .Append("\" style=\"left:").Append(Pt(x1)).Append(";top:").Append(Pt(y1)).Append(";width:").Append(Pt(x2 - x1))
+                  .Append(";height:").Append(Pt(y2 - y1));
+
+                if (b.Relleno is { Length: 6 } r)
+                {
+                    sb.Append(";background:#").Append(r);
+                }
+
+                if (b.ColorTexto is { Length: 6 } c)
+                {
+                    sb.Append(";color:#").Append(c);
+                }
+
+                sb.Append("\">").Append(H(b.Texto)).Append("</button>");
+            }
+
+            sb.Append("</div>");
         }
 
         sb.Append("</div>");
@@ -422,6 +461,8 @@ public static class GeneradorHtml
     });
   });
   const foco=sessionStorage.getItem('foco'); if(foco){ const t=document.querySelector('td.ed[data-f=""'+foco.split(',')[0]+'""][data-c=""'+foco.split(',')[1]+'""]'); if(t) t.focus(); }
+  document.querySelectorAll('button.macro').forEach(b=>b.addEventListener('click',()=>{
+    if(window.chrome && chrome.webview) chrome.webview.postMessage({macro:b.dataset.m, texto:b.innerText}); }));
   document.addEventListener('focusin',e=>{ if(e.target.dataset&&e.target.dataset.f) sessionStorage.setItem('foco',e.target.dataset.f+','+e.target.dataset.c); });
 })();
 </script>");
