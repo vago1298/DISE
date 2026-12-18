@@ -632,11 +632,68 @@ public static class GeneradorWord
                         Tabla(sb, bt.Tabla, anchoUtilTwips);
                         _hojaNueva = false;
                         break;
+                    case BloqueImagenCalculo ic:
+                        if (ic.SaltoAntes && !_hojaNueva)
+                        {
+                            sb.Append("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>");
+                        }
+
+                        ImagenCalculo(sb, ic, anchoUtilTwips);
+                        _hojaNueva = false;
+                        break;
                     case BloqueAviso:
                         // Los avisos son para quien edita; no salen en el documento.
                         break;
                 }
             }
+        }
+
+        /// <summary>
+        /// Los calculos como imagen, como en la memoria modelo: centrada, sin pie, al ancho del
+        /// rango en Excel (o al de la pagina, si es mas ancho).
+        /// </summary>
+        private void ImagenCalculo(StringBuilder sb, BloqueImagenCalculo ic, double anchoUtilTwips)
+        {
+            var rid = RegistrarImagen(ic.Ruta);
+
+            if (rid is null)
+            {
+                return;
+            }
+
+            var (px, py) = MedidasImagen.Pixeles(_partes["word/" + _imagenes.First(x => x.Id == rid).Destino]);
+
+            if (px <= 0 || py <= 0)
+            {
+                return;
+            }
+
+            var anchoEmu = Math.Min(ic.AnchoPt > 0 ? ic.AnchoPt * 12700 : px * 9525.0, anchoUtilTwips * 635);
+            var altoEmu = anchoEmu * py / px;
+            var maxY = AltoUtilTwips() * 635.0 * 0.95;
+
+            if (altoEmu > maxY)
+            {
+                anchoEmu *= maxY / altoEmu;
+                altoEmu = maxY;
+            }
+
+            var cx = (long)anchoEmu;
+            var cy = (long)altoEmu;
+            var dib = _dibujo++;
+
+            sb.Append("<w:p><w:pPr><w:spacing w:before=\"60\" w:after=\"60\"/><w:jc w:val=\"center\"/></w:pPr><w:r><w:drawing>")
+              .Append("<wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\">")
+              .Append("<wp:extent cx=\"").Append(cx.ToString(Inv)).Append("\" cy=\"").Append(cy.ToString(Inv)).Append("\"/>")
+              .Append("<wp:effectExtent l=\"0\" t=\"0\" r=\"0\" b=\"0\"/>")
+              .Append("<wp:docPr id=\"").Append(dib.ToString(Inv)).Append("\" name=\"").Append(A(ic.Hoja)).Append("\"/>")
+              .Append("<wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect=\"1\"/></wp:cNvGraphicFramePr>")
+              .Append("<a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic>")
+              .Append("<pic:nvPicPr><pic:cNvPr id=\"").Append(dib.ToString(Inv)).Append("\" name=\"calculo\"/><pic:cNvPicPr/></pic:nvPicPr>")
+              .Append("<pic:blipFill><a:blip r:embed=\"").Append(rid).Append("\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>")
+              .Append("<pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"").Append(cx.ToString(Inv)).Append("\" cy=\"").Append(cy.ToString(Inv)).Append("\"/></a:xfrm>")
+              .Append("<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr>")
+              .Append("</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>");
         }
 
         private bool _hojaNueva;

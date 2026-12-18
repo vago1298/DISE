@@ -340,6 +340,32 @@ internal static class Program
                                                          == System.Text.RegularExpressions.Regex.Matches(html, "class=\"pie\"").Count
                                                          && html.Contains("class=\"enc-proy\""));
 
+        // Editar en CadLink: los datos se marcan editables con su celda de Excel; las formulas no.
+        var tablaTrabe = tablas.First(t => t.Libro.Contains("TRABES")).Tabla;
+        var editable = GeneradorHtml.Hoja(tablaTrabe, "trabe", null, oscuro: false, editable: true);
+        File.WriteAllText(Path.Combine(salida, "hoja-editable.html"), editable, Encoding.UTF8);
+        var datoF = tablaTrabe.Filas.SelectMany(f => f.Celdas).First(c => c is { EsFormula: false, Texto.Length: > 0 })!;
+        Check("la hoja editable marca los datos con su celda y las fórmulas aparte",
+            editable.Contains($"class=\"ed\" contenteditable=\"true\" data-f=\"{datoF.Fila}\" data-c=\"{datoF.Columna}\"")
+            && editable.Contains("class=\"fx\"") && editable.Contains("chrome.webview.postMessage"));
+
+        // Como imagen de Excel: con la imagen, sale la imagen; sin ella, la tabla.
+        var pedImg = armador.PedidosDeImagen(p).First(x => x.Ruta.Contains("TRABES"));
+        var pngCalc = Path.Combine(salida, "calc-trabe.png");
+        File.WriteAllBytes(pngCalc, Png(600, 900));
+        var docImg = armador.Armar(p, null, new Dictionary<string, string> { [ArmadorMemoria.ClaveVivo(pedImg.Ruta, pedImg.Hoja, pedImg.Rango)] = pngCalc });
+        Check("con imagen de Excel la sección lleva la imagen en lugar de la tabla",
+            docImg.Cuerpo.OfType<BloqueImagenCalculo>().Count() == 1
+            && docImg.Cuerpo.OfType<BloqueTabla>().Count() == doc.Cuerpo.OfType<BloqueTabla>().Count() - 1);
+        var rutaImg = Path.Combine(salida, "memoria-imagenes.docx");
+        GeneradorWord.Escribir(docImg, rutaImg);
+        using (var z = ZipFile.OpenRead(rutaImg))
+        using (var r = new StreamReader(z.GetEntry("word/document.xml")!.Open()))
+        {
+            var xi = r.ReadToEnd();
+            Check("el Word pega la imagen del cálculo centrada", xi.Contains("name=\"calculo\"") && z.Entries.Count(e => e.FullName.StartsWith("word/media/clk")) >= 2);
+        }
+
         // La pestaña «Hojas de cálculo» pinta una hoja sola a tamaño real.
         var unaTabla = tablas.First().Tabla;
         var hojaHtml = GeneradorHtml.Hoja(unaTabla, "prueba", "aviso <x>", oscuro: false);

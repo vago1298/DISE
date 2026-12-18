@@ -195,7 +195,7 @@ public partial class MainWindow
             else if (ReferenceEquals(Sheets.SelectedItem, HojasTab) && _hojaEntrada is not null)
             {
                 // La copia de trabajo depende de la memoria abierta: se vuelve a buscar.
-                _hojaRuta = CopiaDeTrabajo(_hojaEntrada);
+                _hojaRuta = _hojaFija ?? CopiaDeTrabajo(_hojaEntrada);
                 LlenarPestanasDeHoja();
             }
         };
@@ -630,6 +630,7 @@ public partial class MainWindow
             var fuente = s?.Fuente;
             MemFuentePanel.Visibility = fuente is null ? Visibility.Collapsed : Visibility.Visible;
             MemHojaPorPaginaCheck.IsChecked = fuente?.HojaPorPagina ?? true;
+            MemComoImagenCheck.IsChecked = fuente?.ComoImagen ?? true;
 
             if (fuente is null || _armador is null)
             {
@@ -688,6 +689,7 @@ public partial class MainWindow
         if (s.Fuente is not null)
         {
             s.Fuente.HojaPorPagina = MemHojaPorPaginaCheck.IsChecked == true;
+            s.Fuente.ComoImagen = MemComoImagenCheck.IsChecked == true;
         }
 
         // La lista solo se rehace si cambio algo que se ve en ella (y el texto, que puede
@@ -1265,7 +1267,9 @@ public partial class MainWindow
         }
 
         // Lo ultimo de Excel, aunque no se haya guardado.
+        GuardarHojasEditadas();
         var vivos = LeerVivos(out _, out _);
+        var imagenes = ImagenesDeCalculo(vivos);
         var copia = ArchivoMemoria.Copiar(_memoria);
         var armador = _armador;
         var plantilla = PlantillaWord();
@@ -1277,7 +1281,7 @@ public partial class MainWindow
         {
             var avisos = await Task.Run(() =>
             {
-                var doc = armador.Armar(copia, vivos);
+                var doc = armador.Armar(copia, vivos, imagenes);
                 GeneradorWord.Escribir(doc, ruta, plantilla);
                 return doc.Avisos;
             });
@@ -1370,6 +1374,77 @@ public partial class MainWindow
         var pedidos = _armador.Pedidos(_memoria);
         var vivos = ExcelEnVivo.Leer(pedidos, out conectado, out sinGuardar);
         return vivos.Count == 0 ? null : vivos;
+    }
+
+    private readonly Dictionary<string, string> _imagenesHechas = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Las imagenes de Excel de los calculos que van «como imagen», como en la memoria modelo.
+    /// Se hacen con Excel (ExcelMotor.Imagen) en el hilo de la ventana, y se reusan mientras el
+    /// libro y sus valores no cambien. Sin Excel, la memoria usa las tablas.
+    /// </summary>
+    private Dictionary<string, string>? ImagenesDeCalculo(Dictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>? vivos)
+    {
+        if (_memoria is null || _armador is null || !ExcelMotor.HayExcel)
+        {
+            return null;
+        }
+
+        var res = new Dictionary<string, string>(StringComparer.Ordinal);
+        var carpeta = Path.Combine(CarpetaMemoria, ArchivoMemoria.CarpetaImagenes, ".calculos");
+        var nuevas = 0;
+
+        foreach (var pd in _armador.PedidosDeImagen(_memoria))
+        {
+            var clave = ArmadorMemoria.ClaveVivo(pd.Ruta, pd.Hoja, pd.Rango);
+            var fi = new FileInfo(pd.Ruta);
+
+            if (!fi.Exists)
+            {
+                continue;
+            }
+
+            IReadOnlyDictionary<(int Fila, int Columna), object?>? v = null;
+            vivos?.TryGetValue(clave, out v);
+            var huella = Firma(new Dictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>
+            {
+                [clave + "|" + fi.LastWriteTimeUtc.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture)] =
+                    v ?? new Dictionary<(int Fila, int Columna), object?>(),
+            });
+            var png = Path.Combine(carpeta, huella + ".png");
+
+            if (!File.Exists(png))
+            {
+                if (nuevas == 0)
+                {
+                    Estado("Preparando las imágenes de Excel de los cálculos...");
+                }
+
+                if (!ExcelMotor.Imagen(pd.Ruta, pd.Hoja, pd.Rango, png))
+                {
+                    Estado((ExcelMotor.Error ?? "No se pudo hacer la imagen del cálculo.") + " Se usa la tabla.");
+                    continue;
+                }
+
+                nuevas++;
+            }
+
+            if (_imagenesHechas.TryGetValue(clave, out var vieja) && vieja != png)
+            {
+                try
+                {
+                    File.Delete(vieja);
+                }
+                catch (IOException)
+                {
+                }
+            }
+
+            _imagenesHechas[clave] = png;
+            res[clave] = png;
+        }
+
+        return res;
     }
 
     private void RevisarExcelEnVivo()
@@ -1659,6 +1734,7 @@ public partial class MainWindow
             var copia = ArchivoMemoria.Copiar(_memoria);
             var armador = _armador;
             var vivos = _ultimosVivos;
+            var imagenes = ImagenesDeCalculo(vivos);
             var oscuro = Tema.Oscuro;
             var plantilla = PlantillaWord();
             _anchoUtilPt ??= await Task.Run(() => GeneradorWord.AnchoUtilPt(plantilla));
@@ -1669,7 +1745,7 @@ public partial class MainWindow
 
             var avisos = await Task.Run(() =>
             {
-                var doc = armador.Armar(copia, vivos);
+                var doc = armador.Armar(copia, vivos, imagenes);
                 File.WriteAllText(ruta, GeneradorHtml.Escribir(doc, ancho, oscuro, encabezados), new UTF8Encoding(false));
                 return doc.Avisos.Count;
             });

@@ -249,6 +249,18 @@ public static class GeneradorHtml
                     Tabla(sb, bt.Tabla, anchoUtilPt);
                     hojaNueva = false;
                     break;
+                case BloqueImagenCalculo ic:
+                    if (ic.SaltoAntes && !hojaNueva)
+                    {
+                        Nueva();
+                    }
+
+                    sb.Append("<div class=\"origen\">").Append(H(ic.Libro)).Append(" · hoja «").Append(H(ic.Hoja))
+                      .Append("» · ").Append(H(ic.Rango)).Append(" · imagen de Excel</div>")
+                      .Append("<img class=\"calc\" src=\"").Append(H(new Uri(ic.Ruta).AbsoluteUri)).Append("\" style=\"width:")
+                      .Append(Pt(Math.Min(ic.AnchoPt, anchoUtilPt))).Append("\" alt=\"\">");
+                    hojaNueva = false;
+                    break;
                 case BloqueAviso a:
                     sb.Append("<div class=\"aviso\">⚠ ").Append(H(a.Texto)).Append("</div>");
                     break;
@@ -354,7 +366,7 @@ public static class GeneradorHtml
     /// Una hoja de calculo sola, a su tamaño real (sin encoger), para la pestaña «Hojas de
     /// cálculo»: es lo que se ve mientras se calcula en Excel, con los valores en vivo.
     /// </summary>
-    public static string Hoja(TablaMemoria? tabla, string titulo, string? aviso, bool oscuro)
+    public static string Hoja(TablaMemoria? tabla, string titulo, string? aviso, bool oscuro, bool editable = false)
     {
         var sb = new StringBuilder(64 * 1024);
         var fondo = oscuro ? "#1e1f22" : "#e9ebee";
@@ -365,6 +377,9 @@ public static class GeneradorHtml
           .Append(".aviso{background:#fff4ce;border:1px solid #e0b100;color:#5c4400;padding:6px 8px;margin:0 0 10px 0;font-size:12px;}")
           .Append("table.xl{border-collapse:collapse;table-layout:fixed;}")
           .Append("table.xl td{overflow:hidden;white-space:nowrap;padding:0 1.5pt;line-height:1.15;}")
+          .Append("td.ed{cursor:text;}td.ed:hover{outline:1px solid #4a90e2;outline-offset:-1px;}")
+          .Append("td.ed:focus{outline:2px solid #1a73e8;outline-offset:-2px;background:#fff !important;white-space:pre;}")
+          .Append("td.calc{animation:calc 1s;}@keyframes calc{from{background:#fff3b0;}}")
           .Append("</style></head><body>");
 
         if (!string.IsNullOrEmpty(aviso))
@@ -380,10 +395,39 @@ public static class GeneradorHtml
         }
         else
         {
-            Tabla(sb, tabla, double.MaxValue);
+            Tabla(sb, tabla, double.MaxValue, editable);
         }
 
-        sb.Append("</div></body></html>");
+        sb.Append("</div>");
+
+        if (editable)
+        {
+            // Enter o salir de la celda manda el dato a CadLink; Esc lo deshace; las flechas y Tab
+            // pasan a la celda de datos siguiente. CadLink lo escribe en Excel, Excel recalcula y
+            // la hoja se vuelve a pintar.
+            sb.Append(@"<script>
+(function(){
+  const eds=[...document.querySelectorAll('td.ed')];
+  let antes='';
+  function mandar(td){ const v=td.innerText.replace(/\n/g,'');
+    if(v!==antes && window.chrome && chrome.webview) chrome.webview.postMessage({f:+td.dataset.f,c:+td.dataset.c,v:v}); antes=v; }
+  function ir(td,d){ const i=eds.indexOf(td)+d; if(i>=0&&i<eds.length){ eds[i].focus(); } }
+  eds.forEach(td=>{
+    td.addEventListener('focus',()=>{ antes=td.innerText; const r=document.createRange(); r.selectNodeContents(td); const s=getSelection(); s.removeAllRanges(); s.addRange(r); });
+    td.addEventListener('blur',()=>mandar(td));
+    td.addEventListener('keydown',e=>{
+      if(e.key==='Enter'){ e.preventDefault(); mandar(td); ir(td,e.shiftKey?-1:1); }
+      else if(e.key==='Tab'){ e.preventDefault(); mandar(td); ir(td,e.shiftKey?-1:1); }
+      else if(e.key==='Escape'){ td.innerText=antes; td.blur(); }
+    });
+  });
+  const foco=sessionStorage.getItem('foco'); if(foco){ const t=document.querySelector('td.ed[data-f=""'+foco.split(',')[0]+'""][data-c=""'+foco.split(',')[1]+'""]'); if(t) t.focus(); }
+  document.addEventListener('focusin',e=>{ if(e.target.dataset&&e.target.dataset.f) sessionStorage.setItem('foco',e.target.dataset.f+','+e.target.dataset.c); });
+})();
+</script>");
+        }
+
+        sb.Append("</body></html>");
         return sb.ToString();
     }
 
@@ -399,7 +443,7 @@ public static class GeneradorHtml
         sb.Append("<p class=\"info\">").Append(H(etiqueta)).Append(": ").Append(H(valor)).Append("</p>");
     }
 
-    public static void Tabla(StringBuilder sb, TablaMemoria t, double anchoUtilPt)
+    public static void Tabla(StringBuilder sb, TablaMemoria t, double anchoUtilPt, bool editable = false)
     {
         var k = EscalaTabla.Factor(t, anchoUtilPt);
 
@@ -434,6 +478,17 @@ public static class GeneradorHtml
                 if (c.RowSpan > 1)
                 {
                     sb.Append(" rowspan=\"").Append(c.RowSpan.ToString(Inv)).Append('"');
+                }
+
+                if (editable && !c.EsFormula)
+                {
+                    // Los datos (lo que no es formula) se escriben aqui; los resultados los calcula Excel.
+                    sb.Append(" class=\"ed\" contenteditable=\"true\" data-f=\"").Append(c.Fila.ToString(Inv))
+                      .Append("\" data-c=\"").Append(c.Columna.ToString(Inv)).Append('"');
+                }
+                else if (editable)
+                {
+                    sb.Append(" class=\"fx\" title=\"Fórmula: la calcula Excel\"");
                 }
 
                 sb.Append(" style=\"");
@@ -596,6 +651,7 @@ h3{{color:#1F3763;font-size:16pt;margin:12pt 0 4pt 0;line-height:1.5;}}
 .vin::before{{content:'•';display:inline-block;width:18pt;}}
 .cen{{text-align:center;margin:0 0 6pt 0;}}
 figure{{margin:12pt 0;text-align:center;}}
+img.calc{{display:block;margin:6pt auto;}}
 figure img{{max-width:100%;max-height:640pt;}}
 figcaption{{font-style:italic;margin-top:4pt;}}
 .origen{{font-size:8pt;color:#8a8a8a;margin:10pt 0 2pt 0;font-family:Segoe UI,Arial,sans-serif;}}

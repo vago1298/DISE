@@ -57,8 +57,134 @@ public partial class MainWindow
     private static string CarpetaHojasSueltas =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "CadLink", "Hojas de cálculo");
 
+    private System.Windows.Threading.DispatcherTimer? _timerGuardarHoja;
+    private readonly HashSet<string> _hojasPorGuardar = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Una celda editada en la vista de la hoja: se escribe con Excel (que recalcula), se vuelve
+    /// a pintar la hoja con los resultados y, tras una pausa, se guarda el libro para que la
+    /// memoria lo tome.
+    /// </summary>
+    private void OnHojaCeldaEditada(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        int fila, columna;
+        string valor;
+
+        try
+        {
+            using var j = System.Text.Json.JsonDocument.Parse(e.WebMessageAsJson);
+            fila = j.RootElement.GetProperty("f").GetInt32();
+            columna = j.RootElement.GetProperty("c").GetInt32();
+            valor = j.RootElement.GetProperty("v").GetString() ?? string.Empty;
+        }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            return;
+        }
+
+        if (_hojaEntrada is null || (HojaPestanaCombo.SelectedItem as ComboBoxItem)?.Tag is not string hoja)
+        {
+            return;
+        }
+
+        // La primera vez se hace la copia de trabajo: la hoja de la empresa no se toca.
+        _hojaRuta ??= CopiaDeTrabajo(_hojaEntrada) ?? NuevaCopia(_hojaEntrada);
+
+        if (_hojaRuta is null)
+        {
+            return;
+        }
+
+        Cursor = System.Windows.Input.Cursors.Wait;
+
+        try
+        {
+            if (!ExcelMotor.Escribir(_hojaRuta, hoja, fila, columna, valor))
+            {
+                HojaEstadoText.Text = ExcelMotor.Error ?? "No se pudo escribir en Excel.";
+                return;
+            }
+        }
+        finally
+        {
+            Cursor = null;
+        }
+
+        HojaEstadoText.Text = $"● Calculado con Excel · {LibroConFormato.NombreColumna(columna)}{fila} = {valor} · se guarda solo en unos segundos";
+        _hojasPorGuardar.Add(_hojaRuta);
+        _timerGuardarHoja?.Stop();
+        _timerGuardarHoja?.Start();
+        _hojaFirma = string.Empty;
+        _ = PintarHojaAsync();
+
+        // La memoria tambien sigue los valores nuevos, aunque todavia no se guarden.
+        _firmaVivos = string.Empty;
+    }
+
+    private void GuardarHojasEditadas()
+    {
+        _timerGuardarHoja?.Stop();
+
+        foreach (var ruta in _hojasPorGuardar.ToList())
+        {
+            if (ExcelMotor.Guardar(ruta))
+            {
+                _hojasPorGuardar.Remove(ruta);
+                _armador?.Olvidar(ruta);
+                _armadorHojas.Olvidar(ruta);
+                HojaEstadoText.Text = $"Guardado {DateTime.Now:HH:mm:ss}: {Path.GetFileName(ruta)}" +
+                                      (_memoria is null ? string.Empty : " · la memoria ya tiene los cambios.");
+            }
+            else
+            {
+                HojaEstadoText.Text = ExcelMotor.Error ?? "No se pudo guardar el libro.";
+            }
+        }
+
+        ProgramarVista();
+    }
+
+    /// <summary>Un libro elegido desde la memoria (puede ser uno propio, fuera del catalogo).</summary>
+    private string? _hojaFija;
+    private string? _hojaPreferida;
+
+    /// <summary>«Editar en CadLink» en una seccion de la memoria: su libro, en la pestaña Hojas de cálculo.</summary>
+    private void OnMemoriaEditarEnCadLink(object sender, RoutedEventArgs e)
+    {
+        if (_seccionActual?.Fuente is not { Archivo.Length: > 0 } f || _rutaMemoria is null)
+        {
+            return;
+        }
+
+        var ruta = ArchivoMemoria.Absoluta(CarpetaMemoria, f.Archivo);
+
+        if (!File.Exists(ruta))
+        {
+            Estado("No se encontró el libro: " + ruta);
+            return;
+        }
+
+        _hojaEntrada = CatalogoMemoria.Buscar(_seccionActual.Plantilla)
+                       ?? new HojaCatalogo("propio", Path.GetFileName(ruta), "elementos", _seccionActual.Titulo, string.Empty,
+                           f.Hojas.Select(h => h.Nombre).ToList(), string.Empty);
+        _hojaFija = ruta;
+        _hojaRuta = ruta;
+        _hojaPreferida = f.Hojas.FirstOrDefault()?.Nombre;
+        HojasCatalogoList.SelectedItem = null;
+        Sheets.SelectedItem = HojasTab;
+        LlenarPestanasDeHoja();
+    }
+
     private void IniciarHojas()
     {
+        _timerGuardarHoja = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) };
+        _timerGuardarHoja.Tick += (_, _) => GuardarHojasEditadas();
+        Closing += (_, _) =>
+        {
+            GuardarHojasEditadas();
+            ExcelMotor.Apagar();
+        };
+
         HojasCatalogoList.ItemsSource = CatalogoMemoria.Hojas.Select(h => new EntradaHojaVista(h)).ToList();
         HojaEstadoText.Text = "Elige una hoja de cálculo de la lista.";
     }
@@ -97,6 +223,8 @@ public partial class MainWindow
         }
 
         _hojaEntrada = v.Entrada;
+        _hojaFija = null;
+        _hojaPreferida = null;
         _hojaRuta = CopiaDeTrabajo(v.Entrada);
         LlenarPestanasDeHoja();
     }
@@ -148,7 +276,7 @@ public partial class MainWindow
                 HojaPestanaCombo.Items.Add(new ComboBoxItem { Content = h.Oculta ? h.Nombre + "  (oculta)" : h.Nombre, Tag = h.Nombre });
             }
 
-            var primera = propuestas.FirstOrDefault();
+            var primera = _hojaPreferida ?? propuestas.FirstOrDefault();
             HojaPestanaCombo.SelectedItem = HojaPestanaCombo.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == primera)
                                             ?? HojaPestanaCombo.Items.Cast<ComboBoxItem>().FirstOrDefault();
 
@@ -385,9 +513,9 @@ public partial class MainWindow
             {
                 var tabla = rango == default ? null : TablaDeHoja.Extraer(libro, hoja, rango, vivos);
                 var aviso = tabla is { FormulasSinValor: > 0 } && vivos is null
-                    ? "Esta hoja no trae resultados guardados: pulsa «Calcular en Excel» y aparecen al momento."
+                    ? "Esta hoja no trae resultados guardados: escribe cualquier dato (o pulsa «Calcular en Excel») y Excel los calcula."
                     : null;
-                File.WriteAllText(destino, GeneradorHtml.Hoja(tabla, titulo, aviso, oscuro), new UTF8Encoding(false));
+                File.WriteAllText(destino, GeneradorHtml.Hoja(tabla, titulo, aviso, oscuro, editable: true), new UTF8Encoding(false));
             });
 
             if (await AsegurarVistaHojaAsync() && _vistaHoja?.CoreWebView2 is { } core)
@@ -452,6 +580,8 @@ public partial class MainWindow
                 {
                 }
             };
+            // Lo que se escribe en una celda de la hoja llega aqui y se manda a Excel.
+            wv.CoreWebView2.WebMessageReceived += OnHojaCeldaEditada;
             _vistaHoja = wv;
             return true;
         }

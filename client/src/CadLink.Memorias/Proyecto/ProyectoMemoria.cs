@@ -82,6 +82,13 @@ public sealed class FuenteExcel
 
     public List<HojaIncluida> Hojas { get; set; } = new();
 
+    /// <summary>
+    /// Los calculos van como IMAGEN del rango de Excel, como en la memoria modelo (la imagen la
+    /// hace Excel, asi sale igual a la hoja, con su formato condicional). Sin Excel en la PC se
+    /// usa la tabla de Word. False = siempre tabla de Word (editable en Word).
+    /// </summary>
+    public bool ComoImagen { get; set; } = true;
+
     /// <summary>Cada hoja empieza en pagina nueva, como cuando se imprime.</summary>
     public bool HojaPorPagina { get; set; } = true;
 }

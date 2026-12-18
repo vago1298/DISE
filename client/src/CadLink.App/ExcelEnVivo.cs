@@ -67,6 +67,40 @@ internal static class ExcelEnVivo
             return res;
         }
 
+        var porRuta = pedidos.GroupBy(p => ArmadorMemoria.Clave(p.Ruta)).ToDictionary(g => g.Key, g => g.ToList());
+
+        // Primero lo que se esta editando desde CadLink (el Excel invisible del motor).
+        foreach (var (clave, libroMotor) in ExcelMotor.Abiertos())
+        {
+            if (!porRuta.TryGetValue(clave, out var suyos))
+            {
+                continue;
+            }
+
+            conectado = true;
+
+            try
+            {
+                dynamic lm = libroMotor;
+
+                if (!(bool)lm.Saved)
+                {
+                    sinGuardar.Add(Path.GetFileName((string)lm.FullName));
+                }
+            }
+            catch (COMException)
+            {
+            }
+
+            foreach (var p in suyos)
+            {
+                if (LeerRango(libroMotor, p) is { } valores)
+                {
+                    res[ArmadorMemoria.ClaveVivo(p.Ruta, p.Hoja, p.Rango)] = valores;
+                }
+            }
+        }
+
         var app = Instancia();
 
         if (app is null)
@@ -75,7 +109,6 @@ internal static class ExcelEnVivo
         }
 
         conectado = true;
-        var porRuta = pedidos.GroupBy(p => ArmadorMemoria.Clave(p.Ruta)).ToDictionary(g => g.Key, g => g.ToList());
 
         try
         {
@@ -147,7 +180,52 @@ internal static class ExcelEnVivo
         return res;
     }
 
-    private static Dictionary<(int Fila, int Columna), object?>? LeerRango(object objLibro, PedidoEnVivo p)
+    /// <summary>
+    /// El libro con esa ruta en el Excel que el usuario tiene abierto, o null. Lo usa el motor
+    /// para escribir ahi y no en otra copia.
+    /// </summary>
+    public static object? LibroAbierto(string ruta)
+    {
+        var app = Instancia();
+
+        if (app is null)
+        {
+            return null;
+        }
+
+        var clave = ArmadorMemoria.Clave(ruta);
+
+        try
+        {
+            dynamic libros = app.Workbooks;
+            int cuantos = libros.Count;
+
+            for (var i = 1; i <= cuantos; i++)
+            {
+                dynamic libro = libros.Item(i);
+
+                try
+                {
+                    if (ArmadorMemoria.Clave((string)libro.FullName) == clave)
+                    {
+                        return (object)libro;
+                    }
+                }
+                catch (ArgumentException)
+                {
+                }
+
+                Soltar((object)libro);
+            }
+        }
+        catch (COMException)
+        {
+        }
+
+        return null;
+    }
+
+    public static Dictionary<(int Fila, int Columna), object?>? LeerRango(object objLibro, PedidoEnVivo p)
     {
         dynamic libro = objLibro;
         dynamic? hoja = null;
@@ -238,6 +316,9 @@ internal static class ExcelEnVivo
     /// <summary>Abre un libro en Excel: en el que ya este abierto, o arrancando Excel.</summary>
     public static void Abrir(string ruta)
     {
+        // Si se estaba editando desde CadLink, se guarda y se suelta, para que Excel lo abra normal.
+        ExcelMotor.Soltar(ruta);
+
         var app = Instancia();
 
         if (app is not null)

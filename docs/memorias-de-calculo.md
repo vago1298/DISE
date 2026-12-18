@@ -79,6 +79,23 @@ El cálculo de las hojas lo hace Excel, con los libros tal como están: no se re
 
 6. **Exportar Excel**. Copia todos los libros de la memoria, con sus fórmulas y sus macros, a la carpeta que se elija. Avisa si algún libro tiene cambios sin guardar en Excel.
 
+## Editar las hojas en CadLink
+
+En «Hojas de cálculo», o con «Editar en CadLink» en una sección de la memoria, la hoja se ve con su formato y **los datos se escriben ahí mismo**: haz clic en una celda que no sea fórmula, escribe y pulsa Enter (Tab pasa a la siguiente, Esc deshace).
+
+- CadLink usa Excel por detrás, sin ventana (`ExcelMotor.cs`). Excel recalcula con las fórmulas y macros del libro, y la hoja se vuelve a pintar con los resultados. Las celdas con fórmula no se editan.
+- A los 2.5 segundos del último cambio el libro se guarda solo. La memoria lo ve y se actualiza: la vista previa y el Word siguiente ya llevan los valores nuevos.
+- Si el libro está abierto en tu Excel («Abrir en Excel»), CadLink escribe en ese Excel para no tener dos copias distintas.
+
+## Cálculos como imagen, como en la memoria modelo
+
+En la memoria modelo los cálculos están pegados como imagen de Excel. Cada sección con hojas trae «Pegar como imagen de Excel» marcado:
+- la imagen la hace Excel (`Range.CopyPicture`), así que sale igual a la hoja, con el formato condicional;
+- se rehace sola cuando cambia el libro;
+- sin marcar, o sin Excel en la PC, va como tabla de Word, que se puede corregir en Word.
+
+Al hacer las imágenes, Excel usa el portapapeles: lo que tuvieras copiado se pierde.
+
 ## Viento
 
 La pestaña «Viento (CFE 2020)» arranca MDOC Viento al entrar a ella. Si hay una memoria abierta, sus proyectos y reportes se guardan en la carpeta `viento\` de esa memoria. Al pulsar «Excel» en el paso «Reporte», el reporte aparece en la memoria como «2.x Análisis por viento», con todas sus tablas.

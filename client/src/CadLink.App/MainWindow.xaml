@@ -464,10 +464,16 @@
                                             <Button Content="Abrir en Excel" Style="{StaticResource PrimaryButtonStyle}" Margin="0,0,6,0"
                                                     Click="OnMemoriaAbrirExcel"
                                                     ToolTip="Abre el libro de ESTA memoria en Excel. Lo que escribas ahí se ve en la vista previa al momento." />
+                                            <Button Content="Editar en CadLink" Style="{StaticResource PrimaryButtonStyle}" Margin="0,0,6,0"
+                                                    Click="OnMemoriaEditarEnCadLink"
+                                                    ToolTip="Abre la hoja en la pestaña «Hojas de cálculo»: escribes los datos ahí y Excel calcula por detrás." />
                                             <Button Content="Cambiar libro..." Style="{StaticResource SecondaryButtonStyle}" Click="OnMemoriaCambiarLibro" />
                                         </WrapPanel>
                                         <CheckBox x:Name="MemHojaPorPaginaCheck" Content="Cada hoja en página nueva" Margin="0,0,0,4"
                                                   Checked="OnMemoriaSeccionCambiada" Unchecked="OnMemoriaSeccionCambiada" />
+                                        <CheckBox x:Name="MemComoImagenCheck" Content="Pegar como imagen de Excel (como en tu memoria)" Margin="0,0,0,4"
+                                                  Checked="OnMemoriaSeccionCambiada" Unchecked="OnMemoriaSeccionCambiada"
+                                                  ToolTip="La imagen la hace Excel: sale igual a la hoja, con su formato condicional. Sin marcar, va como tabla de Word (editable en Word)." />
                                         <TextBlock FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource MutedTextBrush}"
                                                    Text="Palomea las hojas que salen. Rango vacío = área de impresión de la hoja, o todo lo usado. Ejemplo: A1:K60." />
                                         <ItemsControl x:Name="MemHojasList" Margin="0,4,0,0">

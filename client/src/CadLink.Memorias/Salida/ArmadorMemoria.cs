@@ -63,6 +63,9 @@ public sealed record BloqueTabla(TablaMemoria Tabla, string Libro, bool SaltoAnt
 /// <summary>Una figura con su numero («1.3») y su pie.</summary>
 public sealed record BloqueImagen(string Ruta, string Numero, string Pie) : Bloque;
 
+/// <summary>Los calculos de una hoja como imagen de Excel, sin numero ni pie; «AnchoPt» = el ancho del rango.</summary>
+public sealed record BloqueImagenCalculo(string Ruta, double AnchoPt, string Libro, string Hoja, string Rango, bool SaltoAntes) : Bloque;
+
 /// <summary>Un aviso para quien edita (falta el libro, la hoja no existe...). No sale en el Word.</summary>
 public sealed record BloqueAviso(string Texto) : Bloque;
 
@@ -196,9 +199,21 @@ public sealed class ArmadorMemoria
     /// Arma el documento. «vivos» trae, por pedido, los valores que Excel tiene ahora mismo
     /// (clave = Clave(ruta) | hoja | rango); puede ser null.
     /// </summary>
+    /// <summary>Los rangos que van como imagen de Excel (secciones con «ComoImagen»).</summary>
+    public List<PedidoEnVivo> PedidosDeImagen(ProyectoMemoria p) =>
+        Pedidos(p).Where(x => EditorMemoria.Visibles(p).Any(s => s.Fuente is { ComoImagen: true } f
+            && Clave(ArchivoMemoria.Absoluta(Carpeta, f.Archivo)) == Clave(x.Ruta))).ToList();
+
+    /// <summary>
+    /// Arma el documento. «vivos»: los valores que Excel tiene ahora mismo (clave = ClaveVivo);
+    /// «imagenes»: la imagen PNG de cada rango que va como imagen (misma clave). Lo que no
+    /// tenga imagen sale como tabla.
+    /// </summary>
     public MemoriaArmada Armar(ProyectoMemoria p,
-        IReadOnlyDictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>? vivos = null)
+        IReadOnlyDictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>? vivos = null,
+        IReadOnlyDictionary<string, string>? imagenes = null)
     {
+        _imagenes = imagenes;
         var portada = string.IsNullOrWhiteSpace(p.Datos.ImagenPortada) ? null : ArchivoMemoria.Absoluta(Carpeta, p.Datos.ImagenPortada);
         var doc = new MemoriaArmada { Datos = p.Datos, ImagenPortada = portada is not null && File.Exists(portada) ? portada : null };
 
@@ -341,6 +356,15 @@ public sealed class ArmadorMemoria
 
             foreach (var r in rangos)
             {
+                if (f.ComoImagen && _imagenes is not null && _imagenes.TryGetValue(ClaveVivo(ruta, hoja.Nombre, r), out var png) && File.Exists(png))
+                {
+                    var ancho = Enumerable.Range(r.Columna1, r.Columnas)
+                        .Where(c => !hoja.ColumnasOcultas.Contains(c)).Sum(c => TablaDeHoja.AnchoEnPuntos(hoja.AnchoColumna(c)));
+                    doc.Cuerpo.Add(new BloqueImagenCalculo(png, ancho, Path.GetFileName(ruta), hoja.Nombre, r.ToString(), f.HojaPorPagina && !primera));
+                    primera = false;
+                    continue;
+                }
+
                 IReadOnlyDictionary<(int Fila, int Columna), object?>? enVivo = null;
                 vivos?.TryGetValue(ClaveVivo(ruta, hoja.Nombre, r), out enVivo);
 
@@ -365,6 +389,8 @@ public sealed class ArmadorMemoria
             }
         }
     }
+
+    private IReadOnlyDictionary<string, string>? _imagenes;
 
     public static string ClaveVivo(string ruta, string hoja, RangoCeldas r) => $"{Clave(ruta)}|{hoja}|{r}";
 

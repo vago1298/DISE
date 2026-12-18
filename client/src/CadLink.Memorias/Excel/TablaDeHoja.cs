@@ -27,6 +27,11 @@ public sealed class CeldaTabla
     /// <summary>Bordes finales, ya combinando los de las celdas cubiertas por la combinada.</summary>
     public BordeExcel Derecho { get; set; }
     public BordeExcel Abajo { get; set; }
+    /// <summary>La celda de Excel de donde sale (la primera, si es combinada).</summary>
+    public int Fila { get; init; }
+    public int Columna { get; init; }
+    /// <summary>Es formula: no se edita, la calcula Excel.</summary>
+    public bool EsFormula { get; init; }
 }
 
 public sealed class FilaTabla
@@ -303,6 +308,9 @@ public static class TablaDeHoja
                     ColorFormato = color,
                     Derecho = estilo.Derecho,
                     Abajo = estilo.Abajo,
+                    Fila = origenF,
+                    Columna = origenC,
+                    EsFormula = celda.EsFormula,
                 };
 
                 if (combinada is { } cmb)
