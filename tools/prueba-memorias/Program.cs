@@ -599,9 +599,12 @@ internal static class Program
         var zapata = p.Secciones.First(s => s.Plantilla == "zapata-corrida");
         var antes = p.Secciones.IndexOf(zapata);
         Check("subir una sección", EditorMemoria.Mover(p, zapata, -1) && p.Secciones.IndexOf(zapata) == antes - 1);
-        Check("no sube por encima de su capítulo", !EditorMemoria.Mover(p, zapata, -1));
         var num = EditorMemoria.NumerarVisibles(p);
         Check("y se renumera: zapata 5.1", num[zapata] == "5.1");
+        Check("la primera de un capítulo sube y pasa al capítulo anterior", EditorMemoria.Mover(p, zapata, -1)
+            && EditorMemoria.NumerarVisibles(p)[zapata].StartsWith("4."));
+        Check("y baja de regreso como primera del capítulo siguiente", EditorMemoria.Mover(p, zapata, +1)
+            && EditorMemoria.NumerarVisibles(p)[zapata] == "5.1");
 
         // Mover un capitulo entero lleva sus secciones.
         var cim = p.Secciones.First(s => s.Plantilla == "cap:cimentacion");
@@ -615,6 +618,43 @@ internal static class Program
         cargas.Incluir = false;
         num = EditorMemoria.NumerarVisibles(p);
         Check("excluir una sección renumera las demás", !num.ContainsKey(cargas));
+
+        // Capitulos a mano: el numero sale de donde se ponen, y aparecen en el indice.
+        var m = EditorMemoria.Nueva(new DatosMemoria { Proyecto = "PRUEBA" });
+        var cap1 = m.Secciones.First(x => x.Plantilla == "cap:consideraciones");
+        var propio = EditorMemoria.AgregarTitulo(m, cap1, 1, "ESTUDIO DE MECÁNICA DE SUELOS")!;
+        var nm = EditorMemoria.NumerarVisibles(m);
+        Check("un capítulo agregado después del 1 es el 2 y los demás se recorren",
+            nm[propio] == "2" && nm[m.Secciones.First(x => x.Plantilla == "cap:analisis")] == "3", nm[propio]);
+        var sec = EditorMemoria.AgregarTitulo(m, propio, 2, "SONDEOS")!;
+        var sub = EditorMemoria.AgregarTitulo(m, sec, 3, "SONDEO 1")!;
+        var sec2 = EditorMemoria.AgregarTitulo(m, sub, 2, "RESULTADOS")!;
+        nm = EditorMemoria.NumerarVisibles(m);
+        Check("sus secciones y subsecciones se numeran solas (2.1, 2.1.1, 2.2)",
+            nm[sec] == "2.1" && nm[sub] == "2.1.1" && nm[sec2] == "2.2", $"{nm[sec]} {nm[sub]} {nm[sec2]}");
+        Check("una subsección sin sección elegida no se agrega", EditorMemoria.AgregarTitulo(m, propio, 3, "X") is null);
+        var alFinal = EditorMemoria.AgregarTitulo(m, m.Secciones.Last(), 1, "ANEXOS")!;
+        Check("un capítulo agregado al final es el último (los capítulos vacíos no cuentan)", EditorMemoria.NumerarVisibles(m)[alFinal] == "5");
+        EditorMemoria.Mover(m, propio, -1);
+        nm = EditorMemoria.NumerarVisibles(m);
+        Check("un capítulo se mueve con sus secciones y todo se renumera",
+            nm[propio] == "1" && nm[sec] == "1.1" && nm[m.Secciones.First(x => x.Plantilla == "introduccion")] == "2.1");
+        var armado = new ArmadorMemoria(salida).Armar(m);
+        Check("los capítulos propios salen en el índice con sus secciones",
+            armado.Indice.Any(t => t.Completo == "1. ESTUDIO DE MECÁNICA DE SUELOS") && armado.Indice.Any(t => t.Completo == "1.1.1 SONDEO 1")
+            && armado.Indice.Any(t => t.Completo == "5. ANEXOS"));
+        Check("y su portada lista sus secciones",
+            armado.Cuerpo.OfType<BloqueTitulo>().First(t => t.Texto == "ESTUDIO DE MECÁNICA DE SUELOS").Contenido.Select(c => c.Texto)
+                .SequenceEqual(new[] { "1.1 SONDEOS", "1.1.1 SONDEO 1", "1.2 RESULTADOS" }));
+        var rutaPropio = Path.Combine(salida, "capitulos-propios.docx");
+        GeneradorWord.Escribir(armado, rutaPropio);
+        using (var z = ZipFile.OpenRead(rutaPropio))
+        using (var r = new StreamReader(z.GetEntry("word/document.xml")!.Open()))
+        {
+            var x = r.ReadToEnd();
+            Check("el Word trae los capítulos propios con su número y estilo de título",
+                x.Contains(">1. ESTUDIO DE MECÁNICA DE SUELOS<") && x.Contains(">1.1.1 SONDEO 1<") && x.Contains(">5. ANEXOS<"));
+        }
 
         // Un capitulo vacio no sale.
         var q = EditorMemoria.Nueva();

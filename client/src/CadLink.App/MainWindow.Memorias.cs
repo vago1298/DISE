@@ -734,9 +734,7 @@ public partial class MainWindow
 
         if (!EditorMemoria.Mover(_memoria, _seccionActual, direccion))
         {
-            Estado(direccion < 0
-                ? "Ya es la primera de su capítulo. Para pasarla a otro capítulo, cambia su nivel o muévelo."
-                : "Ya es la última de su capítulo.");
+            Estado(direccion < 0 ? "Ya está hasta arriba." : "Ya está hasta abajo.");
             return;
         }
 
@@ -886,7 +884,20 @@ public partial class MainWindow
             hojas = CatalogoMemoria.HojasPropuestas(entrada, libro.Hojas.Select(h => (h.Nombre, h.Oculta)).ToList());
         }
 
-        var s = EditorMemoria.AgregarHoja(_memoria!, entrada, rel, hojas, titulo, capitulo);
+        SeccionMemoria s;
+
+        if (entrada is null && _seccionActual is not null)
+        {
+            // Un libro propio va donde esta lo elegido, aunque sea un capitulo agregado a mano.
+            var nivel = Math.Max(2, Math.Min(3, _seccionActual.Nivel == 1 ? 2 : _seccionActual.Nivel));
+            s = EditorMemoria.AgregarTitulo(_memoria!, _seccionActual, nivel, titulo)!;
+            s.Siempre = false;
+            s.Fuente = new FuenteExcel { Archivo = rel, Hojas = hojas.Select(h => new HojaIncluida { Nombre = h }).ToList() };
+        }
+        else
+        {
+            s = EditorMemoria.AgregarHoja(_memoria!, entrada, rel, hojas, titulo, capitulo);
+        }
         _seccionActual = s;
         MarcarCambio(refrescarLista: true);
         MostrarSeccion();
@@ -919,57 +930,35 @@ public partial class MainWindow
             return;
         }
 
-        var p = _memoria!;
-        var actual = _seccionActual;
+        var titulo = nivel switch { 1 => "NUEVO CAPÍTULO", 2 => "NUEVA SECCIÓN", _ => "NUEVA SUBSECCIÓN" };
+        var s = EditorMemoria.AgregarTitulo(_memoria!, _seccionActual, nivel, titulo);
 
-        if (nivel == 3 && (actual is null || actual.Nivel < 2))
+        if (s is null)
         {
             Estado("Elige primero la sección donde va la subsección (por ejemplo, 2.3).");
             return;
         }
 
-        if (nivel == 2 && actual is null && !p.Secciones.Any(x => x.Nivel == 1))
-        {
-            nivel = 1;
-        }
-
-        var s = new SeccionMemoria
-        {
-            Nivel = nivel,
-            Titulo = nivel switch { 1 => "NUEVO CAPÍTULO", 2 => "NUEVA SECCIÓN", _ => "NUEVA SUBSECCIÓN" },
-            Siempre = true,
-        };
-
-        // Donde va: despues del bloque del ancestro de lo elegido que tenga el mismo nivel
-        // (o, si lo elegido es el padre, al final de su contenido).
-        int destino;
-
-        if (actual is null)
-        {
-            destino = p.Secciones.Count;
-        }
-        else
-        {
-            var i = p.Secciones.IndexOf(actual);
-            var ancla = i;
-
-            while (ancla > 0 && p.Secciones[ancla].Nivel > nivel)
-            {
-                ancla--;
-            }
-
-            // Si el ancla es el padre, va al final de su contenido; si es hermana, despues de ella.
-            destino = ancla + EditorMemoria.Bloque(p, ancla).Count;
-        }
-
-        p.Secciones.Insert(Math.Min(destino, p.Secciones.Count), s);
         _seccionActual = s;
         MarcarCambio(refrescarLista: true);
         MostrarSeccion();
         MemoriaSeccionesList.ScrollIntoView(MemoriaSeccionesList.SelectedItem);
         MemTituloBox.Focus();
         MemTituloBox.SelectAll();
-        Estado("Escribe el nombre a la derecha. Ya aparece en el índice; el número se pone solo.");
+        var n = EditorMemoria.NumerarVisibles(_memoria!).GetValueOrDefault(s, string.Empty);
+        Estado($"Se agregó «{n} {titulo}». Escribe su nombre en «Título»; ya está en el índice y su número se pone solo según dónde quede.");
+    }
+
+    /// <summary>Doble clic en la lista: a escribir el nombre.</summary>
+    private void OnMemoriaSeccionDobleClic(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (_seccionActual is null)
+        {
+            return;
+        }
+
+        MemTituloBox.Focus();
+        MemTituloBox.SelectAll();
     }
 
     private void OnMemoriaAgregarImagen(object sender, RoutedEventArgs e)

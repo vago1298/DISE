@@ -389,7 +389,7 @@
                             </Expander>
                             </StackPanel>
 
-                            <ListBox x:Name="MemoriaSeccionesList" Grid.Row="1" SelectionChanged="OnMemoriaSeccionElegida"
+                            <ListBox x:Name="MemoriaSeccionesList" Grid.Row="1" SelectionChanged="OnMemoriaSeccionElegida" MouseDoubleClick="OnMemoriaSeccionDobleClic"
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                      ToolTip="Toda la estructura de la memoria modelo. Las grises no aparecen en el documento (están vacías o en «Nunca»); en cuanto tienen algo, aparecen y se numeran solas.">
                                 <ListBox.ItemTemplate>

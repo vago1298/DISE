@@ -277,7 +277,54 @@ public static class EditorMemoria
         p.Secciones.Insert(fin, s);
     }
 
-    /// <summary>Sube (-1) o baja (+1) una seccion junto con sus subsecciones.</summary>
+    /// <summary>
+    /// Agrega un capitulo (1), seccion (2) o subseccion (3) con ese titulo DONDE ESTA LO
+    /// ELEGIDO: despues de lo elegido y de lo que tenga dentro, en su mismo padre. Si lo elegido
+    /// es el padre (un capitulo al agregar una seccion), va al final de ese padre. El numero lo
+    /// pone la posicion, y aparece en el indice al momento («aparece siempre»).
+    /// Devuelve null si no se puede (una subseccion sin seccion elegida).
+    /// </summary>
+    public static SeccionMemoria? AgregarTitulo(ProyectoMemoria p, SeccionMemoria? elegida, int nivel, string titulo)
+    {
+        nivel = Math.Clamp(nivel, 1, 3);
+
+        if (nivel == 3 && (elegida is null || elegida.Nivel < 2))
+        {
+            return null;
+        }
+
+        if (nivel == 2 && !p.Secciones.Any(x => x.Nivel == 1))
+        {
+            nivel = 1;
+        }
+
+        var s = new SeccionMemoria { Nivel = nivel, Titulo = titulo, Siempre = true };
+        var i = elegida is null ? -1 : p.Secciones.IndexOf(elegida);
+
+        if (i < 0)
+        {
+            p.Secciones.Add(s);
+            return s;
+        }
+
+        // El antecesor de lo elegido con nivel <= el nuevo: su hermana o su padre.
+        var ancla = i;
+
+        while (ancla > 0 && p.Secciones[ancla].Nivel > nivel)
+        {
+            ancla--;
+        }
+
+        p.Secciones.Insert(ancla + Bloque(p, ancla).Count, s);
+        return s;
+    }
+
+    /// <summary>
+    /// Sube (-1) o baja (+1) una seccion junto con sus subsecciones. Dentro de su padre se
+    /// cambia con su hermana; en la orilla pasa al padre vecino (la primera seccion del
+    /// capitulo 3 que sube queda como la ultima del capitulo 2), asi se puede llevar a cualquier
+    /// lugar. La numeracion se recalcula sola.
+    /// </summary>
     public static bool Mover(ProyectoMemoria p, SeccionMemoria s, int direccion)
     {
         var i = p.Secciones.IndexOf(s);
@@ -291,8 +338,6 @@ public static class EditorMemoria
 
         if (direccion < 0)
         {
-            // Se cambia con la hermana de arriba (mismo nivel, mismo padre). Si arriba esta el
-            // padre, ya es la primera y no se mueve: para cambiarla de capitulo se cambia su nivel.
             var j = i - 1;
 
             while (j >= 0 && p.Secciones[j].Nivel > s.Nivel)
@@ -300,26 +345,68 @@ public static class EditorMemoria
                 j--;
             }
 
-            if (j < 0 || p.Secciones[j].Nivel < s.Nivel)
+            if (j < 0)
+            {
+                return false;
+            }
+
+            if (p.Secciones[j].Nivel == s.Nivel)
+            {
+                p.Secciones.RemoveRange(i, bloque.Count);
+                p.Secciones.InsertRange(j, bloque);
+                return true;
+            }
+
+            // Arriba esta su padre (j): pasa al final del padre anterior, si lo hay y es del
+            // mismo nivel que su padre.
+            if (p.Secciones[j].Nivel != s.Nivel - 1)
+            {
+                return false;
+            }
+
+            var k = j - 1;
+
+            while (k >= 0 && p.Secciones[k].Nivel > p.Secciones[j].Nivel)
+            {
+                k--;
+            }
+
+            if (k < 0 || p.Secciones[k].Nivel != p.Secciones[j].Nivel)
             {
                 return false;
             }
 
             p.Secciones.RemoveRange(i, bloque.Count);
-            p.Secciones.InsertRange(j, bloque);
+            p.Secciones.InsertRange(j, bloque);   // al final del bloque del padre anterior = antes de su padre
             return true;
         }
 
         var siguiente = i + bloque.Count;
 
-        if (siguiente >= p.Secciones.Count || p.Secciones[siguiente].Nivel < s.Nivel)
+        if (siguiente >= p.Secciones.Count)
         {
             return false;
         }
 
-        var bloqueSig = Bloque(p, siguiente);
+        var sig = p.Secciones[siguiente];
+
+        if (sig.Nivel == s.Nivel)
+        {
+            var bloqueSig = Bloque(p, siguiente);
+            p.Secciones.RemoveRange(i, bloque.Count);
+            p.Secciones.InsertRange(i + bloqueSig.Count, bloque);
+            return true;
+        }
+
+        // Abajo empieza el padre siguiente: pasa a ser su primera seccion.
+        if (sig.Nivel != s.Nivel - 1)
+        {
+            return false;
+        }
+
         p.Secciones.RemoveRange(i, bloque.Count);
-        p.Secciones.InsertRange(i + bloqueSig.Count, bloque);
+        var nuevoPadre = p.Secciones.IndexOf(sig);
+        p.Secciones.InsertRange(nuevoPadre + 1, bloque);
         return true;
     }
 
