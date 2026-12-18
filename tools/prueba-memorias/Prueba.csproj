@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Prueba del nucleo de las memorias de calculo contra los libros REALES de la empresa
+       (client/src/CadLink.App/Plantillas/Hojas) y la plantilla de Word. net8.0 pelado: corre en
+       Linux con «dotnet run» y devuelve 0 si todo paso.
+
+       Con «dotnet run» seguido de los argumentos «plantilla RUTA.docx» deja la plantilla limpia de Word en
+       client/src/CadLink.App/Plantillas/plantilla-memoria.docx a partir de una memoria terminada. -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\client\src\CadLink.Memorias\CadLink.Memorias.csproj" />
+  </ItemGroup>
+
+</Project>

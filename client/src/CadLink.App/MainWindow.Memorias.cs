@@ -1,0 +1,1806 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Threading;
+using CadLink.Memorias.Salida;
+using CadLink.Memorias.Excel;
+using CadLink.Memorias.Proyecto;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
+using Microsoft.Win32;
+
+namespace CadLink.App;
+
+/// <summary>Un renglon de la lista de capitulos: el numero, el titulo y como se ve.</summary>
+public sealed class SeccionVista
+{
+    public SeccionVista(SeccionMemoria seccion, string texto, int nivel, bool sale)
+    {
+        Seccion = seccion;
+        Texto = texto;
+        Sangria = new Thickness((Math.Clamp(nivel, 1, 3) - 1) * 14, 1, 0, 1);
+        Peso = nivel <= 1 ? FontWeights.SemiBold : FontWeights.Normal;
+        Opacidad = sale ? 1.0 : 0.45;
+    }
+
+    public SeccionMemoria Seccion { get; }
+    public string Texto { get; }
+    public Thickness Sangria { get; }
+    public FontWeight Peso { get; }
+    public double Opacidad { get; }
+}
+
+/// <summary>Una hoja del libro de la seccion, con su casilla y su rango.</summary>
+public sealed class HojaElegible : INotifyPropertyChanged
+{
+    private bool _incluida;
+    private string _rango = string.Empty;
+
+    public HojaElegible(string nombre, bool oculta, bool incluida, string? rango)
+    {
+        Nombre = nombre;
+        Etiqueta = oculta ? nombre + "  (oculta)" : nombre;
+        _incluida = incluida;
+        _rango = rango ?? string.Empty;
+    }
+
+    public string Nombre { get; }
+
+    public string Etiqueta { get; }
+
+    public bool Incluida
+    {
+        get => _incluida;
+        set
+        {
+            if (_incluida != value)
+            {
+                _incluida = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Incluida)));
+            }
+        }
+    }
+
+    public string Rango
+    {
+        get => _rango;
+        set
+        {
+            if (_rango != value)
+            {
+                _rango = value ?? string.Empty;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Rango)));
+            }
+        }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+/// <summary>
+/// La pestaña «Memorias de cálculo»: arma la memoria con las hojas de calculo de la empresa,
+/// la muestra en vivo y la exporta a Word y a Excel.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Todo lo que no es ventana vive en CadLink.Memorias (se prueba en Linux con
+/// tools/prueba-memorias). Aqui solo se edita el proyecto, se vigila la carpeta y Excel, y se
+/// pinta la vista previa en un WebView2.
+/// </para>
+/// <para>
+/// «Tiempo real» son dos caminos: (1) cada 1.5 s se le piden a Excel abierto, por COM, los
+/// valores de las hojas de la memoria (ExcelEnVivo), asi la vista sigue a lo que se teclea sin
+/// guardar; (2) un FileSystemWatcher sobre la carpeta de la memoria ve cuando un libro se guarda
+/// o cuando MDOC Viento deja un reporte nuevo, y lo vuelve a leer.
+/// </para>
+/// <para>
+/// La vista previa y el Word se arman en segundo plano con una COPIA del proyecto
+/// (ArchivoMemoria.Copiar), para que la ventana siga editando mientras tanto.
+/// </para>
+/// </remarks>
+public partial class MainWindow
+{
+    private ProyectoMemoria? _memoria;
+    private string? _rutaMemoria;
+    private ArmadorMemoria? _armador;
+    private SeccionMemoria? _seccionActual;
+    private bool _cargandoMemoria;
+    private readonly ObservableCollection<HojaElegible> _hojasElegibles = new();
+
+    private DispatcherTimer? _timerVista;
+    private DispatcherTimer? _timerVivo;
+    private DispatcherTimer? _timerGuardar;
+    private FileSystemWatcher? _vigiaMemoria;
+
+    private WebView2? _vistaMemoria;
+    private bool _vistaSinWebView;
+    private bool _renderEnCurso;
+    private bool _renderPendiente;
+    private int _vueltaVista;
+    private double _scrollPendiente;
+    private string? _irASeccion;
+
+    private Dictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>? _ultimosVivos;
+    private string _firmaVivos = string.Empty;
+    private double? _anchoUtilPt;
+    private IReadOnlyList<EncabezadoFormato?>? _encabezados;
+
+    private static CoreWebView2Environment? _entornoWeb;
+
+    private string CarpetaMemoria => Path.GetDirectoryName(_rutaMemoria!)!;
+
+    private static string CarpetaPlantillas => Path.Combine(AppContext.BaseDirectory, "Plantillas");
+
+    /// <summary>Se llama una vez desde el constructor.</summary>
+    private void IniciarMemoriasYViento()
+    {
+        foreach (var h in CatalogoMemoria.Hojas)
+        {
+            var cap = CatalogoMemoria.CapituloDe(h.Capitulo);
+            MemoriaCatalogoCombo.Items.Add(new ComboBoxItem
+            {
+                Content = $"{h.Titulo}  (cap. {cap?.Orden})",
+                ToolTip = h.Descripcion + (h.Archivo.Length > 0 ? $"\n{h.Archivo}" : "\nSe genera en la pestaña Viento (CFE 2020)"),
+                Tag = h,
+            });
+        }
+
+        MemoriaCatalogoCombo.SelectedIndex = 0;
+        IniciarHojas();
+        MemHojasList.ItemsSource = _hojasElegibles;
+
+        _timerVista = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
+        _timerVista.Tick += async (_, _) =>
+        {
+            _timerVista.Stop();
+            await PintarVistaAsync();
+        };
+
+        _timerGuardar = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) };
+        _timerGuardar.Tick += (_, _) =>
+        {
+            _timerGuardar.Stop();
+            GuardarMemoria(silencioso: true);
+        };
+
+        _timerVivo = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+        _timerVivo.Tick += (_, _) =>
+        {
+            RevisarExcelEnVivo();
+            RevisarHojaEnVivo();
+        };
+        _timerVivo.Start();
+
+        // SelectionChanged sube desde las listas y combos de adentro de las pestañas: solo
+        // cuenta el del propio TabControl.
+        Sheets.SelectionChanged += (_, e) =>
+        {
+            if (!ReferenceEquals(e.OriginalSource, Sheets))
+            {
+                return;
+            }
+
+            if (ReferenceEquals(Sheets.SelectedItem, VientoTab))
+            {
+                _ = IniciarVientoAsync();
+            }
+            else if (ReferenceEquals(Sheets.SelectedItem, MemoriasTab) && _memoria is not null)
+            {
+                ProgramarVista();
+            }
+            else if (ReferenceEquals(Sheets.SelectedItem, HojasTab) && _hojaEntrada is not null)
+            {
+                // La copia de trabajo depende de la memoria abierta: se vuelve a buscar.
+                _hojaRuta = _hojaFija ?? CopiaDeTrabajo(_hojaEntrada);
+                LlenarPestanasDeHoja();
+            }
+        };
+
+        Closed += (_, _) =>
+        {
+            if (_timerGuardar.IsEnabled)
+            {
+                GuardarMemoria(silencioso: true);
+            }
+
+            _timerVivo.Stop();
+            _vigiaMemoria?.Dispose();
+            DetenerViento();
+        };
+    }
+
+    // ==================================================================
+    //  CREAR, ABRIR, GUARDAR
+    // ==================================================================
+
+    private void OnMemoriaNueva(object sender, RoutedEventArgs e)
+    {
+        var dlg = new SaveFileDialog
+        {
+            Title = "Nueva memoria de cálculo: elige dónde y con qué nombre",
+            Filter = "Memoria de cálculo (*.memoria.json)|*.memoria.json",
+            FileName = "Memoria de cálculo",
+            AddExtension = false,
+            OverwritePrompt = true,
+        };
+
+        if (dlg.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        var nombre = NombreSinExtension(dlg.FileName);
+        var carpeta = Path.GetDirectoryName(dlg.FileName)!;
+
+        // La memoria es una carpeta con sus libros, imagenes y el reporte de viento: si la
+        // carpeta elegida ya tiene cosas, se le hace una propia adentro.
+        var vacia = !Directory.Exists(carpeta) || !Directory.EnumerateFileSystemEntries(carpeta).Any();
+
+        if (!vacia && !string.Equals(Path.GetFileName(carpeta), nombre, StringComparison.OrdinalIgnoreCase))
+        {
+            carpeta = Path.Combine(carpeta, nombre);
+        }
+
+        Directory.CreateDirectory(carpeta);
+        var ruta = Path.Combine(carpeta, nombre + ArchivoMemoria.Extension);
+
+        var p = EditorMemoria.Nueva(new DatosMemoria
+        {
+            // «Memoria de cálculo» es el nombre que trae el cuadro de guardar, no el del proyecto.
+            Proyecto = nombre.StartsWith("memoria de c", StringComparison.OrdinalIgnoreCase) ? string.Empty : nombre.ToUpperInvariant(),
+        });
+        PonerIngeniero(p.Datos);
+
+        try
+        {
+            ArchivoMemoria.Guardar(p, ruta);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(this, "No se pudo crear la memoria:\n" + ex.Message, AppInfo.ProductName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        CargarMemoria(p, ruta);
+        Estado($"Memoria creada en {carpeta}. Agrega las hojas de cálculo con «Agregar hoja».");
+    }
+
+    private static string NombreSinExtension(string ruta)
+    {
+        var n = Path.GetFileName(ruta);
+
+        if (n.EndsWith(ArchivoMemoria.Extension, StringComparison.OrdinalIgnoreCase))
+        {
+            n = n[..^ArchivoMemoria.Extension.Length];
+        }
+        else if (n.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+        {
+            n = n[..^5];
+        }
+
+        return n.Trim().Length == 0 ? "Memoria de cálculo" : n.Trim();
+    }
+
+    private void OnMemoriaAbrir(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFileDialog
+        {
+            Title = "Abrir memoria de cálculo",
+            Filter = "Memoria de cálculo (*.memoria.json)|*.memoria.json|Todos los archivos|*.*",
+        };
+
+        if (dlg.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        try
+        {
+            CargarMemoria(ArchivoMemoria.Leer(dlg.FileName), dlg.FileName);
+            Estado("Memoria abierta: " + dlg.FileName);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or System.Text.Json.JsonException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(this, "No se pudo abrir la memoria:\n" + ex.Message, AppInfo.ProductName, MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void OnMemoriaGuardar(object sender, RoutedEventArgs e)
+    {
+        if (_memoria is null)
+        {
+            Estado("Primero crea o abre una memoria.");
+            return;
+        }
+
+        GuardarMemoria(silencioso: false);
+    }
+
+    private void GuardarMemoria(bool silencioso)
+    {
+        _timerGuardar?.Stop();
+
+        if (_memoria is null || _rutaMemoria is null)
+        {
+            return;
+        }
+
+        try
+        {
+            ArchivoMemoria.Guardar(_memoria, _rutaMemoria);
+            Estado($"Guardado {DateTime.Now:HH:mm:ss}" + (silencioso ? string.Empty : " · " + _rutaMemoria));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Estado("No se pudo guardar: " + ex.Message);
+        }
+    }
+
+    private void CargarMemoria(ProyectoMemoria p, string ruta)
+    {
+        if (_memoria is not null && _timerGuardar?.IsEnabled == true)
+        {
+            GuardarMemoria(silencioso: true);
+        }
+
+        _memoria = p;
+        _rutaMemoria = Path.GetFullPath(ruta);
+        _armador = new ArmadorMemoria(CarpetaMemoria);
+        _seccionActual = null;
+        _ultimosVivos = null;
+        _firmaVivos = string.Empty;
+        _anchoUtilPt = null;
+        _encabezados = null;
+
+        foreach (var sub in new[] { ArchivoMemoria.CarpetaHojas, ArchivoMemoria.CarpetaViento, ArchivoMemoria.CarpetaImagenes })
+        {
+            Directory.CreateDirectory(Path.Combine(CarpetaMemoria, sub));
+        }
+
+        // Las memorias de antes guardaban el nombre generico del programa como empresa.
+        if (string.IsNullOrWhiteSpace(p.Datos.Empresa) || p.Datos.Empresa == "MiEmpresa")
+        {
+            p.Datos.Empresa = RotulosEmpresa.EmpresaModelo;
+        }
+
+        _cargandoMemoria = true;
+
+        try
+        {
+            var d = p.Datos;
+            MemProyectoBox.Text = d.Proyecto;
+            MemUbicacionBox.Text = d.Ubicacion;
+            MemPropietarioBox.Text = d.Propietario;
+            MemSolicitanteBox.Text = d.Solicitante;
+            MemCalculoBox.Text = d.Calculo;
+            MemCargoBox.Text = d.Cargo;
+            MemCedulaBox.Text = d.Cedula;
+            MemFechaBox.Text = d.Fecha;
+            MemCiudadBox.Text = d.Ciudad;
+            MemEmpresaBox.Text = d.Empresa;
+            MemIngenieroBox.Text = d.Ingeniero;
+            MemProfesionBox.Text = d.Profesion;
+            MemDireccionBox.Text = d.Direccion.Replace("\r\n", "\n").Replace("\n", Environment.NewLine);
+            MemTelefonoBox.Text = d.Telefono;
+            MemAreaBox.Text = d.AreaConstruccion;
+            MemAlturaBox.Text = d.AlturaEdificio;
+            MemLongXBox.Text = d.LongitudX;
+            MemLongYBox.Text = d.LongitudY;
+            MemCapacidadBox.Text = d.CapacidadSuelo;
+            MemZonaBox.Text = d.ZonaSismica;
+            MemSueloBox.Text = d.TipoSuelo;
+            MemGrupoBox.Text = d.Clasificacion;
+            MemQBox.Text = d.Q;
+            MemPortadaText.Text = string.IsNullOrWhiteSpace(d.ImagenPortada) ? "sin imagen" : Path.GetFileName(d.ImagenPortada);
+        }
+        finally
+        {
+            _cargandoMemoria = false;
+        }
+
+        VigilarCarpeta();
+        RefrescarLista();
+
+        if (p.Secciones.Count > 0)
+        {
+            MemoriaSeccionesList.SelectedIndex = 0;
+        }
+
+        // Si MDOC Viento ya esta corriendo, que guarde en la carpeta de esta memoria.
+        _ = ActualizarCarpetaVientoAsync();
+
+        // Un reporte de viento que se genero con la memoria cerrada entra ahora.
+        foreach (var x in Directory.GetFiles(Path.Combine(CarpetaMemoria, ArchivoMemoria.CarpetaViento), "*.xlsx"))
+        {
+            AsegurarSeccionViento(x);
+        }
+
+        ProgramarVista();
+    }
+
+    private void MarcarCambio(bool refrescarLista = false)
+    {
+        if (_memoria is null)
+        {
+            return;
+        }
+
+        if (refrescarLista)
+        {
+            RefrescarLista();
+        }
+
+        _timerGuardar?.Stop();
+        _timerGuardar?.Start();
+        ProgramarVista();
+    }
+
+    private void Estado(string texto) => MemoriaEstadoText.Text = texto;
+
+    // ==================================================================
+    //  DATOS DEL PROYECTO
+    // ==================================================================
+
+    private void OnMemoriaDatoCambiado(object sender, RoutedEventArgs e)
+    {
+        if (_cargandoMemoria || _memoria is null)
+        {
+            return;
+        }
+
+        var d = _memoria.Datos;
+        d.Proyecto = MemProyectoBox.Text;
+        d.Ubicacion = MemUbicacionBox.Text;
+        d.Propietario = MemPropietarioBox.Text;
+        d.Solicitante = MemSolicitanteBox.Text;
+        d.Calculo = MemCalculoBox.Text;
+        d.Cargo = MemCargoBox.Text;
+        d.Cedula = MemCedulaBox.Text;
+        d.Fecha = MemFechaBox.Text;
+        d.Ciudad = MemCiudadBox.Text;
+        d.Empresa = MemEmpresaBox.Text;
+        d.Ingeniero = MemIngenieroBox.Text;
+        d.Profesion = MemProfesionBox.Text;
+        d.Direccion = MemDireccionBox.Text.Replace("\r\n", "\n");
+        d.Telefono = MemTelefonoBox.Text;
+        d.AreaConstruccion = MemAreaBox.Text;
+        d.AlturaEdificio = MemAlturaBox.Text;
+        d.LongitudX = MemLongXBox.Text;
+        d.LongitudY = MemLongYBox.Text;
+        d.CapacidadSuelo = MemCapacidadBox.Text;
+        d.ZonaSismica = MemZonaBox.Text;
+        d.TipoSuelo = MemSueloBox.Text;
+        d.Clasificacion = MemGrupoBox.Text;
+        d.Q = MemQBox.Text;
+
+        // Lo del ingeniero se recuerda para la siguiente memoria.
+        if (sender is FrameworkElement { Name: "MemCalculoBox" or "MemCargoBox" or "MemCedulaBox" or "MemIngenieroBox" or "MemProfesionBox"
+                or "MemEmpresaBox" or "MemDireccionBox" or "MemTelefonoBox" or "MemCiudadBox" })
+        {
+            GuardarIngeniero(d);
+        }
+
+        MarcarCambio();
+    }
+
+    /// <summary>Los datos del ingeniero y la empresa, recordados entre memorias.</summary>
+    private sealed class DatosIngeniero
+    {
+        public string Calculo { get; set; } = string.Empty;
+        public string Cargo { get; set; } = "ESTRUCTURISTA";
+        public string Cedula { get; set; } = string.Empty;
+        public string Ingeniero { get; set; } = RotulosEmpresa.IngenieroModelo;
+        public string Profesion { get; set; } = RotulosEmpresa.ProfesionModelo;
+        public string Empresa { get; set; } = RotulosEmpresa.EmpresaModelo;
+        public string Direccion { get; set; } = RotulosEmpresa.DireccionModelo;
+        public string Telefono { get; set; } = RotulosEmpresa.TelefonoModelo;
+        public string Ciudad { get; set; } = string.Empty;
+    }
+
+    private static string RutaIngeniero =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CadLink", "memorias-ingeniero.json");
+
+    private static void GuardarIngeniero(DatosMemoria d)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(RutaIngeniero)!);
+            var x = new DatosIngeniero
+            {
+                Calculo = d.Calculo, Cargo = d.Cargo, Cedula = d.Cedula, Ingeniero = d.Ingeniero, Profesion = d.Profesion,
+                Empresa = d.Empresa, Direccion = d.Direccion, Telefono = d.Telefono, Ciudad = d.Ciudad,
+            };
+            File.WriteAllText(RutaIngeniero, System.Text.Json.JsonSerializer.Serialize(x, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // No recordarlo no impide trabajar.
+        }
+    }
+
+    /// <summary>Pone en una memoria nueva los datos del ultimo ingeniero que se usaron.</summary>
+    private static void PonerIngeniero(DatosMemoria d)
+    {
+        DatosIngeniero? x = null;
+
+        try
+        {
+            if (File.Exists(RutaIngeniero))
+            {
+                x = System.Text.Json.JsonSerializer.Deserialize<DatosIngeniero>(File.ReadAllText(RutaIngeniero));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+        }
+
+        if (x is null)
+        {
+            return;
+        }
+
+        d.Calculo = x.Calculo;
+        d.Cargo = x.Cargo;
+        d.Cedula = x.Cedula;
+        d.Ingeniero = x.Ingeniero;
+        d.Profesion = x.Profesion;
+        d.Empresa = x.Empresa;
+        d.Direccion = x.Direccion;
+        d.Telefono = x.Telefono;
+        d.Ciudad = x.Ciudad;
+    }
+
+    // ==================================================================
+    //  LISTA DE CAPITULOS Y SECCIONES
+    // ==================================================================
+
+    private void RefrescarLista()
+    {
+        if (_memoria is null)
+        {
+            MemoriaSeccionesList.ItemsSource = null;
+            return;
+        }
+
+        var numeros = EditorMemoria.NumerarVisibles(_memoria);
+        var lista = _memoria.Secciones.Select(s =>
+        {
+            var sale = numeros.TryGetValue(s, out var n);
+            var titulo = string.IsNullOrWhiteSpace(s.Titulo) ? "(sin título)" : s.Titulo;
+            return new SeccionVista(s, sale ? $"{n}{(s.Nivel <= 1 ? "." : string.Empty)}  {titulo}" : $"—  {titulo}", s.Nivel, sale);
+        }).ToList();
+
+        _cargandoMemoria = true;
+
+        try
+        {
+            MemoriaSeccionesList.ItemsSource = lista;
+            MemoriaSeccionesList.SelectedItem = lista.FirstOrDefault(v => ReferenceEquals(v.Seccion, _seccionActual));
+        }
+        finally
+        {
+            _cargandoMemoria = false;
+        }
+    }
+
+    private void OnMemoriaSeccionElegida(object sender, SelectionChangedEventArgs e)
+    {
+        if (_cargandoMemoria)
+        {
+            return;
+        }
+
+        _seccionActual = (MemoriaSeccionesList.SelectedItem as SeccionVista)?.Seccion;
+        MostrarSeccion();
+
+        // La vista previa salta a la seccion elegida.
+        if (_seccionActual is not null)
+        {
+            _irASeccion = _seccionActual.Id;
+            _ = SaltarASeccionAsync(_seccionActual.Id);
+        }
+    }
+
+    private void MostrarSeccion()
+    {
+        var s = _seccionActual;
+        MemoriaEditorPanel.IsEnabled = s is not null;
+
+        foreach (var h in _hojasElegibles)
+        {
+            h.PropertyChanged -= OnHojaElegibleCambiada;
+        }
+
+        _hojasElegibles.Clear();
+        _cargandoMemoria = true;
+
+        try
+        {
+            MemTituloBox.Text = s?.Titulo ?? string.Empty;
+            MemNivelCombo.SelectedIndex = s is null ? -1 : Math.Clamp(s.Nivel, 1, 3) - 1;
+            MemApareceCombo.SelectedIndex = s is null ? -1 : !s.Incluir ? 2 : s.Siempre ? 1 : 0;
+            MemTextoBox.Text = s?.Texto ?? string.Empty;
+            MemImagenesList.ItemsSource = s?.Imagenes.ToList();
+            MemPieBox.Text = string.Empty;
+
+            var fuente = s?.Fuente;
+            MemFuentePanel.Visibility = fuente is null ? Visibility.Collapsed : Visibility.Visible;
+            MemHojaPorPaginaCheck.IsChecked = fuente?.HojaPorPagina ?? true;
+            MemComoImagenCheck.IsChecked = fuente?.ComoImagen ?? true;
+
+            if (fuente is null || _armador is null)
+            {
+                MemLibroText.Text = string.Empty;
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(fuente.Archivo))
+            {
+                MemLibroText.Text = "Sin libro todavía.";
+                return;
+            }
+
+            var ruta = ArchivoMemoria.Absoluta(CarpetaMemoria, fuente.Archivo);
+            var libro = _armador.Libro(ruta, out var error);
+            MemLibroText.Text = libro is null ? $"{fuente.Archivo}\n{error}" : fuente.Archivo;
+
+            if (libro is null)
+            {
+                return;
+            }
+
+            foreach (var h in libro.Hojas)
+            {
+                var elegida = fuente.Hojas.FirstOrDefault(x => string.Equals(x.Nombre, h.Nombre, StringComparison.Ordinal));
+                var he = new HojaElegible(h.Nombre, h.Oculta, elegida is not null, elegida?.Rango);
+                he.PropertyChanged += OnHojaElegibleCambiada;
+                _hojasElegibles.Add(he);
+            }
+        }
+        finally
+        {
+            _cargandoMemoria = false;
+        }
+    }
+
+    private void OnMemoriaSeccionCambiada(object sender, RoutedEventArgs e)
+    {
+        var s = _seccionActual;
+
+        if (_cargandoMemoria || s is null)
+        {
+            return;
+        }
+
+        var antes = (s.Titulo, s.Nivel, s.Incluir, s.Siempre);
+        s.Titulo = MemTituloBox.Text;
+        s.Nivel = MemNivelCombo.SelectedIndex < 0 ? s.Nivel : MemNivelCombo.SelectedIndex + 1;
+
+        // Aparece: 0 = automatico (si tiene contenido), 1 = siempre, 2 = nunca.
+        var aparece = MemApareceCombo.SelectedIndex < 0 ? 0 : MemApareceCombo.SelectedIndex;
+        s.Incluir = aparece != 2;
+        s.Siempre = aparece == 1;
+        s.Texto = MemTextoBox.Text;
+
+        if (s.Fuente is not null)
+        {
+            s.Fuente.HojaPorPagina = MemHojaPorPaginaCheck.IsChecked == true;
+            s.Fuente.ComoImagen = MemComoImagenCheck.IsChecked == true;
+        }
+
+        // La lista solo se rehace si cambio algo que se ve en ella (y el texto, que puede
+        // hacer aparecer un capitulo que estaba vacio).
+        MarcarCambio(refrescarLista: antes != (s.Titulo, s.Nivel, s.Incluir, s.Siempre) || ReferenceEquals(sender, MemTextoBox));
+    }
+
+    private void OnHojaElegibleCambiada(object? sender, PropertyChangedEventArgs e)
+    {
+        var s = _seccionActual;
+
+        if (_cargandoMemoria || s?.Fuente is null)
+        {
+            return;
+        }
+
+        s.Fuente.Hojas = _hojasElegibles
+            .Where(h => h.Incluida)
+            .Select(h => new HojaIncluida { Nombre = h.Nombre, Rango = string.IsNullOrWhiteSpace(h.Rango) ? null : h.Rango.Trim() })
+            .ToList();
+
+        var malos = _hojasElegibles.Where(h => h.Incluida && !string.IsNullOrWhiteSpace(h.Rango) && !RangoCeldas.TryParse(h.Rango, out _))
+            .Select(h => h.Nombre).ToList();
+
+        if (malos.Count > 0)
+        {
+            var lista = string.Join(" / ", malos);
+            Estado($"El rango de {lista} no se entiende; se usa el automático. Escríbelo como A1:K60.");
+        }
+
+        MarcarCambio(refrescarLista: true);
+    }
+
+    private void OnMemoriaSubir(object sender, RoutedEventArgs e) => Mover(-1);
+
+    private void OnMemoriaBajar(object sender, RoutedEventArgs e) => Mover(+1);
+
+    private void Mover(int direccion)
+    {
+        if (_memoria is null || _seccionActual is null)
+        {
+            return;
+        }
+
+        if (!EditorMemoria.Mover(_memoria, _seccionActual, direccion))
+        {
+            Estado(direccion < 0 ? "Ya está hasta arriba." : "Ya está hasta abajo.");
+            return;
+        }
+
+        MarcarCambio(refrescarLista: true);
+    }
+
+    private void OnMemoriaQuitar(object sender, RoutedEventArgs e)
+    {
+        if (_memoria is null || _seccionActual is null)
+        {
+            return;
+        }
+
+        var i = _memoria.Secciones.IndexOf(_seccionActual);
+        var bloque = EditorMemoria.Bloque(_memoria, i);
+        var texto = bloque.Count > 1
+            ? $"¿Quitar «{_seccionActual.Titulo}» y lo que tiene dentro ({bloque.Count - 1} secciones)?"
+            : $"¿Quitar «{_seccionActual.Titulo}»?";
+
+        if (MessageBox.Show(this, texto + "\n\nLos libros de Excel se quedan en la carpeta de la memoria.\nPara solo ocultarla, pon «Aparece: Nunca».",
+                AppInfo.ProductName, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        _memoria.Secciones.RemoveRange(i, bloque.Count);
+        _seccionActual = i < _memoria.Secciones.Count ? _memoria.Secciones[i] : _memoria.Secciones.LastOrDefault();
+        MarcarCambio(refrescarLista: true);
+        MostrarSeccion();
+    }
+
+    // ==================================================================
+    //  AGREGAR HOJAS, LIBROS, TEXTO E IMAGENES
+    // ==================================================================
+
+    private bool HayMemoria()
+    {
+        if (_memoria is not null)
+        {
+            return true;
+        }
+
+        MessageBox.Show(this, "Primero crea una memoria («Nueva memoria») o abre una.", AppInfo.ProductName,
+            MessageBoxButton.OK, MessageBoxImage.Information);
+        return false;
+    }
+
+    private void OnMemoriaAgregarHoja(object sender, RoutedEventArgs e)
+    {
+        if (!HayMemoria() || (MemoriaCatalogoCombo.SelectedItem as ComboBoxItem)?.Tag is not HojaCatalogo entrada)
+        {
+            return;
+        }
+
+        if (entrada.Clave == CatalogoMemoria.ClaveViento)
+        {
+            Sheets.SelectedItem = VientoTab;
+            VientoEstadoText.Text = "Calcula en MDOC Viento y en el paso «Reporte» pulsa «Excel»: el reporte se guarda en la carpeta de la memoria y entra solo como sección.";
+            return;
+        }
+
+        var plantilla = Path.Combine(CarpetaPlantillas, "Hojas", entrada.Archivo);
+
+        if (!File.Exists(plantilla))
+        {
+            MessageBox.Show(this, $"No se encontró la hoja de cálculo de la empresa:\n{plantilla}\n\nVuelve a instalar CadLink.",
+                AppInfo.ProductName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        // Su lugar en la memoria modelo ya tiene libro: ¿otra copia (otra trabe, otro nivel)?
+        if (_memoria!.Secciones.Any(s => s.Plantilla == entrada.Clave && s.Fuente is not null)
+            && MessageBox.Show(this, $"La memoria ya tiene «{entrada.Titulo}».\n¿Agregar otra copia de la hoja (por ejemplo, para otra trabe u otro nivel)?",
+                AppInfo.ProductName, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        AgregarLibro(plantilla, entrada, entrada.Capitulo, entrada.Titulo);
+    }
+
+    private void OnMemoriaAgregarLibro(object sender, RoutedEventArgs e)
+    {
+        if (!HayMemoria())
+        {
+            return;
+        }
+
+        var dlg = new OpenFileDialog
+        {
+            Title = "Agregar un libro de Excel a la memoria",
+            Filter = "Libros de Excel (*.xlsx;*.xlsm)|*.xlsx;*.xlsm",
+        };
+
+        if (dlg.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        AgregarLibro(dlg.FileName, null, CapituloActual() ?? "elementos", Path.GetFileNameWithoutExtension(dlg.FileName).ToUpperInvariant());
+    }
+
+    /// <summary>La clave del capitulo donde esta la seccion elegida, o null.</summary>
+    private string? CapituloActual()
+    {
+        if (_memoria is null || _seccionActual is null)
+        {
+            return null;
+        }
+
+        for (var i = _memoria.Secciones.IndexOf(_seccionActual); i >= 0; i--)
+        {
+            var s = _memoria.Secciones[i];
+
+            if (s.Nivel <= 1 && s.Plantilla?.StartsWith(CatalogoMemoria.PrefijoCapitulo, StringComparison.Ordinal) == true)
+            {
+                return s.Plantilla[CatalogoMemoria.PrefijoCapitulo.Length..];
+            }
+        }
+
+        return null;
+    }
+
+    private void AgregarLibro(string origen, HojaCatalogo? entrada, string capitulo, string titulo)
+    {
+        string rel;
+
+        try
+        {
+            // El libro de la memoria es una COPIA en su carpeta «hojas»: los datos de esta
+            // obra no tocan la plantilla de la empresa ni otra memoria.
+            rel = DentroDeLaMemoria(origen)
+                ? ArchivoMemoria.Relativa(CarpetaMemoria, origen)
+                : ExportadorExcel.CopiarPlantilla(origen, CarpetaMemoria);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(this, "No se pudo copiar el libro:\n" + ex.Message, AppInfo.ProductName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var hojas = new List<string>();
+        var libro = _armador!.Libro(ArchivoMemoria.Absoluta(CarpetaMemoria, rel), out var error);
+
+        if (libro is not null)
+        {
+            hojas = CatalogoMemoria.HojasPropuestas(entrada, libro.Hojas.Select(h => (h.Nombre, h.Oculta)).ToList());
+        }
+
+        SeccionMemoria s;
+
+        if (entrada is null && _seccionActual is not null)
+        {
+            // Un libro propio va donde esta lo elegido, aunque sea un capitulo agregado a mano.
+            var nivel = Math.Max(2, Math.Min(3, _seccionActual.Nivel == 1 ? 2 : _seccionActual.Nivel));
+            s = EditorMemoria.AgregarTitulo(_memoria!, _seccionActual, nivel, titulo)!;
+            s.Siempre = false;
+            s.Fuente = new FuenteExcel { Archivo = rel, Hojas = hojas.Select(h => new HojaIncluida { Nombre = h }).ToList() };
+        }
+        else
+        {
+            s = EditorMemoria.AgregarHoja(_memoria!, entrada, rel, hojas, titulo, capitulo);
+        }
+        _seccionActual = s;
+        MarcarCambio(refrescarLista: true);
+        MostrarSeccion();
+        MemoriaSeccionesList.ScrollIntoView(MemoriaSeccionesList.SelectedItem);
+
+        Estado(libro is null
+            ? error ?? "No se pudo leer el libro."
+            : $"Se agregó «{s.Titulo}». Pulsa «Abrir en Excel» para capturar los datos: la vista previa sigue a Excel mientras escribes.");
+    }
+
+    private bool DentroDeLaMemoria(string ruta) =>
+        _rutaMemoria is not null
+        && Path.GetFullPath(ruta).StartsWith(CarpetaMemoria + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
+    private void OnMemoriaAgregarCapitulo(object sender, RoutedEventArgs e) => AgregarTitulo(1);
+
+    private void OnMemoriaAgregarSeccion(object sender, RoutedEventArgs e) => AgregarTitulo(2);
+
+    private void OnMemoriaAgregarSubseccion(object sender, RoutedEventArgs e) => AgregarTitulo(3);
+
+    /// <summary>
+    /// Agrega un capitulo, seccion o subseccion como en el indice de Word, despues de lo elegido
+    /// y dentro de su padre. Lo nuevo «aparece siempre» para que se vea al momento en el indice y
+    /// en el documento, aunque todavia no tenga nada.
+    /// </summary>
+    private void AgregarTitulo(int nivel)
+    {
+        if (!HayMemoria())
+        {
+            return;
+        }
+
+        var titulo = nivel switch { 1 => "NUEVO CAPÍTULO", 2 => "NUEVA SECCIÓN", _ => "NUEVA SUBSECCIÓN" };
+        var s = EditorMemoria.AgregarTitulo(_memoria!, _seccionActual, nivel, titulo);
+
+        if (s is null)
+        {
+            Estado("Elige primero la sección donde va la subsección (por ejemplo, 2.3).");
+            return;
+        }
+
+        _seccionActual = s;
+        MarcarCambio(refrescarLista: true);
+        MostrarSeccion();
+        MemoriaSeccionesList.ScrollIntoView(MemoriaSeccionesList.SelectedItem);
+        MemTituloBox.Focus();
+        MemTituloBox.SelectAll();
+        var n = EditorMemoria.NumerarVisibles(_memoria!).GetValueOrDefault(s, string.Empty);
+        Estado($"Se agregó «{n} {titulo}». Escribe su nombre en «Título»; ya está en el índice y su número se pone solo según dónde quede.");
+    }
+
+    /// <summary>Doble clic en la lista: a escribir el nombre.</summary>
+    private void OnMemoriaSeccionDobleClic(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (_seccionActual is null)
+        {
+            return;
+        }
+
+        MemTituloBox.Focus();
+        MemTituloBox.SelectAll();
+    }
+
+    private void OnMemoriaAgregarImagen(object sender, RoutedEventArgs e)
+    {
+        if (!HayMemoria() || _seccionActual is null)
+        {
+            return;
+        }
+
+        var dlg = new OpenFileDialog
+        {
+            Title = "Agregar figuras (plantas, renders, capturas de ETABS...)",
+            Filter = "Imágenes (*.png;*.jpg;*.jpeg;*.gif;*.bmp)|*.png;*.jpg;*.jpeg;*.gif;*.bmp",
+            Multiselect = true,
+        };
+
+        if (dlg.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        var carpeta = Path.Combine(CarpetaMemoria, ArchivoMemoria.CarpetaImagenes);
+        Directory.CreateDirectory(carpeta);
+
+        foreach (var origen in dlg.FileNames)
+        {
+            try
+            {
+                var destino = origen;
+
+                if (!DentroDeLaMemoria(origen))
+                {
+                    var nombre = Path.GetFileNameWithoutExtension(origen);
+                    var ext = Path.GetExtension(origen);
+                    destino = Path.Combine(carpeta, nombre + ext);
+
+                    for (var n = 2; File.Exists(destino); n++)
+                    {
+                        destino = Path.Combine(carpeta, $"{nombre} ({n}){ext}");
+                    }
+
+                    File.Copy(origen, destino);
+                }
+
+                _seccionActual.Imagenes.Add(new ImagenMemoria
+                {
+                    Archivo = ArchivoMemoria.Relativa(CarpetaMemoria, destino),
+                    Pie = Path.GetFileNameWithoutExtension(origen).ToUpperInvariant(),
+                });
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Estado("No se pudo copiar la imagen: " + ex.Message);
+            }
+        }
+
+        MemImagenesList.ItemsSource = _seccionActual.Imagenes.ToList();
+        MarcarCambio(refrescarLista: true);
+    }
+
+    private void OnMemoriaImagenElegida(object sender, SelectionChangedEventArgs e)
+    {
+        _cargandoMemoria = true;
+
+        try
+        {
+            MemPieBox.Text = (MemImagenesList.SelectedItem as ImagenMemoria)?.Pie ?? string.Empty;
+        }
+        finally
+        {
+            _cargandoMemoria = false;
+        }
+    }
+
+    private void OnMemoriaPieCambiado(object sender, RoutedEventArgs e)
+    {
+        if (_cargandoMemoria || MemImagenesList.SelectedItem is not ImagenMemoria img)
+        {
+            return;
+        }
+
+        img.Pie = MemPieBox.Text;
+        MarcarCambio();
+    }
+
+    private void OnMemoriaQuitarImagen(object sender, RoutedEventArgs e)
+    {
+        if (_seccionActual is null || MemImagenesList.SelectedItem is not ImagenMemoria img)
+        {
+            return;
+        }
+
+        _seccionActual.Imagenes.Remove(img);
+        MemImagenesList.ItemsSource = _seccionActual.Imagenes.ToList();
+        MarcarCambio(refrescarLista: true);
+    }
+
+    private void OnMemoriaAbrirExcel(object sender, RoutedEventArgs e)
+    {
+        if (_seccionActual?.Fuente is not { } f || string.IsNullOrWhiteSpace(f.Archivo) || _rutaMemoria is null)
+        {
+            return;
+        }
+
+        var ruta = ArchivoMemoria.Absoluta(CarpetaMemoria, f.Archivo);
+
+        if (!File.Exists(ruta))
+        {
+            Estado("No se encontró el libro: " + ruta);
+            return;
+        }
+
+        try
+        {
+            ExcelEnVivo.Abrir(ruta);
+            Estado($"Abriendo «{Path.GetFileName(ruta)}» en Excel. Lo que escribas ahí aparece en la vista previa en un par de segundos.");
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            Estado("No se pudo abrir Excel: " + ex.Message);
+        }
+    }
+
+    private void OnMemoriaCambiarLibro(object sender, RoutedEventArgs e)
+    {
+        if (_seccionActual?.Fuente is not { } f || _armador is null)
+        {
+            return;
+        }
+
+        var dlg = new OpenFileDialog
+        {
+            Title = "Elegir el libro de Excel de esta sección",
+            Filter = "Libros de Excel (*.xlsx;*.xlsm)|*.xlsx;*.xlsm",
+            InitialDirectory = Path.Combine(CarpetaMemoria, ArchivoMemoria.CarpetaHojas),
+        };
+
+        if (dlg.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        try
+        {
+            f.Archivo = DentroDeLaMemoria(dlg.FileName)
+                ? ArchivoMemoria.Relativa(CarpetaMemoria, dlg.FileName)
+                : ExportadorExcel.CopiarPlantilla(dlg.FileName, CarpetaMemoria);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Estado("No se pudo copiar el libro: " + ex.Message);
+            return;
+        }
+
+        var libro = _armador.Libro(ArchivoMemoria.Absoluta(CarpetaMemoria, f.Archivo), out _);
+        f.Hojas = libro is null
+            ? new List<HojaIncluida>()
+            : CatalogoMemoria.HojasPropuestas(CatalogoMemoria.Buscar(_seccionActual.Plantilla), libro.Hojas.Select(h => (h.Nombre, h.Oculta)).ToList())
+                .Select(n => new HojaIncluida { Nombre = n }).ToList();
+
+        MarcarCambio(refrescarLista: true);
+        MostrarSeccion();
+    }
+
+    // ==================================================================
+    //  EXPORTAR
+    // ==================================================================
+
+    /// <summary>
+    /// El .docx de otro formato que eligio el usuario, o null: lo normal, el Word se arma con
+    /// el formato de la empresa que va dentro de CadLink (GeneradorWord.RecursoFormato).
+    /// </summary>
+    private string? PlantillaWord()
+    {
+        if (_memoria?.PlantillaWord is { Length: > 0 } propia && _rutaMemoria is not null)
+        {
+            var ruta = ArchivoMemoria.Absoluta(CarpetaMemoria, propia);
+
+            if (File.Exists(ruta))
+            {
+                return ruta;
+            }
+        }
+
+        return null;
+    }
+
+    private void OnMemoriaImagenPortada(object sender, RoutedEventArgs e)
+    {
+        if (!HayMemoria())
+        {
+            return;
+        }
+
+        var dlg = new OpenFileDialog
+        {
+            Title = "Imagen de la portada (por ejemplo, el modelo 3D de ETABS). Cancelar = quitarla",
+            Filter = "Imágenes (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg",
+        };
+
+        if (dlg.ShowDialog(this) != true)
+        {
+            if (!string.IsNullOrEmpty(_memoria!.Datos.ImagenPortada)
+                && MessageBox.Show(this, "¿Quitar la imagen de la portada?", AppInfo.ProductName, MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+            {
+                _memoria.Datos.ImagenPortada = string.Empty;
+                MemPortadaText.Text = "sin imagen";
+                MarcarCambio();
+            }
+
+            return;
+        }
+
+        try
+        {
+            var destino = dlg.FileName;
+
+            if (!DentroDeLaMemoria(destino))
+            {
+                destino = Path.Combine(CarpetaMemoria, ArchivoMemoria.CarpetaImagenes, "portada" + Path.GetExtension(dlg.FileName).ToLowerInvariant());
+                Directory.CreateDirectory(Path.GetDirectoryName(destino)!);
+                File.Copy(dlg.FileName, destino, overwrite: true);
+            }
+
+            _memoria!.Datos.ImagenPortada = ArchivoMemoria.Relativa(CarpetaMemoria, destino);
+            MemPortadaText.Text = Path.GetFileName(destino);
+            MarcarCambio();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Estado("No se pudo copiar la imagen de la portada: " + ex.Message);
+        }
+    }
+
+    private void OnMemoriaPlantillaWord(object sender, RoutedEventArgs e)
+    {
+        if (!HayMemoria())
+        {
+            return;
+        }
+
+        if (!string.IsNullOrEmpty(_memoria!.PlantillaWord))
+        {
+            var r = MessageBox.Show(this,
+                $"Esta memoria toma el formato de:\n{_memoria.PlantillaWord}\n\nSí = elegir otro .docx.\nNo = volver al formato de la empresa (el de tu memoria, incluido en CadLink).",
+                AppInfo.ProductName, MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+
+            if (r == MessageBoxResult.Cancel)
+            {
+                return;
+            }
+
+            if (r == MessageBoxResult.No)
+            {
+                _memoria.PlantillaWord = null;
+                _anchoUtilPt = null;
+                _encabezados = null;
+                MarcarCambio();
+                Estado("El Word se armará con el formato de la empresa.");
+                return;
+            }
+        }
+
+        var dlg = new OpenFileDialog
+        {
+            Title = "Tomar el formato (encabezados, pies, estilos, márgenes) de otro .docx",
+            Filter = "Documentos de Word (*.docx)|*.docx",
+        };
+
+        if (dlg.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        _memoria.PlantillaWord = ArchivoMemoria.Relativa(CarpetaMemoria, dlg.FileName);
+        _anchoUtilPt = null;
+        _encabezados = null;
+        MarcarCambio();
+        Estado("Plantilla de Word: " + dlg.FileName + ". De ella se toman estilos, encabezados, pies y márgenes; su contenido no se copia.");
+    }
+
+    private async void OnMemoriaExportarWord(object sender, RoutedEventArgs e)
+    {
+        if (!HayMemoria() || _armador is null)
+        {
+            return;
+        }
+
+        GuardarMemoria(silencioso: true);
+        var nombre = string.IsNullOrWhiteSpace(_memoria!.Datos.Proyecto) ? NombreSinExtension(_rutaMemoria!) : _memoria.Datos.Proyecto;
+        nombre = string.Concat(nombre.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)).Trim();
+
+        var dlg = new SaveFileDialog
+        {
+            Title = "Exportar la memoria a Word",
+            Filter = "Documento de Word (*.docx)|*.docx",
+            FileName = $"Memoria de cálculo - {nombre}.docx",
+            InitialDirectory = CarpetaMemoria,
+        };
+
+        if (dlg.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        // Lo ultimo de Excel, aunque no se haya guardado.
+        GuardarHojasEditadas();
+        var vivos = LeerVivos(out _, out _);
+        var imagenes = ImagenesDeCalculo(vivos);
+        var copia = ArchivoMemoria.Copiar(_memoria);
+        var armador = _armador;
+        var plantilla = PlantillaWord();
+        var ruta = dlg.FileName;
+        Estado("Generando el Word...");
+        Cursor = System.Windows.Input.Cursors.Wait;
+
+        try
+        {
+            var avisos = await Task.Run(() =>
+            {
+                var doc = armador.Armar(copia, vivos, imagenes);
+                GeneradorWord.Escribir(doc, ruta, plantilla);
+                return doc.Avisos;
+            });
+
+            Estado("Word generado: " + ruta);
+            var extra = avisos.Count == 0 ? string.Empty : "\n\nRevisa estos avisos:\n- " + string.Join("\n- ", avisos.Take(8));
+
+            if (MessageBox.Show(this, $"Memoria exportada a Word:\n{ruta}\n\nAl abrirla, Word pregunta si actualiza los campos: di que Sí para que el índice traiga los números de página.{extra}\n\n¿Abrirla ahora?",
+                    AppInfo.ProductName, MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes)
+            {
+                Process.Start(new ProcessStartInfo(ruta) { UseShellExecute = true });
+            }
+        }
+        catch (IOException ex)
+        {
+            MessageBox.Show(this, $"No se pudo escribir el Word. Si está abierto en Word, ciérralo y vuelve a intentar.\n\n{ex.Message}",
+                AppInfo.ProductName, MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or UnauthorizedAccessException or System.Xml.XmlException)
+        {
+            MessageBox.Show(this, "No se pudo generar el Word:\n" + ex.Message, AppInfo.ProductName, MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            Cursor = null;
+        }
+    }
+
+    private void OnMemoriaExportarExcel(object sender, RoutedEventArgs e)
+    {
+        if (!HayMemoria())
+        {
+            return;
+        }
+
+        LeerVivos(out _, out var sinGuardar);
+
+        if (sinGuardar.Count > 0
+            && MessageBox.Show(this,
+                $"Estos libros tienen cambios sin guardar en Excel:\n- {string.Join("\n- ", sinGuardar)}\n\nLa copia lleva lo último que se guardó. ¿Continuar de todos modos?\n(Mejor: guárdalos en Excel con Ctrl+G y vuelve a exportar.)",
+                AppInfo.ProductName, MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        var dlg = new OpenFolderDialog
+        {
+            Title = "Carpeta donde copiar los libros de Excel de la memoria",
+            InitialDirectory = CarpetaMemoria,
+        };
+
+        if (dlg.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        try
+        {
+            var (copiados, faltantes) = ExportadorExcel.Copiar(_memoria!, CarpetaMemoria, dlg.FolderName);
+            var msg = $"Se copiaron {copiados.Count} libros de Excel, con sus fórmulas y macros, a:\n{dlg.FolderName}";
+
+            if (faltantes.Count > 0)
+            {
+                msg += "\n\nNo se encontraron:\n- " + string.Join("\n- ", faltantes);
+            }
+
+            MessageBox.Show(this, msg, AppInfo.ProductName, MessageBoxButton.OK, MessageBoxImage.Information);
+            Process.Start(new ProcessStartInfo(dlg.FolderName) { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(this, "No se pudieron copiar los libros:\n" + ex.Message, AppInfo.ProductName, MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    // ==================================================================
+    //  TIEMPO REAL: EXCEL ABIERTO Y LA CARPETA
+    // ==================================================================
+
+    private Dictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>? LeerVivos(out bool conectado, out List<string> sinGuardar)
+    {
+        conectado = false;
+        sinGuardar = new List<string>();
+
+        if (_memoria is null || _armador is null)
+        {
+            return null;
+        }
+
+        var pedidos = _armador.Pedidos(_memoria);
+        var vivos = ExcelEnVivo.Leer(pedidos, out conectado, out sinGuardar);
+        return vivos.Count == 0 ? null : vivos;
+    }
+
+    private readonly Dictionary<string, string> _imagenesHechas = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Las imagenes de Excel de los calculos que van «como imagen», como en la memoria modelo.
+    /// Se hacen con Excel (ExcelMotor.Imagen) en el hilo de la ventana, y se reusan mientras el
+    /// libro y sus valores no cambien. Sin Excel, la memoria usa las tablas.
+    /// </summary>
+    private Dictionary<string, string>? ImagenesDeCalculo(Dictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>? vivos)
+    {
+        if (_memoria is null || _armador is null || !ExcelMotor.HayExcel)
+        {
+            return null;
+        }
+
+        var res = new Dictionary<string, string>(StringComparer.Ordinal);
+        var carpeta = Path.Combine(CarpetaMemoria, ArchivoMemoria.CarpetaImagenes, ".calculos");
+        var nuevas = 0;
+
+        foreach (var pd in _armador.PedidosDeImagen(_memoria))
+        {
+            var clave = ArmadorMemoria.ClaveVivo(pd.Ruta, pd.Hoja, pd.Rango);
+            var fi = new FileInfo(pd.Ruta);
+
+            if (!fi.Exists)
+            {
+                continue;
+            }
+
+            IReadOnlyDictionary<(int Fila, int Columna), object?>? v = null;
+            vivos?.TryGetValue(clave, out v);
+            var huella = Firma(new Dictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>
+            {
+                [clave + "|" + fi.LastWriteTimeUtc.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture)] =
+                    v ?? new Dictionary<(int Fila, int Columna), object?>(),
+            });
+            var png = Path.Combine(carpeta, huella + ".png");
+
+            if (!File.Exists(png))
+            {
+                if (nuevas == 0)
+                {
+                    Estado("Preparando las imágenes de Excel de los cálculos...");
+                }
+
+                if (!ExcelMotor.Imagen(pd.Ruta, pd.Hoja, pd.Rango, png))
+                {
+                    Estado((ExcelMotor.Error ?? "No se pudo hacer la imagen del cálculo.") + " Se usa la tabla.");
+                    continue;
+                }
+
+                nuevas++;
+            }
+
+            if (_imagenesHechas.TryGetValue(clave, out var vieja) && vieja != png)
+            {
+                try
+                {
+                    File.Delete(vieja);
+                }
+                catch (IOException)
+                {
+                }
+            }
+
+            _imagenesHechas[clave] = png;
+            res[clave] = png;
+        }
+
+        return res;
+    }
+
+    private void RevisarExcelEnVivo()
+    {
+        // Solo mientras se mira la memoria: leer Excel cada segundo y medio no tiene caso si
+        // se esta dibujando secciones en otra pestaña.
+        if (_memoria is null || !ReferenceEquals(Sheets.SelectedItem, MemoriasTab) || WindowState == WindowState.Minimized)
+        {
+            return;
+        }
+
+        var vivos = LeerVivos(out var conectado, out var sinGuardar);
+        var firma = Firma(vivos);
+
+        if (firma != _firmaVivos)
+        {
+            _firmaVivos = firma;
+            _ultimosVivos = vivos;
+            ProgramarVista();
+        }
+
+        if (conectado && vivos is not null)
+        {
+            var libros = vivos.Keys.Select(k => k.Split('|')[0]).Distinct().Count();
+            MemoriaEstadoText.Text = $"● En vivo con Excel: {libros} libro(s) de esta memoria abiertos" +
+                                     (sinGuardar.Count > 0 ? $" · sin guardar: {string.Join(", ", sinGuardar)}" : string.Empty);
+        }
+    }
+
+    private static string Firma(Dictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>? vivos)
+    {
+        if (vivos is null)
+        {
+            return string.Empty;
+        }
+
+        // FNV-1a sobre todos los valores: barato, y basta con saber si algo cambio.
+        var h = 2166136261u;
+
+        void Mezclar(string s)
+        {
+            foreach (var c in s)
+            {
+                h = (h ^ c) * 16777619u;
+            }
+        }
+
+        foreach (var (clave, valores) in vivos.OrderBy(k => k.Key, StringComparer.Ordinal))
+        {
+            Mezclar(clave);
+
+            foreach (var (pos, v) in valores)
+            {
+                Mezclar(pos.Fila.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                Mezclar(pos.Columna.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                Mezclar(Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture) ?? "∅");
+            }
+        }
+
+        return h.ToString("X8", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private void VigilarCarpeta()
+    {
+        _vigiaMemoria?.Dispose();
+        _vigiaMemoria = null;
+
+        if (_rutaMemoria is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var v = new FileSystemWatcher(CarpetaMemoria)
+            {
+                IncludeSubdirectories = true,
+                NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size,
+            };
+
+            void Cambio(string ruta) => Dispatcher.InvokeAsync(() => ArchivoCambiado(ruta));
+
+            v.Changed += (_, e) => Cambio(e.FullPath);
+            v.Created += (_, e) => Cambio(e.FullPath);
+            v.Renamed += (_, e) => Cambio(e.FullPath);
+            v.Deleted += (_, e) => Cambio(e.FullPath);
+            v.EnableRaisingEvents = true;
+            _vigiaMemoria = v;
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
+        {
+            Estado("No se pudo vigilar la carpeta de la memoria: los cambios se ven al pulsar Guardar. " + ex.Message);
+        }
+    }
+
+    private void ArchivoCambiado(string ruta)
+    {
+        if (_armador is null || _memoria is null)
+        {
+            return;
+        }
+
+        var nombre = Path.GetFileName(ruta);
+        var ext = Path.GetExtension(ruta).ToLowerInvariant();
+
+        // Los temporales de Excel (~$Libro.xlsm, 8A3F21C0) y el propio .memoria.json no cuentan.
+        if (nombre.StartsWith("~$", StringComparison.Ordinal) || ext is ".tmp" or ".json" || nombre.EndsWith(".memoria.json.tmp", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        if (ext is ".xlsx" or ".xlsm")
+        {
+            _armador.Olvidar(ruta);
+
+            var enViento = string.Equals(Path.GetFileName(Path.GetDirectoryName(ruta)), ArchivoMemoria.CarpetaViento, StringComparison.OrdinalIgnoreCase);
+
+            if (enViento && ext == ".xlsx" && File.Exists(ruta))
+            {
+                AsegurarSeccionViento(ruta);
+            }
+
+            ProgramarVista();
+        }
+        else if (ext is ".png" or ".jpg" or ".jpeg" or ".gif" or ".bmp")
+        {
+            ProgramarVista();
+        }
+    }
+
+    /// <summary>
+    /// El reporte .xlsx de MDOC Viento que aparece en la carpeta «viento» entra como seccion
+    /// «Analisis por viento» del capitulo 2, con todas sus hojas. Si ya esta, solo se refresca.
+    /// </summary>
+    private void AsegurarSeccionViento(string ruta)
+    {
+        if (_memoria is null || _rutaMemoria is null)
+        {
+            return;
+        }
+
+        var rel = ArchivoMemoria.Relativa(CarpetaMemoria, ruta);
+
+        if (_memoria.Secciones.Any(s => s.Fuente is not null && string.Equals(s.Fuente.Archivo, rel, StringComparison.OrdinalIgnoreCase)))
+        {
+            return;
+        }
+
+        var libro = _armador?.Libro(ruta, out _);
+
+        if (libro is null)
+        {
+            return;
+        }
+
+        var hojas = libro.Hojas.Select(h => h.Nombre).ToList();
+        var entrada = CatalogoMemoria.Buscar(CatalogoMemoria.ClaveViento)!;
+
+        // Una seccion de viento cuyo reporte ya no existe se reusa (se renombro el proyecto en MDOC).
+        var vieja = _memoria.Secciones.FirstOrDefault(s => s.Plantilla == CatalogoMemoria.ClaveViento
+            && (s.Fuente is null || string.IsNullOrWhiteSpace(s.Fuente.Archivo) || !File.Exists(ArchivoMemoria.Absoluta(CarpetaMemoria, s.Fuente.Archivo))));
+
+        if (vieja is not null)
+        {
+            vieja.Fuente = new FuenteExcel { Archivo = rel, Hojas = hojas.Select(h => new HojaIncluida { Nombre = h }).ToList() };
+        }
+        else
+        {
+            var hay = _memoria.Secciones.Any(s => s.Plantilla == CatalogoMemoria.ClaveViento);
+            var titulo = hay ? $"{entrada.Titulo} — {Path.GetFileNameWithoutExtension(ruta).ToUpperInvariant()}" : entrada.Titulo;
+            EditorMemoria.AgregarHoja(_memoria, entrada, rel, hojas, titulo);
+        }
+
+        MarcarCambio(refrescarLista: true);
+        Estado($"Se agregó el reporte de viento «{Path.GetFileName(ruta)}» a la memoria.");
+    }
+
+    // ==================================================================
+    //  VISTA PREVIA
+    // ==================================================================
+
+    private void ProgramarVista()
+    {
+        if (_memoria is null || _timerVista is null)
+        {
+            return;
+        }
+
+        _timerVista.Stop();
+        _timerVista.Start();
+    }
+
+    private static async Task<CoreWebView2Environment> EntornoWebAsync()
+    {
+        // Una sola carpeta de datos para las dos vistas web, en LocalAppData: la carpeta del
+        // programa puede no ser escribible.
+        _entornoWeb ??= await CoreWebView2Environment.CreateAsync(null,
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CadLink", "WebView2"));
+        return _entornoWeb;
+    }
+
+    private async Task<bool> AsegurarVistaMemoriaAsync()
+    {
+        if (_vistaMemoria?.CoreWebView2 is not null)
+        {
+            return true;
+        }
+
+        if (_vistaSinWebView)
+        {
+            return false;
+        }
+
+        try
+        {
+            var wv = new WebView2();
+            MemoriaVistaHost.Child = wv;
+            await wv.EnsureCoreWebView2Async(await EntornoWebAsync());
+            wv.CoreWebView2.Settings.AreDevToolsEnabled = false;
+            wv.CoreWebView2.Settings.IsStatusBarEnabled = false;
+            wv.CoreWebView2.NavigationCompleted += async (_, _) =>
+            {
+                try
+                {
+                    if (_irASeccion is { } id)
+                    {
+                        _irASeccion = null;
+                        await wv.CoreWebView2.ExecuteScriptAsync($"var e=document.getElementById('s-{id}'); if(e) e.scrollIntoView();");
+                    }
+                    else if (_scrollPendiente > 0)
+                    {
+                        await wv.CoreWebView2.ExecuteScriptAsync(
+                            $"window.scrollTo(0,{_scrollPendiente.ToString(System.Globalization.CultureInfo.InvariantCulture)})");
+                    }
+                }
+                catch (InvalidOperationException)
+                {
+                }
+            };
+
+            // Los enlaces del indice se quedan en la vista; cualquier otro, al navegador.
+            wv.CoreWebView2.NewWindowRequested += (_, a) => a.Handled = true;
+            _vistaMemoria = wv;
+            return true;
+        }
+        catch (Exception ex) when (ex is WebView2RuntimeNotFoundException or System.Runtime.InteropServices.COMException or InvalidOperationException)
+        {
+            _vistaSinWebView = true;
+            var aviso = new TextBlock
+            {
+                Margin = new Thickness(20),
+                TextWrapping = TextWrapping.Wrap,
+                Text = "La vista previa necesita el «Microsoft Edge WebView2 Runtime», que viene con Windows 10 y 11. " +
+                       "Instálalo desde https://developer.microsoft.com/microsoft-edge/webview2/ y vuelve a abrir CadLink.\n\n" +
+                       "Mientras tanto la memoria se puede editar y exportar a Word y a Excel igual. " +
+                       "La vista se guarda como HTML en: " + RutaVista(),
+            };
+            MemoriaVistaHost.Child = aviso;
+            return false;
+        }
+    }
+
+    private static string RutaVista()
+    {
+        var carpeta = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CadLink", "memorias");
+        Directory.CreateDirectory(carpeta);
+        return Path.Combine(carpeta, "vista-previa.html");
+    }
+
+    private async Task PintarVistaAsync()
+    {
+        if (_memoria is null || _armador is null)
+        {
+            return;
+        }
+
+        if (_renderEnCurso)
+        {
+            _renderPendiente = true;
+            return;
+        }
+
+        _renderEnCurso = true;
+
+        try
+        {
+            var copia = ArchivoMemoria.Copiar(_memoria);
+            var armador = _armador;
+            var vivos = _ultimosVivos;
+            var imagenes = ImagenesDeCalculo(vivos);
+            var oscuro = Tema.Oscuro;
+            var plantilla = PlantillaWord();
+            _anchoUtilPt ??= await Task.Run(() => GeneradorWord.AnchoUtilPt(plantilla));
+            _encabezados ??= await Task.Run(() => GeneradorWord.Encabezados(plantilla));
+            var ancho = _anchoUtilPt.Value;
+            var encabezados = _encabezados;
+            var ruta = RutaVista();
+
+            var avisos = await Task.Run(() =>
+            {
+                var doc = armador.Armar(copia, vivos, imagenes);
+                File.WriteAllText(ruta, GeneradorHtml.Escribir(doc, ancho, oscuro, encabezados), new UTF8Encoding(false));
+                return doc.Avisos.Count;
+            });
+
+            if (await AsegurarVistaMemoriaAsync() && _vistaMemoria?.CoreWebView2 is { } core)
+            {
+                try
+                {
+                    var y = await core.ExecuteScriptAsync("window.scrollY");
+                    _scrollPendiente = double.TryParse(y, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 0;
+                }
+                catch (InvalidOperationException)
+                {
+                    _scrollPendiente = 0;
+                }
+
+                // Un parametro distinto en cada vuelta obliga a recargar el archivo.
+                core.Navigate(new Uri(ruta).AbsoluteUri + "?v=" + (++_vueltaVista).ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+
+            if (avisos > 0 && _ultimosVivos is null)
+            {
+                MemoriaEstadoText.Text = $"La vista previa tiene {avisos} aviso(s) en amarillo: revísalos antes de exportar.";
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Xml.XmlException)
+        {
+            Estado("No se pudo armar la vista previa: " + ex.Message);
+        }
+        finally
+        {
+            _renderEnCurso = false;
+
+            if (_renderPendiente)
+            {
+                _renderPendiente = false;
+                ProgramarVista();
+            }
+        }
+    }
+
+    private async Task SaltarASeccionAsync(string id)
+    {
+        if (_vistaMemoria?.CoreWebView2 is not { } core)
+        {
+            return;
+        }
+
+        try
+        {
+            await core.ExecuteScriptAsync($"var e=document.getElementById('s-{id}'); if(e) e.scrollIntoView({{behavior:'smooth'}});");
+            _irASeccion = null;
+        }
+        catch (InvalidOperationException)
+        {
+        }
+    }
+}

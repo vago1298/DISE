@@ -31,3 +31,6 @@
 #  Y el contrato lo PINTA el instalador en un cuadro de texto de Windows, que
 #  solo parte el renglon con CRLF: con LF se veria todo en un solo parrafo.
 installer/LICENCIA.txt -text
+*.xlsm binary
+*.xlsx binary
+*.docx binary

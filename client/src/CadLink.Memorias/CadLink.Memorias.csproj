@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- EL NUCLEO DE LAS MEMORIAS DE CALCULO.
+
+       net8.0 pelado y SIN PackageReference, igual que CadLink.Ifc y CadLink.Revit.Nucleo:
+       asi compila y se PRUEBA en cualquier maquina (tools/prueba-memorias corre en Linux
+       contra los libros reales). Aqui vive todo lo que no es ventana:
+
+         - leer los libros de Excel CON SU FORMATO (fuentes, rellenos, bordes, celdas
+           combinadas, anchos, formatos de numero), sin Excel y sin librerias;
+         - el proyecto de la memoria (.memoria.json): datos, capitulos y que hojas entran;
+         - armar el documento y escribirlo en HTML (vista previa) y en Word (.docx editable)
+           sobre la plantilla de la empresa.
+
+       Lo que necesita Windows (Excel abierto por COM, WebView2) se queda en CadLink.App. -->
+
+  <ItemGroup>
+    <!-- El FORMATO de la memoria de la empresa, dentro del ensamblado: estilos, tema,
+         encabezados y pies con los logos, margenes y apartados, sacados de la memoria Casa
+         Thania Ramos sin su contenido (tools/prueba-memorias lo regenera). CadLink arma cada
+         Word completo con el; no depende de ningun archivo suelto. -->
+    <EmbeddedResource Include="Formato\formato-memoria.docx" LogicalName="CadLink.Memorias.Formato.formato-memoria.docx" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>CadLink.Memorias</RootNamespace>
+    <AssemblyName>CadLink.Memorias</AssemblyName>
+  </PropertyGroup>
+
+</Project>

@@ -1,0 +1,809 @@
+using System.IO.Compression;
+using System.Text;
+using System.Xml.Linq;
+using CadLink.Memorias.Salida;
+using CadLink.Memorias.Excel;
+using CadLink.Memorias.Proyecto;
+
+namespace CadLink.Pruebas;
+
+// ============================================================================
+//  PRUEBA DE LAS MEMORIAS DE CALCULO
+//
+//  1. Formatos de numero de Excel.
+//  2. Cada libro de la empresa se lee con formato y sus hojas salen como tablas.
+//  3. Una memoria completa: capitulos, una hoja de cada libro, una figura; se arma, se escribe
+//     el HTML y el Word, y el .docx se revisa por dentro (XML bien formado, relaciones que
+//     existen, tipos de contenido, campos, marcadores, estilos de la plantilla).
+//  4. Guardar y abrir el proyecto; numeracion; mover secciones; exportar a Excel.
+// ============================================================================
+
+internal static class Program
+{
+    private static readonly List<string> Fallos = new();
+    private static int _bien;
+
+    private static void Check(string que, bool ok, string detalle = "")
+    {
+        if (ok)
+        {
+            _bien++;
+            Console.WriteLine("  OK    " + que);
+        }
+        else
+        {
+            Fallos.Add(que + (detalle.Length > 0 ? " — " + detalle : string.Empty));
+            Console.WriteLine("  FALLA " + que + (detalle.Length > 0 ? " — " + detalle : string.Empty));
+        }
+    }
+
+    private static string Raiz()
+    {
+        var d = new DirectoryInfo(AppContext.BaseDirectory);
+
+        while (d is not null && !Directory.Exists(Path.Combine(d.FullName, "client", "src", "CadLink.Memorias")))
+        {
+            d = d.Parent;
+        }
+
+        return d?.FullName ?? throw new DirectoryNotFoundException("No se encontró la raíz del repositorio.");
+    }
+
+    private static int Main(string[] args)
+    {
+        var raiz = Raiz();
+        var plantillas = Path.Combine(raiz, "client", "src", "CadLink.App", "Plantillas");
+        var plantillaWord = Path.Combine(raiz, "client", "src", "CadLink.Memorias", "Formato", "formato-memoria.docx");
+
+        if (args.Length >= 2 && args[0] == "plantilla")
+        {
+            GeneradorWord.LimpiarPlantilla(args[1], plantillaWord);
+            Console.WriteLine($"Plantilla escrita en {plantillaWord} ({new FileInfo(plantillaWord).Length / 1024} KB)");
+            return 0;
+        }
+
+        var salida = Path.Combine(Path.GetTempPath(), "prueba-memorias");
+
+        if (Directory.Exists(salida))
+        {
+            Directory.Delete(salida, true);
+        }
+
+        Directory.CreateDirectory(salida);
+
+        Console.WriteLine("[1] Formatos de numero");
+        Formatos();
+
+        Console.WriteLine();
+        Console.WriteLine("[2] Libros de la empresa");
+        Libros(Path.Combine(plantillas, "Hojas"));
+
+        Console.WriteLine();
+        Console.WriteLine("[3] Memoria completa");
+        Memoria(Path.Combine(plantillas, "Hojas"), salida);
+
+        Console.WriteLine();
+        Console.WriteLine("[4] Proyecto");
+        Proyecto(salida);
+
+        Console.WriteLine();
+        Console.WriteLine(new string('=', 60));
+
+        if (Fallos.Count == 0)
+        {
+            Console.WriteLine($" TODAS LAS COMPROBACIONES PASARON ({_bien})");
+            Console.WriteLine($" Salida en {salida}");
+            return 0;
+        }
+
+        Console.WriteLine($" FALLARON {Fallos.Count}:");
+
+        foreach (var f in Fallos)
+        {
+            Console.WriteLine("  - " + f);
+        }
+
+        return 1;
+    }
+
+    // ------------------------------------------------------------------ 1
+
+    private static void Formatos()
+    {
+        void F(double v, string formato, string esperado)
+        {
+            var (t, _) = FormatoNumero.Formatear(v, formato);
+            Check($"{v} con «{formato}» = «{esperado}»", t == esperado, $"salió «{t}»");
+        }
+
+        F(0.123456, "0.00", "0.12");
+        F(1234.5, "#,##0.00", "1,234.50");
+        F(-1234.5, "#,##0.00", "-1,234.50");
+        F(0.256, "0%", "26%");
+        F(0.25, "0.0%", "25.0%");
+        F(12.5, "0.00 \"cm²\"", "12.50 cm²");
+        F(-3, "0.00;[Red]-0.00", "-3.00");
+        F(-3, "0.00;(0.00)", "(3.00)");
+        F(0, "0.00;-0.00;\"-\"", "-");
+        F(125000, "0.00E+00", "1.25E+05");
+        F(0.000125, "0.00E+00", "1.25E-04");
+        F(5, "0.##", "5");
+        F(5.25, "0.##", "5.25");
+        F(1 / 3.0, "General", "0.333333333");
+        F(14, "General", "14");
+        F(2400, "#,##0", "2,400");
+        F(1500, "#,##0.0,", "1.5");
+        F(4200, "\"fy = \"#,##0\" kg/cm²\"", "fy = 4,200 kg/cm²");
+        F(150, "[>=100]\"ALTO\";[<100]\"BAJO\"", "ALTO");
+        F(45000, "dd/mm/yyyy", "15/03/2023");
+        F(0.004999, "0.000", "0.005");
+        F(-0.0001, "0.00", "0.00");
+
+        var (rojo, color) = FormatoNumero.Formatear(-2, "0;[Red]-0");
+        Check("[Red] da el color del texto", color == "FF0000" && rojo == "-2", $"{rojo} {color}");
+        Check("texto con «@»", FormatoNumero.FormatearTexto("CUMPLE", "\"→ \"@") == "→ CUMPLE");
+        Check("tinte de Excel: blanco -0.15 = D9D9D9", EstilosExcel.Tenir("FFFFFF", -0.1499984740745262) == "D9D9D9",
+            EstilosExcel.Tenir("FFFFFF", -0.1499984740745262));
+        // Una columna normal (8.43 caracteres en pantalla) se guarda como width = 9.140625: 64 px = 48 pt.
+        Check("ancho de columna normal = 64 px = 48 pt", Math.Abs(TablaDeHoja.AnchoEnPuntos(9.140625) - 48) < 0.01,
+            TablaDeHoja.AnchoEnPuntos(9.140625).ToString());
+    }
+
+    // ------------------------------------------------------------------ 2
+
+    private static void Libros(string carpeta)
+    {
+        var archivos = Directory.GetFiles(carpeta).Where(f => f.EndsWith(".xlsx") || f.EndsWith(".xlsm")).OrderBy(f => f).ToList();
+        Check("hay los 9 libros de la empresa", archivos.Count == 9, archivos.Count.ToString());
+
+        foreach (var entrada in CatalogoMemoria.Hojas.Where(h => h.Archivo.Length > 0))
+        {
+            var ruta = Path.Combine(carpeta, entrada.Archivo);
+            Check($"el catálogo encuentra «{entrada.Archivo}»", File.Exists(ruta));
+        }
+
+        foreach (var ruta in archivos)
+        {
+            var nombre = Path.GetFileName(ruta);
+            var reloj = System.Diagnostics.Stopwatch.StartNew();
+            var libro = LibroConFormato.Abrir(ruta);
+            var entrada = CatalogoMemoria.Hojas.FirstOrDefault(h => h.Archivo == nombre);
+            var propuestas = CatalogoMemoria.HojasPropuestas(entrada, libro.Hojas.Select(h => (h.Nombre, h.Oculta)).ToList());
+            Check($"{nombre}: propone hojas ({string.Join(", ", propuestas)})", propuestas.Count > 0);
+
+            var celdas = 0;
+            var tablas = 0;
+            var conEstilo = 0;
+
+            foreach (var h in propuestas)
+            {
+                var hoja = libro.Hoja(h)!;
+
+                foreach (var r in TablaDeHoja.Rangos(libro, hoja, null))
+                {
+                    var t = TablaDeHoja.Extraer(libro, hoja, r);
+                    tablas++;
+                    celdas += t.Filas.Sum(f => f.Celdas.Count(c => c is not null && c.Texto.Length > 0));
+                    conEstilo += t.Filas.Sum(f => f.Celdas.Count(c => c is not null && (c.Estilo.Relleno is not null || c.Estilo.Negrita || c.Estilo.Abajo.Hay)));
+                }
+            }
+
+            Check($"{nombre}: {tablas} tablas, {celdas} celdas con texto, {conEstilo} con formato ({reloj.ElapsedMilliseconds} ms)",
+                tablas > 0 && celdas > 10 && conEstilo > 0);
+        }
+
+        // Los botones de macro de cada libro, con su macro y su lugar.
+        var totalBotones = 0;
+
+        foreach (var ruta in archivos)
+        {
+            var bs = BotonesMacro.Leer(ruta);
+            var n = bs.Values.Sum(l => l.Count);
+            totalBotones += n;
+            Console.WriteLine($"        {Path.GetFileName(ruta)}: {n} botones " +
+                              string.Join(" ", bs.Select(kv => $"[{kv.Key}: {string.Join(", ", kv.Value.Take(3).Select(b => b.Nombre))}{(kv.Value.Count > 3 ? "…" : "")}]")));
+        }
+
+        var bCargas = BotonesMacro.Leer(Path.Combine(carpeta, "2. ANALISIS DE CARGAS.xlsm"));
+        Check("ANÁLISIS DE CARGAS: sus 5 botones de formulario con su macro y texto",
+            bCargas.TryGetValue("CARGAS", out var lc) && lc.Count == 5 && lc.Any(b => b.Nombre == "SincronizarETABS" && b.Texto.StartsWith("SINCRONIZAR")));
+        var bMuros = BotonesMacro.Leer(Path.Combine(carpeta, "Rev. Muros.Mampo.xlsm"));
+        Check("MUROS: las formas con macro del PANEL", bMuros.TryGetValue("PANEL", out var lm) && lm.Count >= 12
+            && lm.Any(b => b.Nombre == "Capturas_a_Word" && b.Texto.Contains("CAPTURAS")));
+        var bModos = BotonesMacro.Leer(Path.Combine(carpeta, "MODOS DE VIBRACION.xlsm"));
+        Check("MODOS: Conectar ETABS y Extraer modos, cada uno en su celda",
+            bModos.TryGetValue("MODOS", out var lmo) && lmo.First(b => b.Nombre == "Boton_ConectarETABS") is { Columna1: 5, Fila1: 22 });
+        Check($"todos los libros con macros traen sus botones ({totalBotones})", totalBotones >= 40);
+
+        // Y se dibujan en la vista de la hoja, en su lugar, sobre las celdas.
+        var libroC = LibroConFormato.Abrir(Path.Combine(carpeta, "2. ANALISIS DE CARGAS.xlsm"));
+        var hojaC = libroC.Hoja("CARGAS")!;
+        var tablaC = TablaDeHoja.Extraer(libroC, hojaC, TablaDeHoja.Rangos(libroC, hojaC, null)[0]);
+        var htmlC = GeneradorHtml.Hoja(tablaC, "cargas", null, false, editable: true, botones: lc);
+        File.WriteAllText(Path.Combine(Path.GetTempPath(), "prueba-memorias", "hoja-botones.html"), htmlC, Encoding.UTF8);
+        Check("la vista de la hoja dibuja sus botones y manda la macro al pulsarlos",
+            System.Text.RegularExpressions.Regex.Matches(htmlC, "<button class=\"macro\"").Count == 5
+            && htmlC.Contains("data-m=\"SincronizarETABS\"") && htmlC.Contains("postMessage({macro:"));
+
+        // La de modos tiene area de impresion: se respeta.
+        var modos = LibroConFormato.Abrir(Path.Combine(carpeta, "MODOS DE VIBRACION.xlsm"));
+        var infoModos = modos.Info("MODOS")!;
+        Check("MODOS trae su área de impresión A1:O192", infoModos.AreaDeImpresion.Count == 1 && infoModos.AreaDeImpresion[0].ToString() == "A1:O192",
+            string.Join(",", infoModos.AreaDeImpresion));
+
+        // Trabes: las dos hojas estan marcadas «visible» explicitamente.
+        var trabes = LibroConFormato.Abrir(Path.Combine(carpeta, "TRABES DE CONCRETO - NTC 2023 - CORREGIDO.xlsm"));
+        Check("TRABE no se toma por oculta", trabes.Info("TRABE") is { Oculta: false });
+    }
+
+    // ------------------------------------------------------------------ 3
+
+    private static void Memoria(string carpetaHojas, string salida)
+    {
+        var carpeta = Path.Combine(salida, "Casa de prueba");
+        Directory.CreateDirectory(carpeta);
+
+        var p = EditorMemoria.Nueva(new DatosMemoria
+        {
+            Proyecto = "CASA HABITACIÓN DE PRUEBA",
+            Ubicacion = "OAXACA DE JUÁREZ, OAXACA",
+            Propietario = "C. PROPIETARIO & ASOCIADOS <S.A.>",
+            Calculo = "ING. ROLANDO ORTIZ RAMOS",
+            Cedula = "1718634",
+            Ciudad = "Oaxaca de Juárez, Oax.",
+            Solicitante = "la Arq. Amelia García López",
+        });
+
+        foreach (var entrada in CatalogoMemoria.Hojas.Where(h => h.Archivo.Length > 0))
+        {
+            var rel = ExportadorExcel.CopiarPlantilla(Path.Combine(carpetaHojas, entrada.Archivo), carpeta);
+            var libro = LibroConFormato.Abrir(ArchivoMemoria.Absoluta(carpeta, rel));
+            var hojas = CatalogoMemoria.HojasPropuestas(entrada, libro.Hojas.Select(h => (h.Nombre, h.Oculta)).ToList());
+            EditorMemoria.AgregarHoja(p, entrada, rel, hojas.Take(2));
+        }
+
+        Check("las hojas se copian a la carpeta «hojas»",
+            Directory.GetFiles(Path.Combine(carpeta, ArchivoMemoria.CarpetaHojas)).Length == 9);
+
+        var rel2 = ExportadorExcel.CopiarPlantilla(Path.Combine(carpetaHojas, "TRABES DE CONCRETO - NTC 2023 - CORREGIDO.xlsm"), carpeta);
+        Check("una segunda copia no pisa la primera", rel2.EndsWith("(2).xlsm"), rel2);
+        File.Delete(ArchivoMemoria.Absoluta(carpeta, rel2));
+
+        // Una figura en las plantas arquitectonicas.
+        Directory.CreateDirectory(Path.Combine(carpeta, ArchivoMemoria.CarpetaImagenes));
+        var png = Path.Combine(carpeta, ArchivoMemoria.CarpetaImagenes, "planta baja.png");
+        File.WriteAllBytes(png, Png(400, 250));
+        var plantas = p.Secciones.First(s => s.Titulo == "PLANTAS ARQUITECTÓNICAS");
+        plantas.Imagenes.Add(new ImagenMemoria { Archivo = ArchivoMemoria.Relativa(carpeta, png), Pie = "PLANTA ARQUITECTÓNICA BAJA" });
+        var modelo = Path.Combine(carpeta, ArchivoMemoria.CarpetaImagenes, "modelo 3d.png");
+        var real = Path.Combine(Path.GetTempPath(), "portada.png");
+        File.WriteAllBytes(modelo, File.Exists(real) ? File.ReadAllBytes(real) : Png(330, 344));
+        p.Datos.ImagenPortada = ArchivoMemoria.Relativa(carpeta, modelo);
+
+        // Una seccion que apunta a un libro que no existe da aviso, no error.
+        EditorMemoria.Insertar(p, "elementos", new SeccionMemoria
+        {
+            Titulo = "SECCIÓN CON LIBRO FALTANTE",
+            Fuente = new FuenteExcel { Archivo = @"hojas\no existe.xlsx", Hojas = { new HojaIncluida { Nombre = "X" } } },
+        });
+
+        var numeros = EditorMemoria.NumerarVisibles(p);
+        var titulos = EditorMemoria.Visibles(p).Select(s => $"{numeros[s]} {s.Titulo}").ToList();
+        Console.WriteLine("        " + string.Join("\n        ", titulos));
+
+        Check("1. CONSIDERACIONES DE PROYECTO", titulos[0] == "1 CONSIDERACIONES DE PROYECTO");
+        Check("el análisis de cargas llena su lugar 1.3", titulos.Contains("1.3 ANÁLISIS DE CARGAS"));
+        Check("lo común (1.1 a 2.2.1) sale siempre", new[] { "1.2 PLANTAS ARQUITECTÓNICAS", "2.1 DATOS DE ENTRADA", "2.1.1 RENDERIZADO Y MODELO EN 3D",
+            "2.1.2 ESTADOS DE CARGA Y COMBINACIONES", "2.2 DATOS DE SALIDA", "2.2.1 IDENTIFICACIÓN DE ELEMENTOS" }.All(titulos.Contains));
+        var armado0 = new ArmadorMemoria(carpeta).Armar(p);
+        Check("2.1 va arriba de 2.1.1 en la misma hoja, y 2.1.2 en hoja propia, como la memoria modelo",
+            armado0.Cuerpo.OfType<BloqueTitulo>().FirstOrDefault(t => t.Numero == "2.1.1") is { PegadoAlPadre: true }
+            && armado0.Cuerpo.OfType<BloqueTitulo>().FirstOrDefault(t => t.Numero == "2.1.2") is { PegadoAlPadre: false, Rotulo: "2.1 DATOS DE ENTRADA" });
+        Check("los modos llenan su lugar dentro del análisis sísmico (2.3.1)",
+            titulos.Contains("2.3 ANÁLISIS SÍSMICO DINÁMICO MODAL-ESPECTRAL") && titulos.Contains("2.3.1 MODOS DE VIBRAR DE LA ESTRUCTURA"));
+        Check("lo vacío después de 2.2 no aparece (cortante basal, viento, cadenas, contratrabes)",
+            !titulos.Any(t => t.Contains("CORTANTE BASAL") || t.Contains("VIENTO")
+                              || t.Contains("CADENAS") || t.Contains("CONTRATRABES")));
+        Check("las losas abren el capítulo 3", titulos.Contains("3 SISTEMA DE PISO") && titulos.Contains("3.1 DISEÑO DE LOSA MACIZA DE CONCRETO"));
+        Check("el libro de acero llena viga de acero y placa base",
+            titulos.Contains("4.3 DISEÑO DE VIGA DE ACERO") && titulos.Contains("4.4 DISEÑO DE PLACA BASE"));
+        Check("la zapata corrida es la 5.2", titulos.Contains("5.2 DISEÑO DE ZAPATA CORRIDA"));
+        Check("especificaciones al final", titulos[^1] == "6 ESPECIFICACIONES");
+
+        // «Aparece siempre»: una seccion vacia sale con su titulo.
+        var cortante = p.Secciones.First(s => s.Plantilla == "cortante-basal");
+        cortante.Siempre = true;
+        var conCortante = EditorMemoria.NumerarVisibles(p);
+        Check("«aparece siempre» saca una sección vacía (2.3.2 revisión cortante basal)",
+            conCortante.TryGetValue(cortante, out var nc) && nc == "2.3.2", conCortante.GetValueOrDefault(cortante) ?? "no sale");
+        cortante.Siempre = false;
+
+        // Una segunda trabe va justo despues de la primera.
+        var otraTrabe = EditorMemoria.AgregarHoja(p, CatalogoMemoria.Buscar("trabes"), @"hojas\TRABES (2).xlsm", new[] { "TRABE" }, "DISEÑO DE TRABES DE CONCRETO (EJE B)");
+        var nt = EditorMemoria.NumerarVisibles(p);
+        Check("una segunda trabe queda junto a la primera (4.3)", nt[otraTrabe] == "4.3", nt[otraTrabe]);
+        p.Secciones.Remove(otraTrabe);
+
+        var armador = new ArmadorMemoria(carpeta);
+        var reloj = System.Diagnostics.Stopwatch.StartNew();
+        var doc = armador.Armar(p);
+        var primera = reloj.ElapsedMilliseconds;
+        reloj.Restart();
+        doc = armador.Armar(p);
+        var segunda = reloj.ElapsedMilliseconds;
+        Check($"armar la memoria ({primera} ms; con la caché {segunda} ms)", segunda < primera || segunda < 300);
+
+        var tablas = doc.Cuerpo.OfType<BloqueTabla>().ToList();
+        Check($"salen {tablas.Count} tablas de Excel", tablas.Count >= 9);
+        Check("el libro faltante da un aviso", doc.Avisos.Any(a => a.Contains("no existe.xlsx")), string.Join(" | ", doc.Avisos));
+        Check("un libro sin resultados guardados (TRABES) pide abrirlo en Excel",
+            doc.Avisos.Any(a => a.Contains("TRABES") && a.Contains("sin resultado guardado")), string.Join(" | ", doc.Avisos));
+        Check("los campos se sustituyen en los textos",
+            doc.Cuerpo.OfType<BloqueParrafo>().Any(b => b.Texto.Contains("PROYECTO DE CASA HABITACIÓN DE PRUEBA LOCALIZADO EN OAXACA DE JUÁREZ")));
+        Check("la figura se numera 1.1", doc.Figuras.Count == 1 && doc.Figuras[0].Numero == "1.1");
+
+        // Valores en vivo: lo que Excel tiene en pantalla gana sobre lo guardado.
+        var pedido = armador.Pedidos(p).First(x => x.Ruta.Contains("TRABES"));
+        var vivo = new Dictionary<(int, int), object?> { [(pedido.Rango.Fila1, pedido.Rango.Columna1)] = "VALOR EN VIVO 123" };
+        var vivos = new Dictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>
+        {
+            [ArmadorMemoria.ClaveVivo(pedido.Ruta, pedido.Hoja, pedido.Rango)] = vivo,
+        };
+        var docVivo = armador.Armar(p, vivos);
+        Check("un valor en vivo sale en la tabla",
+            docVivo.Cuerpo.OfType<BloqueTabla>().Any(t => t.Tabla.Filas.Any(f => f.Celdas.Any(c => c?.Texto == "VALOR EN VIVO 123"))));
+
+        // HTML
+        var encabezados = GeneradorWord.Encabezados();
+        Check("el encabezado de la empresa se lee del formato (logo, GRUPO INTEGRAL, ROLANDO ORTIZ RAMOS, TEL, CED. PROF.)",
+            encabezados.Count == 3 && encabezados[0] is { Logo: not null } e0
+            && e0.Derecha.Any(l => l.Texto.Contains("GRUPO INTEGRAL DE PROYECTOS Y CONSTRUCCIONES") && l.Color == "32339A" && l.Negrita)
+            && e0.Derecha.Any(l => l.Texto.Contains("C.P. 68030"))
+            && e0.Izquierda.Any(l => l.Texto == "ROLANDO ORTIZ RAMOS") && e0.Izquierda.Any(l => l.Texto == "INGENIERO CIVIL")
+            && e0.PieIzquierda?.Texto == "TEL  951 508 1309" && e0.PieDerecha?.Texto == "CED. PROF. 1718634",
+            encabezados[0] is { } x ? $"izq: {string.Join(" | ", x.Izquierda.Select(l => l.Texto))}; der: {string.Join(" | ", x.Derecha.Select(l => l.Texto))}; pie: {x.PieIzquierda?.Texto} / {x.PieDerecha?.Texto}" : "nulo");
+        Check("la portada no lleva el renglón PROYECTO del encabezado y el cuerpo sí",
+            encabezados[0]?.Proyecto is null && encabezados[2]?.Proyecto is not null);
+        var html = GeneradorHtml.Escribir(doc, encabezados: encabezados);
+        File.WriteAllText(Path.Combine(salida, "vista.html"), html, Encoding.UTF8);
+        Check($"vista previa HTML ({html.Length / 1024} KB)", html.Contains("<table class=\"xl\"") && html.Contains("MEMORIA DE CÁLCULO"));
+        Check("el HTML escapa los datos", html.Contains("C. PROPIETARIO &amp; ASOCIADOS &lt;S.A.&gt;"));
+        Check("la vista lleva barras rojas y la barra azul del capítulo", html.Contains("class=\"barra\"") && html.Contains("class=\"lateral\""));
+        Check("cada hoja de la vista lleva encabezado y pie", System.Text.RegularExpressions.Regex.Matches(html, "class=\"enc[ \"]").Count
+                                                         == System.Text.RegularExpressions.Regex.Matches(html, "class=\"pie\"").Count
+                                                         && html.Contains("class=\"enc-proy\""));
+
+        // Editar en CadLink: los datos se marcan editables con su celda de Excel; las formulas no.
+        var tablaTrabe = tablas.First(t => t.Libro.Contains("TRABES")).Tabla;
+        var editable = GeneradorHtml.Hoja(tablaTrabe, "trabe", null, oscuro: false, editable: true);
+        File.WriteAllText(Path.Combine(salida, "hoja-editable.html"), editable, Encoding.UTF8);
+        var datoF = tablaTrabe.Filas.SelectMany(f => f.Celdas).First(c => c is { EsFormula: false, Texto.Length: > 0 })!;
+        Check("la hoja editable marca los datos con su celda y las fórmulas aparte",
+            editable.Contains($"class=\"ed\" contenteditable=\"true\" data-f=\"{datoF.Fila}\" data-c=\"{datoF.Columna}\"")
+            && editable.Contains("class=\"fx\"") && editable.Contains("chrome.webview.postMessage"));
+
+        // Como imagen de Excel: con la imagen, sale la imagen; sin ella, la tabla.
+        var pedImg = armador.PedidosDeImagen(p).First(x => x.Ruta.Contains("TRABES"));
+        var pngCalc = Path.Combine(salida, "calc-trabe.png");
+        File.WriteAllBytes(pngCalc, Png(600, 900));
+        var docImg = armador.Armar(p, null, new Dictionary<string, string> { [ArmadorMemoria.ClaveVivo(pedImg.Ruta, pedImg.Hoja, pedImg.Rango)] = pngCalc });
+        Check("con imagen de Excel la sección lleva la imagen en lugar de la tabla",
+            docImg.Cuerpo.OfType<BloqueImagenCalculo>().Count() == 1
+            && docImg.Cuerpo.OfType<BloqueTabla>().Count() == doc.Cuerpo.OfType<BloqueTabla>().Count() - 1);
+        var rutaImg = Path.Combine(salida, "memoria-imagenes.docx");
+        GeneradorWord.Escribir(docImg, rutaImg);
+        using (var z = ZipFile.OpenRead(rutaImg))
+        using (var r = new StreamReader(z.GetEntry("word/document.xml")!.Open()))
+        {
+            var xi = r.ReadToEnd();
+            Check("el Word pega la imagen del cálculo centrada", xi.Contains("name=\"calculo\"") && z.Entries.Count(e => e.FullName.StartsWith("word/media/clk")) >= 2);
+        }
+
+        // La pestaña «Hojas de cálculo» pinta una hoja sola a tamaño real.
+        var unaTabla = tablas.First().Tabla;
+        var hojaHtml = GeneradorHtml.Hoja(unaTabla, "prueba", "aviso <x>", oscuro: false);
+        File.WriteAllText(Path.Combine(salida, "hoja.html"), hojaHtml, Encoding.UTF8);
+        Check("la vista de una hoja sola sale a tamaño real y con su aviso",
+            hojaHtml.Contains("<table class=\"xl\"") && hojaHtml.Contains("aviso &lt;x&gt;")
+            && hojaHtml.Contains($"width:{unaTabla.AnchoTotalPt.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)}pt"));
+
+        // WORD con la plantilla de la empresa y con la basica.
+        Check("el formato de la empresa va dentro de CadLink (recurso incrustado)", GeneradorWord.HayFormatoEmpresa);
+
+        // Otro ingeniero: el encabezado y el pie cambian en el Word y en la vista previa.
+        var otro = ArchivoMemoria.Copiar(p);
+        otro.Datos.Ingeniero = "JUAN PÉREZ LÓPEZ";
+        otro.Datos.Profesion = "INGENIERO ESTRUCTURISTA";
+        otro.Datos.Empresa = "PÉREZ INGENIERÍA";
+        otro.Datos.Direccion = "AV. JUÁREZ 100\nCENTRO";
+        otro.Datos.Telefono = "555 000 1111";
+        otro.Datos.Cedula = "9999999";
+        var docOtro = new ArmadorMemoria(carpeta).Armar(otro);
+        var rutaOtro = Path.Combine(salida, "memoria-otro-ingeniero.docx");
+        GeneradorWord.Escribir(docOtro, rutaOtro);
+        using (var z = ZipFile.OpenRead(rutaOtro))
+        {
+            string Leer(string n) { using var r = new StreamReader(z.GetEntry(n)!.Open()); return r.ReadToEnd(); }
+            var encs = string.Concat(z.Entries.Where(e => e.FullName.StartsWith("word/header") && e.FullName.EndsWith(".xml")).Select(e => Leer(e.FullName)));
+            var pies = string.Concat(z.Entries.Where(e => e.FullName.StartsWith("word/footer") && e.FullName.EndsWith(".xml")).Select(e => Leer(e.FullName)));
+            Check("otro ingeniero: el encabezado del Word lleva su nombre, profesión, empresa y dirección",
+                encs.Contains("JUAN PÉREZ LÓPEZ") && encs.Contains("INGENIERO ESTRUCTURISTA") && encs.Contains("PÉREZ INGENIERÍA")
+                && encs.Contains("AV. JUÁREZ 100") && !encs.Contains("ROLANDO ORTIZ RAMOS") && !encs.Contains("GRUPO INTEGRAL"));
+            Check("otro ingeniero: el pie del Word lleva su teléfono y cédula",
+                pies.Contains("555 000 1111") && pies.Contains("CED. PROF. 9999999") && !pies.Contains("1718634"));
+            Check("el encabezado del cuerpo lleva el nombre del proyecto", encs.Contains("CASA HABITACIÓN DE PRUEBA"));
+            var d0 = Leer("word/document.xml");
+            Check("las hojas de título bajan el bloque a media hoja", d0.Contains($"w:line=\"{DisenoMemoria.EspacioHojaTitulo}\" w:lineRule=\"exact\""));
+        }
+
+        var htmlOtro = GeneradorHtml.Escribir(docOtro, encabezados: GeneradorWord.Encabezados());
+        Check("otro ingeniero: la vista previa lleva sus datos", htmlOtro.Contains("JUAN P") && htmlOtro.Contains("555 000 1111") && !htmlOtro.Contains("ROLANDO ORTIZ RAMOS</div>"));
+
+        // Lo que pregunta el Word: con datos sale el dato, sin datos sale su nombre entre parentesis.
+        var conDatos = ArchivoMemoria.Copiar(p);
+        conDatos.Datos.AreaConstruccion = "245.76";
+        conDatos.Datos.CapacidadSuelo = "6.00";
+        var txt = string.Join("\n", new ArmadorMemoria(carpeta).Armar(conDatos).Cuerpo.OfType<BloqueParrafo>().Select(b => b.Texto));
+        Check("los datos de la obra se llenan en la introducción", txt.Contains("245.76 m²") && txt.Contains("Capacidad de carga 6.00 ton/m²") && txt.Contains("“Grupo B”"));
+        Check("un dato vacío sale con su nombre entre paréntesis", txt.Contains("(altura del edificio) m"));
+        var docx = Path.Combine(salida, "memoria.docx");
+        GeneradorWord.Escribir(doc, docx);
+        RevisarDocx(docx, doc, conPlantilla: true);
+
+        var basico = Path.Combine(salida, "memoria-basica.docx");
+        GeneradorWord.Escribir(doc, basico, formatoBasico: true);
+        RevisarDocx(basico, doc, conPlantilla: false);
+
+        ArchivoMemoria.Guardar(p, Path.Combine(carpeta, "Casa de prueba" + ArchivoMemoria.Extension));
+
+        // Exportar a Excel = copiar los libros tal cual.
+        var (copiados, faltantes) = ExportadorExcel.Copiar(p, carpeta, Path.Combine(salida, "exportado"));
+        Check($"exportar a Excel copia los {copiados.Count} libros", copiados.Count == 9 && copiados.All(File.Exists));
+        Check("y avisa el que falta", faltantes.Count == 1);
+        var original = new FileInfo(Path.Combine(carpetaHojas, "Rev. Muros.Mampo.xlsm")).Length;
+        var copia = new FileInfo(copiados.First(c => c.Contains("Muros"))).Length;
+        Check("la copia es idéntica (con macros)", original == copia);
+    }
+
+    private static void RevisarDocx(string ruta, MemoriaArmada doc, bool conPlantilla)
+    {
+        var nombre = Path.GetFileName(ruta);
+        using var zip = ZipFile.OpenRead(ruta);
+        var partes = zip.Entries.ToDictionary(e => e.FullName, e => e);
+        Check($"{nombre}: se abre como ZIP ({new FileInfo(ruta).Length / 1024} KB)", partes.Count > 4);
+
+        var malos = new List<string>();
+
+        foreach (var e in zip.Entries.Where(e => e.FullName.EndsWith(".xml") || e.FullName.EndsWith(".rels")))
+        {
+            try
+            {
+                using var s = e.Open();
+                XDocument.Load(s);
+            }
+            catch (Exception ex)
+            {
+                malos.Add($"{e.FullName}: {ex.Message}");
+            }
+        }
+
+        Check($"{nombre}: todo el XML está bien formado", malos.Count == 0, string.Join("; ", malos));
+
+        // Cada relacion interna apunta a una parte que existe.
+        XNamespace pr = "http://schemas.openxmlformats.org/package/2006/relationships";
+        var rotas = new List<string>();
+
+        foreach (var e in zip.Entries.Where(e => e.FullName.EndsWith(".rels")))
+        {
+            using var s = e.Open();
+            var d = XDocument.Load(s);
+            var origen = e.FullName.Replace("_rels/", string.Empty)[..^5];
+            var carpeta = origen.Contains('/') ? origen[..origen.LastIndexOf('/')] : string.Empty;
+
+            foreach (var r in d.Root!.Elements(pr + "Relationship"))
+            {
+                if ((string?)r.Attribute("TargetMode") == "External")
+                {
+                    continue;
+                }
+
+                var t = (string)r.Attribute("Target")!;
+                var full = t.StartsWith('/') ? t.TrimStart('/') : Normalizar(carpeta.Length > 0 ? carpeta + "/" + t : t);
+
+                if (!partes.ContainsKey(full))
+                {
+                    rotas.Add($"{e.FullName} → {full}");
+                }
+            }
+        }
+
+        Check($"{nombre}: ninguna relación rota", rotas.Count == 0, string.Join("; ", rotas));
+
+        // Tipos de contenido para todas las partes.
+        XNamespace ct = "http://schemas.openxmlformats.org/package/2006/content-types";
+        XDocument tipos;
+
+        using (var s = partes["[Content_Types].xml"].Open())
+        {
+            tipos = XDocument.Load(s);
+        }
+
+        var exts = tipos.Root!.Elements(ct + "Default").Select(x => ((string)x.Attribute("Extension")!).ToLowerInvariant()).ToHashSet();
+        var overs = tipos.Root.Elements(ct + "Override").Select(x => ((string)x.Attribute("PartName")!).TrimStart('/')).ToHashSet();
+        var sinTipo = partes.Keys.Where(k => k != "[Content_Types].xml" && !overs.Contains(k) && !exts.Contains(Path.GetExtension(k).TrimStart('.').ToLowerInvariant())).ToList();
+        Check($"{nombre}: todas las partes tienen tipo", sinTipo.Count == 0, string.Join(", ", sinTipo));
+        var sobran = overs.Where(o => !partes.ContainsKey(o)).ToList();
+        Check($"{nombre}: no sobran Override", sobran.Count == 0, string.Join(", ", sobran));
+
+        string documento;
+
+        using (var s = partes["word/document.xml"].Open())
+        using (var lr = new StreamReader(s))
+        {
+            documento = lr.ReadToEnd();
+        }
+
+        Check($"{nombre}: lleva el índice como campo TOC", documento.Contains("TOC \\o \"1-3\""));
+        Check($"{nombre}: lleva el marcador NOM del encabezado", documento.Contains("w:name=\"NOM\""));
+        Check($"{nombre}: lleva tablas de Excel", System.Text.RegularExpressions.Regex.Matches(documento, "<w:tbl>").Count == doc.Cuerpo.OfType<BloqueTabla>().Count(t => t.Tabla.Filas.Count > 0));
+        Check($"{nombre}: lleva la figura con SEQ", documento.Contains("SEQ Fig") && partes.Keys.Any(k => k.StartsWith("word/media/clk")));
+        Check($"{nombre}: los avisos no salen en el Word", !documento.Contains("no existe.xlsx"));
+        Check($"{nombre}: el texto se escapa", documento.Contains("C. PROPIETARIO &amp; ASOCIADOS &lt;S.A.&gt;"));
+
+        // El orden de los hijos de tcPr (lo que mas facil rompe un .docx).
+        var orden = new[] { "tcW", "gridSpan", "vMerge", "tcBorders", "shd", "vAlign" };
+        XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+        var d2 = XDocument.Parse(documento);
+        var desorden = d2.Descendants(w + "tcPr").Count(tc =>
+        {
+            var idx = tc.Elements().Select(e => Array.IndexOf(orden, e.Name.LocalName)).ToList();
+            return idx.Any(i => i < 0) || !idx.SequenceEqual(idx.OrderBy(i => i));
+        });
+        Check($"{nombre}: tcPr en el orden del esquema", desorden == 0, desorden.ToString());
+
+        // Cada renglon de cada tabla suma el mismo numero de columnas de la cuadricula.
+        var mal = 0;
+
+        foreach (var tbl in d2.Descendants(w + "tbl"))
+        {
+            var cols = tbl.Element(w + "tblGrid")!.Elements(w + "gridCol").Count();
+
+            foreach (var tr in tbl.Elements(w + "tr"))
+            {
+                var suma = tr.Elements(w + "tc").Sum(tc => (int?)tc.Element(w + "tcPr")?.Element(w + "gridSpan")?.Attribute(w + "val") ?? 1);
+
+                if (suma != cols)
+                {
+                    mal++;
+                }
+            }
+        }
+
+        Check($"{nombre}: todos los renglones cubren la cuadrícula", mal == 0, $"{mal} renglones");
+
+        // Cada celda lleva al menos un parrafo (si no, Word dice que el archivo esta dañado).
+        var sinP = d2.Descendants(w + "tc").Count(tc => tc.Element(w + "p") is null);
+        Check($"{nombre}: toda celda tiene párrafo", sinP == 0, sinP.ToString());
+
+        var secciones = d2.Descendants(w + "sectPr").Count();
+        Check($"{nombre}: portada, índice y cuerpo en apartados ({secciones})", secciones == 3);
+
+        string settings;
+
+        using (var s = partes["word/settings.xml"].Open())
+        using (var lr = new StreamReader(s))
+        {
+            settings = lr.ReadToEnd();
+        }
+
+        Check($"{nombre}: los campos se actualizan al abrir", settings.Contains("updateFields"));
+
+        Check($"{nombre}: la portada lleva la imagen del modelo detrás del texto", documento.Contains("behindDoc=\"1\"") && documento.Contains("name=\"Portada\""));
+        Check($"{nombre}: la hoja de título de la sección lleva el rótulo de su capítulo", documento.Contains(">1.CONSIDERACIONES DE PROYECTO<"));
+        Check($"{nombre}: la portada del capítulo lista sus secciones", documento.Contains(">1.1 INTRODUCCIÓN.<"));
+        Check($"{nombre}: la portada del capítulo lleva la barra azul", documento.Contains("val=\"0070C0\"") && documento.Contains("val=\"000099\""));
+        var barras = System.Text.RegularExpressions.Regex.Matches(documento, "srgbClr val=\"FF0000\"").Count;
+        var hojasTitulo = doc.Cuerpo.OfType<BloqueTitulo>().Count(t => t.Nivel >= 2 && !(t.Nivel == 2 && doc.Cuerpo.SkipWhile(x => x != t).Skip(1).FirstOrDefault() is BloqueTitulo { PegadoAlPadre: true }));
+        Check($"{nombre}: tres barras rojas por hoja de título ({barras} barras, {hojasTitulo} hojas)", barras == 3 * hojasTitulo);
+        Check($"{nombre}: la sección sin contenido va arriba de su primera subsección (2.3 + 2.3.1)",
+            System.Text.RegularExpressions.Regex.IsMatch(documento, ">2\\.3 ANÁLISIS SÍSMICO DINÁMICO MODAL-ESPECTRAL<.{0,4000}>2\\.3\\.1 MODOS DE VIBRAR DE LA ESTRUCTURA<", System.Text.RegularExpressions.RegexOptions.Singleline));
+        Check($"{nombre}: la introducción trae su hoja de presentación (salto de página tras la fecha)",
+            System.Text.RegularExpressions.Regex.IsMatch(documento, "DICIEMBRE 2026</w:t></w:r></w:p><w:p><w:r><w:br w:type=\"page\"/>"));
+
+        if (conPlantilla)
+        {
+            Check($"{nombre}: usa el estilo Fuerte de la memoria modelo en los rótulos", documento.Contains("w:val=\"Fuerte\""));
+            Check($"{nombre}: conserva los encabezados de la plantilla", partes.Keys.Count(k => k.StartsWith("word/header")) >= 1
+                                                                       && documento.Contains("headerReference"));
+            Check($"{nombre}: usa el estilo Título 1 de la plantilla", documento.Contains("w:val=\"Ttulo1\""));
+            Check($"{nombre}: no arrastra las fotos de la memoria modelo", partes.Keys.Count(k => k.StartsWith("word/media/")) < 12,
+                string.Join(", ", partes.Keys.Where(k => k.StartsWith("word/media/"))));
+        }
+    }
+
+    private static string Normalizar(string ruta)
+    {
+        var pila = new List<string>();
+
+        foreach (var p in ruta.Split('/'))
+        {
+            if (p == "..")
+            {
+                if (pila.Count > 0)
+                {
+                    pila.RemoveAt(pila.Count - 1);
+                }
+            }
+            else if (p.Length > 0 && p != ".")
+            {
+                pila.Add(p);
+            }
+        }
+
+        return string.Join("/", pila);
+    }
+
+    // ------------------------------------------------------------------ 4
+
+    private static void Proyecto(string salida)
+    {
+        var carpeta = Path.Combine(salida, "Casa de prueba");
+        var ruta = Path.Combine(carpeta, "Casa de prueba" + ArchivoMemoria.Extension);
+        var p = ArchivoMemoria.Leer(ruta);
+        Check("el proyecto se vuelve a abrir", p.Datos.Proyecto == "CASA HABITACIÓN DE PRUEBA" && p.Secciones.Count > 10);
+        Check("los acentos se guardan legibles", File.ReadAllText(ruta).Contains("ANÁLISIS DE CARGAS"));
+        Check("las rutas de los libros son relativas", p.Secciones.Where(s => s.Fuente is not null).All(s => !Path.IsPathRooted(s.Fuente!.Archivo)));
+
+        // Mover: la zapata corrida sube antes de la losa de cimentacion.
+        var zapata = p.Secciones.First(s => s.Plantilla == "zapata-corrida");
+        var antes = p.Secciones.IndexOf(zapata);
+        Check("subir una sección", EditorMemoria.Mover(p, zapata, -1) && p.Secciones.IndexOf(zapata) == antes - 1);
+        var num = EditorMemoria.NumerarVisibles(p);
+        Check("y se renumera: zapata 5.1", num[zapata] == "5.1");
+        Check("la primera de un capítulo sube y pasa al capítulo anterior", EditorMemoria.Mover(p, zapata, -1)
+            && EditorMemoria.NumerarVisibles(p)[zapata].StartsWith("4."));
+        Check("y baja de regreso como primera del capítulo siguiente", EditorMemoria.Mover(p, zapata, +1)
+            && EditorMemoria.NumerarVisibles(p)[zapata] == "5.1");
+
+        // Mover un capitulo entero lleva sus secciones.
+        var cim = p.Secciones.First(s => s.Plantilla == "cap:cimentacion");
+        var hijos = EditorMemoria.Bloque(p, p.Secciones.IndexOf(cim)).Count;
+        EditorMemoria.Mover(p, cim, -1);
+        Check("un capítulo se mueve con sus secciones", EditorMemoria.Bloque(p, p.Secciones.IndexOf(cim)).Count == hijos
+                                                       && p.Secciones[p.Secciones.IndexOf(cim) + 1] == zapata);
+
+        // Quitar de la memoria (Incluir = false) no deja huecos en la numeracion.
+        var cargas = p.Secciones.First(s => s.Plantilla == "cargas");
+        cargas.Incluir = false;
+        num = EditorMemoria.NumerarVisibles(p);
+        Check("excluir una sección renumera las demás", !num.ContainsKey(cargas));
+
+        // Capitulos a mano: el numero sale de donde se ponen, y aparecen en el indice.
+        var m = EditorMemoria.Nueva(new DatosMemoria { Proyecto = "PRUEBA" });
+        var cap1 = m.Secciones.First(x => x.Plantilla == "cap:consideraciones");
+        var propio = EditorMemoria.AgregarTitulo(m, cap1, 1, "ESTUDIO DE MECÁNICA DE SUELOS")!;
+        var nm = EditorMemoria.NumerarVisibles(m);
+        Check("un capítulo agregado después del 1 es el 2 y los demás se recorren",
+            nm[propio] == "2" && nm[m.Secciones.First(x => x.Plantilla == "cap:analisis")] == "3", nm[propio]);
+        var sec = EditorMemoria.AgregarTitulo(m, propio, 2, "SONDEOS")!;
+        var sub = EditorMemoria.AgregarTitulo(m, sec, 3, "SONDEO 1")!;
+        var sec2 = EditorMemoria.AgregarTitulo(m, sub, 2, "RESULTADOS")!;
+        nm = EditorMemoria.NumerarVisibles(m);
+        Check("sus secciones y subsecciones se numeran solas (2.1, 2.1.1, 2.2)",
+            nm[sec] == "2.1" && nm[sub] == "2.1.1" && nm[sec2] == "2.2", $"{nm[sec]} {nm[sub]} {nm[sec2]}");
+        Check("una subsección sin sección elegida no se agrega", EditorMemoria.AgregarTitulo(m, propio, 3, "X") is null);
+        var alFinal = EditorMemoria.AgregarTitulo(m, m.Secciones.Last(), 1, "ANEXOS")!;
+        Check("un capítulo agregado al final es el último (los capítulos vacíos no cuentan)", EditorMemoria.NumerarVisibles(m)[alFinal] == "5");
+        EditorMemoria.Mover(m, propio, -1);
+        nm = EditorMemoria.NumerarVisibles(m);
+        Check("un capítulo se mueve con sus secciones y todo se renumera",
+            nm[propio] == "1" && nm[sec] == "1.1" && nm[m.Secciones.First(x => x.Plantilla == "introduccion")] == "2.1");
+        var armado = new ArmadorMemoria(salida).Armar(m);
+        Check("los capítulos propios salen en el índice con sus secciones",
+            armado.Indice.Any(t => t.Completo == "1. ESTUDIO DE MECÁNICA DE SUELOS") && armado.Indice.Any(t => t.Completo == "1.1.1 SONDEO 1")
+            && armado.Indice.Any(t => t.Completo == "5. ANEXOS"));
+        Check("y su portada lista sus secciones",
+            armado.Cuerpo.OfType<BloqueTitulo>().First(t => t.Texto == "ESTUDIO DE MECÁNICA DE SUELOS").Contenido.Select(c => c.Texto)
+                .SequenceEqual(new[] { "1.1 SONDEOS", "1.1.1 SONDEO 1", "1.2 RESULTADOS" }));
+        var rutaPropio = Path.Combine(salida, "capitulos-propios.docx");
+        GeneradorWord.Escribir(armado, rutaPropio);
+        using (var z = ZipFile.OpenRead(rutaPropio))
+        using (var r = new StreamReader(z.GetEntry("word/document.xml")!.Open()))
+        {
+            var x = r.ReadToEnd();
+            Check("el Word trae los capítulos propios con su número y estilo de título",
+                x.Contains(">1. ESTUDIO DE MECÁNICA DE SUELOS<") && x.Contains(">1.1.1 SONDEO 1<") && x.Contains(">5. ANEXOS<"));
+        }
+
+        // Un capitulo vacio no sale.
+        var q = EditorMemoria.Nueva();
+        Check("un capítulo sin secciones no sale", !EditorMemoria.Visibles(q).Any(s => s.Plantilla == "cap:piso"));
+
+        // Version futura: mensaje claro.
+        var futura = Path.Combine(salida, "futura" + ArchivoMemoria.Extension);
+        File.WriteAllText(futura, "{\"Version\": 99}");
+
+        try
+        {
+            ArchivoMemoria.Leer(futura);
+            Check("una memoria de una versión más nueva se rechaza", false);
+        }
+        catch (InvalidDataException ex)
+        {
+            Check("una memoria de una versión más nueva se rechaza", ex.Message.Contains("versión") || ex.Message.Contains("version"));
+        }
+    }
+
+    // ------------------------------------------------------------------ utilidades
+
+    /// <summary>Un PNG de prueba (degradado) con las medidas pedidas.</summary>
+    private static byte[] Png(int ancho, int alto)
+    {
+        using var ms = new MemoryStream();
+        ms.Write(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A });
+
+        void Trozo(string tipo, byte[] datos)
+        {
+            var largo = BitConverter.GetBytes(datos.Length);
+            Array.Reverse(largo);
+            ms.Write(largo);
+            var t = Encoding.ASCII.GetBytes(tipo);
+            ms.Write(t);
+            ms.Write(datos);
+            var crc = Crc(t.Concat(datos).ToArray());
+            var c = BitConverter.GetBytes(crc);
+            Array.Reverse(c);
+            ms.Write(c);
+        }
+
+        var ihdr = new byte[13];
+        BitConverter.GetBytes(ancho).Reverse().ToArray().CopyTo(ihdr, 0);
+        BitConverter.GetBytes(alto).Reverse().ToArray().CopyTo(ihdr, 4);
+        ihdr[8] = 8;
+        ihdr[9] = 2;
+        Trozo("IHDR", ihdr);
+
+        var crudo = new MemoryStream();
+
+        for (var y = 0; y < alto; y++)
+        {
+            crudo.WriteByte(0);
+
+            for (var x = 0; x < ancho; x++)
+            {
+                crudo.WriteByte((byte)(x * 255 / ancho));
+                crudo.WriteByte((byte)(y * 255 / alto));
+                crudo.WriteByte(160);
+            }
+        }
+
+        using var comp = new MemoryStream();
+
+        using (var z = new ZLibStream(comp, CompressionLevel.Optimal, true))
+        {
+            crudo.Position = 0;
+            crudo.CopyTo(z);
+        }
+
+        Trozo("IDAT", comp.ToArray());
+        Trozo("IEND", Array.Empty<byte>());
+        return ms.ToArray();
+    }
+
+    private static uint Crc(byte[] datos)
+    {
+        var c = 0xFFFFFFFFu;
+
+        foreach (var b in datos)
+        {
+            c ^= b;
+
+            for (var k = 0; k < 8; k++)
+            {
+                c = (c & 1) != 0 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+            }
+        }
+
+        return c ^ 0xFFFFFFFFu;
+    }
+}

@@ -1,0 +1,660 @@
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using CadLink.Memorias.Excel;
+using CadLink.Memorias.Proyecto;
+using CadLink.Memorias.Salida;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
+using Microsoft.Win32;
+
+namespace CadLink.App;
+
+/// <summary>Un renglon de la lista de hojas de calculo.</summary>
+public sealed class EntradaHojaVista
+{
+    public EntradaHojaVista(HojaCatalogo entrada)
+    {
+        Entrada = entrada;
+        var cap = CatalogoMemoria.CapituloDe(entrada.Capitulo);
+        Titulo = entrada.Clave == CatalogoMemoria.ClaveViento ? "VIENTO — MDOC VIENTO 2020 (CFE)" : entrada.Titulo;
+        Detalle = entrada.Descripcion + (cap is null ? string.Empty : $" · cap. {cap.Orden}");
+    }
+
+    public HojaCatalogo Entrada { get; }
+    public string Titulo { get; }
+    public string Detalle { get; }
+}
+
+/// <summary>
+/// La pestaña «Hojas de cálculo»: las hojas de la empresa para calcular desde CadLink.
+/// </summary>
+/// <remarks>
+/// <para>
+/// El calculo lo hace EXCEL, con las formulas y las macros de cada libro tal como estan (es lo
+/// que se acordo: los calculos no se reescriben, y asi no se pierde nada de lo ya revisado).
+/// CadLink guarda la copia de trabajo, la abre en Excel y muestra aqui la hoja con los valores
+/// que Excel tiene en ese momento (ExcelEnVivo, cada 1.5 s), sin necesidad de guardar.
+/// </para>
+/// <para>
+/// La copia de trabajo es la de la memoria abierta (carpeta «hojas» de la memoria, y la hoja
+/// entra sola en su capitulo). Sin memoria abierta, va a Documentos\CadLink\Hojas de cálculo.
+/// MDOC Viento esta en la lista para tenerlo todo en un solo lugar: lleva a su pestaña.
+/// </para>
+/// </remarks>
+public partial class MainWindow
+{
+    private readonly ArmadorMemoria _armadorHojas = new(string.Empty);
+    private HojaCatalogo? _hojaEntrada;
+    private string? _hojaRuta;
+    private WebView2? _vistaHoja;
+    private bool _hojaSinWebView;
+    private string _hojaFirma = string.Empty;
+    private bool _pintandoHoja;
+    private bool _cargandoHojas;
+    private string _hojaScroll = "0,0";
+
+    private static string CarpetaHojasSueltas =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "CadLink", "Hojas de cálculo");
+
+    private System.Windows.Threading.DispatcherTimer? _timerGuardarHoja;
+    private readonly HashSet<string> _hojasPorGuardar = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Una celda editada en la vista de la hoja: se escribe con Excel (que recalcula), se vuelve
+    /// a pintar la hoja con los resultados y, tras una pausa, se guarda el libro para que la
+    /// memoria lo tome.
+    /// </summary>
+    private void OnHojaCeldaEditada(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        var fila = 0;
+        var columna = 0;
+        var valor = string.Empty;
+
+        try
+        {
+            using var j = System.Text.Json.JsonDocument.Parse(e.WebMessageAsJson);
+
+            // Un boton de macro de la hoja.
+            if (j.RootElement.TryGetProperty("macro", out var macro))
+            {
+                EjecutarBoton(macro.GetString() ?? string.Empty,
+                    j.RootElement.TryGetProperty("texto", out var tx) ? tx.GetString() ?? string.Empty : string.Empty);
+                return;
+            }
+
+            fila = j.RootElement.GetProperty("f").GetInt32();
+            columna = j.RootElement.GetProperty("c").GetInt32();
+            valor = j.RootElement.GetProperty("v").GetString() ?? string.Empty;
+        }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            return;
+        }
+
+        if (_hojaEntrada is null || (HojaPestanaCombo.SelectedItem as ComboBoxItem)?.Tag is not string hoja)
+        {
+            return;
+        }
+
+        // La primera vez se hace la copia de trabajo: la hoja de la empresa no se toca.
+        _hojaRuta ??= CopiaDeTrabajo(_hojaEntrada) ?? NuevaCopia(_hojaEntrada);
+
+        if (_hojaRuta is null)
+        {
+            return;
+        }
+
+        Cursor = System.Windows.Input.Cursors.Wait;
+
+        try
+        {
+            if (!ExcelMotor.Escribir(_hojaRuta, hoja, fila, columna, valor))
+            {
+                HojaEstadoText.Text = ExcelMotor.Error ?? "No se pudo escribir en Excel.";
+                return;
+            }
+        }
+        finally
+        {
+            Cursor = null;
+        }
+
+        HojaEstadoText.Text = $"● Calculado con Excel · {LibroConFormato.NombreColumna(columna)}{fila} = {valor} · se guarda solo en unos segundos";
+        _hojasPorGuardar.Add(_hojaRuta);
+        _timerGuardarHoja?.Stop();
+        _timerGuardarHoja?.Start();
+        _hojaFirma = string.Empty;
+        _ = PintarHojaAsync();
+
+        // La memoria tambien sigue los valores nuevos, aunque todavia no se guarden.
+        _firmaVivos = string.Empty;
+    }
+
+    /// <summary>Corre la macro de un boton de la hoja en Excel, sobre la copia de trabajo.</summary>
+    private void EjecutarBoton(string macro, string texto)
+    {
+        if (macro.Length == 0 || _hojaEntrada is null || (HojaPestanaCombo.SelectedItem as ComboBoxItem)?.Tag is not string hoja)
+        {
+            return;
+        }
+
+        // Las macros escriben en el libro: nunca en la hoja de la empresa, siempre en la copia.
+        _hojaRuta ??= CopiaDeTrabajo(_hojaEntrada) ?? NuevaCopia(_hojaEntrada);
+
+        if (_hojaRuta is null)
+        {
+            return;
+        }
+
+        if (!ExcelMotor.EjecutarMacro(_hojaRuta, hoja, macro))
+        {
+            HojaEstadoText.Text = ExcelMotor.Error ?? "No se pudo correr la macro.";
+            return;
+        }
+
+        var leyenda = string.IsNullOrWhiteSpace(texto) ? macro : texto.Replace('\n', ' ').Trim();
+        HojaEstadoText.Text = $"▶ Corriendo «{leyenda}» en Excel. Si la macro pregunta algo, contesta en la ventana de Excel; " +
+                              "lo que escriba se ve aquí y se guarda solo al terminar.";
+
+        // Lo que haga la macro se guarda en cuanto Excel quede libre (el guardado reintenta).
+        _hojasPorGuardar.Add(_hojaRuta);
+        _timerGuardarHoja?.Stop();
+        _timerGuardarHoja?.Start();
+        _hojaFirma = string.Empty;
+    }
+
+    private void GuardarHojasEditadas()
+    {
+        _timerGuardarHoja?.Stop();
+
+        foreach (var ruta in _hojasPorGuardar.ToList())
+        {
+            if (ExcelMotor.Guardar(ruta))
+            {
+                _hojasPorGuardar.Remove(ruta);
+                _armador?.Olvidar(ruta);
+                _armadorHojas.Olvidar(ruta);
+                HojaEstadoText.Text = $"Guardado {DateTime.Now:HH:mm:ss}: {Path.GetFileName(ruta)}" +
+                                      (_memoria is null ? string.Empty : " · la memoria ya tiene los cambios.");
+            }
+            else
+            {
+                // Excel ocupado (una macro corriendo o un cuadro abierto): se vuelve a intentar.
+                HojaEstadoText.Text = "Esperando a que Excel termine para guardar…";
+            }
+        }
+
+        if (_hojasPorGuardar.Count > 0)
+        {
+            _timerGuardarHoja?.Start();
+        }
+
+        ProgramarVista();
+    }
+
+    /// <summary>Un libro elegido desde la memoria (puede ser uno propio, fuera del catalogo).</summary>
+    private string? _hojaFija;
+    private string? _hojaPreferida;
+
+    /// <summary>«Editar en CadLink» en una seccion de la memoria: su libro, en la pestaña Hojas de cálculo.</summary>
+    private void OnMemoriaEditarEnCadLink(object sender, RoutedEventArgs e)
+    {
+        if (_seccionActual?.Fuente is not { Archivo.Length: > 0 } f || _rutaMemoria is null)
+        {
+            return;
+        }
+
+        var ruta = ArchivoMemoria.Absoluta(CarpetaMemoria, f.Archivo);
+
+        if (!File.Exists(ruta))
+        {
+            Estado("No se encontró el libro: " + ruta);
+            return;
+        }
+
+        _hojaEntrada = CatalogoMemoria.Buscar(_seccionActual.Plantilla)
+                       ?? new HojaCatalogo("propio", Path.GetFileName(ruta), "elementos", _seccionActual.Titulo, string.Empty,
+                           f.Hojas.Select(h => h.Nombre).ToList(), string.Empty);
+        _hojaFija = ruta;
+        _hojaRuta = ruta;
+        _hojaPreferida = f.Hojas.FirstOrDefault()?.Nombre;
+        HojasCatalogoList.SelectedItem = null;
+        Sheets.SelectedItem = HojasTab;
+        LlenarPestanasDeHoja();
+    }
+
+    private void IniciarHojas()
+    {
+        _timerGuardarHoja = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) };
+        _timerGuardarHoja.Tick += (_, _) => GuardarHojasEditadas();
+        Closing += (_, _) =>
+        {
+            GuardarHojasEditadas();
+            ExcelMotor.Apagar();
+        };
+
+        HojasCatalogoList.ItemsSource = CatalogoMemoria.Hojas.Select(h => new EntradaHojaVista(h)).ToList();
+        HojaEstadoText.Text = "Elige una hoja de cálculo de la lista.";
+    }
+
+    /// <summary>La copia de trabajo de una hoja: la de la memoria abierta, o la suelta en Documentos; o null.</summary>
+    private string? CopiaDeTrabajo(HojaCatalogo entrada)
+    {
+        if (_memoria is not null && _rutaMemoria is not null)
+        {
+            var s = _memoria.Secciones.FirstOrDefault(x => x.Plantilla == entrada.Clave && x.Fuente is { Archivo.Length: > 0 });
+
+            if (s?.Fuente is { } f)
+            {
+                var ruta = ArchivoMemoria.Absoluta(CarpetaMemoria, f.Archivo);
+                return File.Exists(ruta) ? ruta : null;
+            }
+
+            return null;
+        }
+
+        var suelta = Path.Combine(CarpetaHojasSueltas, entrada.Archivo);
+        return File.Exists(suelta) ? suelta : null;
+    }
+
+    private void OnHojaCatalogoElegida(object sender, SelectionChangedEventArgs e)
+    {
+        if (HojasCatalogoList.SelectedItem is not EntradaHojaVista v)
+        {
+            return;
+        }
+
+        if (v.Entrada.Clave == CatalogoMemoria.ClaveViento)
+        {
+            Sheets.SelectedItem = VientoTab;
+            return;
+        }
+
+        _hojaEntrada = v.Entrada;
+        _hojaFija = null;
+        _hojaPreferida = null;
+        _hojaRuta = CopiaDeTrabajo(v.Entrada);
+        LlenarPestanasDeHoja();
+    }
+
+    /// <summary>El libro que se muestra: la copia de trabajo, o la hoja de la empresa si aun no hay copia.</summary>
+    private string? LibroMostrado()
+    {
+        if (_hojaRuta is not null)
+        {
+            return _hojaRuta;
+        }
+
+        if (_hojaEntrada is null)
+        {
+            return null;
+        }
+
+        var plantilla = Path.Combine(CarpetaPlantillas, "Hojas", _hojaEntrada.Archivo);
+        return File.Exists(plantilla) ? plantilla : null;
+    }
+
+    private void LlenarPestanasDeHoja()
+    {
+        _cargandoHojas = true;
+
+        try
+        {
+            HojaPestanaCombo.Items.Clear();
+            var ruta = LibroMostrado();
+
+            if (ruta is null || _hojaEntrada is null)
+            {
+                HojaEstadoText.Text = "No se encontró la hoja de cálculo de la empresa. Vuelve a instalar CadLink.";
+                return;
+            }
+
+            var libro = _armadorHojas.Libro(ruta, out var error);
+
+            if (libro is null)
+            {
+                HojaEstadoText.Text = error ?? "No se pudo leer el libro.";
+                return;
+            }
+
+            var propuestas = CatalogoMemoria.HojasPropuestas(_hojaEntrada, libro.Hojas.Select(h => (h.Nombre, h.Oculta)).ToList());
+
+            foreach (var h in libro.Hojas)
+            {
+                HojaPestanaCombo.Items.Add(new ComboBoxItem { Content = h.Oculta ? h.Nombre + "  (oculta)" : h.Nombre, Tag = h.Nombre });
+            }
+
+            var primera = _hojaPreferida ?? propuestas.FirstOrDefault();
+            HojaPestanaCombo.SelectedItem = HojaPestanaCombo.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == primera)
+                                            ?? HojaPestanaCombo.Items.Cast<ComboBoxItem>().FirstOrDefault();
+
+            HojaEstadoText.Text = _hojaRuta is null
+                ? "Esta es la hoja de la empresa, en blanco. Pulsa «Calcular en Excel» para hacer tu copia de trabajo y abrirla."
+                : $"Copia de trabajo: {_hojaRuta}";
+        }
+        finally
+        {
+            _cargandoHojas = false;
+        }
+
+        _hojaFirma = string.Empty;
+        _ = PintarHojaAsync();
+    }
+
+    private void OnHojaPestanaElegida(object sender, SelectionChangedEventArgs e)
+    {
+        if (_cargandoHojas)
+        {
+            return;
+        }
+
+        _hojaFirma = string.Empty;
+        _ = PintarHojaAsync();
+    }
+
+    private void OnHojaCalcular(object sender, RoutedEventArgs e)
+    {
+        if (_hojaEntrada is null)
+        {
+            HojaEstadoText.Text = "Elige primero una hoja de la lista.";
+            return;
+        }
+
+        _hojaRuta ??= CopiaDeTrabajo(_hojaEntrada) ?? NuevaCopia(_hojaEntrada);
+
+        if (_hojaRuta is null)
+        {
+            return;
+        }
+
+        AbrirHojaEnExcel(_hojaRuta);
+    }
+
+    private void OnHojaCopiaNueva(object sender, RoutedEventArgs e)
+    {
+        if (_hojaEntrada is null)
+        {
+            HojaEstadoText.Text = "Elige primero una hoja de la lista.";
+            return;
+        }
+
+        var ruta = NuevaCopia(_hojaEntrada);
+
+        if (ruta is not null)
+        {
+            _hojaRuta = ruta;
+            AbrirHojaEnExcel(ruta);
+        }
+    }
+
+    /// <summary>
+    /// Una copia nueva de la hoja de la empresa: en la memoria abierta (y su seccion), o en
+    /// Documentos\CadLink\Hojas de cálculo. Devuelve su ruta, o null.
+    /// </summary>
+    private string? NuevaCopia(HojaCatalogo entrada)
+    {
+        var plantilla = Path.Combine(CarpetaPlantillas, "Hojas", entrada.Archivo);
+
+        if (!File.Exists(plantilla))
+        {
+            MessageBox.Show(this, $"No se encontró la hoja de cálculo de la empresa:\n{plantilla}\n\nVuelve a instalar CadLink.",
+                AppInfo.ProductName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return null;
+        }
+
+        try
+        {
+            if (_memoria is not null && _rutaMemoria is not null)
+            {
+                // Mismo camino que «Agregar hoja» de la memoria: copia en hojas\ y seccion en su lugar.
+                var antes = _memoria.Secciones.Where(s => s.Fuente is not null).Select(s => s.Fuente!.Archivo).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                AgregarLibro(plantilla, entrada, entrada.Capitulo, entrada.Titulo);
+                var nueva = _memoria.Secciones.Select(s => s.Fuente?.Archivo).FirstOrDefault(a => a is not null && !antes.Contains(a));
+                return nueva is null ? CopiaDeTrabajo(entrada) : ArchivoMemoria.Absoluta(CarpetaMemoria, nueva);
+            }
+
+            Directory.CreateDirectory(CarpetaHojasSueltas);
+            var nombre = Path.GetFileNameWithoutExtension(entrada.Archivo);
+            var ext = Path.GetExtension(entrada.Archivo);
+            var destino = Path.Combine(CarpetaHojasSueltas, nombre + ext);
+
+            for (var n = 2; File.Exists(destino); n++)
+            {
+                destino = Path.Combine(CarpetaHojasSueltas, $"{nombre} ({n}){ext}");
+            }
+
+            File.Copy(plantilla, destino);
+            File.SetAttributes(destino, File.GetAttributes(destino) & ~FileAttributes.ReadOnly);
+            return destino;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(this, "No se pudo copiar la hoja:\n" + ex.Message, AppInfo.ProductName, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return null;
+        }
+    }
+
+    private void AbrirHojaEnExcel(string ruta)
+    {
+        try
+        {
+            ExcelEnVivo.Abrir(ruta);
+            HojaEstadoText.Text = $"Calculando en Excel: {ruta}. Lo que escribas ahí se ve aquí en uno o dos segundos." +
+                                  (_memoria is null ? " (Sin memoria abierta: la copia está en Documentos\\CadLink.)" : " La hoja ya está en la memoria.");
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            HojaEstadoText.Text = "No se pudo abrir Excel: " + ex.Message;
+        }
+
+        LlenarPestanasDeHoja();
+    }
+
+    private void OnHojaExportar(object sender, RoutedEventArgs e)
+    {
+        var ruta = _hojaRuta;
+
+        if (ruta is null || !File.Exists(ruta))
+        {
+            HojaEstadoText.Text = "Todavía no hay copia de trabajo de esta hoja: pulsa «Calcular en Excel».";
+            return;
+        }
+
+        ExcelEnVivo.Leer(new[] { new PedidoEnVivo(ruta, string.Empty, new RangoCeldas(1, 1, 1, 1)) }, out _, out var sinGuardar);
+
+        if (sinGuardar.Count > 0
+            && MessageBox.Show(this, "El libro tiene cambios sin guardar en Excel. La copia lleva lo último que se guardó.\n¿Continuar? (Mejor: guarda en Excel con Ctrl+G.)",
+                AppInfo.ProductName, MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        var dlg = new SaveFileDialog
+        {
+            Title = "Exportar la hoja de cálculo a Excel",
+            FileName = Path.GetFileName(ruta),
+            Filter = Path.GetExtension(ruta).Equals(".xlsm", StringComparison.OrdinalIgnoreCase)
+                ? "Libro de Excel con macros (*.xlsm)|*.xlsm"
+                : "Libro de Excel (*.xlsx)|*.xlsx",
+        };
+
+        if (dlg.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        try
+        {
+            using (var de = new FileStream(ruta, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var a = new FileStream(dlg.FileName, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                de.CopyTo(a);
+            }
+
+            HojaEstadoText.Text = "Exportado: " + dlg.FileName;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(this, "No se pudo exportar:\n" + ex.Message, AppInfo.ProductName, MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    /// <summary>Cada vuelta del reloj de Excel en vivo, mientras se mira esta pestaña.</summary>
+    private void RevisarHojaEnVivo()
+    {
+        if (!ReferenceEquals(Sheets.SelectedItem, HojasTab) || WindowState == WindowState.Minimized || LibroMostrado() is null)
+        {
+            return;
+        }
+
+        _ = PintarHojaAsync();
+    }
+
+    private async Task PintarHojaAsync()
+    {
+        var ruta = LibroMostrado();
+
+        if (_pintandoHoja || ruta is null || (HojaPestanaCombo.SelectedItem as ComboBoxItem)?.Tag is not string nombreHoja)
+        {
+            return;
+        }
+
+        _pintandoHoja = true;
+
+        try
+        {
+            // Se vuelve a pedir el libro: si se guardo en Excel, la cache lo relee.
+            var libro = _armadorHojas.Libro(ruta, out var error);
+            var hoja = libro?.Hoja(nombreHoja);
+
+            if (libro is null || hoja is null)
+            {
+                HojaEstadoText.Text = error ?? $"El libro no tiene la hoja «{nombreHoja}».";
+                return;
+            }
+
+            var rango = TablaDeHoja.Rangos(libro, hoja, null).FirstOrDefault();
+            var vivos = (IReadOnlyDictionary<(int Fila, int Columna), object?>?)null;
+
+            if (rango != default && _hojaRuta is not null)
+            {
+                var pedido = new PedidoEnVivo(ruta, hoja.Nombre, rango);
+                var leidos = ExcelEnVivo.Leer(new[] { pedido }, out _, out _);
+                leidos.TryGetValue(ArmadorMemoria.ClaveVivo(ruta, hoja.Nombre, rango), out vivos);
+            }
+
+            var fi = new FileInfo(ruta);
+            var firma = $"{nombreHoja}|{fi.LastWriteTimeUtc.Ticks}|{fi.Length}|" +
+                        Firma(vivos is null ? null : new Dictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>> { ["v"] = vivos });
+
+            if (firma == _hojaFirma)
+            {
+                return;
+            }
+
+            _hojaFirma = firma;
+            var oscuro = Tema.Oscuro;
+            var titulo = $"{Path.GetFileName(ruta)} — {hoja.Nombre}";
+            var destino = Path.Combine(Path.GetDirectoryName(RutaVista())!, "hoja.html");
+
+            await Task.Run(() =>
+            {
+                List<BotonMacro>? botones = null;
+
+                try
+                {
+                    BotonesMacro.Leer(ruta).TryGetValue(hoja.Nombre, out botones);
+                }
+                catch (IOException)
+                {
+                }
+
+                var tabla = rango == default ? null : TablaDeHoja.Extraer(libro, hoja, rango, vivos);
+                var aviso = tabla is { FormulasSinValor: > 0 } && vivos is null
+                    ? "Esta hoja no trae resultados guardados: escribe cualquier dato (o pulsa «Calcular en Excel») y Excel los calcula."
+                    : null;
+                File.WriteAllText(destino, GeneradorHtml.Hoja(tabla, titulo, aviso, oscuro, editable: true, botones: botones), new UTF8Encoding(false));
+            });
+
+            if (await AsegurarVistaHojaAsync() && _vistaHoja?.CoreWebView2 is { } core)
+            {
+                try
+                {
+                    var pos = (await core.ExecuteScriptAsync("window.scrollX + ',' + window.scrollY")).Trim('"');
+                    _hojaScroll = System.Text.RegularExpressions.Regex.IsMatch(pos, @"^[0-9.]+,[0-9.]+$") ? pos : "0,0";
+                }
+                catch (InvalidOperationException)
+                {
+                    _hojaScroll = "0,0";
+                }
+
+                core.Navigate(new Uri(destino).AbsoluteUri + "?v=" + (++_vueltaVista).ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+
+            if (vivos is not null)
+            {
+                HojaEstadoText.Text = $"● En vivo con Excel: {Path.GetFileName(ruta)} · hoja «{hoja.Nombre}».";
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Xml.XmlException)
+        {
+            HojaEstadoText.Text = "No se pudo mostrar la hoja: " + ex.Message;
+        }
+        finally
+        {
+            _pintandoHoja = false;
+        }
+    }
+
+    private async Task<bool> AsegurarVistaHojaAsync()
+    {
+        if (_vistaHoja?.CoreWebView2 is not null)
+        {
+            return true;
+        }
+
+        if (_hojaSinWebView)
+        {
+            return false;
+        }
+
+        try
+        {
+            var wv = new WebView2();
+            HojaVistaHost.Child = wv;
+            await wv.EnsureCoreWebView2Async(await EntornoWebAsync());
+            wv.CoreWebView2.Settings.AreDevToolsEnabled = false;
+            wv.CoreWebView2.Settings.IsStatusBarEnabled = false;
+
+            // Al recargar se vuelve a donde se estaba: si no, la hoja brincaria al inicio cada
+            // vez que Excel cambia un numero.
+            wv.CoreWebView2.NavigationCompleted += async (_, _) =>
+            {
+                try
+                {
+                    await wv.CoreWebView2.ExecuteScriptAsync($"window.scrollTo({_hojaScroll})");
+                }
+                catch (InvalidOperationException)
+                {
+                }
+            };
+            // Lo que se escribe en una celda de la hoja llega aqui y se manda a Excel.
+            wv.CoreWebView2.WebMessageReceived += OnHojaCeldaEditada;
+            _vistaHoja = wv;
+            return true;
+        }
+        catch (Exception ex) when (ex is WebView2RuntimeNotFoundException or System.Runtime.InteropServices.COMException or InvalidOperationException)
+        {
+            _hojaSinWebView = true;
+            HojaVistaHost.Child = new TextBlock
+            {
+                Margin = new Thickness(20),
+                TextWrapping = TextWrapping.Wrap,
+                Text = "Para ver la hoja aquí hace falta el «Microsoft Edge WebView2 Runtime» (viene con Windows 10 y 11). " +
+                       "Mientras tanto se calcula igual en Excel con «Calcular en Excel».",
+            };
+            return false;
+        }
+    }
+}
