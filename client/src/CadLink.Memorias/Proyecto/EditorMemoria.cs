@@ -90,19 +90,12 @@ public static class EditorMemoria
         // lugares. Lo que no tiene contenido no aparece: «2.3.4 Revisión cortante basal»
         // aparece en cuanto se le pone una figura o un texto, «3.1 Losa maciza» en cuanto se
         // agrega su hoja de calculo. Asi la numeracion siempre queda corrida, sin huecos.
-        // Lo comun a todas las memorias de la empresa (del 1.1 al 2.2.1) sale SIEMPRE, aunque
-        // todavia no tenga sus figuras: es la parte fija de la memoria. De 2.3 en adelante sale
-        // lo que tenga contenido.
-        var siempre = new HashSet<string>
-        {
-            "introduccion", "plantas", "cargas", "datos-entrada", "modelo-3d", "combinaciones", "datos-salida", "identificacion",
-        };
-
+        // Lo que trae una memoria nueva SALE SIEMPRE (no hay lugares en gris): lo comun a todas
+        // las memorias (del 1.1 al 2.2.1), el analisis sismico dinamico con sus subsecciones, y
+        // las portadas de los capitulos 3, 4 y 5 (su nombre se cambia si la obra es otra cosa).
+        // Lo demas lo agrega quien hace la memoria: hojas de calculo, secciones y capitulos.
         void S(int nivel, string titulo, string? lugar = null, string texto = "") =>
-            p.Secciones.Add(new SeccionMemoria
-            {
-                Nivel = nivel, Titulo = titulo, Plantilla = lugar, Texto = texto, Siempre = lugar is not null && siempre.Contains(lugar),
-            });
+            p.Secciones.Add(new SeccionMemoria { Nivel = nivel, Titulo = titulo, Plantilla = lugar, Texto = texto, Siempre = true });
 
         Capitulo(p, "consideraciones");
         S(2, "INTRODUCCIÓN", "introduccion", TextosModelo.Introduccion);
@@ -123,26 +116,14 @@ public static class EditorMemoria
         S(3, "MOMENTOS TORSIONANTES", "torsion");
         S(3, "DESPLAZAMIENTOS (ELS)", "desplazamientos-els");
         S(3, "DESPLAZAMIENTOS (PREVENCIÓN COLAPSO)", "desplazamientos-colapso");
-        S(2, "ANÁLISIS POR VIENTO", CatalogoMemoria.ClaveViento);
 
-        Capitulo(p, "piso");
-        S(2, "DISEÑO DE LOSA MACIZA DE CONCRETO", "losa-maciza");
-        S(2, "DISEÑO DE LOSA DE ESCALERA", "escalera");
-
-        Capitulo(p, "elementos");
-        S(2, "DISEÑO DE MUROS DE CARGA", "muros");
-        S(2, "DISEÑO DE TRABES DE CONCRETO", "trabes");
-        S(2, "DISEÑO DE CADENAS Y CASTILLOS", "cadenas");
-        S(2, "DISEÑO DE VIGA DE ACERO", "acero");
-        S(2, "DISEÑO DE PLACA BASE", CatalogoMemoria.PlacaBase);
-
-        Capitulo(p, "cimentacion");
-        S(2, "DISEÑO DE LOSA DE CIMENTACIÓN", "losa-cimentacion");
-        S(2, "DISEÑO DE ZAPATA CORRIDA", "zapata-corrida");
-        S(2, "DISEÑO DE CONTRATRABES", "contratrabes");
+        Capitulo(p, "piso").Siempre = true;
+        Capitulo(p, "elementos").Siempre = true;
+        Capitulo(p, "cimentacion").Siempre = true;
 
         var esp = Capitulo(p, "especificaciones");
         esp.Texto = TextosModelo.Especificaciones;
+        esp.Siempre = true;
         return p;
     }
 
@@ -155,6 +136,35 @@ public static class EditorMemoria
     /// <summary>Trae texto, figuras u hojas de calculo (sin contar «aparece siempre»).</summary>
     public static bool TieneContenidoPropio(SeccionMemoria s) =>
         s.Texto.Trim().Length > 0 || s.Imagenes.Count > 0 || (s.Fuente is { } f && f.Hojas.Count > 0);
+
+    /// <summary>
+    /// Pone al dia una memoria hecha con una version anterior: quita los lugares en gris que se
+    /// creaban vacios (losa maciza, viento, cadenas, contratrabes...) si siguen vacios, y deja
+    /// siempre visibles las portadas de los capitulos 3, 4 y 5 y el analisis sismico.
+    /// </summary>
+    public static bool QuitarLugaresVacios(ProyectoMemoria p)
+    {
+        var quitar = new HashSet<string>
+        {
+            CatalogoMemoria.ClaveViento, "losa-maciza", "escalera", "muros", "trabes", "cadenas", "acero",
+            CatalogoMemoria.PlacaBase, "losa-cimentacion", "zapata-corrida", "contratrabes",
+        };
+        var visibles = new HashSet<string>
+        {
+            "sismo", "regularidad", "espectro", "modos", "cortante-basal", "torsion", "desplazamientos-els",
+            "desplazamientos-colapso", "cap:piso", "cap:elementos", "cap:cimentacion",
+        };
+        var cambio = p.Secciones.RemoveAll(s => s.Plantilla is not null && quitar.Contains(s.Plantilla) && s.Incluir && !s.Siempre
+                                                && !TieneContenidoPropio(s)) > 0;
+
+        foreach (var s in p.Secciones.Where(s => s.Plantilla is not null && visibles.Contains(s.Plantilla) && s.Incluir && !s.Siempre))
+        {
+            s.Siempre = true;
+            cambio = true;
+        }
+
+        return cambio;
+    }
 
     /// <summary>
     /// Quita de una memoria hecha con una version anterior los textos que CadLink ponia solo al
@@ -259,6 +269,10 @@ public static class EditorMemoria
             if (LugarLibre(p, lugar) is { } otro)
             {
                 otro.Fuente = new FuenteExcel { Archivo = archivoRelativo, Hojas = { new HojaIncluida { Nombre = hoja } } };
+            }
+            else if (!s.Fuente!.Hojas.Any(h => h.Nombre == hoja))
+            {
+                s.Fuente.Hojas.Add(new HojaIncluida { Nombre = hoja });
             }
         }
 

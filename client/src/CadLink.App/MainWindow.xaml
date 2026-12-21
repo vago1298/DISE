@@ -212,7 +212,7 @@
                  mientras se escribe en Excel, y al final se exporta un Word editable o los
                  libros de Excel. La logica esta en MainWindow.Memorias.cs y el nucleo en
                  CadLink.Memorias. -->
-            <TabItem x:Name="MemoriasTab" Header="Memorias de cálculo">
+            <TabItem x:Name="MemoriasTab" Header="Memorias de cálculo" PreviewKeyDown="OnMemoriasTeclaPrevia">
                 <Grid Margin="10,8,10,6">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -422,7 +422,7 @@
                                  Lo que se agrega aparece en el indice y en el documento al momento. -->
                             <StackPanel Grid.Row="2" Margin="0,4,0,0">
                                 <TextBlock FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource MutedTextBrush}" Margin="0,0,0,4"
-                                           Text="En gris: todavía vacío, no sale en la memoria. Haz clic en un renglón para editarlo." />
+                                           Text="Haz clic en un renglón para editarlo. En gris: lo que pusiste en «Sale: Nunca»." />
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="58" />
@@ -561,7 +561,9 @@
                                         <TextBlock Text="Pie de la figura (el «Fig. 1.1» se pone solo)" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" />
                                         <TextBox x:Name="MemPieBox" Margin="0,2,0,4" TextChanged="OnMemoriaPieCambiado" />
                                         <WrapPanel>
-                                            <Button Content="Agregar imágenes..." Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,0" Click="OnMemoriaAgregarImagen" />
+                                            <Button Content="Pegar captura (Ctrl+V)" Style="{StaticResource PrimaryButtonStyle}" Margin="0,0,6,4" Click="OnMemoriaPegarImagen"
+                                                    ToolTip="Pega la captura que copiaste (Win+Mayús+S, Impr Pant, Copiar en ETABS o AutoCAD). No hace falta guardarla en un archivo." />
+                                            <Button Content="Desde archivo..." Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,4" Click="OnMemoriaAgregarImagen" />
                                             <Button Content="Quitar" Style="{StaticResource SecondaryButtonStyle}" Click="OnMemoriaQuitarImagen" />
                                         </WrapPanel>
                                     </StackPanel>

@@ -299,24 +299,28 @@ internal static class Program
         Check("2.1 va arriba de 2.1.1 en la misma hoja, y 2.1.2 en hoja propia, como la memoria modelo",
             armado0.Cuerpo.OfType<BloqueTitulo>().FirstOrDefault(t => t.Numero == "2.1.1") is { PegadoAlPadre: true }
             && armado0.Cuerpo.OfType<BloqueTitulo>().FirstOrDefault(t => t.Numero == "2.1.2") is { PegadoAlPadre: false, Rotulo: "2.1 DATOS DE ENTRADA" });
-        Check("los modos llenan su lugar dentro del análisis sísmico (2.3.1)",
-            titulos.Contains("2.3 ANÁLISIS SÍSMICO DINÁMICO MODAL-ESPECTRAL") && titulos.Contains("2.3.1 MODOS DE VIBRAR DE LA ESTRUCTURA"));
-        Check("lo vacío después de 2.2 no aparece (cortante basal, viento, cadenas, contratrabes)",
-            !titulos.Any(t => t.Contains("CORTANTE BASAL") || t.Contains("VIENTO")
+        Check("los modos llenan su lugar dentro del análisis sísmico (2.3.3)",
+            titulos.Contains("2.3 ANÁLISIS SÍSMICO DINÁMICO MODAL-ESPECTRAL") && titulos.Contains("2.3.3 MODOS DE VIBRAR DE LA ESTRUCTURA"));
+        Check("la memoria nueva ya no trae lugares sobrantes (viento, cadenas, placa base, contratrabes)",
+            !titulos.Any(t => t.Contains("VIENTO")
                               || t.Contains("CADENAS") || t.Contains("CONTRATRABES")));
         Check("las losas abren el capítulo 3", titulos.Contains("3 SISTEMA DE PISO") && titulos.Contains("3.1 DISEÑO DE LOSA MACIZA DE CONCRETO"));
-        Check("el libro de acero llena viga de acero y placa base",
-            titulos.Contains("4.3 DISEÑO DE VIGA DE ACERO") && titulos.Contains("4.4 DISEÑO DE PLACA BASE"));
+        Check("el libro de acero lleva su viga y su placa base",
+            titulos.Contains("4.3 DISEÑO DE VIGA DE ACERO")
+            && p.Secciones.First(x => x.Plantilla == "acero").Fuente!.Hojas.Any(h => h.Nombre == "PLACA BASE"));
+        Check("el análisis sísmico sale completo y las portadas 3, 4 y 5 salen siempre",
+            new[] { "2.3.4 REVISIÓN CORTANTE BASAL", "2.3.7 DESPLAZAMIENTOS (PREVENCIÓN COLAPSO)" }.All(titulos.Contains)
+            && EditorMemoria.Nueva().Secciones.Where(x => x.Plantilla is "cap:piso" or "cap:elementos" or "cap:cimentacion").All(x => x.Siempre));
         Check("la zapata corrida es la 5.2", titulos.Contains("5.2 DISEÑO DE ZAPATA CORRIDA"));
         Check("especificaciones al final", titulos[^1] == "6 ESPECIFICACIONES");
 
-        // «Aparece siempre»: una seccion vacia sale con su titulo.
+        // «Nunca»: una seccion no sale y las demas se recorren.
         var cortante = p.Secciones.First(s => s.Plantilla == "cortante-basal");
-        cortante.Siempre = true;
-        var conCortante = EditorMemoria.NumerarVisibles(p);
-        Check("«aparece siempre» saca una sección vacía (2.3.2 revisión cortante basal)",
-            conCortante.TryGetValue(cortante, out var nc) && nc == "2.3.2", conCortante.GetValueOrDefault(cortante) ?? "no sale");
-        cortante.Siempre = false;
+        cortante.Incluir = false;
+        var sinCortante = EditorMemoria.NumerarVisibles(p);
+        Check("«Sale: Nunca» quita la sección y las demás se recorren (torsión pasa a 2.3.4)",
+            !sinCortante.ContainsKey(cortante) && sinCortante[p.Secciones.First(x => x.Plantilla == "torsion")] == "2.3.4");
+        cortante.Incluir = true;
 
         // Una segunda trabe va justo despues de la primera.
         var otraTrabe = EditorMemoria.AgregarHoja(p, CatalogoMemoria.Buscar("trabes"), @"hojas\TRABES (2).xlsm", new[] { "TRABE" }, "DISEÑO DE TRABES DE CONCRETO (EJE B)");
@@ -614,7 +618,7 @@ internal static class Program
         var hojasTitulo = doc.Cuerpo.OfType<BloqueTitulo>().Count(t => t.Nivel >= 2 && !(t.Nivel == 2 && doc.Cuerpo.SkipWhile(x => x != t).Skip(1).FirstOrDefault() is BloqueTitulo { PegadoAlPadre: true }));
         Check($"{nombre}: tres barras rojas por hoja de título ({barras} barras, {hojasTitulo} hojas)", barras == 3 * hojasTitulo);
         Check($"{nombre}: la sección sin contenido va arriba de su primera subsección (2.3 + 2.3.1)",
-            System.Text.RegularExpressions.Regex.IsMatch(documento, ">2\\.3 ANÁLISIS SÍSMICO DINÁMICO MODAL-ESPECTRAL<.{0,4000}>2\\.3\\.1 MODOS DE VIBRAR DE LA ESTRUCTURA<", System.Text.RegularExpressions.RegexOptions.Singleline));
+            System.Text.RegularExpressions.Regex.IsMatch(documento, ">2\\.3 ANÁLISIS SÍSMICO DINÁMICO MODAL-ESPECTRAL<.{0,4000}>2\\.3\\.1 CONDICIONES DE REGULARIDAD<", System.Text.RegularExpressions.RegexOptions.Singleline));
         Check($"{nombre}: la introducción trae su hoja de presentación (salto de página tras la fecha)",
             System.Text.RegularExpressions.Regex.IsMatch(documento, "DICIEMBRE 2026</w:t></w:r></w:p><w:p><w:r><w:br w:type=\"page\"/>"));
 
@@ -722,7 +726,7 @@ internal static class Program
             nm[sec] == "2.1" && nm[sub] == "2.1.1" && nm[sec2] == "2.2", $"{nm[sec]} {nm[sub]} {nm[sec2]}");
         Check("una subsección sin sección elegida no se agrega", EditorMemoria.AgregarTitulo(m, propio, 3, "X") is null);
         var alFinal = EditorMemoria.AgregarTitulo(m, m.Secciones.Last(), 1, "ANEXOS")!;
-        Check("un capítulo agregado al final es el último (los capítulos vacíos no cuentan)", EditorMemoria.NumerarVisibles(m)[alFinal] == "5");
+        Check("un capítulo agregado al final es el último", EditorMemoria.NumerarVisibles(m)[alFinal] == "8");
         EditorMemoria.Mover(m, propio, -1);
         nm = EditorMemoria.NumerarVisibles(m);
         Check("un capítulo se mueve con sus secciones y todo se renumera",
@@ -730,7 +734,7 @@ internal static class Program
         var armado = new ArmadorMemoria(salida).Armar(m);
         Check("los capítulos propios salen en el índice con sus secciones",
             armado.Indice.Any(t => t.Completo == "1. ESTUDIO DE MECÁNICA DE SUELOS") && armado.Indice.Any(t => t.Completo == "1.1.1 SONDEO 1")
-            && armado.Indice.Any(t => t.Completo == "5. ANEXOS"));
+            && armado.Indice.Any(t => t.Completo == "8. ANEXOS"));
         Check("y su portada lista sus secciones",
             armado.Cuerpo.OfType<BloqueTitulo>().First(t => t.Texto == "ESTUDIO DE MECÁNICA DE SUELOS").Contenido.Select(c => c.Texto)
                 .SequenceEqual(new[] { "1.1 SONDEOS", "1.1.1 SONDEO 1", "1.2 RESULTADOS" }));
@@ -741,12 +745,25 @@ internal static class Program
         {
             var x = r.ReadToEnd();
             Check("el Word trae los capítulos propios con su número y estilo de título",
-                x.Contains(">1. ESTUDIO DE MECÁNICA DE SUELOS<") && x.Contains(">1.1.1 SONDEO 1<") && x.Contains(">5. ANEXOS<"));
+                x.Contains(">1. ESTUDIO DE MECÁNICA DE SUELOS<") && x.Contains(">1.1.1 SONDEO 1<") && x.Contains(">8. ANEXOS<"));
         }
 
         // Un capitulo vacio no sale.
         var q = EditorMemoria.Nueva();
-        Check("un capítulo sin secciones no sale", !EditorMemoria.Visibles(q).Any(s => s.Plantilla == "cap:piso"));
+        Check("la portada de sistema de piso sale aunque esté vacía", EditorMemoria.Visibles(q).Any(s => s.Plantilla == "cap:piso"));
+        var piso = q.Secciones.First(s => s.Plantilla == "cap:piso");
+        piso.Titulo = "SISTEMA DE CUBIERTA";
+        var hojaLosa = EditorMemoria.AgregarHoja(q, CatalogoMemoria.Buscar("losa-maciza"), @"hojas\x.xlsm", new[] { "RESUMEN" });
+        Check("con otro nombre, la losa sigue entrando en ese capítulo (3.1)", EditorMemoria.NumerarVisibles(q)[hojaLosa] == "3.1"
+            && EditorMemoria.Visibles(q).Any(s => s.Titulo == "SISTEMA DE CUBIERTA"));
+
+        // Una memoria de antes: sus lugares vacios se quitan; lo que tiene algo se queda.
+        var vieja2 = EditorMemoria.Nueva();
+        EditorMemoria.Insertar(vieja2, "piso", new SeccionMemoria { Titulo = "DISEÑO DE LOSA MACIZA DE CONCRETO", Plantilla = "losa-maciza" });
+        EditorMemoria.Insertar(vieja2, "elementos", new SeccionMemoria { Titulo = "DISEÑO DE CADENAS Y CASTILLOS", Plantilla = "cadenas", Texto = "algo" });
+        Check("en una memoria de vieja2 se quitan los lugares vacíos y se quedan los que tienen algo",
+            EditorMemoria.QuitarLugaresVacios(vieja2) && !vieja2.Secciones.Any(s => s.Plantilla == "losa-maciza")
+            && vieja2.Secciones.Any(s => s.Plantilla == "cadenas"));
 
         // Version futura: mensaje claro.
         var futura = Path.Combine(salida, "futura" + ArchivoMemoria.Extension);

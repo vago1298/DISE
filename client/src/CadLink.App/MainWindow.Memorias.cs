@@ -362,6 +362,7 @@ public partial class MainWindow
         }
 
         EditorMemoria.QuitarTextosAutomaticos(p);
+        EditorMemoria.QuitarLugaresVacios(p);
 
         // Las memorias de antes guardaban el nombre generico del programa como empresa.
         if (string.IsNullOrWhiteSpace(p.Datos.Empresa) || p.Datos.Empresa == "MiEmpresa")
@@ -1029,6 +1030,99 @@ public partial class MainWindow
 
         MemImagenesList.ItemsSource = _seccionActual.Imagenes.ToList();
         MarcarCambio(refrescarLista: true);
+    }
+
+    /// <summary>
+    /// Pega la captura que esta en el portapapeles (Impr Pant, Win+Mayús+S, «Copiar» en ETABS o
+    /// AutoCAD) como figura de la seccion elegida, sin guardarla antes en un archivo. Tambien
+    /// pega imagenes copiadas en el Explorador.
+    /// </summary>
+    private void OnMemoriaPegarImagen(object sender, RoutedEventArgs e) => PegarImagen();
+
+    private bool PegarImagen()
+    {
+        if (_memoria is null || _rutaMemoria is null || _seccionActual is null)
+        {
+            Estado("Elige primero en la lista la sección donde va la captura.");
+            return false;
+        }
+
+        var carpeta = Path.Combine(CarpetaMemoria, ArchivoMemoria.CarpetaImagenes);
+        Directory.CreateDirectory(carpeta);
+        var nuevas = 0;
+
+        try
+        {
+            if (Clipboard.ContainsImage() && Clipboard.GetImage() is { } img)
+            {
+                var destino = Path.Combine(carpeta, $"captura {DateTime.Now:yyyy-MM-dd HH.mm.ss}.png");
+
+                for (var n = 2; File.Exists(destino); n++)
+                {
+                    destino = Path.Combine(carpeta, $"captura {DateTime.Now:yyyy-MM-dd HH.mm.ss} ({n}).png");
+                }
+
+                var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(img));
+
+                using (var fs = File.Create(destino))
+                {
+                    enc.Save(fs);
+                }
+
+                _seccionActual.Imagenes.Add(new ImagenMemoria { Archivo = ArchivoMemoria.Relativa(CarpetaMemoria, destino), Pie = string.Empty });
+                nuevas++;
+            }
+            else if (Clipboard.ContainsFileDropList())
+            {
+                foreach (var origen in Clipboard.GetFileDropList().Cast<string>()
+                             .Where(f => Path.GetExtension(f).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".gif" or ".bmp"))
+                {
+                    var destino = Path.Combine(carpeta, Path.GetFileName(origen));
+
+                    for (var n = 2; File.Exists(destino); n++)
+                    {
+                        destino = Path.Combine(carpeta, $"{Path.GetFileNameWithoutExtension(origen)} ({n}){Path.GetExtension(origen)}");
+                    }
+
+                    File.Copy(origen, destino);
+                    _seccionActual.Imagenes.Add(new ImagenMemoria
+                    {
+                        Archivo = ArchivoMemoria.Relativa(CarpetaMemoria, destino),
+                        Pie = Path.GetFileNameWithoutExtension(origen).ToUpperInvariant(),
+                    });
+                    nuevas++;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or NotSupportedException)
+        {
+            Estado("No se pudo pegar la imagen: " + ex.Message);
+            return false;
+        }
+
+        if (nuevas == 0)
+        {
+            Estado("No hay ninguna imagen copiada. Haz la captura (Win+Mayús+S o Impr Pant) y vuelve a pegar.");
+            return false;
+        }
+
+        MemImagenesList.ItemsSource = _seccionActual.Imagenes.ToList();
+        MemImagenesList.SelectedIndex = _seccionActual.Imagenes.Count - 1;
+        MarcarCambio(refrescarLista: true);
+        MemPieBox.Focus();
+        Estado(nuevas == 1 ? "Captura pegada. Escribe su pie de figura." : $"{nuevas} imágenes pegadas.");
+        return true;
+    }
+
+    /// <summary>Ctrl+V en la pestaña (fuera de un cuadro de texto) pega la captura.</summary>
+    private void OnMemoriasTeclaPrevia(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == System.Windows.Input.Key.V && System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Control
+            && e.OriginalSource is not TextBox && (Clipboard.ContainsImage() || Clipboard.ContainsFileDropList()))
+        {
+            e.Handled = PegarImagen();
+        }
     }
 
     private void OnMemoriaImagenElegida(object sender, SelectionChangedEventArgs e)
