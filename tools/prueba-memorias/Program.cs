@@ -618,8 +618,19 @@ internal static class Program
         Check($"{nombre}: la introducción trae su hoja de presentación (salto de página tras la fecha)",
             System.Text.RegularExpressions.Regex.IsMatch(documento, "DICIEMBRE 2026</w:t></w:r></w:p><w:p><w:r><w:br w:type=\"page\"/>"));
 
+        // Los apartados como en la memoria: el indice y el cuerpo reinician la numeracion en 1,
+        // y solo el pie del cuerpo lleva el numero de pagina.
+        var sects = System.Text.RegularExpressions.Regex.Matches(documento, "<w:sectPr\\b.*?</w:sectPr>", System.Text.RegularExpressions.RegexOptions.Singleline)
+            .Select(m => m.Value).ToList();
+        Check($"{nombre}: el cuerpo empieza en la página 1 (apartado 3)", sects.Count == 3 && sects[2].Contains("w:pgNumType w:start=\"1\""));
+        Check($"{nombre}: la lista del capítulo va alineada (secciones a 1134, subsecciones a 1701)",
+            documento.Contains("<w:ind w:left=\"1134\"/><w:jc w:val=\"left\"/>") && documento.Contains("<w:ind w:left=\"1701\" w:firstLine=\"189\"/><w:jc w:val=\"both\"/>"));
+
         if (conPlantilla)
         {
+            var pie3 = z0(ruta, sects[2]);
+            Check($"{nombre}: el pie del cuerpo trae el número de página", pie3.Contains("PAGE"));
+            Check($"{nombre}: «Contenido» con el estilo del Título 1, como la memoria", documento.Contains("<w:rStyle w:val=\"Ttulo1Car\"/></w:rPr><w:t>Contenido</w:t>"));
             Check($"{nombre}: usa el estilo Fuerte de la memoria modelo en los rótulos", documento.Contains("w:val=\"Fuerte\""));
             Check($"{nombre}: conserva los encabezados de la plantilla", partes.Keys.Count(k => k.StartsWith("word/header")) >= 1
                                                                        && documento.Contains("headerReference"));
@@ -627,6 +638,16 @@ internal static class Program
             Check($"{nombre}: no arrastra las fotos de la memoria modelo", partes.Keys.Count(k => k.StartsWith("word/media/")) < 12,
                 string.Join(", ", partes.Keys.Where(k => k.StartsWith("word/media/"))));
         }
+    }
+
+    /// <summary>El pie (footer) al que apunta un sectPr.</summary>
+    private static string z0(string docx, string sect)
+    {
+        var id = System.Text.RegularExpressions.Regex.Match(sect, "footerReference w:type=\"default\" r:id=\"(\\w+)\"").Groups[1].Value;
+        using var z = ZipFile.OpenRead(docx);
+        string Leer(string n) { using var r = new StreamReader(z.GetEntry(n)!.Open()); return r.ReadToEnd(); }
+        var t = System.Text.RegularExpressions.Regex.Match(Leer("word/_rels/document.xml.rels"), $"Id=\"{id}\"[^>]*Target=\"([^\"]+)\"").Groups[1].Value;
+        return t.Length == 0 ? string.Empty : Leer("word/" + t);
     }
 
     private static string Normalizar(string ruta)

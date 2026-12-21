@@ -76,43 +76,21 @@ public static class DisenoMemoria
     public const int SangriaIzquierda = 708;
 
     /// <summary>
-    /// Los renglones de la lista de las portadas de capitulo 1 y 2 de la memoria modelo, tal
-    /// como estan (son escalonados a mano). Las demas secciones toman el de su nivel.
+    /// La lista de la portada de capitulo, alineada como en la memoria de la empresa: todas las
+    /// secciones a la misma sangria y todas las subsecciones a otra, mas adentro; si una no cabe,
+    /// el segundo renglon queda un poco antes que el primero (sangria francesa), y las
+    /// subsecciones van justificadas. El titulo del capitulo va con su sangria de primera linea.
+    /// Medidas en twips desde donde empieza el texto (a la derecha de la barra azul).
     /// </summary>
-    private static readonly Dictionary<string, RenglonIndice> Renglones = new()
-    {
-        ["introduccion"] = new("right", 0, 3843, 0, 0, 36),
-        ["plantas"] = new("right", 0, 724, 0, 0, 36),
-        ["cargas"] = new("right", 0, 1291, 0, 0, 36),
-        ["datos-entrada"] = new("right", 0, 3843, 0, 0, 36),
-        ["modelo-3d"] = new("both", 0, 724, 1843, 0, 32),
-        ["combinaciones"] = new("both", 2410, 1291, 1134, 0, 32),
-        ["datos-salida"] = new("left", 0, 0, 1080, 0, 36),
-        ["identificacion"] = new("both", 0, 724, 1843, 0, 32),
-        ["sismo"] = new("left", 1890, 0, 0, 0, 36),
-        ["regularidad"] = new("both", 0, 724, 1843, 0, 32),
-        ["espectro"] = new("both", 0, 724, 1843, 0, 32),
-        ["modos"] = new("both", 2700, 724, 0, 47, 32),
-        ["cortante-basal"] = new("both", 2700, 724, 0, 47, 32),
-        ["torsion"] = new("both", 2700, 724, 0, 47, 32),
-        ["desplazamientos-els"] = new("both", 2700, 724, 0, 47, 32),
-        ["desplazamientos-colapso"] = new("both", 2700, 724, 0, 47, 32),
-    };
+    public const int CapituloPrimeraLinea = 709;
 
-    /// <summary>Las secciones de los otros capitulos se escalonan como las del capitulo 1.</summary>
-    private static readonly int[] EscalonSeccion = { 3843, 724, 1291 };
+    public static RenglonIndice Renglon(string? clave, int nivel, int numeroDeSeccion) =>
+        nivel <= 2
+            ? new RenglonIndice("left", 1134, 0, 0, 0, 36)
+            : new RenglonIndice("both", 1701, 0, 189, 0, 32);
 
-    public static RenglonIndice Renglon(string? clave, int nivel, int numeroDeSeccion)
-    {
-        if (clave is not null && Renglones.TryGetValue(clave, out var r))
-        {
-            return r;
-        }
-
-        return nivel <= 2
-            ? new RenglonIndice("right", 0, EscalonSeccion[Math.Max(0, numeroDeSeccion) % EscalonSeccion.Length], 0, 0, 36)
-            : new RenglonIndice("both", 0, 724, 1843, 0, 32);
-    }
+    /// <summary>Donde empieza el texto junto a la barra azul (su ancho mas su separacion), en puntos.</summary>
+    public const double TextoJuntoALaBarraPt = 40;
 
     public static Barra[] Barras(int nivel, bool pegada) =>
         nivel <= 2 ? BarrasSeccion : pegada ? BarrasSubseccionPegada : BarrasSubseccion;

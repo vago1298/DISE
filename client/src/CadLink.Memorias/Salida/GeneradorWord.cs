@@ -527,8 +527,12 @@ public static class GeneradorWord
         private void Indice(StringBuilder sb, MemoriaArmada doc)
         {
             var titTdc = Estilo("TOC Heading", "TtuloTDC");
+            var titCar = _estilos.Contains("Ttulo1Car") ? "Ttulo1Car" : null;
             sb.Append("<w:p><w:pPr>").Append(titTdc is null ? string.Empty : $"<w:pStyle w:val=\"{A(titTdc)}\"/>").Append("</w:pPr>")
-              .Append(Run("Contenido", negrita: titTdc is null, mediosPuntos: titTdc is null ? 32 : 0)).Append("</w:p>");
+              .Append(titCar is null
+                  ? Run("Contenido", negrita: true, mediosPuntos: 44, color: "002060")
+                  : $"<w:r><w:rPr><w:rStyle w:val=\"{titCar}\"/></w:rPr><w:t>Contenido</w:t></w:r>")
+              .Append("</w:p>");
 
             // El resultado guardado del campo son los mismos titulos sin numero de pagina: si
             // quien abre el archivo no acepta actualizar los campos, el indice ya se lee.
@@ -754,7 +758,7 @@ public static class GeneradorWord
 
             sb.Append(BarraLateral()).Append("</w:p>");
             sb.Append(Blancos(DisenoMemoria.BlancosCapitulo));
-            Encabezado(sb, t, 1, string.Empty);
+            Encabezado(sb, t, 1, $"<w:ind w:firstLine=\"{DisenoMemoria.CapituloPrimeraLinea.ToString(Inv)}\"/>");
             sb.Append("<w:p/>");
 
             var seccion = 0;

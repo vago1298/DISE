@@ -90,12 +90,17 @@ public static class GeneradorHtml
 
         // ---- indice
         Abrir(sb, encIndice, d, null);
+        // Como la tabla de contenido de la memoria: «CONTENIDO» con el estilo del Titulo 1; los
+        // capitulos en guinda, grandes, con su pagina a la derecha; las secciones con puntos
+        // hasta la pagina; las subsecciones mas chicas. Las paginas las pone la paginacion de
+        // la vista previa (el script del final), contadas desde el cuerpo, como en Word.
         sb.Append("<p class=\"tit-indice\">Contenido</p>");
 
         foreach (var t in doc.Indice)
         {
             sb.Append("<p class=\"toc").Append(t.Nivel.ToString(Inv)).Append("\"><a href=\"#s-").Append(H(t.Id)).Append("\">")
-              .Append(H(t.Numero)).Append(t.Nivel == 1 ? ". " : " ").Append(H(t.Texto)).Append("</a></p>");
+              .Append("<span class=\"t\">").Append(H(t.Completo)).Append("</span><span class=\"lider\"></span>")
+              .Append("<span class=\"pg\" data-para=\"s-").Append(H(t.Id)).Append("\"></span></a></p>");
         }
 
         if (doc.Figuras.Count > 0)
@@ -104,11 +109,12 @@ public static class GeneradorHtml
 
             foreach (var f in doc.Figuras)
             {
-                sb.Append("<p class=\"tocfig\">Fig. ").Append(H(f.Numero)).Append(' ').Append(H(f.Pie)).Append("</p>");
+                sb.Append("<p class=\"tocfig\"><a href=\"#f-").Append(H(f.Numero)).Append("\"><span class=\"t\">Fig. ").Append(H(f.Numero)).Append(' ')
+                  .Append(H(f.Pie)).Append("</span><span class=\"lider\"></span><span class=\"pg\" data-para=\"f-").Append(H(f.Numero))
+                  .Append("\"></span></a></p>");
             }
         }
 
-        sb.Append("<p class=\"nota-indice\">Los números de página los pone Word al abrir el documento exportado.</p>");
         Cerrar(sb, encIndice, d);
 
         // ---- cuerpo (la misma paginacion que el Word: ver GeneradorWord.Cuerpo y DisenoMemoria)
@@ -149,11 +155,11 @@ public static class GeneradorHtml
                     foreach (var (nivel, texto, clave) in t.Contenido)
                     {
                         var r = DisenoMemoria.Renglon(clave, nivel, nivel <= 2 ? seccion++ : seccion);
-                        var jc = r.Jc == "both" ? "left" : r.Jc;
+                        var jc = r.Jc == "both" ? "justify" : r.Jc;
                         sb.Append("<p class=\"lista-cap\" style=\"text-align:").Append(jc)
-                          .Append(";margin-left:").Append(Pt(DisenoMemoria.PtTw(r.Izquierda - r.Colgante)))
+                          .Append(";margin-left:").Append(Pt(DisenoMemoria.TextoJuntoALaBarraPt + DisenoMemoria.PtTw(r.Izquierda - r.Colgante)))
                           .Append(";margin-right:").Append(Pt(DisenoMemoria.PtTw(r.Derecha)))
-                          .Append(";text-indent:").Append(Pt(DisenoMemoria.PtTw(r.PrimeraLinea)))
+                          .Append(";text-indent:").Append(Pt(DisenoMemoria.PtTw(r.PrimeraLinea - r.Colgante)))
                           .Append(";font-size:").Append(Pt(r.MediosPuntos / 2.0)).Append("\">").Append(H(texto)).Append(".</p>");
                     }
 
@@ -234,7 +240,7 @@ public static class GeneradorHtml
                     hojaNueva = false;
                     break;
                 case BloqueImagen im:
-                    sb.Append("<figure><img src=\"").Append(H(new Uri(im.Ruta).AbsoluteUri)).Append("\" alt=\"\">")
+                    sb.Append("<figure id=\"f-").Append(H(im.Numero)).Append("\"><img src=\"").Append(H(new Uri(im.Ruta).AbsoluteUri)).Append("\" alt=\"\">")
                       .Append("<figcaption>Fig. ").Append(H(im.Numero)).Append(' ').Append(H(im.Pie)).Append("</figcaption></figure>");
                     hojaNueva = false;
                     break;
@@ -268,9 +274,60 @@ public static class GeneradorHtml
         }
 
         Cerrar(sb, encCuerpo, d);
+        sb.Append(Paginacion);
         sb.Append("</body></html>");
         return sb.ToString();
     }
+
+    /// <summary>
+    /// Reparte el contenido en hojas carta de verdad, como Word: lo que no cabe en una hoja pasa a
+    /// la siguiente (con su encabezado y pie), y una tabla larga se parte por renglones. Luego
+    /// numera las hojas del cuerpo desde 1 (igual que el apartado 3 del Word, que reinicia la
+    /// numeracion) y pone en el indice la pagina de cada titulo y figura.
+    /// </summary>
+    private const string Paginacion = @"<script>
+(function(){
+  function cabe(c){ return c.scrollHeight <= c.clientHeight + 1; }
+  function nueva(pag){ const n=pag.cloneNode(true); n.querySelector('.contenido').innerHTML=''; n.removeAttribute('id');
+    n.querySelectorAll('[id]').forEach(e=>e.removeAttribute('id')); pag.after(n); return n; }
+  function partirTabla(t, destino, c){
+    const filas=[...t.rows]; if(filas.length<2) return false;
+    const copia=t.cloneNode(false); const cg=t.querySelector('colgroup'); if(cg) copia.appendChild(cg.cloneNode(true));
+    destino.prepend(copia);
+    while(!cabe(c) && t.rows.length>1){ copia.insertBefore(t.rows[t.rows.length-1], copia.querySelector('tr')); }
+    if(t.rows.length===0) t.remove();
+    return true;
+  }
+  let i=0, paginas=document.querySelectorAll('.pagina');
+  for(let guard=0; guard<5000; guard++){
+    paginas=[...document.querySelectorAll('.pagina')];
+    if(i>=paginas.length) break;
+    const pag=paginas[i], c=pag.querySelector('.contenido');
+    if(!c || cabe(c) || pag.classList.contains('portada') || pag.classList.contains('capitulo')){ i++; continue; }
+    const sig=nueva(pag), d=sig.querySelector('.contenido');
+    let movidos=0;
+    while(!cabe(c) && c.lastElementChild){
+      const ult=c.lastElementChild;
+      if(c.children.length===1){
+        if(ult.tagName==='TABLE' && partirTabla(ult,d,c)){ movidos++; break; }
+        if(ult.tagName==='IMG' || ult.tagName==='FIGURE'){ const im=ult.tagName==='IMG'?ult:ult.querySelector('img'); if(im){ im.style.maxHeight=(c.clientHeight-30)+'px'; im.style.width='auto'; im.style.maxWidth='100%'; } break; }
+        break;
+      }
+      d.prepend(ult); movidos++;
+    }
+    if(movidos===0 && !d.children.length) sig.remove();
+    i++;
+  }
+  // Numeros de pagina: el cuerpo empieza en 1 (como el apartado 3 del Word); portada e indice sin numero.
+  let n=0; const pagDe={};
+  document.querySelectorAll('.pagina').forEach(p=>{
+    if(!p.classList.contains('cuerpo')) return;
+    n++; const np=p.querySelector('.num-pag'); if(np) np.textContent=n;
+    p.querySelectorAll('[id]').forEach(e=>{ if(!(e.id in pagDe)) pagDe[e.id]=n; });
+  });
+  document.querySelectorAll('.pg[data-para]').forEach(s=>{ const v=pagDe[s.dataset.para]; s.textContent=v===undefined?'':v; });
+})();
+</script>";
 
     /// <summary>Abre una hoja carta: el encabezado de la empresa y el cuerpo.</summary>
     private static void Abrir(StringBuilder sb, EncabezadoFormato? enc, Proyecto.DatosMemoria datos, string? clase)
@@ -345,7 +402,7 @@ public static class GeneradorHtml
 
             Linea(sb, Cambiar(enc.PieIzquierda ?? new LineaEncabezado(string.Empty, 11, false, "595959")), "pie-l");
             Linea(sb, Cambiar(enc.PieDerecha ?? new LineaEncabezado(string.Empty, 11, false, "595959")), "pie-l");
-            sb.Append("</div></div>");
+            sb.Append("</div><div class=\"num-pag\"></div></div>");
         }
 
         sb.Append("</div>");
@@ -635,8 +692,9 @@ public static class GeneradorHtml
         return $@"
 html,body{{margin:0;background:{fondo};}}
 body{{padding:18px 0;font-family:Arial,Helvetica,sans-serif;font-size:12pt;color:#000;}}
-.pagina{{background:#fff;width:{Pt(anchoUtilPt)};min-height:{Pt(792 - 2 * 28)};margin:0 auto 18px auto;padding:28pt {Pt(margen)} 22pt {Pt(margen)};box-shadow:0 1px 4px rgba(0,0,0,.35);display:flex;flex-direction:column;}}
-.contenido{{flex:1;padding-top:18pt;}}
+.pagina{{background:#fff;width:{Pt(anchoUtilPt)};height:{Pt(792 - 28 - 22)};margin:0 auto 18px auto;padding:28pt {Pt(margen)} 22pt {Pt(margen)};box-shadow:0 1px 4px rgba(0,0,0,.35);display:flex;flex-direction:column;overflow:hidden;}}
+.contenido{{flex:1;min-height:0;padding-top:18pt;overflow:hidden;}}
+.num-pag{{text-align:right;color:#8C8C8C;font-size:12pt;font-family:Arial,Helvetica,sans-serif;height:14pt;margin:2pt 4pt 0 0;}}
 .enc{{position:relative;font-family:Arial,Helvetica,sans-serif;line-height:1.15;opacity:.5;min-height:92pt;}}
 .logo{{position:absolute;left:0;top:0;width:97pt;height:77pt;}}
 .enc-arriba{{text-align:right;}}
@@ -658,7 +716,7 @@ body{{padding:18px 0;font-family:Arial,Helvetica,sans-serif;font-size:12pt;color
 .sin-portada{{width:323pt;height:300pt;margin:16pt auto 0 auto;border:1.5pt dashed #b9c3d6;color:#8a94a6;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;font-family:Segoe UI,Arial,sans-serif;font-size:13pt;}}
 .capitulo .contenido{{position:relative;}}
 .lateral{{position:absolute;left:0;top:{Pt(DisenoMemoria.Pt(DisenoMemoria.LateralY) + 18)};width:{Pt(DisenoMemoria.Pt(DisenoMemoria.LateralAncho))};height:{Pt(DisenoMemoria.Pt(DisenoMemoria.LateralAlto))};background:#{DisenoMemoria.LateralRelleno};border:2.25pt solid #{DisenoMemoria.LateralBorde};box-sizing:border-box;}}
-h1.cap{{margin:{Pt(DisenoMemoria.BlancosCapitulo * 13.8 + 12)} 0 14pt 40pt;}}
+h1.cap{{margin:{Pt(DisenoMemoria.BlancosCapitulo * 13.8 + 12)} 0 14pt {Pt(DisenoMemoria.TextoJuntoALaBarraPt)};text-indent:{Pt(DisenoMemoria.PtTw(DisenoMemoria.CapituloPrimeraLinea))};}}
 .lista-cap{{margin-top:0;margin-bottom:0;color:#002060;font-weight:bold;line-height:1.15;}}
 .contenido:has(> .hoja-titulo){{display:flex;flex-direction:column;justify-content:center;padding-bottom:60pt;}}
 .barra{{width:{Pt(DisenoMemoria.Pt(DisenoMemoria.BarraAncho))};height:{Pt(DisenoMemoria.Pt(DisenoMemoria.BarraAlto))};background:#{DisenoMemoria.BarraColor};margin-bottom:14pt;}}
@@ -670,13 +728,17 @@ h3.centro{{color:#002060;}}
 .der{{text-align:right;font-weight:bold;margin:0 0 4pt 0;}}
 .vacio{{margin:0;line-height:1.15;}}
 .info{{text-align:center;font-weight:bold;margin:3pt 68pt;line-height:1.4;}}
-.tit-indice{{color:#2F5496;font-size:16pt;margin:0 0 10pt 0;}}
-.toc1{{color:#800000;font-weight:bold;text-transform:uppercase;font-size:14pt;margin:10pt 0 0 0;}}
-.toc2{{margin:3pt 0 0 18pt;text-transform:uppercase;font-size:11pt;}}
-.toc3{{margin:2pt 0 0 36pt;font-size:10.5pt;}}
-.tocfig{{margin:2pt 0 0 0;font-size:11pt;}}
-.toc1 a,.toc2 a,.toc3 a{{color:inherit;text-decoration:none;}}
-.toc1 a:hover,.toc2 a:hover,.toc3 a:hover{{text-decoration:underline;}}
+.tit-indice{{color:#002060;font-size:22pt;font-weight:bold;text-transform:uppercase;margin:0 0 4pt 0;}}
+.toc1,.toc2,.toc3,.tocfig{{color:#800000;font-weight:bold;text-transform:uppercase;margin:0;}}
+.toc1{{font-size:16pt;margin-top:10pt;}}
+.toc2{{font-size:13pt;margin-top:6pt;line-height:1.5;}}
+.toc3{{font-size:11pt;margin-left:12pt;}}
+.tocfig{{font-size:11pt;text-transform:none;margin-top:2pt;}}
+.toc1 a,.toc2 a,.toc3 a,.tocfig a{{color:inherit;text-decoration:none;display:flex;align-items:baseline;}}
+.toc1 a:hover .t,.toc2 a:hover .t,.toc3 a:hover .t,.tocfig a:hover .t{{text-decoration:underline;}}
+.lider{{flex:1;margin:0 3pt;border-bottom:1.5pt dotted #800000;min-width:6pt;}}
+.toc1 .lider{{border-bottom:none;}}
+.pg{{min-width:14pt;text-align:right;}}
 .nota-indice{{color:#888;font-size:9pt;font-style:italic;margin-top:24pt;}}
 h1{{color:#002060;font-size:22pt;text-transform:uppercase;margin:12pt 0 6pt 0;}}
 h2{{color:#002060;font-size:20pt;text-transform:uppercase;margin:12pt 0 6pt 0;line-height:1.5;}}
