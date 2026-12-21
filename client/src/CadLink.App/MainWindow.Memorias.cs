@@ -361,6 +361,8 @@ public partial class MainWindow
             Directory.CreateDirectory(Path.Combine(CarpetaMemoria, sub));
         }
 
+        EditorMemoria.QuitarTextosAutomaticos(p);
+
         // Las memorias de antes guardaban el nombre generico del programa como empresa.
         if (string.IsNullOrWhiteSpace(p.Datos.Empresa) || p.Datos.Empresa == "MiEmpresa")
         {
@@ -621,6 +623,9 @@ public partial class MainWindow
         try
         {
             MemTituloBox.Text = s?.Titulo ?? string.Empty;
+            MemSeccionTitulo.Text = s is null
+                ? "Elige un capítulo o sección de la lista"
+                : (_memoria is not null && EditorMemoria.NumerarVisibles(_memoria).TryGetValue(s, out var num) ? num + (s.Nivel <= 1 ? ". " : " ") : "(no sale) ") + s.Titulo;
             MemNivelCombo.SelectedIndex = s is null ? -1 : Math.Clamp(s.Nivel, 1, 3) - 1;
             MemApareceCombo.SelectedIndex = s is null ? -1 : !s.Incluir ? 2 : s.Siempre ? 1 : 0;
             MemTextoBox.Text = s?.Texto ?? string.Empty;
@@ -695,6 +700,11 @@ public partial class MainWindow
         // La lista solo se rehace si cambio algo que se ve en ella (y el texto, que puede
         // hacer aparecer un capitulo que estaba vacio).
         MarcarCambio(refrescarLista: antes != (s.Titulo, s.Nivel, s.Incluir, s.Siempre) || ReferenceEquals(sender, MemTextoBox));
+
+        if (_memoria is not null)
+        {
+            MemSeccionTitulo.Text = (EditorMemoria.NumerarVisibles(_memoria).TryGetValue(s, out var num) ? num + (s.Nivel <= 1 ? ". " : " ") : "(no sale) ") + s.Titulo;
+        }
     }
 
     private void OnHojaElegibleCambiada(object? sender, PropertyChangedEventArgs e)

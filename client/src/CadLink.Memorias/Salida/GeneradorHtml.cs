@@ -243,9 +243,6 @@ public static class GeneradorHtml
                     {
                         Nueva();
                     }
-
-                    sb.Append("<div class=\"origen\">").Append(H(bt.Libro)).Append(" · hoja «").Append(H(bt.Tabla.Hoja))
-                      .Append("» · ").Append(H(bt.Tabla.Rango.ToString())).Append("</div>");
                     Tabla(sb, bt.Tabla, anchoUtilPt);
                     hojaNueva = false;
                     break;
@@ -255,9 +252,7 @@ public static class GeneradorHtml
                         Nueva();
                     }
 
-                    sb.Append("<div class=\"origen\">").Append(H(ic.Libro)).Append(" · hoja «").Append(H(ic.Hoja))
-                      .Append("» · ").Append(H(ic.Rango)).Append(" · imagen de Excel</div>")
-                      .Append("<img class=\"calc\" src=\"").Append(H(new Uri(ic.Ruta).AbsoluteUri)).Append("\" style=\"width:")
+                    sb.Append("<img class=\"calc\" src=\"").Append(H(new Uri(ic.Ruta).AbsoluteUri)).Append("\" style=\"width:")
                       .Append(Pt(Math.Min(ic.AnchoPt, anchoUtilPt))).Append("\" alt=\"\">");
                     hojaNueva = false;
                     break;

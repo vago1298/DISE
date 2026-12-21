@@ -336,9 +336,17 @@ internal static class Program
         var tablas = doc.Cuerpo.OfType<BloqueTabla>().ToList();
         Check($"salen {tablas.Count} tablas de Excel", tablas.Count >= 9);
         Check("el libro faltante da un aviso", doc.Avisos.Any(a => a.Contains("no existe.xlsx")), string.Join(" | ", doc.Avisos));
+        Check("al agregar una hoja no se pone texto: solo los cálculos",
+            p.Secciones.Where(x => x.Fuente is not null && x.Plantilla is not null).All(x => x.Texto.Length == 0));
+        Check("la vista previa no lleva el renglón con el nombre del Excel", !GeneradorHtml.Escribir(doc).Contains("class=\"origen\""));
+        var vieja = ArchivoMemoria.Copiar(p);
+        var zc = vieja.Secciones.First(x => x.Plantilla == "zapata-corrida");
+        zc.Texto = CatalogoMemoria.Buscar("zapata-corrida")!.Texto;
+        Check("en una memoria anterior se quita el texto que se ponía solo",
+            EditorMemoria.QuitarTextosAutomaticos(vieja) && zc.Texto.Length == 0);
         Check("un libro sin resultados guardados (TRABES) pide abrirlo en Excel",
             doc.Avisos.Any(a => a.Contains("TRABES") && a.Contains("sin resultado guardado")), string.Join(" | ", doc.Avisos));
-        Check("los campos se sustituyen en los textos",
+        Check("los campos se sustituyen en la introducción",
             doc.Cuerpo.OfType<BloqueParrafo>().Any(b => b.Texto.Contains("PROYECTO DE CASA HABITACIÓN DE PRUEBA LOCALIZADO EN OAXACA DE JUÁREZ")));
         Check("la figura se numera 1.1", doc.Figuras.Count == 1 && doc.Figuras[0].Numero == "1.1");
 

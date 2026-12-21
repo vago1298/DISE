@@ -156,6 +156,31 @@ public static class EditorMemoria
     public static bool TieneContenidoPropio(SeccionMemoria s) =>
         s.Texto.Trim().Length > 0 || s.Imagenes.Count > 0 || (s.Fuente is { } f && f.Hojas.Count > 0);
 
+    /// <summary>
+    /// Quita de una memoria hecha con una version anterior los textos que CadLink ponia solo al
+    /// agregar una hoja («Las zapatas corridas se diseñaron con...»), si no se cambiaron.
+    /// </summary>
+    public static bool QuitarTextosAutomaticos(ProyectoMemoria p)
+    {
+        var cambio = false;
+
+        foreach (var s in p.Secciones)
+        {
+            if (s.Fuente is null || CatalogoMemoria.Buscar(s.Plantilla) is not { Texto.Length: > 0 } e)
+            {
+                continue;
+            }
+
+            if (s.Texto.Trim() == e.Texto.Trim())
+            {
+                s.Texto = string.Empty;
+                cambio = true;
+            }
+        }
+
+        return cambio;
+    }
+
     /// <summary>El lugar vacio de la memoria modelo con esa clave (para llenarlo), o null.</summary>
     public static SeccionMemoria? LugarLibre(ProyectoMemoria p, string? clave) =>
         clave is null ? null : p.Secciones.FirstOrDefault(s => s.Plantilla == clave && s.Fuente is null);
@@ -195,13 +220,10 @@ public static class EditorMemoria
 
         if (libre is not null)
         {
+            // Al agregar una hoja no se pone ningun texto: solo los calculos. Si se quiere un
+            // texto, se escribe en «2. Texto».
             s = libre;
             s.Fuente = fuente;
-
-            if (s.Texto.Trim().Length == 0)
-            {
-                s.Texto = entrada?.Texto ?? string.Empty;
-            }
 
             if (titulo is not null && titulo != entrada?.Titulo)
             {
@@ -214,7 +236,6 @@ public static class EditorMemoria
             {
                 Nivel = 2,
                 Titulo = titulo ?? entrada?.Titulo ?? Path.GetFileNameWithoutExtension(archivoRelativo).ToUpperInvariant(),
-                Texto = entrada?.Texto ?? string.Empty,
                 Plantilla = entrada?.Clave,
                 Fuente = fuente,
             };
