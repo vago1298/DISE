@@ -175,6 +175,7 @@ public partial class MainWindow
                 _hojasPorGuardar.Remove(ruta);
                 _armador?.Olvidar(ruta);
                 _armadorHojas.Olvidar(ruta);
+                SincronizarSeccionesDeLibro(ruta);
                 HojaEstadoText.Text = $"Guardado {DateTime.Now:HH:mm:ss}: {Path.GetFileName(ruta)}" +
                                       (_memoria is null ? string.Empty : " · la memoria ya tiene los cambios.");
             }

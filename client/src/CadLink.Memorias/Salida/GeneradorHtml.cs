@@ -103,9 +103,17 @@ public static class GeneradorHtml
               .Append("<span class=\"pg\" data-para=\"s-").Append(H(t.Id)).Append("\"></span></a></p>");
         }
 
-        if (doc.Figuras.Count > 0)
+        // El indice de figuras en hoja aparte, como en la memoria.
+        Cerrar(sb, encIndice, d);
+        Abrir(sb, encIndice, d, null);
+        sb.Append("<p class=\"tit-figuras\">ÍNDICE DE FIGURAS</p>");
+
+        if (doc.Figuras.Count == 0)
         {
-            sb.Append("<p class=\"tit-indice\" style=\"margin-top:18pt\">ÍNDICE DE FIGURAS</p>");
+            sb.Append("<p class=\"sin-figuras\">Todavía no hay figuras. Pega una captura (Ctrl+V) en una sección y aparece aquí con su página.</p>");
+        }
+        else
+        {
 
             foreach (var f in doc.Figuras)
             {
@@ -733,7 +741,10 @@ h3.centro{{color:#002060;}}
 .toc1{{font-size:16pt;margin-top:10pt;}}
 .toc2{{font-size:13pt;margin-top:6pt;line-height:1.5;}}
 .toc3{{font-size:11pt;margin-left:12pt;}}
-.tocfig{{font-size:11pt;text-transform:none;margin-top:2pt;}}
+.tocfig{{font-size:12pt;font-weight:normal;color:#000;text-transform:uppercase;margin-top:2pt;}}
+.tocfig .lider{{border-bottom:none;}}
+.tit-figuras{{color:#002060;font-size:20pt;font-weight:bold;margin:0 0 10pt 0;}}
+.sin-figuras{{color:#8a8a8a;font-style:italic;font-size:11pt;}}
 .toc1 a,.toc2 a,.toc3 a,.tocfig a{{color:inherit;text-decoration:none;display:flex;align-items:baseline;}}
 .toc1 a:hover .t,.toc2 a:hover .t,.toc3 a:hover .t,.tocfig a:hover .t{{text-decoration:underline;}}
 .lider{{flex:1;margin:0 3pt;border-bottom:1.5pt dotted #800000;min-width:6pt;}}

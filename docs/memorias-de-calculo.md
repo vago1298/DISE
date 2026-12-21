@@ -108,6 +108,17 @@ En la memoria modelo los cálculos están pegados como imagen de Excel. Cada sec
 
 Al hacer las imágenes, Excel usa el portapapeles: lo que tuvieras copiado se pierde.
 
+## Cadenas y castillos: sus secciones pasan a «Secciones Concreto»
+
+El libro «6. Cadenas y Castillos» está en el catálogo (capítulo 4) y se corrigió contra la NTC-Mampostería 2023 con `tools/corregir_cadenas_castillos.py` (lista de cambios en el PR).
+
+Cada vez que el libro se agrega a la memoria o se guarda (desde CadLink o desde Excel), cada renglón con ID pasa a la pestaña «Secciones Concreto»:
+- se toman el elemento por su prefijo (K- castillo, CC- cadena de cerramiento, CD- de desplante, CI- intermedia), t × h, el recubrimiento y el f'c;
+- las varillas se reparten en dos lechos y se toma el estribo con su separación, con la zona de extremos (por ejemplo, 7.5-20-7.5);
+- si ya hay una sección con ese ID se actualiza, y si no, se agrega;
+- no se borra nada: lo que captures a mano en la pestaña se queda, y una sección cuyo ID quites del libro también;
+- los renglones ocultos del libro no pasan.
+
 ## Viento
 
 La pestaña «Viento (CFE 2020)» arranca MDOC Viento al entrar a ella. Si hay una memoria abierta, sus proyectos y reportes se guardan en la carpeta `viento\` de esa memoria. Al pulsar «Excel» en el paso «Reporte», el reporte aparece en la memoria como «2.x Análisis por viento», con todas sus tablas.

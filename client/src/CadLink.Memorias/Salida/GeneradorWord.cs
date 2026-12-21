@@ -539,14 +539,19 @@ public static class GeneradorWord
             var entradas = doc.Indice.Select(t => (Nivel: t.Nivel, Texto: t.Numero + (t.Nivel == 1 ? ". " : " ") + t.Texto)).ToList();
             Campo(sb, " TOC \\o \"1-3\" \\h \\z \\u ", entradas, n => Estilo($"toc {n}", $"TDC{n}"));
 
-            if (doc.Figuras.Count > 0)
-            {
-                sb.Append("<w:p><w:pPr><w:spacing w:before=\"480\" w:after=\"120\"/></w:pPr>")
-                  .Append(Run("ÍNDICE DE FIGURAS", negrita: true, mediosPuntos: 28)).Append("</w:p>");
+            // El indice de figuras, como en la memoria: en hoja aparte, con su titulo en el estilo
+            // Fuerte y las figuras con el estilo «Tabla de ilustraciones». Va siempre, aunque
+            // todavia no haya figuras: Word lo llena al actualizar los campos.
+            sb.Append("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>");
+            sb.Append("<w:p>").Append(RunFuerte("ÍNDICE DE FIGURAS")).Append("</w:p>");
+            var figuras = doc.Figuras.Select(f => (Nivel: 0, Texto: $"Fig. {f.Numero} {f.Pie}")).ToList();
 
-                var figuras = doc.Figuras.Select(f => (Nivel: 0, Texto: $"Fig. {f.Numero} {f.Pie}")).ToList();
-                Campo(sb, " TOC \\h \\z \\c \"Fig\" ", figuras, _ => Estilo("table of figures", "Tabladeilustraciones"));
+            if (figuras.Count == 0)
+            {
+                figuras.Add((0, "Todavía no hay figuras. Al agregarlas, Word las lista aquí al actualizar los campos."));
             }
+
+            Campo(sb, " TOC \\h \\z \\c \"Fig\" ", figuras, _ => Estilo("table of figures", "Tabladeilustraciones"));
 
             sb.Append("<w:p><w:pPr>").Append(SeccionXml(Seccion(1))).Append("</w:pPr></w:p>");
         }

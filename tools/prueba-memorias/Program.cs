@@ -154,7 +154,7 @@ internal static class Program
     private static void Libros(string carpeta)
     {
         var archivos = Directory.GetFiles(carpeta).Where(f => f.EndsWith(".xlsx") || f.EndsWith(".xlsm")).OrderBy(f => f).ToList();
-        Check("hay los 9 libros de la empresa", archivos.Count == 9, archivos.Count.ToString());
+        Check("hay los 10 libros de la empresa", archivos.Count == 10, archivos.Count.ToString());
 
         foreach (var entrada in CatalogoMemoria.Hojas.Where(h => h.Archivo.Length > 0))
         {
@@ -225,6 +225,28 @@ internal static class Program
             System.Text.RegularExpressions.Regex.Matches(htmlC, "<button class=\"macro\"").Count == 5
             && htmlC.Contains("data-m=\"SincronizarETABS\"") && htmlC.Contains("postMessage({macro:"));
 
+        // Cadenas y castillos: corregido contra la NTC-Mampostería 2023 y con sus secciones.
+        var rutaCC = Path.Combine(carpeta, "6. Cadenas y Castillos.xlsx");
+        var libroCC = LibroConFormato.Abrir(rutaCC);
+        var hojaCC = libroCC.Hoja("Cadenas y Castillos")!;
+        string T(string refe) { LibroConFormato.Referencia(refe, out var f, out var c); return hojaCC.Celdas.TryGetValue((f, c), out var x) ? Convert.ToString(x.Valor, System.Globalization.CultureInfo.InvariantCulture) ?? "" : ""; }
+        Check("CADENAS: trae la revisión de la NTC-Mampostería 2023 (dimensiones, 4 varillas, f'c, extremos)",
+            T("W11").Contains("6.2.1") && T("X11").Contains("4 varillas") && T("Y11").Contains("200") && T("Z11").Contains("hc/2"));
+        Check("CADENAS: todos sus renglones con ID tienen resultado y cumplen",
+            Enumerable.Range(12, 15).Where(f => T($"C{f}").Length > 0 && T($"D{f}").Length > 0)
+                .All(f => new[] { "U", "V", "W", "X", "Y" }.All(c => T($"{c}{f}") == "CUMPLE")));
+        Check("CADENAS: s en extremos = hc/2 (K-1 de 15 cm: 7.5)", T("Z12") == "7.5", T("Z12"));
+        Check("CADENAS: sin #REF! ni vínculos a otra PC", T("D51").Contains("varillas del #") && !hojaCC.Celdas.Values.Any(c => c.Valor is ErrorExcel)
+            && !System.IO.Compression.ZipFile.OpenRead(rutaCC).Entries.Any(e => e.FullName.Contains("externalLink")));
+        Check("CADENAS: el #2.5 es de 5/16\"", T("I90") == "0.3125", T("I90"));
+        var seccionesCC = SeccionesDelLibro.Leer(libroCC);
+        Console.WriteLine("        secciones: " + string.Join(", ", seccionesCC.Select(x => $"{x.Id} {x.T}x{x.H} {x.N1}{SeccionesDelLibro.Diametro(x.Diam1)} E{SeccionesDelLibro.Diametro(x.Estribo)}@{SeccionesDelLibro.Separacion(x)}")));
+        Check("CADENAS: se leen sus secciones visibles con su ID, medidas, armado y estribos",
+            seccionesCC.Count >= 7 && seccionesCC[0] is { Id: "K-1", T: 15, H: 15, N1: 4, Diam1: 3, Estribo: 2 }
+            && SeccionesDelLibro.Separacion(seccionesCC[0]) == "7.5-20-7.5"
+            && seccionesCC.Any(x => x.Id == "CC-1") && seccionesCC.Any(x => x.Id == "CI-1")
+            && !seccionesCC.Any(x => x.Id == "K-7") && SeccionesDelLibro.ElementoDe("CC-1") == "CADENA DE CERRAMIENTO");
+
         // La de modos tiene area de impresion: se respeta.
         var modos = LibroConFormato.Abrir(Path.Combine(carpeta, "MODOS DE VIBRACION.xlsm"));
         var infoModos = modos.Info("MODOS")!;
@@ -263,7 +285,7 @@ internal static class Program
         }
 
         Check("las hojas se copian a la carpeta «hojas»",
-            Directory.GetFiles(Path.Combine(carpeta, ArchivoMemoria.CarpetaHojas)).Length == 9);
+            Directory.GetFiles(Path.Combine(carpeta, ArchivoMemoria.CarpetaHojas)).Length == 10);
 
         var rel2 = ExportadorExcel.CopiarPlantilla(Path.Combine(carpetaHojas, "TRABES DE CONCRETO - NTC 2023 - CORREGIDO.xlsm"), carpeta);
         Check("una segunda copia no pisa la primera", rel2.EndsWith("(2).xlsm"), rel2);
@@ -301,12 +323,12 @@ internal static class Program
             && armado0.Cuerpo.OfType<BloqueTitulo>().FirstOrDefault(t => t.Numero == "2.1.2") is { PegadoAlPadre: false, Rotulo: "2.1 DATOS DE ENTRADA" });
         Check("los modos llenan su lugar dentro del análisis sísmico (2.3.3)",
             titulos.Contains("2.3 ANÁLISIS SÍSMICO DINÁMICO MODAL-ESPECTRAL") && titulos.Contains("2.3.3 MODOS DE VIBRAR DE LA ESTRUCTURA"));
-        Check("la memoria nueva ya no trae lugares sobrantes (viento, cadenas, placa base, contratrabes)",
+        Check("la memoria nueva ya no trae lugares sobrantes (viento, placa base, contratrabes)",
             !titulos.Any(t => t.Contains("VIENTO")
-                              || t.Contains("CADENAS") || t.Contains("CONTRATRABES")));
+                              || t.Contains("CONTRATRABES")));
         Check("las losas abren el capítulo 3", titulos.Contains("3 SISTEMA DE PISO") && titulos.Contains("3.1 DISEÑO DE LOSA MACIZA DE CONCRETO"));
         Check("el libro de acero lleva su viga y su placa base",
-            titulos.Contains("4.3 DISEÑO DE VIGA DE ACERO")
+            titulos.Contains("4.4 DISEÑO DE VIGA DE ACERO")
             && p.Secciones.First(x => x.Plantilla == "acero").Fuente!.Hojas.Any(h => h.Nombre == "PLACA BASE"));
         Check("el análisis sísmico sale completo y las portadas 3, 4 y 5 salen siempre",
             new[] { "2.3.4 REVISIÓN CORTANTE BASAL", "2.3.7 DESPLAZAMIENTOS (PREVENCIÓN COLAPSO)" }.All(titulos.Contains)
@@ -342,6 +364,8 @@ internal static class Program
         Check("el libro faltante da un aviso", doc.Avisos.Any(a => a.Contains("no existe.xlsx")), string.Join(" | ", doc.Avisos));
         Check("al agregar una hoja no se pone texto: solo los cálculos",
             p.Secciones.Where(x => x.Fuente is not null && x.Plantilla is not null).All(x => x.Texto.Length == 0));
+        Check("el índice de figuras va en su propia hoja, como en la memoria",
+            System.Text.RegularExpressions.Regex.IsMatch(GeneradorHtml.Escribir(doc), "</div>\\s*<div class=\"pagina\">.{0,4000}class=\"tit-figuras\">ÍNDICE DE FIGURAS", System.Text.RegularExpressions.RegexOptions.Singleline));
         Check("la vista previa no lleva el renglón con el nombre del Excel", !GeneradorHtml.Escribir(doc).Contains("class=\"origen\""));
         var vieja = ArchivoMemoria.Copiar(p);
         var zc = vieja.Secciones.First(x => x.Plantilla == "zapata-corrida");
@@ -470,7 +494,7 @@ internal static class Program
 
         // Exportar a Excel = copiar los libros tal cual.
         var (copiados, faltantes) = ExportadorExcel.Copiar(p, carpeta, Path.Combine(salida, "exportado"));
-        Check($"exportar a Excel copia los {copiados.Count} libros", copiados.Count == 9 && copiados.All(File.Exists));
+        Check($"exportar a Excel copia los {copiados.Count} libros", copiados.Count == 10 && copiados.All(File.Exists));
         Check("y avisa el que falta", faltantes.Count == 1);
         var original = new FileInfo(Path.Combine(carpetaHojas, "Rev. Muros.Mampo.xlsm")).Length;
         var copia = new FileInfo(copiados.First(c => c.Contains("Muros"))).Length;

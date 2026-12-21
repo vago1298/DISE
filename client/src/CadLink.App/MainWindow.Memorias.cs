@@ -413,6 +413,8 @@ public partial class MainWindow
             MemoriaSeccionesList.SelectedIndex = 0;
         }
 
+        SincronizarSeccionesDeLaMemoria();
+
         // Si MDOC Viento ya esta corriendo, que guarde en la carpeta de esta memoria.
         _ = ActualizarCarpetaVientoAsync();
 
@@ -911,6 +913,8 @@ public partial class MainWindow
         {
             s = EditorMemoria.AgregarHoja(_memoria!, entrada, rel, hojas, titulo, capitulo);
         }
+
+        SincronizarSeccionesDeLibro(ArchivoMemoria.Absoluta(CarpetaMemoria, rel));
         _seccionActual = s;
         MarcarCambio(refrescarLista: true);
         MostrarSeccion();
@@ -1663,6 +1667,9 @@ public partial class MainWindow
         if (ext is ".xlsx" or ".xlsm")
         {
             _armador.Olvidar(ruta);
+
+            // Las secciones del libro (castillos y cadenas) pasan solas a «Secciones Concreto».
+            SincronizarSeccionesDeLibro(ruta);
 
             var enViento = string.Equals(Path.GetFileName(Path.GetDirectoryName(ruta)), ArchivoMemoria.CarpetaViento, StringComparison.OrdinalIgnoreCase);
 
