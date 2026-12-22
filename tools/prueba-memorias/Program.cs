@@ -1015,6 +1015,14 @@ internal static class Program
         var sinNombre = ArchivoMemoria.Copiar(p);
         sinNombre.Datos.Proyecto = string.Empty;
         var htmlSinNombre = GeneradorHtml.Escribir(new ArmadorMemoria(carpeta).Armar(sinNombre), encabezados: encabezados);
+        Check("el PDF se llama «MEMORIA DE CÁLCULO NOMBRE DEL PROYECTO.pdf», todo en mayúsculas",
+            ArchivoMemoria.NombrePdf(new DatosMemoria { Proyecto = "Casa Habitación Thania Ramos" }, "x") == "MEMORIA DE CÁLCULO CASA HABITACIÓN THANIA RAMOS.pdf"
+            && ArchivoMemoria.NombrePdf(new DatosMemoria { Proyecto = " Bodega: norte/sur  1 * 2. " }, "x") == "MEMORIA DE CÁLCULO BODEGA NORTE SUR 1 2.pdf"
+            && ArchivoMemoria.NombrePdf(new DatosMemoria(), "Casa de prueba") == "MEMORIA DE CÁLCULO CASA DE PRUEBA.pdf",
+            ArchivoMemoria.NombrePdf(new DatosMemoria { Proyecto = " Bodega: norte/sur  1 * 2. " }, "x"));
+        Check("la vista previa se imprime a PDF en hojas carta, una página por hoja, sin los avisos y con el encabezado sin atenuar",
+            html.Contains("@page{size:8.5in 11in;margin:0;}") && html.Contains(".pagina+.pagina{break-before:page;}") && html.Contains(".aviso{display:none;}")
+            && html.Contains(".enc,.pie{opacity:1;}"));
         Check("vista previa sin nombre de proyecto: dice dónde escribirlo",
             System.Net.WebUtility.HtmlDecode(htmlSinNombre).Contains("PROYECTO: (escribe el nombre en «Datos del proyecto»)"));
 

@@ -167,6 +167,26 @@ public static class ArchivoMemoria
 {
     public const string Extension = ".memoria.json";
 
+    // Lo que Windows no deja en un nombre de archivo (en Linux Path.GetInvalidFileNameChars solo trae «/»).
+    private static readonly char[] NoVanEnUnNombre = { '\\', '/', ':', '*', '?', '"', '<', '>', '|' };
+
+    /// <summary>
+    /// El nombre del PDF de la memoria: «MEMORIA DE CÁLCULO NOMBRE DEL PROYECTO.pdf», todo en
+    /// mayusculas, como se llama la memoria modelo («MEMORIA DE CÁLCULO CASA THANIA RAMOS»).
+    /// Sin nombre de proyecto, el del archivo de la memoria («respaldo»). Lo que Windows no deja
+    /// en un nombre de archivo (/ : * ? " &lt; &gt; |) se cambia por un espacio.
+    /// </summary>
+    public static string NombrePdf(DatosMemoria datos, string? respaldo)
+    {
+        var nombre = string.IsNullOrWhiteSpace(datos.Proyecto) ? respaldo ?? string.Empty : datos.Proyecto;
+        var t = ("MEMORIA DE CÁLCULO " + nombre.Trim()).ToUpperInvariant();
+        t = string.Concat(t.Select(c => char.IsControl(c) || NoVanEnUnNombre.Contains(c) || Path.GetInvalidFileNameChars().Contains(c) ? ' ' : c));
+
+        // Sin espacios dobles; Windows tampoco deja un nombre que acabe en punto o espacio.
+        t = System.Text.RegularExpressions.Regex.Replace(t, @"\s+", " ").Trim().TrimEnd('.', ' ');
+        return t + ".pdf";
+    }
+
     public const string CarpetaHojas = "hojas";
 
     public const string CarpetaViento = "viento";

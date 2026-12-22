@@ -1413,26 +1413,13 @@ public partial class MainWindow
             return;
         }
 
-        // Lo ultimo de Excel, aunque no se haya guardado.
-        GuardarHojasEditadas();
-        var vivos = LeerVivos(out _, out _);
-        _ultimoCambioVivos = DateTime.MinValue;
-        var imagenes = await ExportarImagenesAsync(vivos);
-        var copia = ArchivoMemoria.Copiar(_memoria);
-        var armador = _armador;
-        var plantilla = PlantillaWord();
         var ruta = dlg.FileName;
         Estado("Generando el Word...");
         Cursor = System.Windows.Input.Cursors.Wait;
 
         try
         {
-            var avisos = await Task.Run(() =>
-            {
-                var doc = armador.Armar(copia, vivos, imagenes);
-                GeneradorWord.Escribir(doc, ruta, plantilla);
-                return doc.Avisos;
-            });
+            var avisos = await ArmarWordAsync(ruta);
 
             Estado("Word generado: " + ruta);
             var extra = avisos.Count == 0 ? string.Empty : "\n\nRevisa estos avisos:\n- " + string.Join("\n- ", avisos.Take(8));
@@ -1456,6 +1443,146 @@ public partial class MainWindow
         {
             Cursor = null;
         }
+    }
+
+    /// <summary>
+    /// «Hacer PDF»: la memoria completa en PDF, con el nombre «MEMORIA DE CÁLCULO NOMBRE DEL
+    /// PROYECTO.pdf» en mayusculas (ArchivoMemoria.NombrePdf).
+    /// </summary>
+    /// <remarks>
+    /// Se arma el mismo Word que «Word» (a un temporal) y Word lo pasa a PDF con los campos al
+    /// dia (indice con paginas, nombre del proyecto en el encabezado), asi el PDF es identico al
+    /// Word. Sin Word en la PC, el PDF sale de la vista previa (WebView2), que tiene las mismas
+    /// paginas carta, encabezados y pies.
+    /// </remarks>
+    private async void OnMemoriaHacerPdf(object sender, RoutedEventArgs e)
+    {
+        if (!HayMemoria() || _armador is null)
+        {
+            return;
+        }
+
+        GuardarMemoria(silencioso: true);
+
+        var dlg = new SaveFileDialog
+        {
+            Title = "Hacer el PDF de la memoria de cálculo",
+            Filter = "Documento PDF (*.pdf)|*.pdf",
+            FileName = ArchivoMemoria.NombrePdf(_memoria!.Datos, NombreSinExtension(_rutaMemoria!)),
+            InitialDirectory = CarpetaMemoria,
+        };
+
+        if (dlg.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        var pdf = dlg.FileName;
+        var temporal = Path.Combine(Path.GetTempPath(), "CadLink", "pdf", Guid.NewGuid().ToString("N") + ".docx");
+        Cursor = System.Windows.Input.Cursors.Wait;
+        string? motivo = null;
+        var deLaVista = false;
+
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(temporal)!);
+            Estado("Haciendo el PDF: armando la memoria...");
+            var avisos = await ArmarWordAsync(temporal);
+
+            if (WordPdf.HayWord)
+            {
+                Estado("Haciendo el PDF con Word (actualiza el índice y los números de página)...");
+                motivo = await WordPdf.ConvertirAsync(temporal, pdf);
+            }
+            else
+            {
+                motivo = "No hay Word instalado.";
+            }
+
+            // Sin Word (o si Word fallo): el PDF de la vista previa.
+            if (motivo is not null && _vistaMemoria?.CoreWebView2 is { } core)
+            {
+                Estado("Haciendo el PDF desde la vista previa...");
+                var ajustes = core.Environment.CreatePrintSettings();
+                ajustes.Orientation = CoreWebView2PrintOrientation.Portrait;
+                ajustes.PageWidth = 8.5;
+                ajustes.PageHeight = 11;
+                ajustes.MarginTop = 0;
+                ajustes.MarginBottom = 0;
+                ajustes.MarginLeft = 0;
+                ajustes.MarginRight = 0;
+                ajustes.ShouldPrintBackgrounds = true;
+                ajustes.ShouldPrintHeaderAndFooter = false;
+
+                if (await core.PrintToPdfAsync(pdf, ajustes))
+                {
+                    deLaVista = true;
+                    motivo = null;
+                }
+            }
+
+            if (motivo is not null)
+            {
+                MessageBox.Show(this, "No se pudo hacer el PDF.\n\n" + motivo, AppInfo.ProductName, MessageBoxButton.OK, MessageBoxImage.Warning);
+                Estado("No se pudo hacer el PDF: " + motivo);
+                return;
+            }
+
+            Estado("PDF listo: " + pdf);
+            var nota = deLaVista ? "\n\n(No hay Word en esta PC: el PDF salió de la vista previa.)" : string.Empty;
+            var extra = avisos.Count == 0 ? string.Empty : "\n\nRevisa estos avisos:\n- " + string.Join("\n- ", avisos.Take(8));
+
+            if (MessageBox.Show(this, $"PDF de la memoria listo:\n{pdf}{nota}{extra}\n\n¿Abrirlo ahora?",
+                    AppInfo.ProductName, MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes)
+            {
+                Process.Start(new ProcessStartInfo(pdf) { UseShellExecute = true });
+            }
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or System.Xml.XmlException)
+        {
+            MessageBox.Show(this, $"No se pudo hacer el PDF. Si ya está abierto en otro programa, ciérralo y vuelve a intentar.\n\n{ex.Message}",
+                AppInfo.ProductName, MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            Cursor = null;
+
+            try
+            {
+                File.Delete(temporal);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+    }
+
+    /// <summary>
+    /// Arma el Word de la memoria en «ruta», con lo ultimo de Excel (y de lo calculado en
+    /// CadLink) y sus imagenes. Devuelve los avisos de la memoria.
+    /// </summary>
+    private async Task<IReadOnlyList<string>> ArmarWordAsync(string ruta)
+    {
+        // Lo ultimo de Excel, aunque no se haya guardado; lo calculado en CadLink, al archivo.
+        foreach (var libro in _motores.Keys.ToList())
+        {
+            GuardarCalculoAhora(libro);
+        }
+
+        GuardarHojasEditadas();
+        var vivos = LeerVivos(out _, out _);
+        _ultimoCambioVivos = DateTime.MinValue;
+        var imagenes = await ExportarImagenesAsync(vivos);
+        var copia = ArchivoMemoria.Copiar(_memoria!);
+        var armador = _armador!;
+        var plantilla = PlantillaWord();
+
+        return await Task.Run(() =>
+        {
+            var doc = armador.Armar(copia, vivos, imagenes);
+            GeneradorWord.Escribir(doc, ruta, plantilla);
+            return (IReadOnlyList<string>)doc.Avisos;
+        });
     }
 
     private void OnMemoriaExportarExcel(object sender, RoutedEventArgs e)

@@ -252,6 +252,8 @@
                                     <StackPanel Orientation="Horizontal">
                                         <Button Content="Word" Style="{StaticResource PrimaryButtonStyle}" Margin="0,2,4,2"
                                                 Click="OnMemoriaExportarWord" ToolTip="La memoria completa en Word (.docx editable), con el formato de tu memoria." />
+                                        <Button Content="Hacer PDF" Style="{StaticResource PrimaryButtonStyle}" Margin="0,2,4,2"
+                                                Click="OnMemoriaHacerPdf" ToolTip="La memoria completa en PDF, igual que el Word (con el índice y sus páginas). Se llama «MEMORIA DE CÁLCULO NOMBRE DEL PROYECTO.pdf», en mayúsculas." />
                                         <Button Content="Excel" Style="{StaticResource SecondaryButtonStyle}" Margin="0,2,4,2"
                                                 Click="OnMemoriaExportarExcel" ToolTip="Copia todos los libros de Excel de la memoria, con sus fórmulas y macros, a la carpeta que elijas." />
                                         <Button Content="Otro formato..." Style="{StaticResource SecondaryButtonStyle}" Margin="0,2,0,2"

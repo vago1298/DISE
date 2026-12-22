@@ -728,6 +728,8 @@ public static class GeneradorHtml
 html,body{{margin:0;background:{fondo};}}
 body{{padding:18px 0;font-family:Arial,Helvetica,sans-serif;font-size:12pt;color:#000;}}
 .pagina{{background:#fff;width:{Pt(anchoUtilPt)};height:{Pt(792 - 28 - 22)};margin:0 auto 18px auto;padding:28pt {Pt(margen)} 22pt {Pt(margen)};box-shadow:0 1px 4px rgba(0,0,0,.35);display:flex;flex-direction:column;overflow:hidden;}}
+@page{{size:8.5in 11in;margin:0;}}
+@media print{{html,body{{background:#fff;padding:0;}}.pagina{{margin:0;box-shadow:none;height:{Pt(792 - 28 - 22 - 1)};}}.pagina+.pagina{{break-before:page;}}.aviso{{display:none;}}.enc,.pie{{opacity:1;}}}}
 .contenido{{flex:1;min-height:0;padding-top:18pt;overflow:hidden;}}
 .num-pag{{text-align:right;color:#8C8C8C;font-size:12pt;font-family:Arial,Helvetica,sans-serif;height:14pt;margin:2pt 4pt 0 0;}}
 .enc{{position:relative;font-family:Arial,Helvetica,sans-serif;line-height:1.15;opacity:.5;min-height:92pt;}}
