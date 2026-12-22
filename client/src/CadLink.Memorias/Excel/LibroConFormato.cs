@@ -164,6 +164,10 @@ public sealed class LibroConFormato
 
     public IReadOnlyList<InfoHoja> Hojas { get; }
 
+    /// <summary>Los nombres del libro (de todo el libro, no de una hoja) que son un rango: hoja y rango.</summary>
+    public IReadOnlyDictionary<string, (string Hoja, RangoCeldas Rango)> Nombres { get; private init; } =
+        new Dictionary<string, (string Hoja, RangoCeldas Rango)>();
+
     public EstilosExcel Estilos { get; }
 
     /// <summary>El libro cuenta las fechas desde 1904 (libros viejos de Mac).</summary>
@@ -267,9 +271,17 @@ public sealed class LibroConFormato
 
         var areas = new Dictionary<int, List<RangoCeldas>>();
         var titulos = new Dictionary<int, ((int, int)? Filas, (int, int)? Columnas)>();
+        var nombres = new Dictionary<string, (string Hoja, RangoCeldas Rango)>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var dn in wb.Root.Element(m + "definedNames")?.Elements(m + "definedName") ?? Enumerable.Empty<XElement>())
         {
+            // Los nombres del libro que apuntan a un rango de una hoja («SISMOX» = DATOS!$D$5:$E$1005).
+            if ((string?)dn.Attribute("name") is { } nom && !nom.StartsWith("_xlnm.", StringComparison.Ordinal)
+                && dn.Attribute("localSheetId") is null && RangoDeNombre(dn.Value) is { } rn)
+            {
+                nombres[nom] = rn;
+            }
+
             if ((string?)dn.Attribute("name") == "_xlnm.Print_Titles"
                 && int.TryParse((string?)dn.Attribute("localSheetId"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var it))
             {
@@ -332,7 +344,7 @@ public sealed class LibroConFormato
             partes.TryGetValue(rutaEstilos, out var est) ? CargarXml(est) : null,
             partes.TryGetValue(rutaTema, out var tem) ? CargarXml(tem) : null);
 
-        return new LibroConFormato(partes, info, rutas, comunes, estilos, fecha1904) { RecalcularAlAbrir = recalcular };
+        return new LibroConFormato(partes, info, rutas, comunes, estilos, fecha1904) { RecalcularAlAbrir = recalcular, Nombres = nombres };
     }
 
     /// <summary>
@@ -340,6 +352,27 @@ public sealed class LibroConFormato
     /// formulas no traen resultado guardado hasta que se abre y se guarda en Excel.
     /// </summary>
     public bool RecalcularAlAbrir { get; private init; }
+
+    /// <summary>«DATOS!$D$5:$E$1005» o «'MI HOJA'!$A$1:$B$9»: hoja y rango; null si no es eso.</summary>
+    private static (string Hoja, RangoCeldas Rango)? RangoDeNombre(string texto)
+    {
+        var t = texto.Trim();
+        var excl = t.LastIndexOf('!');
+
+        if (excl <= 0 || t.Contains(',') || t.StartsWith("[", StringComparison.Ordinal) || t.Contains("#REF", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var hoja = t[..excl].Trim();
+
+        if (hoja.Length > 1 && hoja[0] == '\'' && hoja[^1] == '\'')
+        {
+            hoja = hoja[1..^1].Replace("''", "'");
+        }
+
+        return RangoCeldas.TryParse(t[(excl + 1)..], out var r) && !hoja.Contains('[') ? (hoja, r) : null;
+    }
 
     /// <summary>«'HOJA'!$A:$A,'HOJA'!$4:$8»: los renglones y las columnas que se repiten al imprimir.</summary>
     private static ((int, int)? Filas, (int, int)? Columnas) Titulos(string texto)

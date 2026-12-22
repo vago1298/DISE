@@ -241,3 +241,20 @@ Para la imagen de Excel, oculta esos renglones y columnas solo mientras la copia
 - NTC-Sismo 2023, tabla 4.3.3: Q = 1, distorsión 0.0015, y nota [6]: solo para revisar estructuras existentes. NTC-Mampostería 2023 Tipo I no trae diseño para muros nuevos así. DATOS E70/G70 cuenta los muros no confinados y avisa; RESUMEN renglón 20 los cuenta por nivel.
 - Cortante: FR = 0.4. Ahora f = 1, porque el factor de 6.5.2.4 es de la mampostería confinada. La cuantía de refuerzo horizontal dice «NO APLICA».
 - Se revisó y ya estaba bien: carga vertical 0.3·FE·f'm·AT, flexocompresión, sin castillos, y FR = 0.4 en el entrepiso.
+
+## Análisis sísmico dinámico (MDOC CFE 2015)
+
+El libro «1. ANALISIS SISMICO DINAMICO.xlsm» se revisó contra el MDOC 2015 y se corrigió con `tools/sismo_mdoc2015.py ORIGEN.xlsm DESTINO.xlsm`. El encabezado del script trae la lista completa con el inciso de cada corrección. El `vbaProject.bin` se copia tal cual: las macros no se tocan. Solo se corrigió a qué macro llaman dos botones:
+- «IRREGULARIDADES» de la hoja IRRE. llamaba a una macro que no existe.
+- «CENTRO DE MASAS Y RIGIDECES» llamaba a `Macro1`, que está repetida en dos módulos.
+
+**Hoja TIPOS DE ESTRUCTURA.** Trae las secciones 3.3 a 3.15 con sus Q, Ro y ζe recomendados y una nota del método de cada sección. Con «Aplicar» = SI, esos valores pasan a ESPECTRO (ER); donde la tabla deja vacío, se queda lo capturado. Para industriales, tanques, chimeneas, torres y aerogeneradores no se aplica α.
+
+**Espectros a ETABS o SAP2000.** En la pestaña Hojas de cálculo, con un libro que tenga los nombres SISMOX, SISMOY y ESPECTROSERVICIO, aparece el botón «Espectros a [ETABS | SAP2000]». El botón:
+1. Lee los espectros, con lo que Excel tenga en ese momento.
+2. Escribe SX.txt, SY.txt y SERVICIO.txt en la carpeta «espectros» junto al libro.
+3. Los carga como funciones de espectro (`FuncRS.SetUser`): «MDOC2015 SX», «MDOC2015 SY» y «MDOC2015 SERVICIO». Las ordenadas van en g, así que el factor de escala del caso es g.
+
+Código: `EspectrosDelLibro`, `CadLink.Etabs.EspectrosCsi`.
+
+**Macros desde CadLink sin abrir Excel.** Los botones de macro de todos los libros corren con Excel escondido. Si la macro pregunta algo (MsgBox, InputBox, formulario o error de VBA), CadLink pone el cuadro al frente (`VentanasDeExcel`). Las pruebas revisan que cada botón de cada libro llame a una macro que existe, que sea pública y que no tenga el nombre repetido.

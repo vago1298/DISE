@@ -599,11 +599,13 @@ internal static class ExcelMotor
 
         try
         {
+            // Excel se queda ESCONDIDO: la macro corre en el Excel de CadLink y lo que haga se ve
+            // en la vista de la hoja. Sus preguntas (MsgBox, InputBox, formularios) si salen en
+            // pantalla: CadLink las pone al frente (VentanasDeExcel). Si el libro esta abierto
+            // en el Excel del usuario, se usa ese, como este.
             dynamic app = libro.Application;
             app.ScreenUpdating = true;
             app.DisplayAlerts = true;
-            app.Visible = true;
-            app.UserControl = true;
             libro.Activate();
 
             try
@@ -629,6 +631,29 @@ internal static class ExcelMotor
         }
     }
 
+    /// <summary>El proceso del Excel que tiene abierto el libro (para poner sus cuadros al frente), o 0.</summary>
+    public static int ProcesoDe(string ruta)
+    {
+        try
+        {
+            var libro = Libro(ruta);
+
+            if (libro is null)
+            {
+                return 0;
+            }
+
+            object h = libro.Application.Hwnd;
+            var hwnd = new IntPtr(Convert.ToInt64(h, CultureInfo.InvariantCulture));
+            _ = VentanasDeExcel.GetWindowThreadProcessId(hwnd, out var pid);
+            return (int)pid;
+        }
+        catch (Exception ex) when (ex is COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or InvalidCastException)
+        {
+            return 0;
+        }
+    }
+
     /// <summary>Al cerrar CadLink: guarda y cierra lo del motor y apaga su Excel.</summary>
     public static void Apagar()
     {
@@ -650,5 +675,65 @@ internal static class ExcelMotor
             Marshal.ReleaseComObject((object)_app);
             _app = null;
         }
+    }
+}
+
+/// <summary>
+/// Los cuadros que abre una macro con Excel escondido (MsgBox, InputBox, formularios de VBA,
+/// Application.InputBox, el de errores de VBA): se buscan entre las ventanas visibles del
+/// proceso de Excel y se ponen al frente, para contestarlos sin abrir Excel.
+/// </summary>
+internal static class VentanasDeExcel
+{
+    private static readonly string[] Clases = { "#32770", "ThunderDFrame", "bosa_sdm_XL9", "NUIDialog" };
+
+    private delegate bool EnumProc(IntPtr hwnd, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumWindows(EnumProc lpEnumFunc, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    internal static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hWnd);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder lpClassName, int nMaxCount);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    /// <summary>Pone al frente los cuadros visibles del proceso. Devuelve cuantos encontro.</summary>
+    public static int AlFrente(int pid)
+    {
+        if (pid <= 0)
+        {
+            return 0;
+        }
+
+        var hallados = new List<IntPtr>();
+        EnumWindows((h, _) =>
+        {
+            if (IsWindowVisible(h) && GetWindowThreadProcessId(h, out var p) != 0 && p == pid)
+            {
+                var sb = new System.Text.StringBuilder(64);
+                _ = GetClassName(h, sb, sb.Capacity);
+
+                if (Clases.Contains(sb.ToString()))
+                {
+                    hallados.Add(h);
+                }
+            }
+
+            return true;
+        }, IntPtr.Zero);
+
+        foreach (var h in hallados)
+        {
+            SetForegroundWindow(h);
+        }
+
+        return hallados.Count;
     }
 }

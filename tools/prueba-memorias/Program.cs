@@ -163,7 +163,7 @@ internal static class Program
     private static void Libros(string carpeta)
     {
         var archivos = Directory.GetFiles(carpeta).Where(f => f.EndsWith(".xlsx") || f.EndsWith(".xlsm")).OrderBy(f => f).ToList();
-        Check("hay los 10 libros de la empresa", archivos.Count == 10, archivos.Count.ToString());
+        Check("hay los 11 libros de la empresa", archivos.Count == 11, archivos.Count.ToString());
 
         foreach (var entrada in CatalogoMemoria.Hojas.Where(h => h.Archivo.Length > 0))
         {
@@ -362,6 +362,40 @@ internal static class Program
         Check("MUROS: la macro que acomoda la memoria va en el libro",
             Encoding.Latin1.GetString(LeerParte(rutaMuros, "xl/vbaProject.bin")).Contains("Module=CadLinkMemoria"));
 
+        // SISMO MDOC 2015: espectros a ETABS/SAP, correcciones y la hoja de tipos de estructura.
+        var rutaSis = Path.Combine(carpeta, "1. ANALISIS SISMICO DINAMICO.xlsm");
+        var sis = LibroConFormato.Abrir(rutaSis);
+        var espectros = EspectrosDelLibro.Leer(sis);
+        Console.WriteLine("        espectros: " + string.Join(", ", espectros.Select(e => $"{e.Nombre} {e.Periodos.Length} pts T máx {e.Periodos[^1]:0.##} Sa(0) {e.Ordenadas[0]:0.####}")));
+        Check("SISMO: trae los tres espectros (SX, SY, SERVICIO) con sus 1001 puntos de 0 a 10 s",
+            EspectrosDelLibro.TieneEspectros(sis) && espectros.Count == 3 && espectros.All(e => e.Periodos.Length == 1001 && Math.Abs(e.Periodos[^1] - 10) < 0.01));
+        var txtSx = EspectrosDelLibro.Texto(espectros.First(e => e.Archivo == "SX"));
+        Check("SISMO: el archivo de texto va como el de la macro (periodo, tabulador, ordenada)",
+            txtSx.StartsWith("0\t") && txtSx.Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Length == 1001);
+        string Fs(string hoja, string celdaRef)
+        {
+            using var z = ZipFile.OpenRead(rutaSis);
+            var wbx = new StreamReader(z.GetEntry("xl/workbook.xml")!.Open()).ReadToEnd();
+            var relx = new StreamReader(z.GetEntry("xl/_rels/workbook.xml.rels")!.Open()).ReadToEnd();
+            var rid = System.Text.RegularExpressions.Regex.Match(wbx, "<sheet name=\"" + System.Text.RegularExpressions.Regex.Escape(hoja) + "\"[^>]*r:id=\"([^\"]+)\"").Groups[1].Value;
+            var dest = System.Text.RegularExpressions.Regex.Match(relx, "Id=\"" + rid + "\"[^>]*Target=\"([^\"]+)\"").Groups[1].Value;
+            var hx = new StreamReader(z.GetEntry("xl/" + dest)!.Open()).ReadToEnd();
+            return System.Net.WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Match(hx, "<c r=\"" + celdaRef + "\"[^>]*><f>(.*?)</f>").Groups[1].Value);
+        }
+        Check("SISMO: Fsit zona B terreno III con 0.3 (tabla 1.9) y FIE de la tabla 1.4",
+            Fs("ESPECTRO (ER) MOC 2015", "AN52").Contains("3-0.3*") && Fs("ESPECTRO (ER) MOC 2015", "C11").Contains("1.75"));
+        Check("SISMO: α y el tope de ρ salen de IRREGULARIDADES",
+            Fs("ESPECTRO (ER) MOC 2015", "Q10").Contains("Factor correctivo") && Fs("ESPECTRO (ER) MOC 2015", "Q8").Contains("$AK$12"));
+        Check("SISMO: cortante basal mínimo con la ordenada elástica y Q'(Te0), R(Te0)",
+            Fs("CORTANTE BASAL X", "C57").Contains(",15)") && Fs("CORTANTE BASAL X", "C45").Contains(",6)") && Fs("CORTANTE BASAL Y", "C45").Contains(",7)")
+            && Fs("CORTANTE BASAL X", "C69").Contains("!P19"));
+        Check("SISMO: hoja TIPOS DE ESTRUCTURA con las secciones 3.3 a 3.15",
+            sis.Hoja("TIPOS DE ESTRUCTURA") is { } hojaTipos && Enumerable.Range(3, 13).All(k => hojaTipos.Celdas.Values.Any(c => c.Valor is string t && t.StartsWith($"3.{k} "))));
+        var botonesSis = BotonesMacro.Leer(rutaSis).Values.SelectMany(x => x).Select(b => b.Nombre).ToList();
+        Check("SISMO: ningún botón llama a una macro que no existe o ambigua",
+            !botonesSis.Contains("Importar_ETABS_Todo") && botonesSis.Contains("Módulo1.Macro1") && !botonesSis.Contains("Macro1"),
+            string.Join(", ", botonesSis.Distinct()));
+
         // La de modos tiene area de impresion: se respeta.
         var modos = LibroConFormato.Abrir(Path.Combine(carpeta, "MODOS DE VIBRACION.xlsm"));
         var infoModos = modos.Info("MODOS")!;
@@ -400,7 +434,7 @@ internal static class Program
         }
 
         Check("las hojas se copian a la carpeta «hojas»",
-            Directory.GetFiles(Path.Combine(carpeta, ArchivoMemoria.CarpetaHojas)).Length == 10);
+            Directory.GetFiles(Path.Combine(carpeta, ArchivoMemoria.CarpetaHojas)).Length == 11);
 
         var rel2 = ExportadorExcel.CopiarPlantilla(Path.Combine(carpetaHojas, "TRABES DE CONCRETO - NTC 2023 - CORREGIDO.xlsm"), carpeta);
         Check("una segunda copia no pisa la primera", rel2.EndsWith("(2).xlsm"), rel2);
@@ -611,7 +645,7 @@ internal static class Program
 
         // Exportar a Excel = copiar los libros tal cual.
         var (copiados, faltantes) = ExportadorExcel.Copiar(p, carpeta, Path.Combine(salida, "exportado"));
-        Check($"exportar a Excel copia los {copiados.Count} libros", copiados.Count == 10 && copiados.All(File.Exists));
+        Check($"exportar a Excel copia los {copiados.Count} libros", copiados.Count == 11 && copiados.All(File.Exists));
         Check("y avisa el que falta", faltantes.Count == 1);
         var original = new FileInfo(Path.Combine(carpetaHojas, "Rev. Muros.Mampo.xlsm")).Length;
         var copia = new FileInfo(copiados.First(c => c.Contains("Muros"))).Length;

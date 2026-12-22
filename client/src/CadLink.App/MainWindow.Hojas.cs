@@ -206,14 +206,53 @@ public partial class MainWindow
         }
 
         var leyenda = string.IsNullOrWhiteSpace(texto) ? macro : texto.Replace('\n', ' ').Trim();
-        HojaEstadoText.Text = $"▶ Corriendo «{leyenda}» en Excel. Si la macro pregunta algo, contesta en la ventana de Excel; " +
+        HojaEstadoText.Text = $"▶ Corriendo «{leyenda}» (Excel sigue escondido). Si la macro pregunta algo, el cuadro sale al frente; " +
                               "lo que escriba se ve aquí y se guarda solo al terminar.";
+        VigilarCuadrosDeMacro(_hojaRuta);
 
         // Lo que haga la macro se guarda en cuanto Excel quede libre (el guardado reintenta).
         _hojasPorGuardar.Add(_hojaRuta);
         _timerGuardarHoja?.Stop();
         _timerGuardarHoja?.Start();
         _hojaFirma = string.Empty;
+    }
+
+    private System.Windows.Threading.DispatcherTimer? _timerCuadros;
+
+    /// <summary>
+    /// Mientras corre una macro (hasta 5 minutos), pone al frente sus cuadros (MsgBox,
+    /// InputBox, formularios): con Excel escondido no habria donde contestarlos.
+    /// </summary>
+    private void VigilarCuadrosDeMacro(string ruta)
+    {
+        var pid = ExcelMotor.ProcesoDe(ruta);
+
+        if (pid <= 0)
+        {
+            return;
+        }
+
+        _timerCuadros?.Stop();
+        var hasta = DateTime.Now.AddMinutes(5);
+        var vistos = 0;
+        _timerCuadros = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+        _timerCuadros.Tick += (_, _) =>
+        {
+            var n = VentanasDeExcel.AlFrente(pid);
+
+            if (n > vistos)
+            {
+                HojaEstadoText.Text = "La macro pregunta algo: contesta el cuadro que salió al frente.";
+            }
+
+            vistos = n;
+
+            if (DateTime.Now > hasta)
+            {
+                _timerCuadros?.Stop();
+            }
+        };
+        _timerCuadros.Start();
     }
 
     private void GuardarHojasEditadas()
@@ -456,6 +495,8 @@ public partial class MainWindow
             HojaPestanaCombo.SelectedItem = HojaPestanaCombo.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == primera)
                                             ?? HojaPestanaCombo.Items.Cast<ComboBoxItem>().FirstOrDefault();
 
+            EspectrosPanel.Visibility = EspectrosDelLibro.TieneEspectros(libro) ? Visibility.Visible : Visibility.Collapsed;
+
             HojaEstadoText.Text = _hojaRuta is null
                 ? "Esta es la hoja de la empresa, en blanco. Pulsa «Calcular en Excel» para hacer tu copia de trabajo y abrirla."
                 : $"Copia de trabajo: {_hojaRuta}";
@@ -467,6 +508,69 @@ public partial class MainWindow
 
         _hojaFirma = string.Empty;
         _ = PintarHojaAsync();
+    }
+
+    /// <summary>
+    /// Manda los espectros del libro a ETABS o SAP2000: los lee (con lo que Excel tenga en ese
+    /// momento, si el libro esta abierto), escribe SX.txt, SY.txt y SERVICIO.txt en la carpeta
+    /// «espectros» junto al libro y los carga como funciones de espectro. No usa las macros.
+    /// </summary>
+    private void OnEnviarEspectros(object sender, RoutedEventArgs e)
+    {
+        var ruta = LibroMostrado();
+
+        if (ruta is null || _armadorHojas.Libro(ruta, out _) is not { } libro || !EspectrosDelLibro.TieneEspectros(libro))
+        {
+            HojaEstadoText.Text = "Este libro no trae los espectros (SISMOX, SISMOY, ESPECTROSERVICIO).";
+            return;
+        }
+
+        var destino = EspectroDestinoCombo.SelectedIndex == 1
+            ? CadLink.Etabs.EtabsConnection.ProgramaCsi.Sap2000
+            : CadLink.Etabs.EtabsConnection.ProgramaCsi.Etabs;
+        Cursor = System.Windows.Input.Cursors.Wait;
+
+        try
+        {
+            var espectros = EspectrosDelLibro.Leer(libro, (hoja, rango) =>
+            {
+                var pedido = new PedidoEnVivo(ruta, hoja, rango);
+                var leidos = ExcelEnVivo.Leer(new[] { pedido }, out _, out _);
+                return leidos.TryGetValue(ArmadorMemoria.ClaveVivo(ruta, hoja, rango), out var v) ? v : null;
+            });
+
+            if (espectros.Count == 0)
+            {
+                HojaEstadoText.Text = "Los espectros del libro están vacíos: abre el libro en Excel («Calcular en Excel») para que calcule.";
+                return;
+            }
+
+            var carpeta = Path.Combine(Path.GetDirectoryName(ruta)!, "espectros");
+            var archivos = EspectrosDelLibro.EscribirTxt(espectros, carpeta);
+
+            using var cx = new CadLink.Etabs.EtabsConnection { Destino = destino };
+            cx.Conectar();
+            var resultados = CadLink.Etabs.EspectrosCsi.Enviar(cx, espectros.Select(x => (x.Nombre, x.Periodos, x.Ordenadas)));
+            var bien = resultados.Where(r => r.Ok).Select(r => r.Funcion).ToList();
+            var mal = resultados.Where(r => !r.Ok).Select(r => $"{r.Funcion}: {r.Mensaje}").ToList();
+            HojaEstadoText.Text = (bien.Count > 0
+                                      ? $"En {cx.NombreDelDestino} ({cx.Modelo}): {string.Join(", ", bien)}. Ordenadas en g: en el caso de espectro usa factor de escala = g (9.81 m/s²). "
+                                      : string.Empty)
+                                  + (mal.Count > 0 ? "No se cargaron: " + string.Join("; ", mal) + ". " : string.Empty)
+                                  + $"Archivos: {string.Join(", ", archivos.Select(Path.GetFileName))} en {carpeta}.";
+        }
+        catch (CadLink.Etabs.EtabsException ex)
+        {
+            HojaEstadoText.Text = "No se pudo conectar: " + ex.Message + " (Los archivos de texto sí quedaron en la carpeta «espectros».)";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            HojaEstadoText.Text = "No se pudieron escribir los archivos: " + ex.Message;
+        }
+        finally
+        {
+            Cursor = null;
+        }
     }
 
     private void OnHojaPestanaElegida(object sender, SelectionChangedEventArgs e)

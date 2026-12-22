@@ -656,6 +656,16 @@
                                             Click="OnHojaExportar" ToolTip="Guarda una copia del libro, con sus fórmulas y macros, donde elijas." />
                                     <TextBlock Text="Hoja" VerticalAlignment="Center" Margin="0,0,6,0" />
                                     <ComboBox x:Name="HojaPestanaCombo" Width="230" Margin="0,2,6,2" SelectionChanged="OnHojaPestanaElegida" />
+                                    <!-- Solo con libros que traen espectros (SISMOX, SISMOY, ESPECTROSERVICIO). -->
+                                    <StackPanel x:Name="EspectrosPanel" Orientation="Horizontal" Visibility="Collapsed" Margin="8,0,0,0">
+                                        <Button Content="Espectros a" Style="{StaticResource PrimaryButtonStyle}" Margin="0,2,4,2"
+                                                Click="OnEnviarEspectros"
+                                                ToolTip="Escribe SX.txt, SY.txt y SERVICIO.txt junto al libro y los carga como funciones de espectro en el programa elegido (ordenadas en g). Las macros del libro no cambian." />
+                                        <ComboBox x:Name="EspectroDestinoCombo" Width="90" Margin="0,2,6,2" SelectedIndex="0">
+                                            <ComboBoxItem Content="ETABS" />
+                                            <ComboBoxItem Content="SAP2000" />
+                                        </ComboBox>
+                                    </StackPanel>
                                 </WrapPanel>
                                 <TextBlock x:Name="HojaEstadoText" FontSize="11.5" TextWrapping="Wrap" Margin="0,2,0,0"
                                            Foreground="{DynamicResource MutedTextBrush}" />
