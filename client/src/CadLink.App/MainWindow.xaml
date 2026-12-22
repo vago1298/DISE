@@ -648,8 +648,10 @@
                         <Border Grid.Row="0" Style="{StaticResource TarjetaStyle}" Padding="9,5" Margin="0,0,0,6">
                             <StackPanel>
                                 <WrapPanel>
-                                    <Button Content="Calcular en Excel" Style="{StaticResource PrimaryButtonStyle}" Margin="0,2,6,2"
-                                            Click="OnHojaCalcular" ToolTip="Abre en Excel la copia de trabajo de esta hoja (la de la memoria abierta, o una nueva)." />
+                                    <Button x:Name="HojaCalcularButton" Content="Calcular aquí (Excel)" Style="{StaticResource PrimaryButtonStyle}" Margin="0,2,6,2"
+                                            Click="OnHojaCalcular" ToolTip="Muestra Excel DENTRO de CadLink con la copia de trabajo: fórmulas, gráficas y botones de macros funcionan ahí mismo." />
+                                    <Button x:Name="HojaVistaButton" Content="Vista para la memoria" Style="{StaticResource SecondaryButtonStyle}" Margin="0,2,6,2"
+                                            Click="OnHojaVerVista" Visibility="Collapsed" ToolTip="Guarda el libro y regresa a la vista de la hoja como sale en la memoria." />
                                     <Button Content="Copia nueva" Style="{StaticResource SecondaryButtonStyle}" Margin="0,2,6,2"
                                             Click="OnHojaCopiaNueva" ToolTip="Otra copia en blanco de la hoja de la empresa (por ejemplo, para otra trabe)." />
                                     <Button Content="Exportar a Excel..." Style="{StaticResource SecondaryButtonStyle}" Margin="0,2,14,2"

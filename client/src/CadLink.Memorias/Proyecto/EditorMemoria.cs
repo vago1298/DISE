@@ -192,6 +192,23 @@ public static class EditorMemoria
     }
 
     /// <summary>El lugar vacio de la memoria modelo con esa clave (para llenarlo), o null.</summary>
+    /// <summary>
+    /// El lugar «clave» si lo tiene un libro que no es el suyo, metido ahi como hoja adicional
+    /// (su libro tiene su propio lugar en otra seccion); o null.
+    /// </summary>
+    private static SeccionMemoria? LugarDeAdicional(ProyectoMemoria p, string? clave)
+    {
+        if (clave is null || p.Secciones.FirstOrDefault(s => s.Plantilla == clave && s.Fuente is { Archivo.Length: > 0 }) is not { } ocupado)
+        {
+            return null;
+        }
+
+        var archivo = ocupado.Fuente!.Archivo;
+        var deOtro = p.Secciones.Any(s => !ReferenceEquals(s, ocupado) && s.Plantilla != clave && s.Fuente?.Archivo == archivo
+                                          && CatalogoMemoria.Buscar(s.Plantilla) is { } e && e.Adicionales?.Any(a => a.Lugar == clave) == true);
+        return deOtro ? ocupado : null;
+    }
+
     public static SeccionMemoria? LugarLibre(ProyectoMemoria p, string? clave) =>
         clave is null ? null : p.Secciones.FirstOrDefault(s => s.Plantilla == clave && s.Fuente is null);
 
@@ -226,7 +243,10 @@ public static class EditorMemoria
         // ese lugar, con su titulo y su numero. Si ya esta lleno (una segunda trabe), va una
         // seccion nueva justo despues.
         SeccionMemoria s;
-        var libre = LugarLibre(p, entrada?.Clave);
+        // El lugar libre, o uno que llenó otro libro con una hoja de mas (el de sismo llena 2.3.3
+        // con su MASA PARTICIPATIVA): el libro propio de ese lugar (MODOS DE VIBRACION) lo toma.
+        var libre = LugarLibre(p, entrada?.Clave) ?? LugarDeAdicional(p, entrada?.Clave);
+        var nueva = libre is null;
 
         if (libre is not null)
         {
@@ -263,16 +283,29 @@ public static class EditorMemoria
             }
         }
 
-        // Otras hojas del mismo libro que llenan otros lugares (acero: la PLACA BASE va en 4.5).
-        foreach (var (lugar, hoja) in entrada?.Adicionales ?? Array.Empty<(string, string)>())
+        // Otras hojas del mismo libro que llenan otros lugares (acero: la PLACA BASE va en 4.5;
+        // sismo: 2.3.2 a 2.3.7). «HOJA|A1:K40» lleva solo ese rango de la hoja.
+        foreach (var (lugar, hojaYRango) in entrada?.Adicionales ?? Array.Empty<(string, string)>())
         {
+            var partes = hojaYRango.Split('|', 2);
+            var inc = new HojaIncluida { Nombre = partes[0], Rango = partes.Length > 1 ? partes[1] : null };
+
             if (LugarLibre(p, lugar) is { } otro)
             {
-                otro.Fuente = new FuenteExcel { Archivo = archivoRelativo, Hojas = { new HojaIncluida { Nombre = hoja } } };
+                otro.Fuente = new FuenteExcel { Archivo = archivoRelativo, ComoImagen = fuente.ComoImagen, Hojas = { inc } };
             }
-            else if (!s.Fuente!.Hojas.Any(h => h.Nombre == hoja))
+            else if (p.Secciones.FirstOrDefault(x => x.Plantilla == lugar && x.Fuente?.Archivo == archivoRelativo) is { } mismo)
             {
-                s.Fuente.Hojas.Add(new HojaIncluida { Nombre = hoja });
+                // El mismo lugar ya tiene este libro (2.3.4 lleva el cortante X y el Y).
+                if (!mismo.Fuente!.Hojas.Any(h => h.Nombre == inc.Nombre && h.Rango == inc.Rango))
+                {
+                    mismo.Fuente.Hojas.Add(inc);
+                }
+            }
+            else if (nueva && !s.Fuente!.Hojas.Any(h => h.Nombre == inc.Nombre && h.Rango == inc.Rango))
+            {
+                // Una segunda copia del libro (otra viga de acero): todo va en su seccion nueva.
+                s.Fuente.Hojas.Add(inc);
             }
         }
 

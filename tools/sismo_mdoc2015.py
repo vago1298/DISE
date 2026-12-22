@@ -272,6 +272,35 @@ hoja_tipos = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
               '</dataValidations><printOptions horizontalCentered="1"/>'
               '<pageMargins left="0.5" right="0.5" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>'
               '<pageSetup paperSize="1" orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>')
+# Areas de impresion: lo que sale en la memoria (2.3.1 a 2.3.7) y al imprimir, como en la memoria
+# modelo. Sin ellas saldria lo usado de la hoja (el espectro trae 1001 renglones).
+AREAS = {
+    'IRREGULARIDADES': ['$B$1:$I$120'],
+    'ESPECTRO (ER) MOC 2015': ['$A$1:$T$17', '$U$15:$AH$70'],
+    'CORTANTE BASAL X': ['$A$1:$R$80'],
+    'CORTANTE BASAL Y': ['$A$1:$R$80'],
+    'MOMENTOS TORSIONANTES DINAMICO': ['$A$1:$L$88'],
+    'DESPLAZAMIENTOS HORIZONTALES': ['$A$1:$O$35', '$A$36:$O$97'],
+}
+orden_hojas = [html.unescape(m) for m in re.findall(r'<sheet name="([^"]+)"', wb)]
+dn = re.search(r'<definedNames>(.*?)</definedNames>', wb, re.S)
+lista = [d for d in re.findall(r'<definedName [^>]*>.*?</definedName>', dn.group(1), re.S)
+         if not (('name="_xlnm.Print_Area"' in d) and int(re.search(r'localSheetId="(\d+)"', d).group(1)) in
+                 {orden_hojas.index(h) for h in AREAS})]
+for h, bloques in AREAS.items():
+    q = "'%s'" % h.replace("'", "''")
+    lista.append('<definedName name="_xlnm.Print_Area" localSheetId="%d">%s</definedName>'
+                 % (orden_hojas.index(h), esc(','.join(q + '!' + b for b in bloques))))
+
+
+def _orden(d):
+    hs = re.search(r'localSheetId="(\d+)"', d)
+    return (re.search(r'name="([^"]+)"', d).group(1).lower(), int(hs.group(1)) if hs else -1)
+
+
+lista.sort(key=_orden)
+wb = wb[:dn.start(1)] + ''.join(lista) + wb[dn.end(1):]
+
 n_hoja = max(int(n) for n in re.findall(r'xl/worksheets/sheet(\d+)\.xml', ' '.join(partes))) + 1
 ruta_tipos = 'xl/worksheets/sheet%d.xml' % n_hoja
 poner(ruta_tipos, hoja_tipos)

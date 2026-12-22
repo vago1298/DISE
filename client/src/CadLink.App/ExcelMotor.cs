@@ -599,13 +599,14 @@ internal static class ExcelMotor
 
         try
         {
-            // Excel se queda ESCONDIDO: la macro corre en el Excel de CadLink y lo que haga se ve
-            // en la vista de la hoja. Sus preguntas (MsgBox, InputBox, formularios) si salen en
-            // pantalla: CadLink las pone al frente (VentanasDeExcel). Si el libro esta abierto
-            // en el Excel del usuario, se usa ese, como este.
+            // La macro corre en el Excel integrado de CadLink (pestaña «Hojas de cálculo»), que
+            // ya esta a la vista dentro de la ventana: sus preguntas (MsgBox, InputBox,
+            // formularios) salen ahi mismo. Con Excel escondido, OnTime no siempre la corria.
             dynamic app = libro.Application;
             app.ScreenUpdating = true;
             app.DisplayAlerts = true;
+            app.Visible = true;
+            app.UserControl = true;
             libro.Activate();
 
             try
@@ -628,6 +629,84 @@ internal static class ExcelMotor
                 ? $"Excel no encontró la macro «{macro}» o las macros están deshabilitadas (Centro de confianza de Excel)."
                 : "Excel está ocupado (puede haber un cuadro abierto): " + ex.Message;
             return false;
+        }
+    }
+
+    /// <summary>
+    /// Prepara el Excel que tiene el libro para meterlo en la ventana de CadLink: lo abre, lo
+    /// pone a la vista, activa la hoja y devuelve la ventana principal de Excel (0 si no se
+    /// pudo). «delUsuario»: el libro estaba en el Excel del usuario (al soltarlo se le deja
+    /// a la vista).
+    /// </summary>
+    public static IntPtr Integrar(string ruta, string? hoja, out bool delUsuario)
+    {
+        Error = null;
+        delUsuario = ExcelEnVivo.LibroAbierto(ruta) is not null;
+        var libro = Libro(ruta);
+
+        if (libro is null)
+        {
+            return IntPtr.Zero;
+        }
+
+        try
+        {
+            dynamic app = libro.Application;
+            app.ScreenUpdating = true;
+            app.DisplayAlerts = true;
+            app.Visible = true;
+            app.UserControl = true;
+            app.WindowState = -4143;   // xlNormal: maximizada no se deja acomodar
+            libro.Activate();
+
+            if (!string.IsNullOrEmpty(hoja))
+            {
+                try
+                {
+                    libro.Worksheets.Item(hoja).Activate();
+                }
+                catch (COMException)
+                {
+                }
+            }
+
+            object h = app.Hwnd;
+            return new IntPtr(Convert.ToInt64(h, CultureInfo.InvariantCulture));
+        }
+        catch (Exception ex) when (ex is COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or InvalidCastException)
+        {
+            Error = "No se pudo mostrar Excel dentro de CadLink: " + ex.Message;
+            return IntPtr.Zero;
+        }
+    }
+
+    /// <summary>Activa una hoja del libro en el Excel integrado.</summary>
+    public static void ActivarHoja(string ruta, string hoja)
+    {
+        try
+        {
+            Libro(ruta)?.Worksheets.Item(hoja).Activate();
+        }
+        catch (Exception ex) when (ex is COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
+        {
+        }
+    }
+
+    /// <summary>Al sacar Excel de CadLink: el del motor se esconde; el del usuario se queda a la vista.</summary>
+    public static void Esconder(bool delUsuario)
+    {
+        if (delUsuario || _app is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _app.Visible = false;
+            _app.UserControl = false;
+        }
+        catch (Exception ex) when (ex is COMException or InvalidComObjectException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
+        {
         }
     }
 
@@ -703,6 +782,45 @@ internal static class VentanasDeExcel
 
     [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    /// <summary>
+    /// Esconde las demas ventanas de libros (XLMAIN) del mismo Excel: al ponerlo a la vista para
+    /// meterlo en CadLink saldrian flotando los libros que la memoria tiene abiertos.
+    /// </summary>
+    public static void OcultarOtras(IntPtr quedarse)
+    {
+        _ = GetWindowThreadProcessId(quedarse, out var pid);
+
+        if (pid == 0)
+        {
+            return;
+        }
+
+        var otras = new List<IntPtr>();
+        EnumWindows((h, _) =>
+        {
+            if (h != quedarse && IsWindowVisible(h) && GetWindowThreadProcessId(h, out var p) != 0 && p == pid)
+            {
+                var sb = new System.Text.StringBuilder(64);
+                _ = GetClassName(h, sb, sb.Capacity);
+
+                if (sb.ToString() == "XLMAIN")
+                {
+                    otras.Add(h);
+                }
+            }
+
+            return true;
+        }, IntPtr.Zero);
+
+        foreach (var h in otras)
+        {
+            ShowWindow(h, 0);
+        }
+    }
 
     /// <summary>Pone al frente los cuadros visibles del proceso. Devuelve cuantos encontro.</summary>
     public static int AlFrente(int pid)

@@ -267,6 +267,20 @@ public static class TablaDeHoja
                 : new List<int>();
             var cuerpo = Enumerable.Range(area.Fila1, area.Filas).Where(f => FilaVisible(f) && !noSalen.Contains(f)).ToList();
 
+            // Los renglones vacios del final del area no salen (un area de impresion holgada,
+            // como la de una tabla que crece con el numero de niveles). Si el area no tiene
+            // ningun valor (solo graficas), se deja como esta.
+            bool ConValor(int f) => Enumerable.Range(caja.Columna1, caja.Columnas)
+                .Any(c => !columnasFuera.Contains(c) && TieneValor(Valor(f, c)));
+
+            if (cuerpo.Any(ConValor))
+            {
+                while (cuerpo.Count > 0 && cuerpo[^1] > (tf?.Hasta ?? 0) && !ConValor(cuerpo[^1]))
+                {
+                    cuerpo.RemoveAt(cuerpo.Count - 1);
+                }
+            }
+
             if (cuerpo.Count == 0)
             {
                 continue;

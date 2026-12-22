@@ -61,10 +61,23 @@ public static class CatalogoMemoria
         new HojaCatalogo(ClaveViento, string.Empty, "analisis", "ANÁLISIS POR VIENTO",
             "Reporte de MDOC Viento (CFE C.1.4, 2020)", null,
             "Las presiones de diseño por viento se obtuvieron con el Manual de Diseño de Obras Civiles de CFE, C.1.4 Diseño por Viento (2020)."),
-        new HojaCatalogo("sismo-dinamico", "1. ANALISIS SISMICO DINAMICO.xlsm", "analisis", "ANÁLISIS SÍSMICO DINÁMICO (MDOC CFE 2015)",
-            "Espectro, irregularidades, cortante basal, torsión y desplazamientos (MDOC 2015, 3.3); espectros a ETABS o SAP2000",
-            new[] { "ESPECTRO (ER) MOC 2015", "IRREGULARIDADES", "CORTANTE BASAL X", "CORTANTE BASAL Y", "DESPLAZAMIENTOS HORIZONTALES" },
-            "El análisis sísmico se realizó con el Manual de Diseño de Obras Civiles de CFE, Diseño por Sismo (2015)."),
+        // Como en la memoria modelo: el libro llena 2.3.1 a 2.3.7, cada hoja en su subseccion
+        // (la de desplazamientos, partida en servicio y colapso). Si 2.3.3 ya tiene el libro de
+        // modos, se queda con ese.
+        new HojaCatalogo("regularidad", "1. ANALISIS SISMICO DINAMICO.xlsm", "analisis", "ANÁLISIS SÍSMICO DINÁMICO (MDOC CFE 2015)",
+            "Espectro, irregularidades, cortante basal, torsión y desplazamientos (MDOC 2015, 3.3); llena 2.3.1 a 2.3.7; espectros a ETABS o SAP2000",
+            new[] { "IRREGULARIDADES" },
+            "El análisis sísmico se realizó con el Manual de Diseño de Obras Civiles de CFE, Diseño por Sismo (2015).",
+            new[]
+            {
+                ("espectro", "ESPECTRO (ER) MOC 2015"),
+                ("modos", "MASA PARTICIPATIVA"),
+                ("cortante-basal", "CORTANTE BASAL X"),
+                ("cortante-basal", "CORTANTE BASAL Y"),
+                ("torsion", "MOMENTOS TORSIONANTES DINAMICO"),
+                ("desplazamientos-els", "DESPLAZAMIENTOS HORIZONTALES|A1:O35"),
+                ("desplazamientos-colapso", "DESPLAZAMIENTOS HORIZONTALES|A36:O97"),
+            }),
         new HojaCatalogo("modos", "MODOS DE VIBRACION.xlsm", "analisis", "MODOS DE VIBRAR DE LA ESTRUCTURA",
             "Periodos, participación de masa y modos de ETABS", null,
             "Se revisaron los modos de vibrar de la estructura y la participación de masa modal acumulada en cada dirección."),

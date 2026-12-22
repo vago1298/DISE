@@ -258,3 +258,36 @@ El libro «1. ANALISIS SISMICO DINAMICO.xlsm» se revisó contra el MDOC 2015 y 
 Código: `EspectrosDelLibro`, `CadLink.Etabs.EspectrosCsi`.
 
 **Macros desde CadLink sin abrir Excel.** Los botones de macro de todos los libros corren con Excel escondido. Si la macro pregunta algo (MsgBox, InputBox, formulario o error de VBA), CadLink pone el cuadro al frente (`VentanasDeExcel`). Las pruebas revisan que cada botón de cada libro llame a una macro que existe, que sea pública y que no tenga el nombre repetido.
+
+## Excel dentro de CadLink
+
+En la pestaña Hojas de cálculo, «Calcular aquí (Excel)» mete la ventana de Excel dentro de CadLink (`ExcelIntegrado`, por SetParent). Es el mismo Excel de siempre, así que en esa ventana:
+- se calcula ahí mismo;
+- se ven las gráficas y los controles de opción;
+- los botones de las macros se pulsan y sus cuadros salen ahí.
+
+El Excel usado es el motor de CadLink, o el del usuario si ya tenía el libro abierto. Las demás ventanas de libros de ese Excel se esconden.
+
+«Vista para la memoria» guarda el libro y regresa a la vista. Al cambiar de pestaña o cerrar CadLink, el libro se guarda y Excel se saca de la ventana. Al regresar a la pestaña, Excel vuelve a entrar. Los botones de la vista también abren el Excel de dentro y corren ahí la macro. «Exportar a Excel» guarda antes de copiar.
+
+## Espectros: SetUser o SetFromFile
+
+`EspectrosCsi` arma los argumentos con la firma real del método. La busca por reflexión en el objeto, en sus interfaces y en las de los ensamblados de ETABS y SAP2000 cargados. En ETABS el objeto es `wFunctionRS` y `SetUser` está en la interfaz `cFunctionRS`; por IDispatch daba «Method not found». Si `SetUser` no funciona, usa `SetFromFile` con el TXT que ya escribió. Ningún error de ETABS tira CadLink.
+
+## Sismo en Word como la memoria modelo
+
+El libro de sismo (clave `regularidad`) llena 2.3.1 a 2.3.7, cada hoja en su subsección:
+
+| Subsección | Hoja |
+|---|---|
+| 2.3.1 Condiciones de regularidad | IRREGULARIDADES |
+| 2.3.2 Espectro de diseño sísmico | ESPECTRO (ER) |
+| 2.3.3 Modos de vibrar | MASA PARTICIPATIVA |
+| 2.3.4 Revisión cortante basal | CORTANTE BASAL X y Y |
+| 2.3.5 Momentos torsionantes | MOMENTOS TORSIONANTES DINAMICO |
+| 2.3.6 Desplazamientos (ELS) | DESPLAZAMIENTOS HORIZONTALES A1:O35 |
+| 2.3.7 Desplazamientos (prevención colapso) | DESPLAZAMIENTOS HORIZONTALES A36:O97 |
+
+`Adicionales` acepta «HOJA|RANGO». Si un lugar lo llenó otro libro con una hoja de más, el libro propio de ese lugar lo toma (MODOS DE VIBRACION toma 2.3.3).
+
+El libro trae áreas de impresión para esas hojas: el espectro sale en dos partes, los datos y las gráficas. Los renglones vacíos del final de un área no salen.

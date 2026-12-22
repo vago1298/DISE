@@ -199,6 +199,10 @@ public partial class MainWindow
             return;
         }
 
+        // Las demas macros (las que preguntan, las de ETABS) corren en el Excel de dentro de
+        // CadLink, a la vista: asi sus cuadros salen ahi y se ve lo que hacen.
+        MostrarExcelIntegrado();
+
         if (!ExcelMotor.EjecutarMacro(_hojaRuta, hoja, macro))
         {
             HojaEstadoText.Text = ExcelMotor.Error ?? "No se pudo correr la macro.";
@@ -322,6 +326,7 @@ public partial class MainWindow
         _timerGuardarHoja.Tick += (_, _) => GuardarHojasEditadas();
         Closing += (_, _) =>
         {
+            QuitarExcelIntegrado(recordar: false);
             GuardarHojasEditadas();
             ExcelMotor.Apagar();
         };
@@ -342,7 +347,11 @@ public partial class MainWindow
 
         foreach (var h in CatalogoMemoria.Hojas)
         {
-            var fuentes = _memoria?.Secciones.Where(s => s.Plantilla == h.Clave && s.Fuente is { Archivo.Length: > 0 })
+            // Las secciones del libro: la de su lugar y las demas que llenan sus otras hojas
+            // (el de sismo llena 2.3.1 a 2.3.7), por el archivo.
+            var archivos = _memoria?.Secciones.Where(s => s.Plantilla == h.Clave && s.Fuente is { Archivo.Length: > 0 })
+                .Select(s => s.Fuente!.Archivo).ToHashSet(StringComparer.OrdinalIgnoreCase) ?? new HashSet<string>();
+            var fuentes = _memoria?.Secciones.Where(s => s.Fuente is { Archivo.Length: > 0 } f && archivos.Contains(f.Archivo))
                 .Select(s => s.Fuente!).ToList() ?? new List<FuenteExcel>();
             var enMemoria = h.Clave == CatalogoMemoria.ClaveViento
                 ? _memoria?.Secciones.Any(s => s.Plantilla == h.Clave) == true
@@ -498,7 +507,7 @@ public partial class MainWindow
             EspectrosPanel.Visibility = EspectrosDelLibro.TieneEspectros(libro) ? Visibility.Visible : Visibility.Collapsed;
 
             HojaEstadoText.Text = _hojaRuta is null
-                ? "Esta es la hoja de la empresa, en blanco. Pulsa «Calcular en Excel» para hacer tu copia de trabajo y abrirla."
+                ? "Esta es la hoja de la empresa, en blanco. Pulsa «Calcular aquí (Excel)» para hacer tu copia de trabajo y calcular dentro de CadLink."
                 : $"Copia de trabajo: {_hojaRuta}";
         }
         finally
@@ -507,6 +516,19 @@ public partial class MainWindow
         }
 
         _hojaFirma = string.Empty;
+
+        // Con Excel a la vista, el libro elegido se abre ahi; si aun no tiene copia de trabajo,
+        // se regresa a la vista (la copia se hace con «Calcular aquí»).
+        if (_modoExcel && _hojaRuta is not null && MostrarExcelIntegrado())
+        {
+            return;
+        }
+
+        if (_excelIntegrado is not null)
+        {
+            QuitarExcelIntegrado(recordar: false);
+        }
+
         _ = PintarHojaAsync();
     }
 
@@ -550,7 +572,8 @@ public partial class MainWindow
 
             using var cx = new CadLink.Etabs.EtabsConnection { Destino = destino };
             cx.Conectar();
-            var resultados = CadLink.Etabs.EspectrosCsi.Enviar(cx, espectros.Select(x => (x.Nombre, x.Periodos, x.Ordenadas)));
+            var resultados = CadLink.Etabs.EspectrosCsi.Enviar(cx, espectros.Select(x =>
+                (x.Nombre, x.Periodos, x.Ordenadas, (string?)Path.Combine(carpeta, x.Archivo + ".txt"))));
             var bien = resultados.Where(r => r.Ok).Select(r => r.Funcion).ToList();
             var mal = resultados.Where(r => !r.Ok).Select(r => $"{r.Funcion}: {r.Mensaje}").ToList();
             HojaEstadoText.Text = (bien.Count > 0
@@ -567,6 +590,12 @@ public partial class MainWindow
         {
             HojaEstadoText.Text = "No se pudieron escribir los archivos: " + ex.Message;
         }
+        catch (Exception ex)
+        {
+            // Lo que responda ETABS o SAP2000 no debe tirar CadLink: se informa y ya.
+            HojaEstadoText.Text = "No se pudieron cargar los espectros: " + ex.Message +
+                                  " (Los archivos de texto sí quedaron en la carpeta «espectros»; en ETABS: Define > Functions > Response Spectrum > From File.)";
+        }
         finally
         {
             Cursor = null;
@@ -577,6 +606,12 @@ public partial class MainWindow
     {
         if (_cargandoHojas)
         {
+            return;
+        }
+
+        if (_excelIntegrado is not null && _hojaRuta is not null && (HojaPestanaCombo.SelectedItem as ComboBoxItem)?.Tag is string h)
+        {
+            ExcelMotor.ActivarHoja(_hojaRuta, h);
             return;
         }
 
@@ -599,7 +634,102 @@ public partial class MainWindow
             return;
         }
 
-        AbrirHojaEnExcel(_hojaRuta);
+        // Excel dentro de CadLink; sin Excel instalado, como antes (en su ventana).
+        if (!MostrarExcelIntegrado())
+        {
+            AbrirHojaEnExcel(_hojaRuta);
+        }
+    }
+
+    // ---------------------------------------------------------------- Excel integrado
+
+    private ExcelIntegrado? _excelIntegrado;
+    private bool _excelDelUsuario;
+
+    /// <summary>Se esta mostrando Excel (y no la vista); se recuerda al cambiar de pestaña.</summary>
+    private bool _modoExcel;
+
+    /// <summary>
+    /// Pone el Excel de la copia de trabajo dentro de la pestaña, en lugar de la vista. Ahi se
+    /// calcula, se ven las graficas y se pulsan los botones de las macros como en Excel.
+    /// </summary>
+    private bool MostrarExcelIntegrado()
+    {
+        if (_hojaRuta is null || !ExcelMotor.HayExcel)
+        {
+            return false;
+        }
+
+        var hoja = (HojaPestanaCombo.SelectedItem as ComboBoxItem)?.Tag as string;
+        Cursor = System.Windows.Input.Cursors.Wait;
+
+        try
+        {
+            var hwnd = ExcelMotor.Integrar(_hojaRuta, hoja, out var delUsuario);
+
+            if (hwnd == IntPtr.Zero)
+            {
+                HojaEstadoText.Text = ExcelMotor.Error ?? "No se pudo mostrar Excel aquí.";
+                return false;
+            }
+
+            if (_excelIntegrado is null || _excelIntegrado.VentanaExcel != hwnd)
+            {
+                // Excel tiene una ventana por libro: la del libro anterior se esconde.
+                _excelIntegrado?.Soltar(ocultar: true);
+                _excelIntegrado = new ExcelIntegrado(hwnd);
+            }
+
+            VentanasDeExcel.OcultarOtras(hwnd);
+
+            _excelDelUsuario = delUsuario;
+            HojaVistaHost.Child = _excelIntegrado;
+            _modoExcel = true;
+            HojaVistaButton.Visibility = Visibility.Visible;
+            HojaEstadoText.Text = $"Excel dentro de CadLink: {Path.GetFileName(_hojaRuta)}. Escribe, usa las macros y mira las gráficas aquí; " +
+                                  "«Vista para la memoria» guarda el libro y regresa a la vista.";
+            return true;
+        }
+        finally
+        {
+            Cursor = null;
+        }
+    }
+
+    /// <summary>Saca Excel de la pestaña: guarda el libro, esconde el Excel del motor y regresa la vista.</summary>
+    private void QuitarExcelIntegrado(bool recordar)
+    {
+        if (_excelIntegrado is null)
+        {
+            _modoExcel = recordar && _modoExcel;
+            return;
+        }
+
+        if (_hojaRuta is not null && ExcelMotor.Guardar(_hojaRuta))
+        {
+            _armador?.Olvidar(_hojaRuta);
+            _armadorHojas.Olvidar(_hojaRuta);
+            SincronizarSeccionesDeLibro(_hojaRuta);
+        }
+
+        _excelIntegrado.Soltar();
+
+        if (ReferenceEquals(HojaVistaHost.Child, _excelIntegrado))
+        {
+            HojaVistaHost.Child = _vistaHoja;
+        }
+
+        _excelIntegrado = null;
+        ExcelMotor.Esconder(_excelDelUsuario);
+        _modoExcel = recordar;
+        HojaVistaButton.Visibility = Visibility.Collapsed;
+    }
+
+    private void OnHojaVerVista(object sender, RoutedEventArgs e)
+    {
+        QuitarExcelIntegrado(recordar: false);
+        _hojaFirma = string.Empty;
+        _ = PintarHojaAsync();
     }
 
     private void OnHojaCopiaNueva(object sender, RoutedEventArgs e)
@@ -692,6 +822,12 @@ public partial class MainWindow
         {
             HojaEstadoText.Text = "Todavía no hay copia de trabajo de esta hoja: pulsa «Calcular en Excel».";
             return;
+        }
+
+        // Lo capturado en el Excel de dentro de CadLink se guarda antes de copiar.
+        if (_excelIntegrado is not null)
+        {
+            ExcelMotor.Guardar(ruta);
         }
 
         ExcelEnVivo.Leer(new[] { new PedidoEnVivo(ruta, string.Empty, new RangoCeldas(1, 1, 1, 1)) }, out _, out var sinGuardar);
@@ -920,7 +1056,11 @@ public partial class MainWindow
         try
         {
             var wv = new WebView2();
-            HojaVistaHost.Child = wv;
+
+            if (_excelIntegrado is null)
+            {
+                HojaVistaHost.Child = wv;
+            }
             await wv.EnsureCoreWebView2Async(await EntornoWebAsync());
             wv.CoreWebView2.Settings.AreDevToolsEnabled = false;
             wv.CoreWebView2.Settings.IsStatusBarEnabled = false;

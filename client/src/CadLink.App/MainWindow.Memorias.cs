@@ -184,6 +184,12 @@ public partial class MainWindow
                 return;
             }
 
+            // Excel integrado: fuera de su pestaña se guarda y se esconde; al volver, regresa.
+            if (!ReferenceEquals(Sheets.SelectedItem, HojasTab) && _excelIntegrado is not null)
+            {
+                QuitarExcelIntegrado(recordar: true);
+            }
+
             if (ReferenceEquals(Sheets.SelectedItem, VientoTab))
             {
                 _ = IniciarVientoAsync();

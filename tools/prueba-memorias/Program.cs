@@ -396,6 +396,25 @@ internal static class Program
             !botonesSis.Contains("Importar_ETABS_Todo") && botonesSis.Contains("Módulo1.Macro1") && !botonesSis.Contains("Macro1"),
             string.Join(", ", botonesSis.Distinct()));
 
+        // Al agregar el libro de sismo, sus hojas llenan 2.3.1 a 2.3.7 como en la memoria modelo.
+        var memSis = EditorMemoria.Nueva(new DatosMemoria { Proyecto = "PRUEBA" });
+        var entradaSis = CatalogoMemoria.Buscar("regularidad")!;
+        EditorMemoria.AgregarHoja(memSis, entradaSis, "hojas/1. ANALISIS SISMICO DINAMICO.xlsm",
+            CatalogoMemoria.HojasPropuestas(entradaSis, sis.Hojas.Select(h => (h.Nombre, h.Oculta)).ToList()), entradaSis.Titulo, entradaSis.Capitulo);
+        string HojasDe(string lugar) => string.Join("+", memSis.Secciones.First(x => x.Plantilla == lugar).Fuente?.Hojas.Select(h => h.Nombre + (h.Rango is null ? "" : "|" + h.Rango)) ?? Array.Empty<string>());
+        Console.WriteLine("        2.3: " + string.Join("  ", new[] { "regularidad", "espectro", "modos", "cortante-basal", "torsion", "desplazamientos-els", "desplazamientos-colapso" }.Select(l => l + "=" + HojasDe(l))));
+        Check("SISMO: en Word va como el modelo, cada hoja en su subsección 2.3.1 a 2.3.7",
+            HojasDe("regularidad") == "IRREGULARIDADES" && HojasDe("espectro") == "ESPECTRO (ER) MOC 2015" && HojasDe("modos") == "MASA PARTICIPATIVA"
+            && HojasDe("cortante-basal") == "CORTANTE BASAL X+CORTANTE BASAL Y" && HojasDe("torsion") == "MOMENTOS TORSIONANTES DINAMICO"
+            && HojasDe("desplazamientos-els").EndsWith("|A1:O35") && HojasDe("desplazamientos-colapso").EndsWith("|A36:O97")
+            && memSis.Secciones.First(x => x.Plantilla == "regularidad").Titulo == "CONDICIONES DE REGULARIDAD"
+            && !memSis.Secciones.Any(x => x.Titulo.Contains("MDOC CFE 2015")));
+        var piezasEsp = TablaDeHoja.Piezas(sis, sis.Hoja("ESPECTRO (ER) MOC 2015")!, null, null, EscalaTabla.AnchoUtilCartaPt, ArmadorMemoria.AltoUtilPt);
+        var piezasIrr = TablaDeHoja.Piezas(sis, sis.Hoja("IRREGULARIDADES")!, null, null, EscalaTabla.AnchoUtilCartaPt, ArmadorMemoria.AltoUtilPt);
+        Check("SISMO: el espectro sale en sus dos áreas (datos y gráficas), no en 1001 renglones; IRREGULARIDADES sin renglones vacíos al final",
+            piezasEsp.Count == 2 && piezasEsp[0].Rango.Fila2 <= 17 && piezasIrr.Count >= 1 && piezasIrr[^1].Rango.Fila2 < 120,
+            string.Join(" ", piezasEsp.Concat(piezasIrr).Select(x => x.Rango)));
+
         // La de modos tiene area de impresion: se respeta.
         var modos = LibroConFormato.Abrir(Path.Combine(carpeta, "MODOS DE VIBRACION.xlsm"));
         var infoModos = modos.Info("MODOS")!;
