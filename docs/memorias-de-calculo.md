@@ -303,3 +303,5 @@ En el libro de sismo cambiaron estas partes:
 - **2.3.4 Cortante basal:** columnas A a I.
 - **2.3.5 Momentos torsionantes:** de A61 a L88 (revisión de mínimos y momentos).
 - **2.3.6 y 2.3.7 Desplazamientos:** primero las capturas, cada una con la nota «NOTA: El programa ETABS exagera la imagen…», y después la tabla.
+
+**Mensajes de error de IRREGULARIDADES.** Los manejadores de error del módulo `Irregularidades` llamaban a AppNormal, que hace `Err.Clear`, antes del MsgBox. Por eso el mensaje salía siempre «Error 0: En:» y no decía qué falló. `tools/sismo_vba_errores.py` guarda el número y la descripción del error antes de AppNormal, y marca los pasos de Actualizar_Valores_ETABS (buscar la hoja, conectar con ETABS). El resto del código queda igual y Excel vuelve a compilar el proyecto al abrir el libro.
