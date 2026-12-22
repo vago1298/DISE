@@ -148,6 +148,9 @@ internal static class ExcelMotor
         }
     }
 
+    /// <summary>El motor tiene abierto ese libro (en su Excel escondido o en el integrado).</summary>
+    public static bool LoTiene(string ruta) => _libros.TryGetValue(ArmadorMemoria.Clave(ruta), out var l) && Vivo(l);
+
     /// <summary>Los libros que tiene abiertos el motor (para leer sus valores en vivo).</summary>
     public static IEnumerable<(string Clave, object Libro)> Abiertos()
     {

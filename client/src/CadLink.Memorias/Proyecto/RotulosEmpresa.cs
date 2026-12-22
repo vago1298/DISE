@@ -99,6 +99,15 @@ public static class RotulosEmpresa
                 continue;
             }
 
+            // El renglon «PROYECTO: {REF NOM}»: el nombre va DENTRO del campo (su resultado), en
+            // negritas como el resto del renglon. Antes todo el renglon se juntaba en el primer
+            // texto, fuera del campo, y al actualizar los campos Word ponia el nombre dos veces.
+            if (p.Descendants(w + "fldChar").Any() || p.Descendants(w + "fldSimple").Any())
+            {
+                cambio |= ProyectoEnCampo(p, ts, d);
+                continue;
+            }
+
             var texto = string.Concat(ts.Select(t => t.Value));
             var nuevo = Reemplazo(texto, d);
 
@@ -129,6 +138,93 @@ public static class RotulosEmpresa
             }
 
             cambio = true;
+        }
+
+        return cambio;
+    }
+
+    /// <summary>
+    /// Un renglon con campos (el del proyecto: «PROYECTO: » y el campo REF NOM): se cambia
+    /// cada texto por separado, sin mover nada de lugar. El resultado del campo REF NOM queda
+    /// con el nombre de esta memoria (o vacio si no tiene), asi se ve bien aunque Word no
+    /// actualice los campos al abrir.
+    /// </summary>
+    private static bool ProyectoEnCampo(XElement p, List<XElement> ts, DatosMemoria d)
+    {
+        XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+        var cambio = false;
+        var nombre = (d.Proyecto ?? string.Empty).Trim();
+
+        // Los textos que son el resultado de un campo REF NOM (entre «separate» y «end»).
+        var resultadoNom = new HashSet<XElement>();
+        var enCampo = false;
+        var esNom = false;
+        var enResultado = false;
+
+        foreach (var r in p.Descendants(w + "r"))
+        {
+            if (r.Element(w + "fldChar") is { } fc)
+            {
+                switch ((string?)fc.Attribute(w + "fldCharType"))
+                {
+                    case "begin":
+                        enCampo = true;
+                        esNom = false;
+                        enResultado = false;
+                        break;
+                    case "separate":
+                        enResultado = enCampo;
+                        break;
+                    case "end":
+                        enCampo = false;
+                        enResultado = false;
+                        break;
+                }
+
+                continue;
+            }
+
+            if (enCampo && !enResultado && r.Element(w + "instrText") is { } it && it.Value.Trim().StartsWith("REF NOM", StringComparison.OrdinalIgnoreCase))
+            {
+                esNom = true;
+            }
+
+            if (enResultado && esNom)
+            {
+                foreach (var t in r.Elements(w + "t"))
+                {
+                    resultadoNom.Add(t);
+                }
+            }
+        }
+
+        if (resultadoNom.Count > 0)
+        {
+            var primero = true;
+
+            foreach (var t in ts.Where(resultadoNom.Contains))
+            {
+                var nuevo = primero ? nombre : string.Empty;
+                primero = false;
+
+                if (t.Value != nuevo)
+                {
+                    t.Value = nuevo;
+                    t.SetAttributeValue(XNamespace.Xml + "space", "preserve");
+                    cambio = true;
+                }
+            }
+        }
+
+        // Lo demas del renglon (fuera del campo), texto por texto.
+        foreach (var t in ts.Where(t => !resultadoNom.Contains(t)))
+        {
+            if (Reemplazo(t.Value, d) is { Count: 1 } nuevo && nuevo[0] != t.Value)
+            {
+                t.Value = nuevo[0];
+                t.SetAttributeValue(XNamespace.Xml + "space", "preserve");
+                cambio = true;
+            }
         }
 
         return cambio;

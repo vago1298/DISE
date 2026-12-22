@@ -201,6 +201,13 @@ public sealed class LibroConFormato
     /// <summary>El libro cuenta las fechas desde 1904 (libros viejos de Mac).</summary>
     public bool Fecha1904 { get; }
 
+    /// <summary>
+    /// Los resultados de las formulas que calculo CadLink (hoja → celda → valor), para un libro
+    /// que no trae los de Excel (lo guardo otro programa y pide recalcular al abrir): ganan
+    /// sobre lo guardado. Se pone recien leido el libro, antes de pedir sus hojas.
+    /// </summary>
+    public Func<string, IReadOnlyDictionary<(int Fila, int Columna), object?>?>? Calculados { get; set; }
+
     public InfoHoja? Info(string hoja) => Hojas.FirstOrDefault(h => h.Nombre == hoja)
                                           ?? Hojas.FirstOrDefault(h => string.Equals(h.Nombre, hoja, StringComparison.OrdinalIgnoreCase));
 
@@ -498,6 +505,17 @@ public sealed class LibroConFormato
 
             var hoja = LeerHoja(info.Nombre, bytes);
             LeerDibujos(hoja, ruta);
+
+            if (Calculados?.Invoke(info.Nombre) is { } calculados)
+            {
+                foreach (var (pos, v) in calculados)
+                {
+                    if (hoja.Celdas.TryGetValue(pos, out var cel) && cel.EsFormula)
+                    {
+                        hoja.Celdas[pos] = cel with { Valor = v };
+                    }
+                }
+            }
             _leidas[info.Nombre] = hoja;
             return hoja;
         }

@@ -167,6 +167,10 @@ public sealed class ArmadorMemoria
             // impresion viejas: en la memoria salen las de ahora (el archivo no se toca).
             CatalogoMemoria.PonerAreasNuevas(libro, Path.GetFileName(ruta));
 
+            // Un libro que pide recalcular al abrir (lo guardo un programa, no Excel) puede no
+            // traer resultados: los calcula CadLink, asi la memoria sale completa sin Excel.
+            ResultadosDeCadLink(libro, ruta, fi.Length);
+
             lock (_candado)
             {
                 _cache[ruta] = (fi.LastWriteTimeUtc, fi.Length, libro);
@@ -197,6 +201,30 @@ public sealed class ArmadorMemoria
         lock (_candado)
         {
             _cache.Remove(ruta);
+        }
+    }
+
+    /// <summary>
+    /// Los resultados que calcula CadLink para un libro que pide recalcular al abrir. Solo en
+    /// libros de hasta 8 MB: la revision de muros (un millon de formulas) trae los de Excel y
+    /// recalcularla tarda varios segundos.
+    /// </summary>
+    private static void ResultadosDeCadLink(LibroConFormato libro, string ruta, long tamano)
+    {
+        if (!libro.RecalcularAlAbrir || tamano > 8_000_000)
+        {
+            return;
+        }
+
+        try
+        {
+            var calculo = Calculo.LibroCalculo.Abrir(ruta);
+            calculo.Recalcular();
+            libro.Calculados = calculo.ValoresDeFormulas;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or System.Xml.XmlException or InvalidOperationException)
+        {
+            // Sin calculo: la memoria usa lo que guardo el libro.
         }
     }
 

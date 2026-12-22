@@ -83,9 +83,9 @@ El cálculo de las hojas lo hace Excel, con los libros tal como están: no se re
 
 En «Hojas de cálculo», o con «Editar en CadLink» en una sección de la memoria, la hoja se ve con su formato y **los datos se escriben ahí mismo**: haz clic en una celda que no sea fórmula, escribe y pulsa Enter (Tab pasa a la siguiente, Esc deshace).
 
-- CadLink usa Excel por detrás, sin ventana (`ExcelMotor.cs`). Excel recalcula con las fórmulas y macros del libro, y la hoja se vuelve a pintar con los resultados. Las celdas con fórmula no se editan.
-- A los 2.5 segundos del último cambio el libro se guarda solo. La memoria lo ve y se actualiza: la vista previa y el Word siguiente ya llevan los valores nuevos.
-- Si el libro está abierto en tu Excel («Abrir en Excel»), CadLink escribe en ese Excel para no tener dos copias distintas.
+- **CadLink calcula el libro él mismo, sin Excel**, como MDOC Viento (ver «Cálculo en CadLink» más abajo). El resultado sale al momento. Las celdas con fórmula no se editan.
+- A los 2.5 segundos del último cambio el libro se guarda solo: en el archivo cambian solo las celdas que cambiaron. La memoria lo ve y se actualiza: la vista previa y el Word siguiente ya llevan los valores nuevos.
+- Si el libro está abierto en tu Excel («Abrir en Excel»), CadLink escribe en ese Excel para no tener dos copias distintas. También lo hace Excel si el libro usa una función que CadLink todavía no calcula; la barra de estado dice cuál.
 
 ### Los botones de macro
 
@@ -175,7 +175,7 @@ Para regenerar el formato incrustado desde otra memoria terminada (por ejemplo, 
 
 ## Límites conocidos
 
-- **Fórmulas sin resultado guardado.** El libro de TRABES se guardó con un programa que no es Excel, así que sus fórmulas no traen resultado. La memoria lo avisa en amarillo. Basta abrirlo con «Abrir en Excel»: los valores en vivo los traen al momento, y al guardarlo quedan en el archivo.
+- **Fórmulas sin resultado guardado.** El libro de TRABES se guardó con un programa que no es Excel, así que sus fórmulas no traen resultado. Ahora CadLink las calcula (`ArmadorMemoria.ResultadosDeCadLink`, en libros de hasta 8 MB que piden recalcular al abrir) y la memoria sale completa sin abrir Excel.
 - **Gráficas e imágenes dentro de las hojas.** Las gráficas (como la de MODOS DE VIBRACION) y las imágenes pegadas en la hoja no se copian. Se agregan como figura: copia la gráfica en Excel, pégala en Paint, guárdala como PNG y súbela con «Agregar imágenes...».
 - **Formato condicional.** No se aplica. Los «CUMPLE / NO CUMPLE» salen con el formato fijo de la celda, no con el color condicional.
 - **Hojas muy anchas.** Una hoja que pasa del ancho de la página se reduce para que quepa, con un mínimo de letra de 4.5 pt. Si la hoja tiene columnas auxiliares a la derecha (TRABE llega hasta la BF), escribe el rango de la hoja que va impreso, por ejemplo `B2:R164`.
@@ -325,3 +325,18 @@ En el libro de sismo:
 - **Vista previa por vueltas:** en cada vuelta se hacen las imágenes que caben en 0.4 s, al menos una. Mientras tanto se ve la imagen anterior del pedazo (o la tabla) y la siguiente vuelta sigue sola.
 - **Mientras se escribe:** si los valores de Excel cambiaron hace menos de 2 s, no se rehace ninguna imagen.
 - **Al exportar a Word:** se hacen todas, de a poco y con el avance en la barra de estado («faltan N»), sin congelar la ventana.
+
+## Cálculo en CadLink (sin Excel)
+
+Las hojas de cálculo se editan y se recalculan dentro de CadLink, como MDOC Viento. No hay nada escrito para un libro en particular: CadLink lee las fórmulas que Excel guardó en el libro y las calcula (`CadLink.Memorias/Calculo`). Así sirve para los libros de la empresa y para los que se agreguen después.
+
+- **Qué entiende.** Referencias (A1, $A$1:B5, A:A, 1:3, Hoja!A1, 'Hoja con espacios'!A1, libros externos [1]HOJA!A1), nombres definidos, fórmulas compartidas y de matriz, matrices constantes y 126 funciones: las que usan los libros de la empresa (IF, IFS, IFERROR, VLOOKUP, INDEX, MATCH, TEXT, FIXED, FLOOR, ROUNDUP, MROUND, SUMIFS, COUNTIF, SEARCH, SUBSTITUTE...) y las comunes en hojas de ingeniería. Sigue las reglas de Excel: precedencia (−2^2 = 4), comparación con 15 cifras (0.1+0.2=0.3), búsquedas exactas sin esa tolerancia, redondeo con los decimales que se ven (ROUND(2.675,2) = 2.68), comodines, implícita de un rango en una fórmula normal.
+- **Comprobado contra Excel.** Cada libro se recalcula desde cero y se compara con los resultados que guardó Excel (`dotnet run -- calculo` en `tools/prueba-memorias`). En los 11 libros originales de la empresa dan lo mismo las 1 066 506 fórmulas: sismo 60 128, cargas 2 292, cadenas 308, acero 4 840, losa de cimentación 285, escalera 229, losa maciza 920, muros 996 647 y zapata corrida 857. TRABES no trae resultados de Excel para comparar; usa las mismas funciones.
+- **Al guardar.** Solo cambian las celdas que cambiaron (los datos y los resultados nuevos), cada una con su estilo; las fórmulas quedan tal cual. Un texto nuevo va «en línea» y no toca la tabla de textos. El formato, las macros, los botones, las gráficas y las áreas de impresión se copian igual, así que «Exportar a Excel» entrega el libro con el formato con que lo subió la empresa. Se marca `fullCalcOnLoad` para que Excel recalcule al abrirlo. Si una celda deja de tener fórmula se quita `calcChain.xml` y Excel la rehace.
+- **Cuándo sigue Excel.** Cuando el libro está abierto en el Excel del usuario, con «Calcular aquí (Excel)», para las macros (ETABS y botones) y en libros con funciones que CadLink no conoce. Antes de que Excel tome el libro se guarda lo calculado en CadLink; si el Excel escondido de CadLink lo tenía abierto (por las imágenes de la memoria), se cierra primero para que no guarde encima una versión vieja.
+- **Rendimiento.** Cada fórmula se lee una vez por «forma» (las copiadas hacia abajo comparten el mismo árbol) y se calcula cuando se pide su valor (lo que se ve primero). La revisión de muros (un millón de fórmulas) se lee en 3 s y se recalcula completa en 6 s; los demás libros, en menos de un segundo.
+
+## El nombre del proyecto en el encabezado
+
+Como en la memoria modelo, el renglón «PROYECTO: NOMBRE» del encabezado va todo en negritas. En el Word el nombre es el resultado del campo REF NOM, con el formato del renglón. Antes CadLink juntaba todo el renglón fuera del campo y dejaba el campo vacío; al actualizar los campos, Word ponía el nombre dos veces. Si la memoria todavía no tiene nombre, la vista previa dice dónde escribirlo («Datos del proyecto»).
+

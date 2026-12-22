@@ -79,6 +79,67 @@ internal static class Program
             return 0;
         }
 
+        // «dotnet run -- tiempo LIBRO HOJA_DATO HOJA_VISTA»: cuanto tarda CadLink en un libro grande
+        // (leer, un dato, la hoja a la vista, guardar).
+        if (args.Length >= 4 && args[0] == "tiempo")
+        {
+            var reloj = System.Diagnostics.Stopwatch.StartNew();
+            var copiaT = Path.Combine(Path.GetTempPath(), "tiempo-" + Path.GetFileName(args[1]));
+            File.Copy(args[1], copiaT, overwrite: true);
+            var lt = CadLink.Memorias.Calculo.LibroCalculo.Abrir(copiaT);
+            Console.WriteLine($"leer {reloj.Elapsed.TotalSeconds:0.00} s · {lt.Formulas} fórmulas");
+            var ft = LibroConFormato.Abrir(copiaT);
+            var dato = ft.Hoja(args[2])!.Celdas.First(kv => !kv.Value.EsFormula && kv.Value.Valor is double d && d != 0);
+            reloj.Restart();
+            var vista0 = lt.Valores(args[3], new RangoCeldas(1, 1, 600, 80));
+            Console.WriteLine($"hoja a la vista (primera vez) {reloj.Elapsed.TotalSeconds:0.00} s · {vista0.Count} celdas");
+            reloj.Restart();
+            lt.Escribir(args[2], dato.Key.Fila, dato.Key.Columna, ((double)dato.Value.Valor! * 1.2).ToString("R", System.Globalization.CultureInfo.InvariantCulture), out _);
+            var vista = lt.Valores(args[3], new RangoCeldas(1, 1, 600, 80));
+            Console.WriteLine($"dato {args[2]}!{LibroConFormato.NombreColumna(dato.Key.Columna)}{dato.Key.Fila} y hoja a la vista recalculada {reloj.Elapsed.TotalSeconds:0.00} s · {vista.Count} celdas");
+            reloj.Restart();
+            lt.Guardar(copiaT);
+            Console.WriteLine($"guardar {reloj.Elapsed.TotalSeconds:0.00} s · {new FileInfo(copiaT).Length / 1024} KB");
+            return 0;
+        }
+
+        // «dotnet run -- calculo [libros]»: CadLink recalcula cada libro y se compara con lo que
+        // guardo Excel (sin libros: los de la empresa).
+        if (args.Length >= 1 && args[0] == "calculo")
+        {
+            var libros = args.Length > 1 ? args.Skip(1).ToList() : Directory.GetFiles(Path.Combine(plantillas, "Hojas")).OrderBy(x => x).ToList();
+
+            foreach (var ruta in libros)
+            {
+                var reloj = System.Diagnostics.Stopwatch.StartNew();
+                var lc = CadLink.Memorias.Calculo.LibroCalculo.Abrir(ruta);
+                var tLeer = reloj.Elapsed.TotalSeconds;
+                var cmp = lc.CompararConExcel(40);
+                Console.WriteLine($"== {Path.GetFileName(ruta)}: {cmp.Formulas} fórmulas · iguales {cmp.Iguales} ({cmp.Porcentaje:0.000} %) · sin resultado de Excel {cmp.SinResultadoDeExcel} · " +
+                                  $"leer {tLeer:0.0} s · calcular {reloj.Elapsed.TotalSeconds - tLeer:0.0} s" +
+                                  (lc.NoSoportadas.Count > 0 ? " · NO SOPORTADAS: " + string.Join(", ", lc.NoSoportadas) : string.Empty));
+
+                foreach (var inv in lc.Invalidas.Take(5))
+                {
+                    Console.WriteLine("   no se entiende: " + inv);
+                }
+
+                foreach (var d in cmp.Diferentes)
+                {
+                    string V(object? v) => v switch
+                    {
+                        null => "(vacío)",
+                        string s => "\"" + s + "\"",
+                        double x => x.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+                        _ => v.ToString() ?? string.Empty,
+                    };
+                    Console.WriteLine($"   {d.Hoja}!{d.Celda}: Excel {V(d.Excel)} · CadLink {V(d.CadLink)} · ={(d.Formula.Length > 140 ? d.Formula[..140] + "…" : d.Formula)}");
+                }
+            }
+
+            return 0;
+        }
+
         var salida = Path.Combine(Path.GetTempPath(), "prueba-memorias");
 
         if (Directory.Exists(salida))
@@ -104,6 +165,10 @@ internal static class Program
         Proyecto(salida);
 
         Console.WriteLine();
+        Console.WriteLine("[5] Cálculo en CadLink (sin Excel)");
+        CalculoEnCadLink(Path.Combine(plantillas, "Hojas"), salida);
+
+        Console.WriteLine();
         Console.WriteLine(new string('=', 60));
 
         if (Fallos.Count == 0)
@@ -121,6 +186,198 @@ internal static class Program
         }
 
         return 1;
+    }
+
+    // ------------------------------------------------------------------ 5
+
+    private static void CalculoEnCadLink(string carpetaHojas, string salida)
+    {
+        // Cada libro de la empresa, recalculado por CadLink desde cero, contra lo que guardo
+        // Excel. Los que pidieron recalcular al abrir (los armo un programa: TRABES trae los
+        // resultados vacios, SISMO trae los de antes de corregir sus formulas) no se comparan.
+        foreach (var ruta in Directory.GetFiles(carpetaHojas).Where(f => f.EndsWith(".xlsx") || f.EndsWith(".xlsm")).OrderBy(f => f))
+        {
+            var nombre = Path.GetFileName(ruta);
+            var reloj = System.Diagnostics.Stopwatch.StartNew();
+            var lc = CadLink.Memorias.Calculo.LibroCalculo.Abrir(ruta);
+            var cmp = lc.CompararConExcel(5);
+            var comparable = !LibroConFormato.Abrir(ruta).RecalcularAlAbrir || nombre.Contains("Muros") || nombre.Contains("ZAPATA") || nombre.Contains("Cadenas");
+            Console.WriteLine($"        {nombre}: {cmp.Formulas} fórmulas · {cmp.Porcentaje:0.###} % iguales a Excel · {reloj.Elapsed.TotalSeconds:0.0} s"
+                              + (comparable ? string.Empty : " (pide recalcular al abrir: no se compara)"));
+            Check($"CadLink calcula todas las fórmulas de «{nombre}» (no le falta ninguna función)", lc.CalculaTodo,
+                string.Join(", ", lc.NoSoportadas.Concat(lc.Invalidas.Take(3))));
+
+            if (comparable)
+            {
+                Check($"CadLink da lo mismo que Excel en «{nombre}»", cmp.Diferentes.Count == 0,
+                    string.Join(" | ", cmp.Diferentes.Select(d => $"{d.Hoja}!{d.Celda}: Excel {d.Excel} · CadLink {d.CadLink}")));
+            }
+        }
+
+        // Escribir un dato: lo que depende de el cambia al momento; al guardar, el archivo
+        // conserva su formato y sus macros y Excel/la memoria leen los valores nuevos.
+        var origen = Path.Combine(carpetaHojas, "LOSA MACIZA - NTC 2023 - FINAL ACTUALIZADO.xlsm");
+        var copia = Path.Combine(salida, "losa calculada en cadlink.xlsm");
+        File.Copy(origen, copia, overwrite: true);
+        var libro = CadLink.Memorias.Calculo.LibroCalculo.Abrir(copia);
+        var formato = LibroConFormato.Abrir(copia);
+        string? hojaDato = null;
+        int filaDato = 0, colDato = 0;
+        double datoViejo = 0;
+        Dictionary<(int Fila, int Columna), object?>? antes = null;
+        Dictionary<(int Fila, int Columna), object?>? despues = null;
+
+        // El primer dato numerico (sin formula) que mueve resultados de su hoja.
+        foreach (var info in formato.Hojas.Where(h => !h.Oculta))
+        {
+            var hf = formato.Hoja(info.Nombre)!;
+            libro.Recalcular();
+            var base0 = libro.ValoresDeFormulas(info.Nombre);
+
+            foreach (var ((f, c), cel) in hf.Celdas.OrderBy(x => x.Key.Fila).ThenBy(x => x.Key.Columna))
+            {
+                if (cel.EsFormula || cel.Valor is not double d || d == 0)
+                {
+                    continue;
+                }
+
+                libro.Escribir(info.Nombre, f, c, (d * 1.1).ToString("R", System.Globalization.CultureInfo.InvariantCulture), out _);
+                libro.Recalcular();
+                var nuevo = libro.ValoresDeFormulas(info.Nombre);
+                var cambian = nuevo.Count(kv => !CadLink.Memorias.Calculo.LibroCalculo.Iguales(kv.Value, base0.GetValueOrDefault(kv.Key)));
+
+                if (cambian >= 3)
+                {
+                    (hojaDato, filaDato, colDato, datoViejo, antes, despues) = (info.Nombre, f, c, d, base0, nuevo);
+                    break;
+                }
+
+                // No movio nada: se deja como estaba.
+                libro.Escribir(info.Nombre, f, c, d.ToString("R", System.Globalization.CultureInfo.InvariantCulture), out _);
+            }
+
+            if (hojaDato is not null)
+            {
+                break;
+            }
+        }
+
+        var celdaDato = hojaDato is null ? "?" : $"{hojaDato}!{LibroConFormato.NombreColumna(colDato)}{filaDato}";
+        var cuantas = antes is null || despues is null ? 0 : despues.Count(kv => !CadLink.Memorias.Calculo.LibroCalculo.Iguales(kv.Value, antes.GetValueOrDefault(kv.Key)));
+        Console.WriteLine($"        losa maciza: {celdaDato} {datoViejo} → {datoViejo * 1.1:0.###} mueve {cuantas} resultados de su hoja");
+        Check("escribir un dato en CadLink recalcula al momento lo que depende de él", hojaDato is not null && cuantas >= 3, celdaDato);
+
+        // Un texto en una celda vacia (celda nueva en el archivo, con el estilo de su columna).
+        var hojaTexto = formato.Hojas.First(h => !h.Oculta).Nombre;
+        var filaTexto = formato.Hoja(hojaTexto)!.Celdas.Keys.Max(k => k.Fila) + 3;
+        libro.Escribir(hojaTexto, filaTexto, 2, "NOTA DE PRUEBA & <CADLINK>", out _);
+        var vbaAntes = LeerParte(copia, "xl/vbaProject.bin");
+        var estilosAntes = LeerParte(copia, "xl/styles.xml");
+        libro.Guardar(copia);
+
+        var leido = LibroConFormato.Abrir(copia);
+        var hojaLeida = hojaDato is null ? null : leido.Hoja(hojaDato);
+        var celdaNueva = hojaLeida?.Celdas.GetValueOrDefault((filaDato, colDato));
+        var celdaVieja = formato.Hoja(hojaDato ?? hojaTexto)!.Celdas.GetValueOrDefault((filaDato, colDato));
+        var resultadosLeidos = despues?.Where(kv => kv.Value is double).Take(400)
+            .All(kv => CadLink.Memorias.Calculo.LibroCalculo.Iguales(hojaLeida?.Celdas.GetValueOrDefault(kv.Key).Valor, kv.Value)) ?? false;
+        var texto = leido.Hoja(hojaTexto)!.Celdas.GetValueOrDefault((filaTexto, 2)).Valor as string;
+        var wb = Encoding.UTF8.GetString(LeerParte(copia, "xl/workbook.xml"));
+        Check("al guardar: el dato y los resultados nuevos quedan en el archivo (la memoria y Excel los leen)",
+            celdaNueva?.Valor is double dn && Math.Abs(dn - (datoViejo * 1.1)) < 1e-9 && resultadosLeidos && texto == "NOTA DE PRUEBA & <CADLINK>",
+            $"{celdaNueva?.Valor} · {texto}");
+        Check("al guardar: el libro conserva su formato y sus macros (mismo estilo de la celda, mismos estilos y VBA)",
+            celdaNueva?.Estilo == celdaVieja.Estilo && vbaAntes.SequenceEqual(LeerParte(copia, "xl/vbaProject.bin"))
+            && estilosAntes.SequenceEqual(LeerParte(copia, "xl/styles.xml")) && wb.Contains("fullCalcOnLoad=\"1\""));
+        var otraVez = CadLink.Memorias.Calculo.LibroCalculo.Abrir(copia).CompararConExcel(3);
+        Check("el libro guardado por CadLink trae resultados que CadLink vuelve a dar iguales (nada a medias)",
+            otraVez.Diferentes.Count == 0 && otraVez.Formulas == libro.Formulas,
+            string.Join(" | ", otraVez.Diferentes.Select(d => $"{d.Hoja}!{d.Celda}: {d.Excel} / {d.CadLink}")));
+
+        // Regresar el dato: los resultados son otra vez los de Excel.
+        if (hojaDato is not null)
+        {
+            var deVuelta = CadLink.Memorias.Calculo.LibroCalculo.Abrir(copia);
+            deVuelta.Escribir(hojaDato, filaDato, colDato, datoViejo.ToString("R", System.Globalization.CultureInfo.InvariantCulture), out _);
+            deVuelta.Recalcular();
+            var vuelta = deVuelta.ValoresDeFormulas(hojaDato);
+            Check("regresar el dato regresa los resultados de Excel",
+                antes!.All(kv => CadLink.Memorias.Calculo.LibroCalculo.Iguales(vuelta.GetValueOrDefault(kv.Key), kv.Value)));
+        }
+
+        // Una formula sobre una celda del libro no se escribe encima.
+        var conFormula = formato.Hoja(hojaTexto)!.Celdas.First(kv => kv.Value.EsFormula).Key;
+        Check("no se escribe encima de una fórmula del libro",
+            !CadLink.Memorias.Calculo.LibroCalculo.Abrir(copia).Escribir(hojaTexto, conFormula.Fila, conFormula.Columna, "5", out var errFormula) && errFormula is not null);
+
+        // El de sismo: 27 hojas, formulas compartidas y de matriz, botones y macros. El
+        // amortiguamiento del espectro (un dato) mueve todo el espectro y el cortante basal.
+        var sisOrigen = Path.Combine(carpetaHojas, "1. ANALISIS SISMICO DINAMICO.xlsm");
+        var sisCopia = Path.Combine(salida, "sismo calculado en cadlink.xlsm");
+        File.Copy(sisOrigen, sisCopia, overwrite: true);
+        var sisLibro = CadLink.Memorias.Calculo.LibroCalculo.Abrir(sisCopia);
+        var hojaEr = LibroConFormato.Abrir(sisCopia).Hoja("ESPECTRO (ER) MOC 2015")!;
+        sisLibro.Recalcular();
+        var espAntes = sisLibro.ValoresDeFormulas("ESPECTRO (ER) MOC 2015");
+        (int F, int C, object? Antes, string Nuevo)? datoSis = null;
+        var cambiaEsp = 0;
+
+        // Un dato del encabezado del espectro (zona, suelo, Q...) que mueva el espectro.
+        foreach (var ((f, c), cel) in hojaEr.Celdas.Where(kv => kv.Key.Fila is >= 4 and <= 16 && !kv.Value.EsFormula && kv.Value.Valor is not null)
+                     .OrderBy(kv => kv.Key.Fila).ThenBy(kv => kv.Key.Columna))
+        {
+            var nuevo = cel.Valor switch
+            {
+                double d => (d * 1.5).ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+                "I" => "II",
+                "II" => "III",
+                "A" => "B",
+                "B" => "C",
+                "C" => "D",
+                "No" => "Si",
+                _ => null,
+            };
+
+            if (nuevo is null || !sisLibro.Escribir("ESPECTRO (ER) MOC 2015", f, c, nuevo, out _))
+            {
+                continue;
+            }
+
+            sisLibro.Recalcular();
+            var ahora = sisLibro.ValoresDeFormulas("ESPECTRO (ER) MOC 2015");
+            cambiaEsp = ahora.Count(kv => !CadLink.Memorias.Calculo.LibroCalculo.Iguales(kv.Value, espAntes.GetValueOrDefault(kv.Key)));
+
+            if (cambiaEsp > 100)
+            {
+                datoSis = (f, c, cel.Valor, nuevo);
+                break;
+            }
+
+            sisLibro.Escribir("ESPECTRO (ER) MOC 2015", f, c, cel.Valor is double dv ? dv.ToString("R", System.Globalization.CultureInfo.InvariantCulture) : (string)cel.Valor!, out _);
+        }
+
+        var botonesAntes = BotonesMacro.Leer(sisCopia).Values.Sum(x => x.Count);
+        var vbaSis = LeerParte(sisCopia, "xl/vbaProject.bin");
+        sisLibro.Guardar(sisCopia);
+        var sisReleido = CadLink.Memorias.Calculo.LibroCalculo.Abrir(sisCopia).CompararConExcel(3);
+        var sisFormato = LibroConFormato.Abrir(sisCopia);
+        var celdaSis = datoSis is { } ds ? $"{LibroConFormato.NombreColumna(ds.C)}{ds.F} {ds.Antes} → {ds.Nuevo}" : "?";
+        Console.WriteLine($"        sismo: ESPECTRO (ER)!{celdaSis} mueve {cambiaEsp} resultados del espectro; releído {sisReleido.Porcentaje:0.###} % igual");
+        Check("SISMO calculado en CadLink: un dato mueve el espectro y al guardar el libro queda completo (botones, macros, valores)",
+            datoSis is { } d2 && sisReleido.Diferentes.Count == 0
+            && BotonesMacro.Leer(sisCopia).Values.Sum(x => x.Count) == botonesAntes && vbaSis.SequenceEqual(LeerParte(sisCopia, "xl/vbaProject.bin"))
+            && Convert.ToString(sisFormato.Hoja("ESPECTRO (ER) MOC 2015")!.Celdas[(d2.F, d2.C)].Valor, System.Globalization.CultureInfo.InvariantCulture)
+               == (CadLink.Memorias.Calculo.LibroCalculo.Abrir(sisCopia).Valor("ESPECTRO (ER) MOC 2015", d2.F, d2.C) is double dd
+                   ? dd.ToString(System.Globalization.CultureInfo.InvariantCulture) : d2.Nuevo),
+            celdaSis + " · " + string.Join(" | ", sisReleido.Diferentes.Select(d => $"{d.Hoja}!{d.Celda}")));
+
+        // TRABES no trae los resultados de Excel: la memoria los toma de CadLink.
+        var trabes = new ArmadorMemoria(salida).Libro(Path.Combine(carpetaHojas, "TRABES DE CONCRETO - NTC 2023 - CORREGIDO.xlsm"), out _)!;
+        var hojaTrabe = trabes.Hoja("TRABE")!;
+        var sinResultado = hojaTrabe.Celdas.Values.Count(c => c.EsFormula && c.Valor is null or string { Length: 0 });
+        var conResultado = hojaTrabe.Celdas.Values.Count(c => c.EsFormula && c.Valor is double);
+        Check("un libro sin resultados guardados sale en la memoria con los que calcula CadLink", conResultado > 200,
+            $"{conResultado} con número, {sinResultado} vacíos");
     }
 
     // ------------------------------------------------------------------ 1
@@ -717,8 +974,8 @@ internal static class Program
         zc.Texto = CatalogoMemoria.Buscar("zapata-corrida")!.Texto;
         Check("en una memoria anterior se quita el texto que se ponía solo",
             EditorMemoria.QuitarTextosAutomaticos(vieja) && zc.Texto.Length == 0);
-        Check("un libro sin resultados guardados (TRABES) pide abrirlo en Excel",
-            doc.Avisos.Any(a => a.Contains("TRABES") && a.Contains("sin resultado guardado")), string.Join(" | ", doc.Avisos));
+        Check("un libro sin resultados guardados (TRABES) sale completo: los calcula CadLink (ya no pide abrirlo en Excel)",
+            !doc.Avisos.Any(a => a.Contains("TRABE") && a.Contains("sin resultado")), string.Join(" | ", doc.Avisos));
         Check("los campos se sustituyen en la introducción",
             doc.Cuerpo.OfType<BloqueParrafo>().Any(b => b.Texto.Contains("PROYECTO DE CASA HABITACIÓN DE PRUEBA LOCALIZADO EN OAXACA DE JUÁREZ")));
         Check("la figura se numera 1.1", doc.Figuras.Count == 1 && doc.Figuras[0].Numero == "1.1");
@@ -753,6 +1010,13 @@ internal static class Program
         Check("cada hoja de la vista lleva encabezado y pie", System.Text.RegularExpressions.Regex.Matches(html, "class=\"enc[ \"]").Count
                                                          == System.Text.RegularExpressions.Regex.Matches(html, "class=\"pie\"").Count
                                                          && html.Contains("class=\"enc-proy\""));
+        Check("vista previa: «PROYECTO: nombre» del encabezado en negritas",
+            System.Text.RegularExpressions.Regex.IsMatch(System.Net.WebUtility.HtmlDecode(html), "class=\"enc-proy\" style=\"[^\"]*font-weight:bold[^\"]*\">PROYECTO: CASA HABITACIÓN DE PRUEBA<"));
+        var sinNombre = ArchivoMemoria.Copiar(p);
+        sinNombre.Datos.Proyecto = string.Empty;
+        var htmlSinNombre = GeneradorHtml.Escribir(new ArmadorMemoria(carpeta).Armar(sinNombre), encabezados: encabezados);
+        Check("vista previa sin nombre de proyecto: dice dónde escribirlo",
+            System.Net.WebUtility.HtmlDecode(htmlSinNombre).Contains("PROYECTO: (escribe el nombre en «Datos del proyecto»)"));
 
         // Editar en CadLink: los datos se marcan editables con su celda de Excel; las formulas no.
         var tablaTrabe = tablas.First(t => t.Libro.Contains("TRABES")).Tabla;
@@ -832,6 +1096,24 @@ internal static class Program
             Check("otro ingeniero: el pie del Word lleva su teléfono y cédula",
                 pies.Contains("555 000 1111") && pies.Contains("CED. PROF. 9999999") && !pies.Contains("1718634"));
             Check("el encabezado del cuerpo lleva el nombre del proyecto", encs.Contains("CASA HABITACIÓN DE PRUEBA"));
+
+            // «PROYECTO: » fuera del campo y el nombre como resultado de REF NOM, en negritas y
+            // una sola vez (antes se juntaba todo fuera del campo y Word lo repetia).
+            var renglonProyecto = System.Text.RegularExpressions.Regex.Matches(encs, "<w:p\\b(?:(?!</w:p>).)*PROYECTO:(?:(?!</w:p>).)*</w:p>",
+                System.Text.RegularExpressions.RegexOptions.Singleline).Select(m => m.Value).ToList();
+            bool NombreEnCampo(string pxml)
+            {
+                var sep = pxml.IndexOf("w:fldCharType=\"separate\"", StringComparison.Ordinal);
+                var fin = pxml.IndexOf("w:fldCharType=\"end\"", StringComparison.Ordinal);
+                var antes = sep < 0 ? pxml : pxml[..sep];
+                var resultado = sep < 0 || fin < sep ? string.Empty : pxml[sep..fin];
+                var runNombre = System.Text.RegularExpressions.Regex.Match(resultado, "<w:r\\b[^>]*>(?:(?!</w:r>).)*CASA HABITACIÓN DE PRUEBA(?:(?!</w:r>).)*</w:r>",
+                    System.Text.RegularExpressions.RegexOptions.Singleline).Value;
+                return pxml.Contains("REF NOM") && !antes.Contains("CASA HABITACIÓN DE PRUEBA") && runNombre.Contains("<w:b")
+                       && System.Text.RegularExpressions.Regex.Matches(pxml, "CASA HABITACIÓN DE PRUEBA").Count == 1 && !pxml.Contains("THANIA");
+            }
+            Check("encabezado del Word: «PROYECTO:» y el nombre del proyecto en negritas dentro de su campo, una sola vez",
+                renglonProyecto.Count >= 1 && renglonProyecto.All(NombreEnCampo), string.Join(" ‖ ", renglonProyecto.Select(x => x.Length.ToString())));
             var d0 = Leer("word/document.xml");
             Check("las hojas de título van a media hoja en Word (apartado propio con alineación vertical centrada)",
                 System.Text.RegularExpressions.Regex.IsMatch(d0, "<w:vAlign w:val=\"center\"\\s?/><w:docGrid")

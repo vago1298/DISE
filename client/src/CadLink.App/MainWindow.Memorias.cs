@@ -1488,6 +1488,13 @@ public partial class MainWindow
 
         try
         {
+            // Lo calculado en CadLink que aun no se guarda va a los libros antes de copiarlos:
+            // salen con el formato con que los subio la empresa y los datos de ahora.
+            foreach (var ruta in _motores.Keys.ToList())
+            {
+                GuardarCalculoAhora(ruta);
+            }
+
             var (copiados, faltantes) = ExportadorExcel.Copiar(_memoria!, CarpetaMemoria, dlg.FolderName);
             var msg = $"Se copiaron {copiados.Count} libros de Excel, con sus fórmulas y macros, a:\n{dlg.FolderName}";
 
@@ -1626,9 +1633,10 @@ public partial class MainWindow
 
             if (!File.Exists(png))
             {
-                // Sin tiempo en esta vuelta (o se esta escribiendo en Excel): se queda la imagen
-                // anterior de este pedazo, si la hay, y se hace en la siguiente vuelta.
-                if (escribiendo || (presupuesto is { } tope && nuevas > 0 && reloj.Elapsed > tope))
+                // Sin tiempo en esta vuelta (o se esta escribiendo en Excel, o lo calculado en
+                // CadLink aun no llega al archivo): se queda la imagen anterior de este pedazo,
+                // si la hay, y se hace en la siguiente vuelta.
+                if (escribiendo || TieneCalculoSinGuardar(pd.Ruta) || (presupuesto is { } tope && nuevas > 0 && reloj.Elapsed > tope))
                 {
                     _imagenesPendientes++;
 

@@ -134,11 +134,25 @@ public partial class MainWindow
             return;
         }
 
+        // Lo calcula CadLink mismo, sin Excel (MainWindow.CalculoCadLink.cs), salvo que el libro
+        // este abierto en el Excel del usuario: ahi se escribe con Excel, en vivo.
+        if (CalculaCadLink(_hojaRuta))
+        {
+            _ = EscribirEnCadLinkAsync(_hojaRuta, hoja, fila, columna, valor);
+            return;
+        }
+
+        EscribirConExcel(_hojaRuta, hoja, fila, columna, valor);
+    }
+
+    /// <summary>Escribe el dato con Excel (que recalcula) y guarda el libro tras una pausa.</summary>
+    private void EscribirConExcel(string ruta, string hoja, int fila, int columna, string valor)
+    {
         Cursor = System.Windows.Input.Cursors.Wait;
 
         try
         {
-            if (!ExcelMotor.Escribir(_hojaRuta, hoja, fila, columna, valor))
+            if (!ExcelMotor.Escribir(ruta, hoja, fila, columna, valor))
             {
                 HojaEstadoText.Text = ExcelMotor.Error ?? "No se pudo escribir en Excel.";
                 return;
@@ -150,7 +164,7 @@ public partial class MainWindow
         }
 
         HojaEstadoText.Text = $"● Calculado con Excel · {LibroConFormato.NombreColumna(columna)}{fila} = {valor} · se guarda solo en unos segundos";
-        _hojasPorGuardar.Add(_hojaRuta);
+        _hojasPorGuardar.Add(ruta);
         _timerGuardarHoja?.Stop();
         _timerGuardarHoja?.Start();
         _hojaFirma = string.Empty;
@@ -181,6 +195,9 @@ public partial class MainWindow
         {
             return;
         }
+
+        // Lo que se calculo en CadLink va al archivo antes de que Excel abra el libro.
+        GuardarCalculoAhora(_hojaRuta);
 
         // Las de agregar y quitar renglones corren sin abrir la ventana de Excel y se guardan
         // enseguida: se ve el cambio al momento.
@@ -265,6 +282,13 @@ public partial class MainWindow
 
         foreach (var ruta in _hojasPorGuardar.ToList())
         {
+            // Lo que se calculo en CadLink lo guarda CadLink (sin Excel), en segundo plano.
+            if (TieneCalculoSinGuardar(ruta))
+            {
+                _ = GuardarCalculoAsync(ruta);
+                continue;
+            }
+
             if (ExcelMotor.Guardar(ruta))
             {
                 _hojasPorGuardar.Remove(ruta);
@@ -327,6 +351,13 @@ public partial class MainWindow
         Closing += (_, _) =>
         {
             QuitarExcelIntegrado(recordar: false);
+
+            // Lo calculado en CadLink que aun no se guarda, ya (no en segundo plano: CadLink se cierra).
+            foreach (var ruta in _motores.Keys.ToList())
+            {
+                GuardarCalculoAhora(ruta);
+            }
+
             GuardarHojasEditadas();
             ExcelMotor.Apagar();
         };
@@ -507,8 +538,9 @@ public partial class MainWindow
             EspectrosPanel.Visibility = EspectrosDelLibro.TieneEspectros(libro) ? Visibility.Visible : Visibility.Collapsed;
 
             HojaEstadoText.Text = _hojaRuta is null
-                ? "Esta es la hoja de la empresa, en blanco. Pulsa «Calcular aquí (Excel)» para hacer tu copia de trabajo y calcular dentro de CadLink."
-                : $"Copia de trabajo: {_hojaRuta}";
+                ? "Esta es la hoja de la empresa, en blanco. Escribe los datos aquí mismo: CadLink hace tu copia de trabajo y calcula al momento, sin Excel. " +
+                  "«Calcular aquí (Excel)» abre Excel dentro de CadLink (macros de ETABS y gráficas)."
+                : $"Copia de trabajo: {_hojaRuta} · escribe los datos aquí mismo: CadLink calcula al momento.";
         }
         finally
         {
@@ -519,7 +551,7 @@ public partial class MainWindow
 
         // Con Excel a la vista, el libro elegido se abre ahi; si aun no tiene copia de trabajo,
         // se regresa a la vista (la copia se hace con «Calcular aquí»).
-        if (_modoExcel && _hojaRuta is not null && MostrarExcelIntegrado())
+        if (_modoExcel && _hojaRuta is not null && GuardarYMostrarExcel(_hojaRuta))
         {
             return;
         }
@@ -634,7 +666,10 @@ public partial class MainWindow
             return;
         }
 
-        // Excel dentro de CadLink; sin Excel instalado, como antes (en su ventana).
+        // Excel dentro de CadLink; sin Excel instalado, como antes (en su ventana). Lo que se
+        // calculo en CadLink se guarda antes, para que Excel lo abra con eso.
+        GuardarCalculoAhora(_hojaRuta);
+
         if (!MostrarExcelIntegrado())
         {
             AbrirHojaEnExcel(_hojaRuta);
@@ -798,6 +833,9 @@ public partial class MainWindow
 
     private void AbrirHojaEnExcel(string ruta)
     {
+        // Lo calculado en CadLink va al archivo antes de que Excel lo abra.
+        GuardarCalculoAhora(ruta);
+
         try
         {
             ExcelEnVivo.Abrir(ruta);
@@ -824,11 +862,14 @@ public partial class MainWindow
             return;
         }
 
-        // Lo capturado en el Excel de dentro de CadLink se guarda antes de copiar.
+        // Lo capturado en el Excel de dentro de CadLink (o calculado en CadLink) se guarda antes
+        // de copiar: el libro sale con el formato con que lo subio la empresa y los datos de ahora.
         if (_excelIntegrado is not null)
         {
             ExcelMotor.Guardar(ruta);
         }
+
+        GuardarCalculoAhora(ruta);
 
         ExcelEnVivo.Leer(new[] { new PedidoEnVivo(ruta, string.Empty, new RangoCeldas(1, 1, 1, 1)) }, out _, out var sinGuardar);
 
@@ -970,11 +1011,22 @@ public partial class MainWindow
                         ?? default;
             var vivos = (IReadOnlyDictionary<(int Fila, int Columna), object?>?)null;
 
+            var calculadoEnCadLink = false;
+
             if (rango != default && _hojaRuta is not null)
             {
-                var pedido = new PedidoEnVivo(ruta, hoja.Nombre, rango);
-                var leidos = ExcelEnVivo.Leer(new[] { pedido }, out _, out _);
-                leidos.TryGetValue(ArmadorMemoria.ClaveVivo(ruta, hoja.Nombre, rango), out vivos);
+                // Lo que se escribio en CadLink y aun no se guarda: los valores los da su calculo.
+                if (TieneCalculoSinGuardar(ruta) && await ValoresDeCadLinkAsync(ruta, hoja.Nombre, rango) is { } calculados)
+                {
+                    vivos = calculados;
+                    calculadoEnCadLink = true;
+                }
+                else
+                {
+                    var pedido = new PedidoEnVivo(ruta, hoja.Nombre, rango);
+                    var leidos = ExcelEnVivo.Leer(new[] { pedido }, out _, out _);
+                    leidos.TryGetValue(ArmadorMemoria.ClaveVivo(ruta, hoja.Nombre, rango), out vivos);
+                }
             }
 
             var fi = new FileInfo(ruta);
@@ -1026,7 +1078,7 @@ public partial class MainWindow
                 core.Navigate(new Uri(destino).AbsoluteUri + "?v=" + (++_vueltaVista).ToString(System.Globalization.CultureInfo.InvariantCulture));
             }
 
-            if (vivos is not null)
+            if (vivos is not null && !calculadoEnCadLink)
             {
                 HojaEstadoText.Text = $"● En vivo con Excel: {Path.GetFileName(ruta)} · hoja «{hoja.Nombre}».";
             }

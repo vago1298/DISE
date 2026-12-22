@@ -388,7 +388,10 @@ public static class GeneradorHtml
 
             if (enc.Proyecto is { } pr)
             {
-                Linea(sb, pr with { Texto = "PROYECTO: " + datos.Proyecto }, "enc-proy");
+                // Como en la memoria modelo: «PROYECTO: NOMBRE» todo en negritas. Si la memoria
+                // aun no tiene nombre se avisa donde va (en el Word queda vacio).
+                var nombreProyecto = string.IsNullOrWhiteSpace(datos.Proyecto) ? "(escribe el nombre en «Datos del proyecto»)" : datos.Proyecto.Trim();
+                Linea(sb, pr with { Texto = "PROYECTO: " + nombreProyecto, Negrita = true }, "enc-proy");
             }
 
             sb.Append("</div>");
