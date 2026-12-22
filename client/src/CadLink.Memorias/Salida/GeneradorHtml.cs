@@ -267,7 +267,7 @@ public static class GeneradorHtml
                     }
 
                     sb.Append("<img class=\"calc\" src=\"").Append(H(new Uri(ic.Ruta).AbsoluteUri)).Append("\" style=\"width:")
-                      .Append(Pt(Math.Min(ic.AnchoPt, anchoUtilPt))).Append("\" alt=\"\">");
+                      .Append(Pt(anchoUtilPt)).Append("\" alt=\"\">");
                     hojaNueva = false;
                     break;
                 case BloqueAviso a:

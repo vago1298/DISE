@@ -189,7 +189,7 @@ public sealed class ArmadorMemoria
             {
                 var hoja = libro.Hoja(h.Nombre);
 
-                if (hoja is null)
+                if (hoja is null || !Cumple(libro, h.SoloSi))
                 {
                     continue;
                 }
@@ -209,6 +209,42 @@ public sealed class ArmadorMemoria
     /// Arma el documento. «vivos» trae, por pedido, los valores que Excel tiene ahora mismo
     /// (clave = Clave(ruta) | hoja | rango); puede ser null.
     /// </summary>
+    /// <summary>
+    /// «'HOJA'!M8=ER»: el valor guardado de esa celda es ese (sin distinguir mayusculas). Sin
+    /// condicion, o con una que no se entiende, la hoja sale.
+    /// </summary>
+    public static bool Cumple(LibroConFormato libro, string? condicion)
+    {
+        if (string.IsNullOrWhiteSpace(condicion) || condicion.IndexOf('=') is var igual && igual <= 0)
+        {
+            return true;
+        }
+
+        var izq = condicion[..igual].Trim();
+        var valor = condicion[(igual + 1)..].Trim().Trim('"');
+        var excl = izq.LastIndexOf('!');
+
+        if (excl <= 0)
+        {
+            return true;
+        }
+
+        var nombre = izq[..excl].Trim().Trim('\'');
+
+        if (libro.Hoja(nombre) is not { } hoja || !LibroConFormato.Referencia(izq[(excl + 1)..].Replace("$", string.Empty), out var f, out var c))
+        {
+            return true;
+        }
+
+        var actual = hoja.Celdas.TryGetValue((f, c), out var cel)
+            ? Convert.ToString(cel.Valor, System.Globalization.CultureInfo.InvariantCulture)?.Trim() ?? string.Empty
+            : string.Empty;
+        return string.Equals(actual, valor, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>La nota que va bajo cada captura de desplazamientos en la memoria modelo.</summary>
+    public const string NotaDesplazamientos = "NOTA: El programa ETABS exagera la imagen para observar mejor los desplazamientos.";
+
     /// <summary>Lo que cabe a lo alto de la hoja del cuerpo (pt), para partir las tablas largas.</summary>
     public const double AltoUtilPt = 590;
 
@@ -238,7 +274,7 @@ public sealed class ArmadorMemoria
 
             foreach (var h in f.Hojas)
             {
-                if (libro.Hoja(h.Nombre) is not { } hoja)
+                if (libro.Hoja(h.Nombre) is not { } hoja || !Cumple(libro, h.SoloSi))
                 {
                     continue;
                 }
@@ -360,6 +396,16 @@ public sealed class ArmadorMemoria
                 var bi = new BloqueImagen(ruta, $"{capitulo}.{figura}", Campos.Sustituir(img.Pie, p.Datos).Trim());
                 doc.Cuerpo.Add(bi);
                 doc.Figuras.Add(bi);
+
+                // Desplazamientos, como en la memoria modelo: cada captura de ETABS con su nota;
+                // la tabla del libro va despues de las capturas.
+                if (s.Plantilla is "desplazamientos-els" or "desplazamientos-colapso")
+                {
+                    foreach (var par in Parrafos(NotaDesplazamientos))
+                    {
+                        doc.Cuerpo.Add(par);
+                    }
+                }
             }
 
             if (s.Fuente is { } f && f.Hojas.Count > 0)
@@ -391,7 +437,7 @@ public sealed class ArmadorMemoria
 
         var primera = true;
 
-        foreach (var h in f.Hojas)
+        foreach (var h in f.Hojas.Where(x => Cumple(libro, x.SoloSi)))
         {
             var hoja = libro.Hoja(h.Nombre);
 

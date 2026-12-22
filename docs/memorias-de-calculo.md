@@ -291,3 +291,15 @@ El libro de sismo (clave `regularidad`) llena 2.3.1 a 2.3.7, cada hoja en su sub
 `Adicionales` acepta «HOJA|RANGO». Si un lugar lo llenó otro libro con una hoja de más, el libro propio de ese lugar lo toma (MODOS DE VIBRACION toma 2.3.3).
 
 El libro trae áreas de impresión para esas hojas: el espectro sale en dos partes, los datos y las gráficas. Los renglones vacíos del final de un área no salen.
+
+## Las hojas de cálculo abarcan toda la hoja de Word
+
+Cada imagen de Excel se pone al ancho útil de la hoja: se agranda o se achica según haga falta. Lo que cabe a lo alto se calcula con esa escala, así que una tabla larga se parte en páginas y cada página lleva su encabezado.
+
+En el libro de sismo cambiaron estas partes:
+
+- **2.3.2 Espectro:** sale la hoja ER o la EPR, según lo elegido en CORTANTE BASAL X!M8. Para eso `HojaIncluida.SoloSi` acepta condiciones como «'CORTANTE BASAL X'!M8=ER». La tabla va hasta Te = 5 s (A1:T519), con el renglón 18 repetido en cada página. Las gráficas van aparte (U14:AH70 en ER y U13:AH40 en EPR).
+- **2.3.3 Modos:** solo la tabla del libro MODOS DE VIBRACION.
+- **2.3.4 Cortante basal:** columnas A a I.
+- **2.3.5 Momentos torsionantes:** de A61 a L88 (revisión de mínimos y momentos).
+- **2.3.6 y 2.3.7 Desplazamientos:** primero las capturas, cada una con la nota «NOTA: El programa ETABS exagera la imagen…», y después la tabla.

@@ -72,6 +72,12 @@ public sealed class HojaIncluida
 
     /// <summary>«A1:K60». Vacio = el area de impresion de la hoja, o lo usado si no tiene.</summary>
     public string? Rango { get; set; }
+
+    /// <summary>
+    /// «'CORTANTE BASAL X'!M8=ER»: la hoja solo sale si esa celda del libro tiene ese valor (el
+    /// libro de sismo trae el espectro ER y el EPR; sale el que se eligio). Vacio = siempre.
+    /// </summary>
+    public string? SoloSi { get; set; }
 }
 
 /// <summary>De donde salen los calculos de una seccion: un libro de Excel del proyecto.</summary>

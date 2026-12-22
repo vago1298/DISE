@@ -287,8 +287,14 @@ public static class EditorMemoria
         // sismo: 2.3.2 a 2.3.7). «HOJA|A1:K40» lleva solo ese rango de la hoja.
         foreach (var (lugar, hojaYRango) in entrada?.Adicionales ?? Array.Empty<(string, string)>())
         {
-            var partes = hojaYRango.Split('|', 2);
-            var inc = new HojaIncluida { Nombre = partes[0], Rango = partes.Length > 1 ? partes[1] : null };
+            // «HOJA|RANGO|CONDICION»: el rango y la condicion son opcionales.
+            var partes = hojaYRango.Split('|', 3);
+            var inc = new HojaIncluida
+            {
+                Nombre = partes[0],
+                Rango = partes.Length > 1 && partes[1].Length > 0 ? partes[1] : null,
+                SoloSi = partes.Length > 2 && partes[2].Length > 0 ? partes[2] : null,
+            };
 
             if (LugarLibre(p, lugar) is { } otro)
             {
@@ -297,7 +303,7 @@ public static class EditorMemoria
             else if (p.Secciones.FirstOrDefault(x => x.Plantilla == lugar && x.Fuente?.Archivo == archivoRelativo) is { } mismo)
             {
                 // El mismo lugar ya tiene este libro (2.3.4 lleva el cortante X y el Y).
-                if (!mismo.Fuente!.Hojas.Any(h => h.Nombre == inc.Nombre && h.Rango == inc.Rango))
+                if (!mismo.Fuente!.Hojas.Any(h => h.Nombre == inc.Nombre && h.Rango == inc.Rango && h.SoloSi == inc.SoloSi))
                 {
                     mismo.Fuente.Hojas.Add(inc);
                 }

@@ -61,17 +61,19 @@ public static class CatalogoMemoria
         new HojaCatalogo(ClaveViento, string.Empty, "analisis", "ANÁLISIS POR VIENTO",
             "Reporte de MDOC Viento (CFE C.1.4, 2020)", null,
             "Las presiones de diseño por viento se obtuvieron con el Manual de Diseño de Obras Civiles de CFE, C.1.4 Diseño por Viento (2020)."),
-        // Como en la memoria modelo: el libro llena 2.3.1 a 2.3.7, cada hoja en su subseccion
-        // (la de desplazamientos, partida en servicio y colapso). Si 2.3.3 ya tiene el libro de
-        // modos, se queda con ese.
+        // Como en la memoria modelo: el libro llena 2.3.1, 2.3.2 y 2.3.4 a 2.3.7, cada hoja en
+        // su subseccion (la de desplazamientos, partida en servicio y colapso). 2.3.3 es del
+        // libro MODOS DE VIBRACION.
         new HojaCatalogo("regularidad", "1. ANALISIS SISMICO DINAMICO.xlsm", "analisis", "ANÁLISIS SÍSMICO DINÁMICO (MDOC CFE 2015)",
             "Espectro, irregularidades, cortante basal, torsión y desplazamientos (MDOC 2015, 3.3); llena 2.3.1 a 2.3.7; espectros a ETABS o SAP2000",
             new[] { "IRREGULARIDADES" },
             "El análisis sísmico se realizó con el Manual de Diseño de Obras Civiles de CFE, Diseño por Sismo (2015).",
             new[]
             {
-                ("espectro", "ESPECTRO (ER) MOC 2015"),
-                ("modos", "MASA PARTICIPATIVA"),
+                // Sale el espectro que se eligio en CORTANTE BASAL X (celda M8: ER o EPR).
+                ("espectro", "ESPECTRO (ER) MOC 2015||'CORTANTE BASAL X'!M8=ER"),
+                ("espectro", "ESPECTRO (EPR) MOC 2015 ||'CORTANTE BASAL X'!M8=EPR"),
+                // 2.3.3 MODOS DE VIBRAR: solo la tabla del libro MODOS DE VIBRACION.
                 ("cortante-basal", "CORTANTE BASAL X"),
                 ("cortante-basal", "CORTANTE BASAL Y"),
                 ("torsion", "MOMENTOS TORSIONANTES DINAMICO"),

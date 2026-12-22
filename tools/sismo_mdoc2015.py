@@ -276,17 +276,25 @@ hoja_tipos = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
 # modelo. Sin ellas saldria lo usado de la hoja (el espectro trae 1001 renglones).
 AREAS = {
     'IRREGULARIDADES': ['$B$1:$I$120'],
-    'ESPECTRO (ER) MOC 2015': ['$A$1:$T$17', '$U$15:$AH$70'],
-    'CORTANTE BASAL X': ['$A$1:$R$80'],
-    'CORTANTE BASAL Y': ['$A$1:$R$80'],
-    'MOMENTOS TORSIONANTES DINAMICO': ['$A$1:$L$88'],
+    # Datos y tabla hasta Te = 5 s (renglon 519) y, aparte, las graficas.
+    'ESPECTRO (ER) MOC 2015': ['$A$1:$T$519', '$U$14:$AH$70'],
+    'ESPECTRO (EPR) MOC 2015 ': ['$A$1:$T$519', '$U$13:$AH$40'],
+    'CORTANTE BASAL X': ['$A$1:$I$80'],
+    'CORTANTE BASAL Y': ['$A$1:$I$80'],
+    # Los momentos torsionantes (revision de minimos y momentos de diseño).
+    'MOMENTOS TORSIONANTES DINAMICO': ['$A$61:$L$88'],
     'DESPLAZAMIENTOS HORIZONTALES': ['$A$1:$O$35', '$A$36:$O$97'],
 }
+# En cada pagina del espectro se repite el encabezado de la tabla (renglon 18).
+TITULOS = {'ESPECTRO (ER) MOC 2015': '$18:$18', 'ESPECTRO (EPR) MOC 2015 ': '$18:$18'}
 orden_hojas = [html.unescape(m) for m in re.findall(r'<sheet name="([^"]+)"', wb)]
 dn = re.search(r'<definedNames>(.*?)</definedNames>', wb, re.S)
 lista = [d for d in re.findall(r'<definedName [^>]*>.*?</definedName>', dn.group(1), re.S)
-         if not (('name="_xlnm.Print_Area"' in d) and int(re.search(r'localSheetId="(\d+)"', d).group(1)) in
+         if not (re.search(r'name="_xlnm\.Print_(Area|Titles)"', d) and int(re.search(r'localSheetId="(\d+)"', d).group(1)) in
                  {orden_hojas.index(h) for h in AREAS})]
+for h, filas in TITULOS.items():
+    q = "'%s'" % h.replace("'", "''")
+    lista.append('<definedName name="_xlnm.Print_Titles" localSheetId="%d">%s</definedName>' % (orden_hojas.index(h), esc(q + '!' + filas)))
 for h, bloques in AREAS.items():
     q = "'%s'" % h.replace("'", "''")
     lista.append('<definedName name="_xlnm.Print_Area" localSheetId="%d">%s</definedName>'

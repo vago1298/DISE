@@ -344,7 +344,7 @@ internal static class Program
         var hojaMC = muros.Hoja("MC-PB")!;
         var piezasMC = TablaDeHoja.Piezas(muros, hojaMC, null, null, EscalaTabla.AnchoUtilCartaPt, ArmadorMemoria.AltoUtilPt);
         Check("MUROS: muros de concreto hasta DECISIÓN (BF), solo con los muros de concreto",
-            piezasMC.Count == 3 && piezasMC.Max(x => x.Rango.Columna2) == 58 && piezasMC.All(x => x.Rango.Fila2 <= 411)
+            piezasMC.Count >= 3 && piezasMC.Max(x => x.Rango.Columna2) == 58 && piezasMC.All(x => x.Rango.Fila2 <= 411)
             && piezasMC.All(pz => Enumerable.Range(pz.Rango.Fila1, pz.Rango.Filas)
                 .Where(f => !pz.FilasFuera.Contains(f) && !hojaMC.FilasOcultas.Contains(f) && f >= 10 && f != 211)
                 .All(f => Tm(hojaMC, f, 5) == "CONCRETO")),
@@ -401,19 +401,30 @@ internal static class Program
         var entradaSis = CatalogoMemoria.Buscar("regularidad")!;
         EditorMemoria.AgregarHoja(memSis, entradaSis, "hojas/1. ANALISIS SISMICO DINAMICO.xlsm",
             CatalogoMemoria.HojasPropuestas(entradaSis, sis.Hojas.Select(h => (h.Nombre, h.Oculta)).ToList()), entradaSis.Titulo, entradaSis.Capitulo);
-        string HojasDe(string lugar) => string.Join("+", memSis.Secciones.First(x => x.Plantilla == lugar).Fuente?.Hojas.Select(h => h.Nombre + (h.Rango is null ? "" : "|" + h.Rango)) ?? Array.Empty<string>());
+        string HojasDe(string lugar) => string.Join("+", memSis.Secciones.First(x => x.Plantilla == lugar).Fuente?.Hojas.Select(h => h.Nombre.Trim() + (h.Rango is null ? "" : "|" + h.Rango)) ?? Array.Empty<string>());
         Console.WriteLine("        2.3: " + string.Join("  ", new[] { "regularidad", "espectro", "modos", "cortante-basal", "torsion", "desplazamientos-els", "desplazamientos-colapso" }.Select(l => l + "=" + HojasDe(l))));
         Check("SISMO: en Word va como el modelo, cada hoja en su subsección 2.3.1 a 2.3.7",
-            HojasDe("regularidad") == "IRREGULARIDADES" && HojasDe("espectro") == "ESPECTRO (ER) MOC 2015" && HojasDe("modos") == "MASA PARTICIPATIVA"
+            HojasDe("regularidad") == "IRREGULARIDADES" && HojasDe("espectro") == "ESPECTRO (ER) MOC 2015+ESPECTRO (EPR) MOC 2015" && HojasDe("modos") == ""
             && HojasDe("cortante-basal") == "CORTANTE BASAL X+CORTANTE BASAL Y" && HojasDe("torsion") == "MOMENTOS TORSIONANTES DINAMICO"
             && HojasDe("desplazamientos-els").EndsWith("|A1:O35") && HojasDe("desplazamientos-colapso").EndsWith("|A36:O97")
             && memSis.Secciones.First(x => x.Plantilla == "regularidad").Titulo == "CONDICIONES DE REGULARIDAD"
             && !memSis.Secciones.Any(x => x.Titulo.Contains("MDOC CFE 2015")));
         var piezasEsp = TablaDeHoja.Piezas(sis, sis.Hoja("ESPECTRO (ER) MOC 2015")!, null, null, EscalaTabla.AnchoUtilCartaPt, ArmadorMemoria.AltoUtilPt);
         var piezasIrr = TablaDeHoja.Piezas(sis, sis.Hoja("IRREGULARIDADES")!, null, null, EscalaTabla.AnchoUtilCartaPt, ArmadorMemoria.AltoUtilPt);
-        Check("SISMO: el espectro sale en sus dos áreas (datos y gráficas), no en 1001 renglones; IRREGULARIDADES sin renglones vacíos al final",
-            piezasEsp.Count == 2 && piezasEsp[0].Rango.Fila2 <= 17 && piezasIrr.Count >= 1 && piezasIrr[^1].Rango.Fila2 < 120,
+        var hojaEsp = sis.Hoja("ESPECTRO (ER) MOC 2015")!;
+        Check("SISMO: el espectro sale con su tabla hasta 5 s (en páginas, con el encabezado repetido) y aparte las gráficas; IRREGULARIDADES sin renglones vacíos al final",
+            piezasEsp.Count >= 3 && piezasEsp[0].Rango.Fila1 == 1 && piezasEsp.Any(x => x.Rango.Fila2 == 519)
+            && piezasEsp.Where(x => x.Rango.Columna1 == 1).Skip(1).All(x => x.Rango.Fila1 == 18 && !x.FilasFuera.Contains(18))
+            && piezasEsp.Any(x => x.Rango.Columna1 == 21) && piezasIrr.Count >= 1 && piezasIrr[^1].Rango.Fila2 < 120,
             string.Join(" ", piezasEsp.Concat(piezasIrr).Select(x => x.Rango)));
+
+        Check("SISMO: sale el espectro elegido en CORTANTE BASAL X (M8 = ER o EPR)",
+            ArmadorMemoria.Cumple(sis, "'CORTANTE BASAL X'!M8=ER") && !ArmadorMemoria.Cumple(sis, "'CORTANTE BASAL X'!M8=EPR"));
+        var piezasCb = TablaDeHoja.Piezas(sis, sis.Hoja("CORTANTE BASAL X")!, null, null, EscalaTabla.AnchoUtilCartaPt, ArmadorMemoria.AltoUtilPt);
+        var piezasTor = TablaDeHoja.Piezas(sis, sis.Hoja("MOMENTOS TORSIONANTES DINAMICO")!, null, null, EscalaTabla.AnchoUtilCartaPt, ArmadorMemoria.AltoUtilPt);
+        Check("SISMO: cortante basal hasta la columna I; momentos torsionantes desde su tabla de momentos",
+            piezasCb.All(x => x.Rango.Columna2 == 9) && piezasTor.Count >= 1 && piezasTor[0].Rango.Fila1 == 61,
+            string.Join(" ", piezasCb.Concat(piezasTor).Select(x => x.Rango)));
 
         // La de modos tiene area de impresion: se respeta.
         var modos = LibroConFormato.Abrir(Path.Combine(carpeta, "MODOS DE VIBRACION.xlsm"));

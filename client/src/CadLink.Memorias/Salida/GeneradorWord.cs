@@ -756,7 +756,9 @@ public static class GeneradorWord
                 return;
             }
 
-            var anchoEmu = Math.Min(ic.AnchoPt > 0 ? ic.AnchoPt * 12700 : px * 9525.0, anchoUtilTwips * 635);
+            // Al ancho de la hoja, como en la memoria modelo (las hojas de calculo abarcan toda
+            // la hoja; si son largas, ya vienen partidas en pedazos de una pagina).
+            var anchoEmu = anchoUtilTwips * 635;
             var altoEmu = anchoEmu * py / px;
             var maxY = AltoUtilTwips() * 635.0 * 0.95;
 

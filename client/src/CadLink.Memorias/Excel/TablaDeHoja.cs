@@ -289,7 +289,9 @@ public static class TablaDeHoja
             // Alto que cabe, segun lo que se reduce la imagen para caber a lo ancho.
             var ancho = Enumerable.Range(caja.Columna1, caja.Columnas)
                 .Where(c => Visible(c) && !columnasFuera.Contains(c)).Sum(c => AnchoEnPuntos(hoja.AnchoColumna(c)));
-            var limite = altoMaximoPt * Math.Max(1, ancho / anchoUtilPt);
+            // La imagen se pone al ANCHO de la hoja (se agranda o se achica): lo que cabe a lo
+            // alto es proporcional.
+            var limite = altoMaximoPt * Math.Max(0.2, ancho / anchoUtilPt);
 
             // Los titulos de arriba que trae el area (sus primeros renglones) se repiten en los
             // pedazos de abajo.
