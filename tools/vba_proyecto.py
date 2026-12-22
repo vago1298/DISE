@@ -421,3 +421,108 @@ def leer(datos: bytes):
 
     recorrer(ent[0]['hijo'], '')
     return res
+
+
+# ---------------------------------------------------------------- proyecto existente
+
+def _registros(d: bytes):
+    """Los registros del flujo «dir» (id, bytes completos del registro)."""
+    p = 0
+    while p < len(d):
+        ident, tam = struct.unpack_from('<HI', d, p)
+        if ident == 0x0009:          # PROJECTVERSION: Reserved(4) + Major(4) + Minor(2)
+            tam = 6
+        yield ident, d[p:p + 6 + tam]
+        p += 6 + tam
+
+
+def modulos_de(datos: bytes):
+    """[(nombre, es_documento, codigo)] de un vbaProject.bin, en el orden del proyecto."""
+    flujos = leer(datos)
+    d = descomprimir(flujos['VBA/dir'])
+    res, nombre, offset, doc = [], None, 0, False
+    for ident, reg in _registros(d):
+        cuerpo = reg[6:]
+        if ident == 0x0019:
+            nombre, offset, doc = cuerpo.decode('cp1252'), 0, False
+        elif ident == 0x001A:
+            corriente = cuerpo.decode('cp1252')
+        elif ident == 0x0031:
+            offset = struct.unpack('<I', cuerpo)[0]
+        elif ident == 0x0022:
+            doc = True
+        elif ident == 0x002B and nombre is not None:
+            res.append((nombre, doc, descomprimir(flujos['VBA/' + corriente][offset:]).decode('cp1252')))
+            nombre = None
+    return res
+
+
+def rehacer(datos: bytes, codigo_nuevo: dict, agregar=()):
+    """
+    Vuelve a armar un vbaProject.bin existente SIN su codigo compilado (Excel lo compila al
+    abrir), con el codigo de cada modulo cambiado por «codigo_nuevo[nombre]» si viene ahi, y con
+    los modulos estandar de «agregar» [(nombre, codigo)] al final. Se conservan tal cual las
+    referencias (stdole, Office, ETABS...), el PROJECT (con su contrasena, si la tiene) y los
+    nombres. Asi lo hacen las librerias que agregan macros sin Office.
+    """
+    flujos = leer(datos)
+    d = descomprimir(flujos['VBA/dir'])
+    actuales = modulos_de(datos)
+    nombres = [m[0] for m in actuales]
+    for n in codigo_nuevo:
+        assert n in nombres, n
+
+    def uni(s):
+        return s.encode('utf-16-le')
+
+    nuevo_dir = bytearray()
+    for ident, reg in _registros(d):
+        if ident == 0x000F:
+            reg = _rec(0x000F, struct.pack('<H', len(actuales) + len(agregar)))
+        elif ident == 0x0031:
+            reg = _rec(0x0031, struct.pack('<I', 0))
+        elif ident == 0x0010:
+            for n, _ in agregar:
+                b = n.encode('cp1252')
+                nuevo_dir += _rec(0x0019, b) + _rec(0x0047, uni(n)) + _rec(0x001A, b) + _rec(0x0032, uni(n))
+                nuevo_dir += _rec(0x001C, b'') + _rec(0x0048, b'') + _rec(0x0031, struct.pack('<I', 0))
+                nuevo_dir += _rec(0x001E, struct.pack('<I', 0)) + _rec(0x002C, struct.pack('<H', 0xFFFF))
+                nuevo_dir += struct.pack('<HI', 0x0021, 0) + struct.pack('<HI', 0x002B, 0)
+        nuevo_dir += reg
+
+    def crlf(c):
+        return c.replace('\r\n', '\n').replace('\n', '\r\n').encode('cp1252')
+
+    vba = {'dir': comprimir(bytes(nuevo_dir)), '_VBA_PROJECT': bytes([0xCC, 0x61, 0xFF, 0xFF, 0x00, 0x00, 0x00])}
+    # El nombre de la corriente de cada modulo sale del dir (casi siempre = el modulo).
+    corriente, nombre = {}, None
+    for ident, reg in _registros(d):
+        if ident == 0x0019:
+            nombre = reg[6:].decode('cp1252')
+        elif ident == 0x001A:
+            corriente[nombre] = reg[6:].decode('cp1252')
+    for n, _, c in actuales:
+        vba[corriente[n]] = comprimir(crlf(codigo_nuevo.get(n, c)))
+    for n, c in agregar:
+        vba[n] = comprimir(crlf(c))
+
+    project = flujos['PROJECT'].decode('cp1252')
+    if agregar:
+        lineas = project.split('\r\n')
+        ultimo = max(i for i, l in enumerate(lineas) if l.startswith(('Module=', 'Document=', 'Class=', 'BaseClass=')))
+        for k, (n, _) in enumerate(agregar):
+            lineas.insert(ultimo + 1 + k, 'Module=' + n)
+        if '[Workspace]' in lineas:
+            for n, _ in agregar:
+                lineas.insert(lineas.index('[Workspace]') + 1, '%s=0, 0, 0, 0, C' % n)
+        project = '\r\n'.join(lineas)
+    wm = flujos.get('PROJECTwm', b'\x00\x00')[:-2]
+    for n, _ in agregar:
+        wm += n.encode('cp1252') + b'\x00' + n.encode('utf-16-le') + b'\x00\x00'
+
+    arbol = {'PROJECT': project.encode('cp1252'), 'PROJECTwm': wm + b'\x00\x00', 'VBA': vba}
+    # Lo demas de la raiz (p. ej. PROJECTlk) se queda; lo compilado de VBA (__SRP_*) no.
+    for k, v in flujos.items():
+        if '/' not in k and k not in arbol:
+            arbol[k] = v
+    return _cfb(arbol)

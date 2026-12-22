@@ -84,6 +84,15 @@ public sealed class MemoriaArmada
 /// <summary>Un rango que conviene leer de Excel en vivo, si el libro esta abierto.</summary>
 public readonly record struct PedidoEnVivo(string Ruta, string Hoja, RangoCeldas Rango);
 
+/// <summary>Un pedazo de una hoja que va como imagen de Excel: se copia «Pieza.Rango» con lo de «Pieza» oculto.</summary>
+public sealed record PedidoDeImagen(string Ruta, string Hoja, PiezaDeHoja Pieza)
+{
+    public string Clave => ArmadorMemoria.ClaveImagen(Ruta, Hoja, Pieza);
+
+    /// <summary>La de los valores en vivo (los de la caja del pedazo).</summary>
+    public string ClaveValores => ArmadorMemoria.ClaveVivo(Ruta, Hoja, Pieza.Caja);
+}
+
 public sealed class ArmadorMemoria
 {
     private readonly object _candado = new();
@@ -185,7 +194,8 @@ public sealed class ArmadorMemoria
                     continue;
                 }
 
-                foreach (var r in TablaDeHoja.Rangos(libro, hoja, h.Rango))
+                // Cada area con sus titulos (lo que se repite en cada pedazo).
+                foreach (var r in TablaDeHoja.Cajas(libro, hoja, h.Rango))
                 {
                     lista.Add(new PedidoEnVivo(ruta, hoja.Nombre, r));
                 }
@@ -199,20 +209,55 @@ public sealed class ArmadorMemoria
     /// Arma el documento. «vivos» trae, por pedido, los valores que Excel tiene ahora mismo
     /// (clave = Clave(ruta) | hoja | rango); puede ser null.
     /// </summary>
+    /// <summary>Lo que cabe a lo alto de la hoja del cuerpo (pt), para partir las tablas largas.</summary>
+    public const double AltoUtilPt = 590;
+
     /// <summary>
-    /// Los renglones del pedido que no salen en la memoria (castillos y cadenas sin datos):
-    /// la imagen de Excel se hace con ellos ocultos. «vivos»: lo que Excel tiene ahora.
+    /// Los pedazos que van como imagen de Excel (secciones con «ComoImagen»), cada uno con lo que
+    /// se oculta al copiarlo. «vivos»: lo que Excel tiene ahora (para saber que renglones no
+    /// salen); puede ser null.
     /// </summary>
-    public IReadOnlyCollection<int> FilasQueNoSalen(PedidoEnVivo pd, IReadOnlyDictionary<(int Fila, int Columna), object?>? vivos = null)
+    public List<PedidoDeImagen> PedidosDeImagen(ProyectoMemoria p,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>? vivos = null)
     {
-        var hoja = Libro(pd.Ruta, out _)?.Hoja(pd.Hoja);
-        return hoja is null ? Array.Empty<int>() : SeccionesDelLibro.FilasSinDatos(hoja, pd.Rango, vivos);
+        var lista = new List<PedidoDeImagen>();
+
+        foreach (var s in EditorMemoria.Visibles(p))
+        {
+            if (s.Fuente is not { ComoImagen: true } f || f.Hojas.Count == 0 || string.IsNullOrWhiteSpace(f.Archivo))
+            {
+                continue;
+            }
+
+            var ruta = ArchivoMemoria.Absoluta(Carpeta, f.Archivo);
+
+            if (Libro(ruta, out _) is not { } libro)
+            {
+                continue;
+            }
+
+            foreach (var h in f.Hojas)
+            {
+                if (libro.Hoja(h.Nombre) is not { } hoja)
+                {
+                    continue;
+                }
+
+                foreach (var pz in Piezas(libro, hoja, ruta, h.Rango, vivos))
+                {
+                    lista.Add(new PedidoDeImagen(ruta, hoja.Nombre, pz));
+                }
+            }
+        }
+
+        return lista;
     }
 
-    /// <summary>Los rangos que van como imagen de Excel (secciones con «ComoImagen»).</summary>
-    public List<PedidoEnVivo> PedidosDeImagen(ProyectoMemoria p) =>
-        Pedidos(p).Where(x => EditorMemoria.Visibles(p).Any(s => s.Fuente is { ComoImagen: true } f
-            && Clave(ArchivoMemoria.Absoluta(Carpeta, f.Archivo)) == Clave(x.Ruta))).ToList();
+    private static List<PiezaDeHoja> Piezas(LibroConFormato libro, HojaConFormato hoja, string ruta, string? rango,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>? vivos) =>
+        TablaDeHoja.Piezas(libro, hoja, rango,
+            caja => vivos is not null && vivos.TryGetValue(ClaveVivo(ruta, hoja.Nombre, caja), out var v) ? v : null,
+            EscalaTabla.AnchoUtilCartaPt, AltoUtilPt);
 
     /// <summary>
     /// Arma el documento. «vivos»: los valores que Excel tiene ahora mismo (clave = ClaveVivo);
@@ -356,30 +401,34 @@ public sealed class ArmadorMemoria
                 continue;
             }
 
-            var rangos = TablaDeHoja.Rangos(libro, hoja, h.Rango);
+            // Cada area de impresion en pedazos que caben en la hoja (con sus titulos).
+            var piezas = Piezas(libro, hoja, ruta, h.Rango, vivos);
 
-            if (rangos.Count == 0)
+            if (piezas.Count == 0)
             {
                 Avisar(doc, $"{numero} {titulo}: la hoja «{h.Nombre}» está vacía.");
                 continue;
             }
 
-            foreach (var r in rangos)
+            foreach (var pz in piezas)
             {
-                if (f.ComoImagen && _imagenes is not null && _imagenes.TryGetValue(ClaveVivo(ruta, hoja.Nombre, r), out var png) && File.Exists(png))
+                var r = pz.Rango;
+
+                if (f.ComoImagen && _imagenes is not null && _imagenes.TryGetValue(ClaveImagen(ruta, hoja.Nombre, pz), out var png) && File.Exists(png))
                 {
                     var ancho = Enumerable.Range(r.Columna1, r.Columnas)
-                        .Where(c => !hoja.ColumnasOcultas.Contains(c)).Sum(c => TablaDeHoja.AnchoEnPuntos(hoja.AnchoColumna(c)));
+                        .Where(c => !hoja.ColumnasOcultas.Contains(c) && !pz.ColumnasFuera.Contains(c))
+                        .Sum(c => TablaDeHoja.AnchoEnPuntos(hoja.AnchoColumna(c)));
                     doc.Cuerpo.Add(new BloqueImagenCalculo(png, ancho, Path.GetFileName(ruta), hoja.Nombre, r.ToString(), f.HojaPorPagina && !primera));
                     primera = false;
                     continue;
                 }
 
                 IReadOnlyDictionary<(int Fila, int Columna), object?>? enVivo = null;
-                vivos?.TryGetValue(ClaveVivo(ruta, hoja.Nombre, r), out enVivo);
+                vivos?.TryGetValue(ClaveVivo(ruta, hoja.Nombre, pz.Caja), out enVivo);
 
-                // Los castillos y cadenas sin datos no salen en la memoria (siguen en el libro).
-                var tabla = TablaDeHoja.Extraer(libro, hoja, r, enVivo, SeccionesDelLibro.FilasSinDatos(hoja, r, enVivo));
+                // Sin los renglones que no son dato (castillos sin medidas, muros que no existen).
+                var tabla = TablaDeHoja.Extraer(libro, hoja, r, enVivo, pz.FilasFuera.ToList(), pz.ColumnasFuera.ToList());
 
                 // La primera hoja de la seccion va pegada a su titulo; las demas, con
                 // «una hoja por pagina», empiezan en pagina nueva como al imprimir.
@@ -404,6 +453,9 @@ public sealed class ArmadorMemoria
     private IReadOnlyDictionary<string, string>? _imagenes;
 
     public static string ClaveVivo(string ruta, string hoja, RangoCeldas r) => $"{Clave(ruta)}|{hoja}|{r}";
+
+    /// <summary>La de la imagen de un pedazo: su rango y lo que se oculta.</summary>
+    public static string ClaveImagen(string ruta, string hoja, PiezaDeHoja pz) => $"{Clave(ruta)}|{hoja}|{pz.Firma}";
 
     private static void Avisar(MemoriaArmada doc, string texto)
     {

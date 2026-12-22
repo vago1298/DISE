@@ -296,7 +296,8 @@ internal static class ExcelMotor
     /// «ocultar»: renglones que no salen en la imagen (los castillos sin datos). Se ocultan solo
     /// para copiarla y se vuelven a mostrar enseguida; el libro no queda como modificado.
     /// </remarks>
-    public static bool Imagen(string ruta, string hoja, RangoCeldas rango, string destino, IReadOnlyCollection<int>? ocultar = null)
+    public static bool Imagen(string ruta, string hoja, RangoCeldas rango, string destino, IReadOnlyCollection<int>? ocultar = null,
+        IReadOnlyCollection<int>? ocultarColumnas = null)
     {
         Error = null;
         var libro = Libro(ruta);
@@ -309,6 +310,7 @@ internal static class ExcelMotor
         dynamic? grafico = null;
         var guardado = true;
         var ocultos = new List<int>();
+        var columnasOcultas = new List<int>();
 
         try
         {
@@ -323,6 +325,18 @@ internal static class ExcelMotor
                 {
                     renglon.Hidden = true;
                     ocultos.Add(f);
+                }
+            }
+
+            // Las columnas de en medio entre las de titulo (la del muro) y el bloque.
+            foreach (var c in ocultarColumnas ?? Array.Empty<int>())
+            {
+                dynamic columna = h.Columns(c);
+
+                if (!(bool)columna.Hidden)
+                {
+                    columna.Hidden = true;
+                    columnasOcultas.Add(c);
                 }
             }
 
@@ -380,13 +394,18 @@ internal static class ExcelMotor
             {
                 grafico?.Delete();
 
-                if (ocultos.Count > 0)
+                if (ocultos.Count + columnasOcultas.Count > 0)
                 {
                     dynamic hv = libro.Worksheets.Item(hoja);
 
                     foreach (var f in ocultos)
                     {
                         hv.Rows(f).Hidden = false;
+                    }
+
+                    foreach (var c in columnasOcultas)
+                    {
+                        hv.Columns(c).Hidden = false;
                     }
                 }
 

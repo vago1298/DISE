@@ -206,3 +206,38 @@ El libro ahora es «6. Cadenas y Castillos.xlsm», con macros. A la derecha de l
 - Solo se mueven las celdas de B a N, así que la tabla de varillas no se toca. Las áreas de impresión, los formatos y las listas se ajustan solos.
 - En CadLink, la vista de la hoja muestra todo lo que se imprime (las dos tablas), los botones y la tabla de varillas. Los botones corren las mismas macros sin abrir la ventana de Excel, y el libro se guarda enseguida.
 - Las memorias que ya tenían la copia .xlsx la conservan; los botones salen en las copias nuevas.
+
+## Revisión de muros (Rev. Muros.Mampo.xlsm) en la memoria
+
+El libro se prepara con `tools/muros_memoria.py ORIGEN.xlsm DESTINO.xlsm`, que trabaja sobre el XML sin Excel.
+
+**Tablas que caben en la hoja carta.** Cada tabla ancha se parte en bloques de columnas. Cada bloque es un área de impresión, y la columna del muro (A) y los encabezados (renglones 4 a 8) se repiten en cada bloque («Imprimir títulos»):
+
+| Hoja | Bloques |
+|---|---|
+| CV | A:K, L:AD |
+| CS | A:AI, AJ:AT, AU:BS (depende del refuerzo elegido) |
+| FC | A:R, S:AB, AC:AN |
+| MC | A:R, S:AL, AM:BF (hasta DECISIÓN; sin el diagnóstico ni las auxiliares) |
+| AP | A:M, N:AA, AB:AP |
+| ENTREPISO | A:H, I:O |
+| RESUMEN | A:E, F:H, I:L |
+
+Excel imprime igual: carta vertical, un bloque a lo ancho por hoja.
+
+CadLink respeta los títulos de impresión en cualquier libro (`TablaDeHoja.Piezas`):
+- Pone delante las columnas y renglones de título.
+- Parte en varios pedazos un área más alta que la hoja; cada pedazo lleva sus encabezados.
+- No saca las áreas sin columnas visibles.
+- Quita los renglones cuya celda de título es una fórmula que dio vacío (un muro que no existe).
+
+Para la imagen de Excel, oculta esos renglones y columnas solo mientras la copia.
+
+**MC.** La columna del muro solo lleva ID si el muro es de CONCRETO. Los de mampostería ya no salen en esa hoja, ni en la memoria ni al imprimir.
+
+**Refuerzo en el cortante sísmico.** DATOS E69 elige entre MALLA ELECTROSOLDADA, VARILLAS EN JUNTAS o AMBOS. La macro `CadLinkMemoria.AplicarFormatoMemoria` (`tools/vba/CadLinkMemoria.bas`) corre sola al cambiar E69 o E14. Muestra el bloque que toca en las hojas CS, pone sus áreas de impresión y oculta en RESUMEN y ENTREPISO los niveles que no existen. El proyecto VBA se rehace con su código fuente (`vba_proyecto.rehacer`); Excel lo vuelve a compilar al abrir.
+
+**NO CONFINADO.** Ya estaba en la lista de SISTEMA; se revisó contra la norma:
+- NTC-Sismo 2023, tabla 4.3.3: Q = 1, distorsión 0.0015, y nota [6]: solo para revisar estructuras existentes. NTC-Mampostería 2023 Tipo I no trae diseño para muros nuevos así. DATOS E70/G70 cuenta los muros no confinados y avisa; RESUMEN renglón 20 los cuenta por nivel.
+- Cortante: FR = 0.4. Ahora f = 1, porque el factor de 6.5.2.4 es de la mampostería confinada. La cuantía de refuerzo horizontal dice «NO APLICA».
+- Se revisó y ya estaba bien: carga vertical 0.3·FE·f'm·AT, flexocompresión, sin castillos, y FR = 0.4 en el entrepiso.

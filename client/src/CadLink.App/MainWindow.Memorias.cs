@@ -1510,9 +1510,11 @@ public partial class MainWindow
         var carpeta = Path.Combine(CarpetaMemoria, ArchivoMemoria.CarpetaImagenes, ".calculos");
         var nuevas = 0;
 
-        foreach (var pd in _armador.PedidosDeImagen(_memoria))
+        // Cada pedazo de hoja que cabe en una pagina (bloques de columnas, tablas largas
+        // partidas), con lo que no sale oculto al copiarlo.
+        foreach (var pd in _armador.PedidosDeImagen(_memoria, vivos))
         {
-            var clave = ArmadorMemoria.ClaveVivo(pd.Ruta, pd.Hoja, pd.Rango);
+            var clave = pd.Clave;
             var fi = new FileInfo(pd.Ruta);
 
             if (!fi.Exists)
@@ -1521,7 +1523,7 @@ public partial class MainWindow
             }
 
             IReadOnlyDictionary<(int Fila, int Columna), object?>? v = null;
-            vivos?.TryGetValue(clave, out v);
+            vivos?.TryGetValue(pd.ClaveValores, out v);
             var huella = Firma(new Dictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>
             {
                 [clave + "|" + fi.LastWriteTimeUtc.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture)] =
@@ -1537,7 +1539,7 @@ public partial class MainWindow
                 }
 
                 // Los castillos y cadenas sin datos no salen en la imagen (siguen en el libro).
-                if (!ExcelMotor.Imagen(pd.Ruta, pd.Hoja, pd.Rango, png, _armador.FilasQueNoSalen(pd, v)))
+                if (!ExcelMotor.Imagen(pd.Ruta, pd.Hoja, pd.Pieza.Rango, png, pd.Pieza.FilasFuera.ToList(), pd.Pieza.ColumnasFuera.ToList()))
                 {
                     Estado((ExcelMotor.Error ?? "No se pudo hacer la imagen del cálculo.") + " Se usa la tabla.");
                     continue;

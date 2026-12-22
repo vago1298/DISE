@@ -132,7 +132,17 @@ public readonly record struct RangoCeldas(int Fila1, int Columna1, int Fila2, in
 }
 
 /// <summary>Una hoja tal como esta en el libro: nombre, si esta oculta y su area de impresion.</summary>
-public sealed record InfoHoja(string Nombre, bool Oculta, IReadOnlyList<RangoCeldas> AreaDeImpresion);
+/// <remarks>
+/// «FilasDeTitulo» y «ColumnasDeTitulo»: lo que Excel repite en cada pagina impresa
+/// («Imprimir titulos»: renglones $4:$8, columnas $A:$A), o null. La memoria los repite igual
+/// en cada pedazo de la tabla (TablaDeHoja.Piezas).
+/// </remarks>
+public sealed record InfoHoja(string Nombre, bool Oculta, IReadOnlyList<RangoCeldas> AreaDeImpresion)
+{
+    public (int Desde, int Hasta)? FilasDeTitulo { get; init; }
+
+    public (int Desde, int Hasta)? ColumnasDeTitulo { get; init; }
+}
 
 public sealed class LibroConFormato
 {
@@ -256,9 +266,17 @@ public sealed class LibroConFormato
         }
 
         var areas = new Dictionary<int, List<RangoCeldas>>();
+        var titulos = new Dictionary<int, ((int, int)? Filas, (int, int)? Columnas)>();
 
         foreach (var dn in wb.Root.Element(m + "definedNames")?.Elements(m + "definedName") ?? Enumerable.Empty<XElement>())
         {
+            if ((string?)dn.Attribute("name") == "_xlnm.Print_Titles"
+                && int.TryParse((string?)dn.Attribute("localSheetId"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var it))
+            {
+                titulos[it] = Titulos(dn.Value);
+                continue;
+            }
+
             if ((string?)dn.Attribute("name") != "_xlnm.Print_Area"
                 || !int.TryParse((string?)dn.Attribute("localSheetId"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var ix))
             {
@@ -280,7 +298,11 @@ public sealed class LibroConFormato
         }
 
         var info = hojas.Select((h, i) => new InfoHoja(h.Nombre, h.Oculta,
-            areas.TryGetValue(i, out var a) ? a : (IReadOnlyList<RangoCeldas>)Array.Empty<RangoCeldas>())).ToList();
+            areas.TryGetValue(i, out var a) ? a : (IReadOnlyList<RangoCeldas>)Array.Empty<RangoCeldas>())
+        {
+            FilasDeTitulo = titulos.TryGetValue(i, out var t) ? t.Filas : null,
+            ColumnasDeTitulo = titulos.TryGetValue(i, out var t2) ? t2.Columnas : null,
+        }).ToList();
 
         var recalcular = wb.Root.Element(m + "calcPr")?.Attribute("fullCalcOnLoad") is { } fc
                          && (fc.Value == "1" || fc.Value == "true");
@@ -318,6 +340,39 @@ public sealed class LibroConFormato
     /// formulas no traen resultado guardado hasta que se abre y se guarda en Excel.
     /// </summary>
     public bool RecalcularAlAbrir { get; private init; }
+
+    /// <summary>«'HOJA'!$A:$A,'HOJA'!$4:$8»: los renglones y las columnas que se repiten al imprimir.</summary>
+    private static ((int, int)? Filas, (int, int)? Columnas) Titulos(string texto)
+    {
+        (int, int)? filas = null, columnas = null;
+
+        foreach (var parte in PartirAreas(texto))
+        {
+            var t = parte.Replace("$", string.Empty).Trim();
+            var excl = t.LastIndexOf('!');
+            t = excl >= 0 ? t[(excl + 1)..] : t;
+            var ab = t.Split(':');
+
+            if (ab.Length != 2)
+            {
+                continue;
+            }
+
+            if (int.TryParse(ab[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var f1)
+                && int.TryParse(ab[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var f2))
+            {
+                filas = (Math.Min(f1, f2), Math.Max(f1, f2));
+            }
+            else if (ab[0].All(char.IsLetter) && ab[1].All(char.IsLetter) && ab[0].Length is > 0 and <= 3 && ab[1].Length is > 0 and <= 3)
+            {
+                Referencia(ab[0] + "1", out _, out var c1);
+                Referencia(ab[1] + "1", out _, out var c2);
+                columnas = (Math.Min(c1, c2), Math.Max(c1, c2));
+            }
+        }
+
+        return (filas, columnas);
+    }
 
     private static IEnumerable<string> PartirAreas(string texto)
     {

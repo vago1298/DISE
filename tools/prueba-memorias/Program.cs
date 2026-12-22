@@ -23,7 +23,16 @@ internal static class Program
     private static readonly List<string> Fallos = new();
     private static int _bien;
 
-    private static void Check(string que, bool ok, string detalle = "")
+    private static byte[] LeerParte(string ruta, string parte)
+    {
+        using var z = ZipFile.OpenRead(ruta);
+        using var e = z.GetEntry(parte)!.Open();
+        using var ms = new MemoryStream();
+        e.CopyTo(ms);
+        return ms.ToArray();
+    }
+
+    static void Check(string que, bool ok, string detalle = "")
     {
         if (ok)
         {
@@ -300,6 +309,59 @@ internal static class Program
         Check("CADENAS: la vista de la hoja muestra las dos tablas, los botones y la tabla de varillas",
             vistaCC is { Fila1: 2, Columna1: 2, Columna2: 21 } v && v.Fila2 >= 57, vistaCC?.ToString() ?? "");
 
+        // MUROS: cada tabla en bloques que caben a lo ancho de la hoja, con la columna del muro y
+        // los encabezados repetidos; sin los muros que no existen; MC solo con los de concreto.
+        var rutaMuros = Path.Combine(carpeta, "Rev. Muros.Mampo.xlsm");
+        var muros = LibroConFormato.Abrir(rutaMuros);
+        var infoCS = muros.Info("CS-PB")!;
+        Check("MUROS: CS-PB en 3 bloques con la columna A y los renglones 4 a 8 repetidos",
+            infoCS.AreaDeImpresion.Count == 3 && infoCS.ColumnasDeTitulo == (1, 1) && infoCS.FilasDeTitulo == (4, 8));
+        var htmlMuros = new StringBuilder();
+        var anchosMuros = new List<string>();
+        var todoCabe = true;
+        foreach (var nombre in new[] { "MPB", "CV-PB", "CS-PB", "FC-PB", "MC-PB", "AP-PB", "ENTREPISO", "RESUMEN" })
+        {
+            var hm = muros.Hoja(nombre)!;
+            foreach (var pz in TablaDeHoja.Piezas(muros, hm, null, null, EscalaTabla.AnchoUtilCartaPt, ArmadorMemoria.AltoUtilPt))
+            {
+                var t = TablaDeHoja.Extraer(muros, hm, pz.Rango, null, pz.FilasFuera.ToList(), pz.ColumnasFuera.ToList());
+                anchosMuros.Add($"{nombre} {pz.Rango} {t.AnchoTotalPt:0}pt {t.Filas.Count}r");
+                todoCabe &= t.AnchoTotalPt <= EscalaTabla.AnchoUtilCartaPt * 1.06 && t.ColumnasExcel[0] == 1;
+                htmlMuros.Append("<h3>").Append(nombre).Append(' ').Append(pz.Rango).Append("</h3>")
+                    .Append(GeneradorHtml.Hoja(t, nombre, null, false));
+            }
+        }
+        Console.WriteLine("        " + string.Join("\n        ", anchosMuros));
+        File.WriteAllText(Path.Combine(Path.GetTempPath(), "prueba-memorias", "muros-piezas.html"), htmlMuros.ToString(), Encoding.UTF8);
+        Check("MUROS: todos los bloques caben a lo ancho de la hoja carta y empiezan con la columna del muro", todoCabe);
+        var hojaCSm = muros.Hoja("CS-PB")!;
+        var piezasCS = TablaDeHoja.Piezas(muros, hojaCSm, null, null, EscalaTabla.AnchoUtilCartaPt, ArmadorMemoria.AltoUtilPt);
+        string Tm(HojaConFormato h, int f, int c) => h.Celdas.TryGetValue((f, c), out var x) ? Convert.ToString(x.Valor, System.Globalization.CultureInfo.InvariantCulture) ?? "" : "";
+        Check("MUROS: en la memoria no salen los renglones de muros que no existen",
+            piezasCS.All(pz => Enumerable.Range(pz.Rango.Fila1, pz.Rango.Filas)
+                .Where(f => !pz.FilasFuera.Contains(f) && !hojaCSm.FilasOcultas.Contains(f) && f >= 10 && f != 211)
+                .All(f => Tm(hojaCSm, f, 1).Length > 0)) && piezasCS[0].FilasFuera.Count > 100);
+        var hojaMC = muros.Hoja("MC-PB")!;
+        var piezasMC = TablaDeHoja.Piezas(muros, hojaMC, null, null, EscalaTabla.AnchoUtilCartaPt, ArmadorMemoria.AltoUtilPt);
+        Check("MUROS: muros de concreto hasta DECISIÓN (BF), solo con los muros de concreto",
+            piezasMC.Count == 3 && piezasMC.Max(x => x.Rango.Columna2) == 58 && piezasMC.All(x => x.Rango.Fila2 <= 411)
+            && piezasMC.All(pz => Enumerable.Range(pz.Rango.Fila1, pz.Rango.Filas)
+                .Where(f => !pz.FilasFuera.Contains(f) && !hojaMC.FilasOcultas.Contains(f) && f >= 10 && f != 211)
+                .All(f => Tm(hojaMC, f, 5) == "CONCRETO")),
+            string.Join(" ", piezasMC.Select(x => x.Rango)));
+        var chicas = TablaDeHoja.Piezas(muros, hojaCSm, null, null, EscalaTabla.AnchoUtilCartaPt, 200);
+        Check("MUROS: una tabla más alta que la hoja se parte y cada pedazo lleva los encabezados",
+            chicas.Count > piezasCS.Count && chicas.All(pz => Enumerable.Range(4, 5).All(f => pz.Rango.Contiene(f, 1) && !pz.FilasFuera.Contains(f))));
+        var datosM = muros.Hoja("DATOS")!;
+        Check("MUROS: DATOS E69 elige el refuerzo horizontal que sale (malla / varillas en juntas / ambos)",
+            Tm(datosM, 69, 5) == "MALLA ELECTROSOLDADA" && datosM.Celdas[(70, 5)].EsFormula);
+        Check("MUROS: NO CONFINADO con f = 1 y sin refuerzo horizontal («NO APLICA») en cortante",
+            System.Text.RegularExpressions.Regex.IsMatch(Encoding.UTF8.GetString(LeerParte(rutaMuros, "xl/worksheets/sheet26.xml")),
+                "\\$E10=&quot;NO CONFINADO&quot;\\),1,|\\$E10=\"NO CONFINADO\"\\),1,")
+            && Encoding.UTF8.GetString(LeerParte(rutaMuros, "xl/worksheets/sheet26.xml")).Contains("NO APLICA"));
+        Check("MUROS: la macro que acomoda la memoria va en el libro",
+            Encoding.Latin1.GetString(LeerParte(rutaMuros, "xl/vbaProject.bin")).Contains("Module=CadLinkMemoria"));
+
         // La de modos tiene area de impresion: se respeta.
         var modos = LibroConFormato.Abrir(Path.Combine(carpeta, "MODOS DE VIBRACION.xlsm"));
         var infoModos = modos.Info("MODOS")!;
@@ -475,7 +537,7 @@ internal static class Program
         var pedImg = armador.PedidosDeImagen(p).First(x => x.Ruta.Contains("TRABES"));
         var pngCalc = Path.Combine(salida, "calc-trabe.png");
         File.WriteAllBytes(pngCalc, Png(600, 900));
-        var docImg = armador.Armar(p, null, new Dictionary<string, string> { [ArmadorMemoria.ClaveVivo(pedImg.Ruta, pedImg.Hoja, pedImg.Rango)] = pngCalc });
+        var docImg = armador.Armar(p, null, new Dictionary<string, string> { [pedImg.Clave] = pngCalc });
         Check("con imagen de Excel la sección lleva la imagen en lugar de la tabla",
             docImg.Cuerpo.OfType<BloqueImagenCalculo>().Count() == 1
             && docImg.Cuerpo.OfType<BloqueTabla>().Count() == doc.Cuerpo.OfType<BloqueTabla>().Count() - 1);

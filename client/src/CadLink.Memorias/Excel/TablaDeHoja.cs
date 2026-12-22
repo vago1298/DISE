@@ -170,6 +170,154 @@ public static class TablaDeHoja
     }
 
     /// <summary>
+    /// Lo que se le pide a Excel en vivo por cada area de impresion: el area mas los renglones y
+    /// columnas de titulo que se repiten (para que sus valores tambien esten al dia).
+    /// </summary>
+    public static List<RangoCeldas> Cajas(LibroConFormato libro, HojaConFormato hoja, string? rangoPedido)
+    {
+        var info = libro.Info(hoja.Nombre);
+        return Rangos(libro, hoja, rangoPedido).Select(a => Caja(a, info)).ToList();
+    }
+
+    private static RangoCeldas Caja(RangoCeldas a, InfoHoja? info)
+    {
+        var f1 = info?.FilasDeTitulo is { } tf && tf.Desde < a.Fila1 ? tf.Desde : a.Fila1;
+        var c1 = info?.ColumnasDeTitulo is { } tc && tc.Desde < a.Columna1 ? tc.Desde : a.Columna1;
+        return new RangoCeldas(f1, c1, a.Fila2, a.Columna2);
+    }
+
+    /// <summary>
+    /// Los pedazos en que sale una hoja en la memoria, cada uno una imagen (o tabla) que cabe en
+    /// la hoja carta, como los imprime Excel:
+    /// <list type="bullet">
+    /// <item>uno por area de impresion (un libro puede partir una tabla ancha en bloques de
+    /// columnas); las areas sin columnas visibles propias no salen;</item>
+    /// <item>con las columnas y renglones de titulo («Imprimir titulos») delante, si el area no
+    /// los trae;</item>
+    /// <item>si el area es mas alta que la hoja y tiene renglones de titulo, en varios pedazos,
+    /// cada uno con sus titulos;</item>
+    /// <item>sin los renglones que no son dato: castillos sin medidas (SeccionesDelLibro) y,
+    /// en hojas con columna de titulo, los renglones cuya celda de titulo es una formula que dio
+    /// vacio (el muro que no existe).</item>
+    /// </list>
+    /// Cada pedazo es un rango (la «caja») con los renglones y columnas de adentro que no salen.
+    /// «altoMaximoPt»: lo que cabe a lo alto, ya reducido al ancho de la hoja.
+    /// </summary>
+    public static List<PiezaDeHoja> Piezas(LibroConFormato libro, HojaConFormato hoja, string? rangoPedido,
+        Func<RangoCeldas, IReadOnlyDictionary<(int Fila, int Columna), object?>?>? vivosDe = null,
+        double anchoUtilPt = 504, double altoMaximoPt = 600)
+    {
+        var info = libro.Info(hoja.Nombre);
+        var res = new List<PiezaDeHoja>();
+        var pedido = RangoCeldas.TryParse(rangoPedido, out _);
+        var tf = pedido ? null : info?.FilasDeTitulo;
+        var tc = pedido ? null : info?.ColumnasDeTitulo;
+
+        foreach (var area in Rangos(libro, hoja, rangoPedido))
+        {
+            var caja = pedido ? area : Caja(area, info);
+            var vivos = vivosDe?.Invoke(caja);
+
+            bool Visible(int c) => !hoja.ColumnasOcultas.Contains(c) && hoja.AnchoColumna(c) > 0.01;
+            bool FilaVisible(int f) => !hoja.FilasOcultas.Contains(f) && hoja.AltoFila(f) > 0.01;
+
+            var propias = Enumerable.Range(area.Columna1, area.Columnas).Where(Visible).ToList();
+
+            // Un area con solo columnas de titulo (o ninguna visible) no aporta nada.
+            if (propias.Count == 0
+                || (tc is { } t0 && area.Columna1 > t0.Hasta && propias.All(c => c >= t0.Desde && c <= t0.Hasta)))
+            {
+                continue;
+            }
+
+            // Columnas de la caja que no son del area ni de titulo (las de en medio).
+            var columnasFuera = new SortedSet<int>(Enumerable.Range(caja.Columna1, caja.Columnas)
+                .Where(c => c < area.Columna1 && !(tc is { } t && c >= t.Desde && c <= t.Hasta)));
+
+            object? Valor(int f, int c)
+            {
+                if (vivos is not null && vivos.TryGetValue((f, c), out var v))
+                {
+                    return v;
+                }
+
+                return hoja.Celdas.TryGetValue((f, c), out var cel) ? cel.Valor : null;
+            }
+
+            // Renglones que no son dato.
+            var noSalen = new SortedSet<int>(SeccionesDelLibro.FilasSinDatos(hoja, area, vivos));
+
+            if (tc is { } tcol)
+            {
+                var desde = Math.Max(area.Fila1, (tf?.Hasta ?? area.Fila1 - 1) + 1);
+
+                for (var f = desde; f <= area.Fila2; f++)
+                {
+                    if (hoja.Celdas.TryGetValue((f, tcol.Desde), out var cel) && cel.EsFormula
+                        && Valor(f, tcol.Desde) is string { Length: 0 })
+                    {
+                        noSalen.Add(f);
+                    }
+                }
+            }
+
+            // Lo que se ve, de arriba abajo; los titulos de arriba, si el area no los trae.
+            var titulo = tf is { } tr && tr.Desde < area.Fila1
+                ? Enumerable.Range(tr.Desde, tr.Hasta - tr.Desde + 1).Where(FilaVisible).ToList()
+                : new List<int>();
+            var cuerpo = Enumerable.Range(area.Fila1, area.Filas).Where(f => FilaVisible(f) && !noSalen.Contains(f)).ToList();
+
+            if (cuerpo.Count == 0)
+            {
+                continue;
+            }
+
+            // Alto que cabe, segun lo que se reduce la imagen para caber a lo ancho.
+            var ancho = Enumerable.Range(caja.Columna1, caja.Columnas)
+                .Where(c => Visible(c) && !columnasFuera.Contains(c)).Sum(c => AnchoEnPuntos(hoja.AnchoColumna(c)));
+            var limite = altoMaximoPt * Math.Max(1, ancho / anchoUtilPt);
+
+            // Los titulos de arriba que trae el area (sus primeros renglones) se repiten en los
+            // pedazos de abajo.
+            var repetir = tf is { } tr2 ? cuerpo.Where(f => f >= tr2.Desde && f <= tr2.Hasta).ToList() : new List<int>();
+            var trozos = new List<List<int>>();
+            var actual = new List<int>(titulo);
+            var alto = titulo.Sum(hoja.AltoFila);
+            var conDatos = false;
+
+            foreach (var f in cuerpo)
+            {
+                var a = hoja.AltoFila(f);
+                var esTitulo = repetir.Contains(f);
+
+                if (tf is not null && conDatos && !esTitulo && alto + a > limite)
+                {
+                    trozos.Add(actual);
+                    var encabezado = titulo.Count > 0 ? titulo : repetir;
+                    actual = new List<int>(encabezado);
+                    alto = encabezado.Sum(hoja.AltoFila);
+                    conDatos = false;
+                }
+
+                actual.Add(f);
+                alto += a;
+                conDatos |= !esTitulo;
+            }
+
+            trozos.Add(actual);
+
+            foreach (var trozo in trozos)
+            {
+                var r = new RangoCeldas(trozo.Min(), caja.Columna1, trozo.Max(), caja.Columna2);
+                var fuera = new SortedSet<int>(Enumerable.Range(r.Fila1, r.Filas).Where(f => !trozo.Contains(f)));
+                res.Add(new PiezaDeHoja(r, caja, fuera, columnasFuera));
+            }
+        }
+
+        return res;
+    }
+
+    /// <summary>
     /// Lo que se ve de la hoja en la pestaña «Hojas de cálculo»: todo lo que se imprime (todas
     /// sus areas, no solo la primera) y, ademas, hasta donde llegan sus botones de macro y sus
     /// dibujos, para que se vean y se puedan pulsar aunque esten fuera de lo que se imprime.
@@ -276,12 +424,13 @@ public static class TablaDeHoja
     /// los ocultos en el libro (los de castillos sin datos, en la memoria).
     /// </summary>
     public static TablaMemoria Extraer(LibroConFormato libro, HojaConFormato hoja, RangoCeldas rango,
-        IReadOnlyDictionary<(int Fila, int Columna), object?>? vivos = null, IReadOnlyCollection<int>? ocultar = null)
+        IReadOnlyDictionary<(int Fila, int Columna), object?>? vivos = null, IReadOnlyCollection<int>? ocultar = null,
+        IReadOnlyCollection<int>? ocultarColumnas = null)
     {
         var estilos = libro.Estilos;
 
         var columnas = Enumerable.Range(rango.Columna1, rango.Columnas)
-            .Where(c => !hoja.ColumnasOcultas.Contains(c) && hoja.AnchoColumna(c) > 0.01)
+            .Where(c => !hoja.ColumnasOcultas.Contains(c) && hoja.AnchoColumna(c) > 0.01 && ocultarColumnas?.Contains(c) != true)
             .Take(MaximoColumnas)
             .ToList();
 
@@ -542,4 +691,43 @@ public static class TablaDeHoja
 
     private static bool EsFormatoFecha(string formato) =>
         formato.IndexOfAny(new[] { 'y', 'd' }) >= 0 && !formato.Contains('0');
+}
+
+/// <summary>
+/// Un pedazo de una hoja en la memoria: «Rango» (lo que se copia), «Caja» (lo que se le pide
+/// a Excel en vivo: el area con sus titulos) y lo de adentro del rango que no sale.
+/// </summary>
+public sealed record PiezaDeHoja(RangoCeldas Rango, RangoCeldas Caja, IReadOnlySet<int> FilasFuera, IReadOnlySet<int> ColumnasFuera)
+{
+    /// <summary>Para la cache de imagenes: el rango y lo que se oculta.</summary>
+    public string Firma => $"{Rango}|f{Comprimir(FilasFuera)}|c{Comprimir(ColumnasFuera)}";
+
+    private static string Comprimir(IReadOnlySet<int> s)
+    {
+        var sb = new System.Text.StringBuilder();
+        int? ini = null, prev = null;
+
+        foreach (var x in s.OrderBy(v => v))
+        {
+            if (prev is { } p && x == p + 1)
+            {
+                prev = x;
+                continue;
+            }
+
+            if (ini is not null)
+            {
+                sb.Append(ini).Append('-').Append(prev).Append(',');
+            }
+
+            ini = prev = x;
+        }
+
+        if (ini is not null)
+        {
+            sb.Append(ini).Append('-').Append(prev);
+        }
+
+        return sb.ToString();
+    }
 }
