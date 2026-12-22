@@ -345,7 +345,8 @@ public static class TablaDeHoja
                     valor = vivo;
                 }
 
-                if (celda.EsFormula && (valor is null || valor is string { Length: 0 }))
+                // Solo la que no trae resultado: un «""» calculado (renglon sin datos) es un resultado.
+                if (celda.EsFormula && valor is null)
                 {
                     tabla.FormulasSinValor++;
                 }

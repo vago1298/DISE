@@ -230,19 +230,28 @@ internal static class Program
         var libroCC = LibroConFormato.Abrir(rutaCC);
         var hojaCC = libroCC.Hoja("Cadenas y Castillos")!;
         string T(string refe) { LibroConFormato.Referencia(refe, out var f, out var c); return hojaCC.Celdas.TryGetValue((f, c), out var x) ? Convert.ToString(x.Valor, System.Globalization.CultureInfo.InvariantCulture) ?? "" : ""; }
+        // Formato vertical: dos tablas que caben a lo ancho de la hoja de la memoria (504 pt).
+        var infoCC = libroCC.Info("Cadenas y Castillos")!;
+        var anchoCC = infoCC.AreaDeImpresion.Count == 0 ? 0 : Enumerable.Range(infoCC.AreaDeImpresion[0].Columna1, infoCC.AreaDeImpresion[0].Columnas)
+            .Sum(c => TablaDeHoja.AnchoEnPuntos(hojaCC.AnchoColumna(c)));
+        var altoCC = infoCC.AreaDeImpresion.Count == 0 ? 0 : Enumerable.Range(infoCC.AreaDeImpresion[0].Fila1, infoCC.AreaDeImpresion[0].Filas)
+            .Sum(f => hojaCC.AltoFila(f));
+        Check("CADENAS: formato vertical, dos áreas de impresión que caben en la hoja al 100 %",
+            infoCC.AreaDeImpresion.Count == 2 && anchoCC is > 400 and <= 504 && altoCC is > 300 and < 615, $"{infoCC.AreaDeImpresion.Count} áreas, {anchoCC:0} x {altoCC:0} pt");
         Check("CADENAS: trae la revisión de la NTC-Mampostería 2023 (dimensiones, 4 varillas, f'c, extremos)",
-            T("W11").Contains("6.2.1") && T("X11").Contains("4 varillas") && T("Y11").Contains("200") && T("Z11").Contains("hc/2"));
-        Check("CADENAS: todos sus renglones con ID tienen resultado y cumplen",
-            Enumerable.Range(12, 15).Where(f => T($"C{f}").Length > 0 && T($"D{f}").Length > 0)
-                .All(f => new[] { "U", "V", "W", "X", "Y" }.All(c => T($"{c}{f}") == "CUMPLE")));
-        Check("CADENAS: s en extremos = hc/2 (K-1 de 15 cm: 7.5)", T("Z12") == "7.5", T("Z12"));
-        Check("CADENAS: sin #REF! ni vínculos a otra PC", T("D51").Contains("varillas del #") && !hojaCC.Celdas.Values.Any(c => c.Valor is ErrorExcel)
+            T("L37").Contains("6.2.1.1") && T("N14").Contains("4 varillas") && T("N37").Contains("200") && T("H37").Contains("hc/2"));
+        Check("CADENAS: todos sus renglones con ID y medidas tienen resultado y cumplen",
+            Enumerable.Range(15, 20).Where(f => T($"B{f}").Length > 0 && T($"C{f}").Length > 0)
+                .All(f => T($"M{f}") == "CUMPLE" && T($"N{f}") == "CUMPLE"
+                          && new[] { "J", "L", "N" }.All(c => T($"{c}{f + 23}") == "CUMPLE")));
+        Check("CADENAS: la tabla 2 repite el ID y s en extremos = hc/2 (K-1 de 15 cm: 7.5)", T("B38") == "K-1" && T("H38") == "7.5", T("B38") + " " + T("H38"));
+        Check("CADENAS: sin #REF! ni vínculos a otra PC", !hojaCC.Celdas.Values.Any(c => c.Valor is ErrorExcel)
             && !System.IO.Compression.ZipFile.OpenRead(rutaCC).Entries.Any(e => e.FullName.Contains("externalLink")));
-        Check("CADENAS: el #2.5 es de 5/16\"", T("I90") == "0.3125", T("I90"));
+        Check("CADENAS: el #2.5 es de 5/16\"", T("P16") == "2.5" && T("R16") == "0.3125", T("R16"));
         var seccionesCC = SeccionesDelLibro.Leer(libroCC);
         Console.WriteLine("        secciones: " + string.Join(", ", seccionesCC.Select(x => $"{x.Id} {x.T}x{x.H} {x.N1}{SeccionesDelLibro.Diametro(x.Diam1)} E{SeccionesDelLibro.Diametro(x.Estribo)}@{SeccionesDelLibro.Separacion(x)}")));
         Check("CADENAS: se leen sus secciones visibles con su ID, medidas, armado y estribos",
-            seccionesCC.Count >= 7 && seccionesCC[0] is { Id: "K-1", T: 15, H: 15, N1: 4, Diam1: 3, Estribo: 2 }
+            seccionesCC.Count >= 7 && seccionesCC[0] is { Id: "K-1", T: 15, H: 15, N1: 5, Diam1: 3, Estribo: 2 }
             && SeccionesDelLibro.Separacion(seccionesCC[0]) == "7.5-20-7.5"
             && seccionesCC.Any(x => x.Id == "CC-1") && seccionesCC.Any(x => x.Id == "CI-1")
             && !seccionesCC.Any(x => x.Id == "K-7") && SeccionesDelLibro.ElementoDe("CC-1") == "CADENA DE CERRAMIENTO");

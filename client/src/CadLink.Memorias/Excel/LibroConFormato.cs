@@ -602,7 +602,9 @@ public sealed class LibroConFormato
                 valor = enLinea?.ToString();
                 break;
             case "str":
-                valor = v ?? string.Empty;
+                // «<v></v>» es un resultado vacio («=SI(A1="";"";...)»), calculado; sin <v> la
+                // formula no se ha calculado (null).
+                valor = v;
                 break;
             case "e":
                 valor = new ErrorExcel(v ?? "#N/A");

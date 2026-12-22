@@ -112,6 +112,16 @@ Al hacer las imágenes, Excel usa el portapapeles: lo que tuvieras copiado se pi
 
 El libro «6. Cadenas y Castillos» está en el catálogo (capítulo 4) y se corrigió contra la NTC-Mampostería 2023 con `tools/corregir_cadenas_castillos.py` (lista de cambios en el PR).
 
+**Formato vertical.** La versión actual del libro (la que subió la empresa como «Cadenas y Castillos.xlsx») se rearmó con `tools/formato_cadenas_castillos.py ORIGEN.xlsx DESTINO.xlsx` para que quepa en la hoja carta vertical de la memoria sin reducirse:
+
+- Antes era una sola tabla de 25 columnas; ahora son dos tablas, una debajo de la otra, de 13 columnas y 492 pt de ancho (la hoja de la memoria tiene 504 pt útiles), así que la imagen entra al 100 %, con letra de 8 pt.
+- Tabla 1, geometría y acero longitudinal: ID, t, h, r, f'c, As mín, varillas (dos diámetros), As real, y las revisiones de As mín y de 4 varillas (6.2.2.2).
+- Tabla 2, refuerzo transversal: el ID se repite solo, y lleva estribo, d, As mín y As real del estribo, s, s en extremos, longitud de extremos, y las revisiones de estribos (6.2.2.3), de dimensiones mínimas (6.2.1.1) y de f'c ≥ 200 (6.2.1.3).
+- Cada tabla es un área de impresión: en la memoria sale como una imagen propia y en Excel en una página propia. El encabezado lleva los fy, las dos fórmulas y el croquis de la sección; abajo van notas con las referencias a la NTC.
+- La tabla de varillas queda a la derecha (P14:U24), fuera de lo que se imprime.
+- Los renglones sin ID quedan en blanco.
+- `SeccionesDelLibro` junta las dos tablas por el ID, así que las secciones siguen pasando a «Secciones Concreto» con su estribo y su separación.
+
 Cada vez que el libro se agrega a la memoria o se guarda (desde CadLink o desde Excel), cada renglón con ID pasa a la pestaña «Secciones Concreto»:
 - se toman el elemento por su prefijo (K- castillo, CC- cadena de cerramiento, CD- de desplante, CI- intermedia), t × h, el recubrimiento y el f'c;
 - las varillas se reparten en dos lechos y se toma el estribo con su separación, con la zona de extremos (por ejemplo, 7.5-20-7.5);

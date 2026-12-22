@@ -82,7 +82,7 @@ public static class FormatoNumero
         if (EsGeneral(limpia))
         {
             var g = General(v);
-            return (limpia.Trim().Equals("General", StringComparison.OrdinalIgnoreCase) ? g : limpia.Replace("General", g, StringComparison.OrdinalIgnoreCase), color);
+            return (limpia.Trim().Equals("General", StringComparison.OrdinalIgnoreCase) ? g : ConGeneral(limpia, g), color);
         }
 
         if (EsFecha(limpia))
@@ -312,8 +312,78 @@ public static class FormatoNumero
         return (sb.ToString(), color);
     }
 
-    private static bool EsGeneral(string s) =>
-        s.Contains("General", StringComparison.OrdinalIgnoreCase) && !s.Any(c => c is '0' or '#' or '?');
+    // Lo que va entre comillas o despues de «\\» es texto fijo: en «"#"General» (el numero de
+    // varilla, «#3») el «#» no es un digito del formato, y el formato sigue siendo General.
+    private static string SinTextoFijo(string s)
+    {
+        var sb = new StringBuilder();
+        var comillas = false;
+
+        for (var i = 0; i < s.Length; i++)
+        {
+            if (s[i] == '"')
+            {
+                comillas = !comillas;
+            }
+            else if (!comillas && s[i] == '\\')
+            {
+                i++;
+            }
+            else if (!comillas)
+            {
+                sb.Append(s[i]);
+            }
+        }
+
+        return sb.ToString();
+    }
+
+    private static bool EsGeneral(string s)
+    {
+        var sinFijo = SinTextoFijo(s);
+        return sinFijo.Contains("General", StringComparison.OrdinalIgnoreCase) && !sinFijo.Any(c => c is '0' or '#' or '?');
+    }
+
+    /// <summary>«"#"General» con 3 = «#3»: el texto fijo sin comillas y el numero en lugar de «General».</summary>
+    private static string ConGeneral(string formato, string numero)
+    {
+        var sb = new StringBuilder();
+        var comillas = false;
+
+        for (var i = 0; i < formato.Length; i++)
+        {
+            var c = formato[i];
+
+            if (c == '"')
+            {
+                comillas = !comillas;
+            }
+            else if (comillas)
+            {
+                sb.Append(c);
+            }
+            else if (c == '\\' && i + 1 < formato.Length)
+            {
+                sb.Append(formato[++i]);
+            }
+            else if (string.Compare(formato, i, "General", 0, 7, StringComparison.OrdinalIgnoreCase) == 0)
+            {
+                sb.Append(numero);
+                i += 6;
+            }
+            else if (c is '_' or '*')
+            {
+                // «_)» deja el ancho de un caracter y «*-» rellena: no se escribe nada.
+                i++;
+            }
+            else
+            {
+                sb.Append(c);
+            }
+        }
+
+        return sb.ToString();
+    }
 
     private static bool EsFecha(string s)
     {

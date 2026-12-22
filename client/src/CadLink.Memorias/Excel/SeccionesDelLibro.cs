@@ -11,7 +11,9 @@ namespace CadLink.Memorias.Excel;
 //
 //  La tabla se encuentra por sus encabezados («ID», «t (cm)», «h (cm)»...), no por su lugar:
 //  si se agregan renglones o columnas al libro, se sigue leyendo. Los renglones ocultos y los
-//  que no tienen ID o medidas no son secciones.
+//  que no tienen ID o medidas no son secciones. En el formato vertical (para que quepa en la
+//  hoja de la memoria) el estribo y su separacion van en una segunda tabla, debajo, con el
+//  mismo ID: se juntan por el ID.
 // ============================================================================
 
 /// <summary>Una seccion leida del libro. Medidas en cm; diametros como numero de varilla (3 = #3).</summary>
@@ -64,8 +66,14 @@ public static class SeccionesDelLibro
             _ => 0,
         };
 
-        // El renglon de encabezados: tiene «ID», «t (cm)» y «h (cm)».
-        foreach (var ((fila, col), cel) in hoja.Celdas.Where(kv => kv.Value.Valor is string s && Norm(s) == "id").ToList())
+        // Los renglones de encabezados: los que tienen «ID». La tabla principal trae ademas
+        // «t (cm)», «h (cm)» y las varillas; el libro en formato vertical pone los estribos en
+        // una segunda tabla debajo («ID», «# Var Est», «s (cm)», «s extremos»), que se junta
+        // con la principal por el ID.
+        var tablas = new List<(int Fila, int Col, Dictionary<string, int> Cols, List<int> Cant, List<int> VarN)>();
+
+        foreach (var ((fila, col), cel) in hoja.Celdas.Where(kv => kv.Value.Valor is string s && Norm(s) == "id")
+                     .OrderBy(kv => kv.Key.Item1).ThenBy(kv => kv.Key.Item2).ToList())
         {
             var cols = new Dictionary<string, int>();
             var varN = new List<int>();
@@ -108,7 +116,7 @@ public static class SeccionesDelLibro
                 {
                     cols.TryAdd("fc", c);
                 }
-                else if (t == "estribos")
+                else if (t == "estribos" || t == "s(cm)" || t.StartsWith("separacion", StringComparison.Ordinal))
                 {
                     cols.TryAdd("s", c);
                 }
@@ -118,6 +126,42 @@ public static class SeccionesDelLibro
                 }
             }
 
+            tablas.Add((fila, col, cols, cant, varN));
+        }
+
+        // Los estribos de las tablas aparte, por ID.
+        var estribos = new Dictionary<string, (double Est, double S, double SExt)>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var (fila, col, cols, _, _) in tablas.Where(x => !x.Cols.ContainsKey("t") && !x.Cols.ContainsKey("h")
+                     && (x.Cols.ContainsKey("est") || x.Cols.ContainsKey("s"))))
+        {
+            for (var f = fila + 1; f <= fila + 300; f++)
+            {
+                if (hoja.FilasOcultas.Contains(f))
+                {
+                    continue;
+                }
+
+                var id = Texto(f, col).Trim();
+                var s = cols.TryGetValue("s", out var cs) ? Num(f, cs) : 0;
+
+                if (id.Length == 0)
+                {
+                    if (s == 0)
+                    {
+                        break;
+                    }
+
+                    continue;
+                }
+
+                estribos.TryAdd(id, (cols.TryGetValue("est", out var ce) ? Num(f, ce) : 0, s,
+                    cols.TryGetValue("sext", out var cx) ? Num(f, cx) : 0));
+            }
+        }
+
+        foreach (var (fila, col, cols, cant, varN) in tablas)
+        {
             if (!cols.ContainsKey("t") || !cols.ContainsKey("h") || cant.Count == 0 || varN.Count == 0)
             {
                 continue;
@@ -153,6 +197,15 @@ public static class SeccionesDelLibro
 
                 var s = cols.TryGetValue("s", out var cs) ? Num(f, cs) : 0;
                 var sExt = cols.TryGetValue("sext", out var ce) ? Num(f, ce) : 0;
+                var est = cols.TryGetValue("est", out var cest) ? Num(f, cest) : 0;
+
+                // Lo que no esta en la tabla principal sale de la de estribos, por el ID.
+                if (estribos.TryGetValue(id, out var otra))
+                {
+                    est = est > 0 ? est : otra.Est;
+                    s = s > 0 ? s : otra.S;
+                    sExt = sExt > 0 ? sExt : otra.SExt;
+                }
 
                 yield return new SeccionDelLibro(
                     id, t, h,
@@ -161,8 +214,7 @@ public static class SeccionesDelLibro
                     (int)Math.Round(Num(f, cant[0])), Num(f, varN[0]),
                     cant.Count > 1 && varN.Count > 1 ? (int)Math.Round(Num(f, cant[1])) : 0,
                     varN.Count > 1 ? Num(f, varN[1]) : 0,
-                    cols.TryGetValue("est", out var cest) ? Num(f, cest) : 0,
-                    s, sExt > 0 ? sExt : s);
+                    est, s, sExt > 0 ? sExt : s);
             }
         }
     }
