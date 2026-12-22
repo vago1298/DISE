@@ -538,6 +538,36 @@ internal static class ExcelMotor
     /// queda congelado con las macros largas o las que no terminan (la animacion de los modos), y
     /// la hoja de CadLink se sigue actualizando con lo que la macro va escribiendo.
     /// </remarks>
+    /// <summary>
+    /// Corre una macro rapida y sin preguntas (agregar o quitar renglones) sin mostrar Excel y
+    /// espera a que termine. Para las que preguntan algo esta EjecutarMacro.
+    /// </summary>
+    public static bool EjecutarMacroSinVentana(string ruta, string macro)
+    {
+        Error = null;
+        var libro = Libro(ruta);
+
+        if (libro is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            dynamic app = libro.Application;
+            string nombre = libro.Name;
+            app.Run("'" + nombre.Replace("'", "''") + "'!" + macro);
+            return true;
+        }
+        catch (Exception ex) when (ex is COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
+        {
+            Error = ex.HResult == unchecked((int)0x800A03EC)
+                ? $"Excel no encontró la macro «{macro}» o las macros están deshabilitadas (Centro de confianza de Excel)."
+                : "Excel está ocupado (puede haber un cuadro abierto): " + ex.Message;
+            return false;
+        }
+    }
+
     public static bool EjecutarMacro(string ruta, string hoja, string macro)
     {
         Error = null;

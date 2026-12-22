@@ -196,3 +196,13 @@ Los renglones sin ID, o con ID pero sin t o h (K-7 a K-11 en el ejemplo), no sal
   - Las imágenes PNG o JPG pegadas salen directo del libro (`ImagenesDeHoja`).
   - Las formas, las gráficas y las imágenes EMF las dibuja Excel (`ExcelMotor.ImagenesDeFormas`). Sin Excel, esas no se ven.
   - Los dibujos se rehacen solo cuando cambia el libro guardado o la hoja; al escribir en las celdas no se rehacen.
+
+## Cadenas y castillos: botones para agregar y quitar renglones
+
+El libro ahora es «6. Cadenas y Castillos.xlsm», con macros. A la derecha de las tablas, fuera de lo que se imprime, trae los botones «Agregar K», «Agregar CC», «Agregar CD», «Agregar CI» y «Quitar renglones en blanco». El código está en `tools/vba/Castillos.bas`, y `tools/vba_proyecto.py` arma el `vbaProject.bin` sin Excel.
+
+- **Agregar** pone el elemento nuevo después del último de su tipo, o en el primer renglón en blanco si no hay ninguno de ese tipo. Le da el número siguiente (K-12, CC-3...) y datos de inicio que luego se cambian en la hoja: 15 x 15 para K y CI, 15 x 20 para CC, 15 x 25 para CD, r = 2, f'c = 200, 4 del #3 y estribo del #2. Si no hay lugar, abre un renglón en las dos tablas, con el formato y las fórmulas de su vecino.
+- **Quitar renglones en blanco** borra los renglones sin ID de las dos tablas. Siempre deja al menos uno.
+- Solo se mueven las celdas de B a N, así que la tabla de varillas no se toca. Las áreas de impresión, los formatos y las listas se ajustan solos.
+- En CadLink, la vista de la hoja muestra todo lo que se imprime (las dos tablas), los botones y la tabla de varillas. Los botones corren las mismas macros sin abrir la ventana de Excel, y el libro se guarda enseguida.
+- Las memorias que ya tenían la copia .xlsx la conservan; los botones salen en las copias nuevas.

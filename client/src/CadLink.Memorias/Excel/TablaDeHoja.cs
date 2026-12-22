@@ -170,6 +170,42 @@ public static class TablaDeHoja
     }
 
     /// <summary>
+    /// Lo que se ve de la hoja en la pestaña «Hojas de cálculo»: todo lo que se imprime (todas
+    /// sus areas, no solo la primera) y, ademas, hasta donde llegan sus botones de macro y sus
+    /// dibujos, para que se vean y se puedan pulsar aunque esten fuera de lo que se imprime.
+    /// </summary>
+    public static RangoCeldas? RangoDeVista(LibroConFormato libro, HojaConFormato hoja,
+        IEnumerable<BotonMacro>? botones = null, IEnumerable<ImagenDeHoja>? dibujos = null)
+    {
+        var rangos = Rangos(libro, hoja, null);
+
+        if (rangos.Count == 0)
+        {
+            return null;
+        }
+
+        int f1 = rangos.Min(r => r.Fila1), c1 = rangos.Min(r => r.Columna1);
+        int f2 = rangos.Max(r => r.Fila2), c2 = rangos.Max(r => r.Columna2);
+
+        foreach (var (bf1, bc1, bf2, bc2) in (botones ?? Enumerable.Empty<BotonMacro>()).Select(b => (b.Fila1, b.Columna1, b.Fila2, b.Columna2))
+                     .Concat((dibujos ?? Enumerable.Empty<ImagenDeHoja>()).Select(d => (d.Fila1, d.Columna1, d.Fila2, d.Columna2))))
+        {
+            // Un dibujo muy lejos (fuera de las 200 columnas o 2000 renglones) no agranda la vista.
+            if (bc2 > 200 || bf2 > 2000)
+            {
+                continue;
+            }
+
+            f1 = Math.Min(f1, bf1);
+            c1 = Math.Min(c1, bc1);
+            f2 = Math.Max(f2, bf2);
+            c2 = Math.Max(c2, bc2);
+        }
+
+        return new RangoCeldas(f1, c1, f2, c2);
+    }
+
+    /// <summary>
     /// Lo usado de la hoja: hasta donde hay valores, crecido para abarcar las combinadas que lo
     /// tocan y los bordes que lo rodean. Las celdas con puro formato muy lejos de los datos
     /// (un renglon entero pintado) no cuentan.

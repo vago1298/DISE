@@ -76,7 +76,7 @@ public static class CatalogoMemoria
         new HojaCatalogo("trabes", "TRABES DE CONCRETO - NTC 2023 - CORREGIDO.xlsm", "elementos", "DISEÑO DE TRABES DE CONCRETO",
             "Flexión y cortante de trabes (NTC-Concreto 2023)", null,
             "Las trabes se diseñaron por flexión y cortante con los elementos mecánicos obtenidos del análisis."),
-        new HojaCatalogo("cadenas", "6. Cadenas y Castillos.xlsx", "elementos", "DISEÑO DE CADENAS Y CASTILLOS",
+        new HojaCatalogo("cadenas", "6. Cadenas y Castillos.xlsm", "elementos", "DISEÑO DE CADENAS Y CASTILLOS",
             "Castillos, dalas y cadenas (NTC-Mampostería 2023); sus secciones pasan solas a «Secciones Concreto»", null, string.Empty),
         new HojaCatalogo("acero", "Conexiones de Acero.xlsm", "elementos", "DISEÑO DE VIGA DE ACERO",
             "Vigas, conexiones, contravientos y placa base (NTC-Acero 2023)", new[] { "REVISION DE VIGAS", "RESUMEN" },

@@ -226,7 +226,7 @@ internal static class Program
             && htmlC.Contains("data-m=\"SincronizarETABS\"") && htmlC.Contains("postMessage({macro:"));
 
         // Cadenas y castillos: corregido contra la NTC-Mampostería 2023 y con sus secciones.
-        var rutaCC = Path.Combine(carpeta, "6. Cadenas y Castillos.xlsx");
+        var rutaCC = Path.Combine(carpeta, "6. Cadenas y Castillos.xlsm");
         var libroCC = LibroConFormato.Abrir(rutaCC);
         var hojaCC = libroCC.Hoja("Cadenas y Castillos")!;
         string T(string refe) { LibroConFormato.Referencia(refe, out var f, out var c); return hojaCC.Celdas.TryGetValue((f, c), out var x) ? Convert.ToString(x.Valor, System.Globalization.CultureInfo.InvariantCulture) ?? "" : ""; }
@@ -282,6 +282,23 @@ internal static class Program
         Check("las gráficas de Excel también van en la vista (MODOS DE VIBRACION: GRAF_MODO, la dibuja Excel)",
             dibModos.Any(d => d.Nombre == "GRAF_MODO" && d.EsForma),
             string.Join(", ", dibModos.Select(d => d.Nombre + ":" + (d.Tipo ?? "forma"))));
+
+        // Botones para agregar K, CC, CD, CI y quitar renglones en blanco: macros del libro (.xlsm),
+        // fuera de lo que se imprime; la vista de CadLink los muestra con todo lo que se imprime.
+        var botonesCC = BotonesMacro.Leer(rutaCC).GetValueOrDefault("Cadenas y Castillos") ?? new List<BotonMacro>();
+        var vistaCC = TablaDeHoja.RangoDeVista(libroCC, hojaCC, botonesCC);
+        using (var zcc = System.IO.Compression.ZipFile.OpenRead(rutaCC))
+        {
+            var tipos = new StreamReader(zcc.GetEntry("[Content_Types].xml")!.Open()).ReadToEnd();
+            Check("CADENAS: botones Agregar K, CC, CD, CI y Quitar renglones en blanco, con sus macros en el libro",
+                botonesCC.Select(b => b.Nombre).OrderBy(x => x).SequenceEqual(new[] { "AgregarCC", "AgregarCD", "AgregarCI", "AgregarK", "QuitarRenglonesEnBlanco" })
+                && botonesCC.All(b => b.Columna1 >= 16) && zcc.GetEntry("xl/vbaProject.bin") is { Length: > 1000 }
+                && tipos.Contains("macroEnabled.main+xml"), string.Join(", ", botonesCC.Select(b => b.Texto)));
+        }
+        File.WriteAllText(Path.Combine(Path.GetTempPath(), "prueba-memorias", "hoja-cadenas.html"),
+            GeneradorHtml.Hoja(TablaDeHoja.Extraer(libroCC, hojaCC, vistaCC ?? default), "cadenas", null, false, editable: true, botones: botonesCC), Encoding.UTF8);
+        Check("CADENAS: la vista de la hoja muestra las dos tablas, los botones y la tabla de varillas",
+            vistaCC is { Fila1: 2, Columna1: 2, Columna2: 21 } v && v.Fila2 >= 57, vistaCC?.ToString() ?? "");
 
         // La de modos tiene area de impresion: se respeta.
         var modos = LibroConFormato.Abrir(Path.Combine(carpeta, "MODOS DE VIBRACION.xlsm"));

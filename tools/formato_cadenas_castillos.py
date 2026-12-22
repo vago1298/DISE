@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Arma «6. Cadenas y Castillos.xlsx» con FORMATO VERTICAL (carta, retrato) para la memoria.
+Arma «6. Cadenas y Castillos.xlsm» con FORMATO VERTICAL (carta, retrato) para la memoria.
 
 El libro de la empresa tenia la tabla en un solo renglon por elemento con 25 columnas (C:AA):
 pegada en la memoria se reducia a la mitad y no se leia. Aqui se vuelve a armar la misma hoja
@@ -26,12 +26,21 @@ se lea bien sin abrirlo en Excel, y se pide a Excel recalcular todo al abrirlo.
 
 Trabaja sobre el XML del libro (sin Excel ni librerias).
 
-Uso: python3 tools/formato_cadenas_castillos.py ORIGEN.xlsx DESTINO.xlsx
+Lleva macros (es .xlsm) y sus botones, a la derecha de las tablas (fuera de lo que se
+imprime): «Agregar K», «Agregar CC», «Agregar CD», «Agregar CI» y «Quitar renglones en
+blanco». El codigo esta en tools/vba/Castillos.bas; CadLink dibuja los mismos botones en su
+vista de la hoja y corre las mismas macros.
+
+Uso: python3 tools/formato_cadenas_castillos.py ORIGEN.xlsx DESTINO.xlsm
 """
 import html
+import os
 import re
 import sys
 import zipfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import vba_proyecto  # noqa: E402
 
 ORIGEN, DESTINO = sys.argv[1], sys.argv[2]
 HOJA = 'Cadenas y Castillos'
@@ -500,6 +509,32 @@ cuerpo = re.sub(r'(<xdr:grpSpPr[^>]*><a:xfrm><a:off x="\d+" y="\d+"/>)<a:ext cx=
                 lambda m: m.group(1) + '<a:ext cx="%d" cy="%d"/>' % (cx, cy), cuerpo, count=1)
 nuevas.append(ancla('A', x0, 6, 3 * EMU_PT, cx, cy, cuerpo))
 
+# Los botones de las macros: a la derecha de las tablas, fuera del area de impresion (y no se
+# imprimen). En dos columnas: P:R y S:U, renglones 5-6, 7-8 y 9-10 (el ultimo a lo ancho).
+BOTONES = [
+    ('AgregarK', 'Agregar K', 'P', 5, 'R', 6, AZUL_TITULO),
+    ('AgregarCC', 'Agregar CC', 'S', 5, 'U', 6, AZUL_TITULO),
+    ('AgregarCD', 'Agregar CD', 'P', 7, 'R', 8, AZUL_TITULO),
+    ('AgregarCI', 'Agregar CI', 'S', 7, 'U', 8, AZUL_TITULO),
+    ('QuitarRenglonesEnBlanco', 'Quitar renglones en blanco', 'P', 9, 'U', 10, 'C00000'),
+]
+MARGEN = 3 * EMU_PT
+for k, (macro, texto, c1, f1, c2, f2, color) in enumerate(BOTONES):
+    ancho = (x_col(col_letra(col_num(c2) + 1)) - x_col(c1)) - 2 * MARGEN
+    nuevas.append(
+        '<xdr:twoCellAnchor editAs="absolute">'
+        '<xdr:from><xdr:col>%d</xdr:col><xdr:colOff>%d</xdr:colOff><xdr:row>%d</xdr:row><xdr:rowOff>%d</xdr:rowOff></xdr:from>'
+        '<xdr:to><xdr:col>%d</xdr:col><xdr:colOff>%d</xdr:colOff><xdr:row>%d</xdr:row><xdr:rowOff>%d</xdr:rowOff></xdr:to>'
+        '<xdr:sp macro="[0]!%s" textlink=""><xdr:nvSpPr><xdr:cNvPr id="%d" name="Boton %s"/><xdr:cNvSpPr/></xdr:nvSpPr>'
+        '<xdr:spPr><a:xfrm><a:off x="%d" y="0"/><a:ext cx="%d" cy="%d"/></a:xfrm><a:prstGeom prst="roundRect"><a:avLst/></a:prstGeom>'
+        '<a:solidFill><a:srgbClr val="%s"/></a:solidFill><a:ln w="9525"><a:solidFill><a:srgbClr val="%s"/></a:solidFill></a:ln></xdr:spPr>'
+        '<xdr:txBody><a:bodyPr vertOverflow="clip" horzOverflow="clip" wrap="square" lIns="36000" tIns="0" rIns="36000" bIns="0" rtlCol="0" anchor="ctr"/>'
+        '<a:lstStyle/><a:p><a:pPr algn="ctr"/><a:r><a:rPr lang="es-MX" sz="900" b="1"><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill>'
+        '<a:latin typeface="Arial"/></a:rPr><a:t>%s</a:t></a:r></a:p></xdr:txBody></xdr:sp><xdr:clientData fPrintsWithSheet="0"/></xdr:twoCellAnchor>'
+        % (col_num(c1) - 1, MARGEN, f1 - 1, MARGEN, col_num(c2) - 1, ANCHOS_PX[c2] * EMU_PX - MARGEN, f2 - 1,
+           int(alto[f2] * EMU_PT) - MARGEN, macro, 200 + k, texto, x_col(c1) + MARGEN, ancho,
+           int((alto[f1] + alto[f2]) * EMU_PT) - 2 * MARGEN, color, color, esc(texto)))
+
 partes['xl/drawings/drawing1.xml'] = (cabeza + ''.join(nuevas) + cola).encode('utf-8')
 
 # ---------------------------------------------------------------- XML de la hoja
@@ -545,7 +580,7 @@ validacion = ('<dataValidations count="1"><dataValidation type="list" allowBlank
 hoja = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
         '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
         'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-        '<sheetPr><tabColor rgb="FF%s"/><pageSetUpPr fitToPage="1"/></sheetPr>' % AZUL_TITULO +
+        '<sheetPr codeName="Hoja1"><tabColor rgb="FF%s"/><pageSetUpPr fitToPage="1"/></sheetPr>' % AZUL_TITULO +
         '<dimension ref="B2:U%d"/>' % FIN_NOTAS +
         '<sheetViews><sheetView showGridLines="0" tabSelected="1" zoomScale="130" zoomScaleNormal="130" workbookViewId="0">'
         '<selection activeCell="B%d" sqref="B%d"/></sheetView></sheetViews>' % (T1, T1) +
@@ -574,9 +609,32 @@ ct = re.sub(r'<Override PartName="/xl/printerSettings/[^"]*"[^>]*/>', '', ct)
 ct = re.sub(r'<Default Extension="bin"[^>]*/>', '', ct)
 if 'Extension="emf"' in ct and not any(n.endswith('.emf') for n in partes):
     ct = re.sub(r'<Default Extension="emf"[^>]*/>', '', ct)
+# Libro con macros: su tipo y el proyecto VBA.
+ct = ct.replace('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml',
+                'application/vnd.ms-excel.sheet.macroEnabled.main+xml')
+ct = ct.replace('<Default Extension="xml"', '<Default Extension="bin" ContentType="application/vnd.ms-office.vbaProject"/><Default Extension="xml"', 1)
 partes['[Content_Types].xml'] = ct.encode('utf-8')
 rels = leer('xl/_rels/workbook.xml.rels')
 rels = re.sub(r'<Relationship [^>]*Target="calcChain.xml"[^>]*/>', '', rels)
+rels = re.sub(r'<Relationship [^>]*Target="vbaProject.bin"[^>]*/>', '', rels)
+rels = rels.replace('</Relationships>', '<Relationship Id="rIdVBA" Type="http://schemas.microsoft.com/office/2006/relationships/vbaProject" '
+                                        'Target="vbaProject.bin"/></Relationships>')
+
+def documento(nombre, base):
+    return ('Attribute VB_Name = "%s"\n' % nombre + 'Attribute VB_Base = "0{%s}"\n' % base +
+            'Attribute VB_GlobalNameSpace = False\nAttribute VB_Creatable = False\nAttribute VB_PredeclaredId = True\n'
+            'Attribute VB_Exposed = True\nAttribute VB_TemplateDerived = False\nAttribute VB_Customizable = True\n')
+
+codigo = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'vba', 'Castillos.bas'), encoding='utf-8').read()
+modulos = [('ThisWorkbook', True, documento('ThisWorkbook', '00020819-0000-0000-C000-000000000046')),
+           ('Hoja1', True, documento('Hoja1', '00020820-0000-0000-C000-000000000046')),
+           ('Castillos', False, codigo)]
+vba = vba_proyecto.armar(modulos)
+# Se comprueba: se vuelve a leer y cada modulo da su mismo codigo.
+leido = vba_proyecto.leer(vba)
+for n, _, c in modulos:
+    assert vba_proyecto.descomprimir(leido['VBA/' + n]) == c.replace('\r\n', '\n').replace('\n', '\r\n').encode('cp1252'), n
+partes['xl/vbaProject.bin'] = vba
 partes['xl/_rels/workbook.xml.rels'] = rels.encode('utf-8')
 
 partes['xl/sharedStrings.xml'] = (
@@ -612,6 +670,7 @@ area = ("<definedNames><definedName name=\"_xlnm.Print_Area\" localSheetId=\"0\"
 wb = wb.replace('<calcPr', area + '<calcPr', 1)
 wb = re.sub(r'<calcPr[^>]*/>', '<calcPr calcId="191029" fullCalcOnLoad="1"/>', wb)
 wb = re.sub(r'<x15ac:absPath[^>]*/>', '', wb)
+wb = re.sub(r'<workbookPr[^>]*/>', '<workbookPr codeName="ThisWorkbook" defaultThemeVersion="166925"/>', wb)
 partes['xl/workbook.xml'] = wb.encode('utf-8')
 
 with zipfile.ZipFile(DESTINO, 'w', zipfile.ZIP_DEFLATED) as z:

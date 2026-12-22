@@ -161,6 +161,12 @@ public partial class MainWindow
     }
 
     /// <summary>Corre la macro de un boton de la hoja en Excel, sobre la copia de trabajo.</summary>
+    /// <summary>Macros rapidas, sin preguntas: corren con Excel escondido (las de cadenas y castillos).</summary>
+    private static readonly HashSet<string> MacrosSinVentana = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "AgregarK", "AgregarCC", "AgregarCD", "AgregarCI", "QuitarRenglonesEnBlanco",
+    };
+
     private void EjecutarBoton(string macro, string texto)
     {
         if (macro.Length == 0 || _hojaEntrada is null || (HojaPestanaCombo.SelectedItem as ComboBoxItem)?.Tag is not string hoja)
@@ -173,6 +179,23 @@ public partial class MainWindow
 
         if (_hojaRuta is null)
         {
+            return;
+        }
+
+        // Las de agregar y quitar renglones corren sin abrir la ventana de Excel y se guardan
+        // enseguida: se ve el cambio al momento.
+        if (MacrosSinVentana.Contains(macro))
+        {
+            if (!ExcelMotor.EjecutarMacroSinVentana(_hojaRuta, macro))
+            {
+                HojaEstadoText.Text = ExcelMotor.Error ?? "No se pudo correr la macro.";
+                return;
+            }
+
+            _hojasPorGuardar.Add(_hojaRuta);
+            _hojaFirma = string.Empty;
+            GuardarHojasEditadas();
+            HojaEstadoText.Text = $"Listo: «{texto.Replace('\n', ' ').Trim()}».";
             return;
         }
 
@@ -692,7 +715,19 @@ public partial class MainWindow
                 return;
             }
 
-            var rango = TablaDeHoja.Rangos(libro, hoja, null).FirstOrDefault();
+            // Todo lo que se imprime, y hasta donde llegan los botones y los dibujos.
+            List<BotonMacro>? botonesVista = null;
+
+            try
+            {
+                BotonesMacro.Leer(ruta).TryGetValue(hoja.Nombre, out botonesVista);
+            }
+            catch (IOException)
+            {
+            }
+
+            var rango = TablaDeHoja.RangoDeVista(libro, hoja, botonesVista, DibujosDeHoja(ruta, hoja.Nombre, new FileInfo(ruta)).Select(d => d.Dibujo))
+                        ?? default;
             var vivos = (IReadOnlyDictionary<(int Fila, int Columna), object?>?)null;
 
             if (rango != default && _hojaRuta is not null)
