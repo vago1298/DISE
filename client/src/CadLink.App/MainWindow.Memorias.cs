@@ -1391,7 +1391,8 @@ public partial class MainWindow
         // Lo ultimo de Excel, aunque no se haya guardado.
         GuardarHojasEditadas();
         var vivos = LeerVivos(out _, out _);
-        var imagenes = ImagenesDeCalculo(vivos);
+        _ultimoCambioVivos = DateTime.MinValue;
+        var imagenes = await ExportarImagenesAsync(vivos);
         var copia = ArchivoMemoria.Copiar(_memoria);
         var armador = _armador;
         var plantilla = PlantillaWord();
@@ -1500,13 +1501,58 @@ public partial class MainWindow
 
     private readonly Dictionary<string, string> _imagenesHechas = new(StringComparer.Ordinal);
 
+    /// <summary>Imagenes que faltaron en la ultima vuelta de la vista previa (se hacen en la siguiente).</summary>
+    private int _imagenesPendientes;
+
+    /// <summary>Cuando cambiaron por ultima vez los valores de Excel (para no rehacer imagenes mientras se escribe).</summary>
+    private DateTime _ultimoCambioVivos = DateTime.MinValue;
+
+    /// <summary>Todas las imagenes, para el Word: de a poco, sin trabar la ventana, con el avance a la vista.</summary>
+    private async Task<Dictionary<string, string>?> ExportarImagenesAsync(Dictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>? vivos)
+    {
+        Dictionary<string, string>? imagenes;
+        var vueltas = 0;
+
+        do
+        {
+            imagenes = ImagenesDeCalculo(vivos, TimeSpan.FromMilliseconds(250));
+            _ultimoCambioVivos = DateTime.MinValue;
+
+            if (_imagenesPendientes > 0)
+            {
+                Estado($"Preparando las imágenes de Excel para el Word... faltan {_imagenesPendientes}.");
+                await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+            }
+        }
+        while (_imagenesPendientes > 0 && ++vueltas < 400);
+
+        return imagenes;
+    }
+
     /// <summary>
     /// Las imagenes de Excel de los calculos que van «como imagen», como en la memoria modelo.
     /// Se hacen con Excel (ExcelMotor.Imagen) en el hilo de la ventana, y se reusan mientras el
     /// libro y sus valores no cambien. Sin Excel, la memoria usa las tablas.
     /// </summary>
-    private Dictionary<string, string>? ImagenesDeCalculo(Dictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>? vivos)
+    /// <remarks>
+    /// <para>
+    /// Para que CadLink no se trabe: cada imagen tarda en Excel, y una memoria con el libro de
+    /// sismo o el de muros tiene decenas. En la vista previa («presupuesto») se hacen solo las
+    /// que quepan en ese tiempo (al menos una); las demas se dejan para la siguiente vuelta,
+    /// unos instantes despues, y mientras tanto se muestra la imagen anterior de ese pedazo (o
+    /// la tabla). Ademas, mientras se esta escribiendo en Excel (valores que cambian hace menos
+    /// de 2 s) no se rehace ninguna: se espera a que se termine de escribir.
+    /// </para>
+    /// <para>
+    /// Al exportar a Word se hacen todas (ExportarImagenesAsync), dejando respirar a la ventana
+    /// entre imagen e imagen.
+    /// </para>
+    /// </remarks>
+    private Dictionary<string, string>? ImagenesDeCalculo(Dictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>? vivos,
+        TimeSpan? presupuesto = null)
     {
+        _imagenesPendientes = 0;
+
         if (_memoria is null || _armador is null || !ExcelMotor.HayExcel)
         {
             return null;
@@ -1515,6 +1561,8 @@ public partial class MainWindow
         var res = new Dictionary<string, string>(StringComparer.Ordinal);
         var carpeta = Path.Combine(CarpetaMemoria, ArchivoMemoria.CarpetaImagenes, ".calculos");
         var nuevas = 0;
+        var reloj = System.Diagnostics.Stopwatch.StartNew();
+        var escribiendo = presupuesto is not null && DateTime.Now - _ultimoCambioVivos < TimeSpan.FromSeconds(2);
 
         // Cada pedazo de hoja que cabe en una pagina (bloques de columnas, tablas largas
         // partidas), con lo que no sale oculto al copiarlo.
@@ -1539,13 +1587,27 @@ public partial class MainWindow
 
             if (!File.Exists(png))
             {
+                // Sin tiempo en esta vuelta (o se esta escribiendo en Excel): se queda la imagen
+                // anterior de este pedazo, si la hay, y se hace en la siguiente vuelta.
+                if (escribiendo || (presupuesto is { } tope && nuevas > 0 && reloj.Elapsed > tope))
+                {
+                    _imagenesPendientes++;
+
+                    if (_imagenesHechas.TryGetValue(clave, out var anterior) && File.Exists(anterior))
+                    {
+                        res[clave] = anterior;
+                    }
+
+                    continue;
+                }
+
                 if (nuevas == 0)
                 {
                     Estado("Preparando las imágenes de Excel de los cálculos...");
                 }
 
                 // Los castillos y cadenas sin datos no salen en la imagen (siguen en el libro).
-                if (!ExcelMotor.Imagen(pd.Ruta, pd.Hoja, pd.Pieza.Rango, png, pd.Pieza.FilasFuera.ToList(), pd.Pieza.ColumnasFuera.ToList()))
+                if (!ExcelMotor.Imagen(pd.Ruta, pd.Hoja, pd.Pieza.Rango, png, pd.BloquesDeFilas, pd.BloquesDeColumnas))
                 {
                     Estado((ExcelMotor.Error ?? "No se pudo hacer la imagen del cálculo.") + " Se usa la tabla.");
                     continue;
@@ -1588,6 +1650,7 @@ public partial class MainWindow
         {
             _firmaVivos = firma;
             _ultimosVivos = vivos;
+            _ultimoCambioVivos = DateTime.Now;
             ProgramarVista();
         }
 
@@ -1862,7 +1925,8 @@ public partial class MainWindow
             var copia = ArchivoMemoria.Copiar(_memoria);
             var armador = _armador;
             var vivos = _ultimosVivos;
-            var imagenes = ImagenesDeCalculo(vivos);
+            var imagenes = ImagenesDeCalculo(vivos, TimeSpan.FromMilliseconds(400));
+            var pendientes = _imagenesPendientes;
             var oscuro = Tema.Oscuro;
             var plantilla = PlantillaWord();
             _anchoUtilPt ??= await Task.Run(() => GeneradorWord.AnchoUtilPt(plantilla));
@@ -1897,6 +1961,13 @@ public partial class MainWindow
             if (avisos > 0 && _ultimosVivos is null)
             {
                 MemoriaEstadoText.Text = $"La vista previa tiene {avisos} aviso(s) en amarillo: revísalos antes de exportar.";
+            }
+
+            // Faltan imagenes de Excel: se siguen haciendo en la siguiente vuelta, sin trabar.
+            if (pendientes > 0)
+            {
+                Estado($"Preparando las imágenes de Excel de los cálculos... faltan {pendientes}.");
+                _renderPendiente = true;
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Xml.XmlException)

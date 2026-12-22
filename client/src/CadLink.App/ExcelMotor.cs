@@ -296,8 +296,8 @@ internal static class ExcelMotor
     /// «ocultar»: renglones que no salen en la imagen (los castillos sin datos). Se ocultan solo
     /// para copiarla y se vuelven a mostrar enseguida; el libro no queda como modificado.
     /// </remarks>
-    public static bool Imagen(string ruta, string hoja, RangoCeldas rango, string destino, IReadOnlyCollection<int>? ocultar = null,
-        IReadOnlyCollection<int>? ocultarColumnas = null)
+    public static bool Imagen(string ruta, string hoja, RangoCeldas rango, string destino,
+        IReadOnlyList<(int Desde, int Hasta)>? ocultar = null, IReadOnlyList<(int Desde, int Hasta)>? ocultarColumnas = null)
     {
         Error = null;
         var libro = Libro(ruta);
@@ -309,35 +309,27 @@ internal static class ExcelMotor
 
         dynamic? grafico = null;
         var guardado = true;
-        var ocultos = new List<int>();
-        var columnasOcultas = new List<int>();
+        var ocultos = new List<(int Desde, int Hasta)>();
+        var columnasOcultas = new List<(int Desde, int Hasta)>();
 
         try
         {
             guardado = (bool)libro.Saved;
             dynamic h = libro.Worksheets.Item(hoja);
 
-            foreach (var f in ocultar ?? Array.Empty<int>())
+            // Por bloques seguidos: una llamada a Excel por bloque (ya vienen sin lo que el
+            // libro tenia oculto, asi que al terminar se vuelven a mostrar todos).
+            foreach (var (desde, hasta) in ocultar ?? Array.Empty<(int, int)>())
             {
-                dynamic renglon = h.Rows(f);
-
-                if (!(bool)renglon.Hidden)
-                {
-                    renglon.Hidden = true;
-                    ocultos.Add(f);
-                }
+                h.Range($"{desde}:{hasta}").EntireRow.Hidden = true;
+                ocultos.Add((desde, hasta));
             }
 
             // Las columnas de en medio entre las de titulo (la del muro) y el bloque.
-            foreach (var c in ocultarColumnas ?? Array.Empty<int>())
+            foreach (var (desde, hasta) in ocultarColumnas ?? Array.Empty<(int, int)>())
             {
-                dynamic columna = h.Columns(c);
-
-                if (!(bool)columna.Hidden)
-                {
-                    columna.Hidden = true;
-                    columnasOcultas.Add(c);
-                }
+                h.Range(h.Cells(1, desde), h.Cells(1, hasta)).EntireColumn.Hidden = true;
+                columnasOcultas.Add((desde, hasta));
             }
 
             dynamic r = h.Range(rango.ToString());
@@ -398,14 +390,14 @@ internal static class ExcelMotor
                 {
                     dynamic hv = libro.Worksheets.Item(hoja);
 
-                    foreach (var f in ocultos)
+                    foreach (var (desde, hasta) in ocultos)
                     {
-                        hv.Rows(f).Hidden = false;
+                        hv.Range($"{desde}:{hasta}").EntireRow.Hidden = false;
                     }
 
-                    foreach (var c in columnasOcultas)
+                    foreach (var (desde, hasta) in columnasOcultas)
                     {
-                        hv.Columns(c).Hidden = false;
+                        hv.Range(hv.Cells(1, desde), hv.Cells(1, hasta)).EntireColumn.Hidden = false;
                     }
                 }
 

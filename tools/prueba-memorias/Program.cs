@@ -426,6 +426,9 @@ internal static class Program
             piezasCb.All(x => x.Rango.Columna2 == 9) && piezasTor.Count >= 1 && piezasTor[0].Rango.Fila1 == 61,
             string.Join(" ", piezasCb.Concat(piezasTor).Select(x => x.Rango)));
 
+        Check("las imágenes ocultan por bloques seguidos (una llamada a Excel por bloque, no por renglón)",
+            PedidoDeImagen.Bloques(new[] { 5, 6, 7, 9, 10, 20 }).SequenceEqual(new[] { (5, 7), (9, 10), (20, 20) }));
+
         // La de modos tiene area de impresion: se respeta.
         var modos = LibroConFormato.Abrir(Path.Combine(carpeta, "MODOS DE VIBRACION.xlsm"));
         var infoModos = modos.Info("MODOS")!;

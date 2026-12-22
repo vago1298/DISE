@@ -87,6 +87,34 @@ public readonly record struct PedidoEnVivo(string Ruta, string Hoja, RangoCeldas
 /// <summary>Un pedazo de una hoja que va como imagen de Excel: se copia «Pieza.Rango» con lo de «Pieza» oculto.</summary>
 public sealed record PedidoDeImagen(string Ruta, string Hoja, PiezaDeHoja Pieza)
 {
+    /// <summary>
+    /// Lo que hay que ocultar al copiar, en bloques seguidos («10-40»): sin lo que el libro ya
+    /// tiene oculto (asi se vuelve a mostrar solo lo que se oculto). Ocultar por bloques es una
+    /// llamada a Excel por bloque y no una por renglon: con los muros eran cientos.
+    /// </summary>
+    public IReadOnlyList<(int Desde, int Hasta)> BloquesDeFilas { get; init; } = Array.Empty<(int, int)>();
+
+    public IReadOnlyList<(int Desde, int Hasta)> BloquesDeColumnas { get; init; } = Array.Empty<(int, int)>();
+
+    public static List<(int Desde, int Hasta)> Bloques(IEnumerable<int> numeros)
+    {
+        var res = new List<(int, int)>();
+
+        foreach (var n in numeros.Distinct().OrderBy(x => x))
+        {
+            if (res.Count > 0 && res[^1].Item2 == n - 1)
+            {
+                res[^1] = (res[^1].Item1, n);
+            }
+            else
+            {
+                res.Add((n, n));
+            }
+        }
+
+        return res;
+    }
+
     public string Clave => ArmadorMemoria.ClaveImagen(Ruta, Hoja, Pieza);
 
     /// <summary>La de los valores en vivo (los de la caja del pedazo).</summary>
@@ -281,7 +309,11 @@ public sealed class ArmadorMemoria
 
                 foreach (var pz in Piezas(libro, hoja, ruta, h.Rango, vivos))
                 {
-                    lista.Add(new PedidoDeImagen(ruta, hoja.Nombre, pz));
+                    lista.Add(new PedidoDeImagen(ruta, hoja.Nombre, pz)
+                    {
+                        BloquesDeFilas = PedidoDeImagen.Bloques(pz.FilasFuera.Where(f => !hoja.FilasOcultas.Contains(f))),
+                        BloquesDeColumnas = PedidoDeImagen.Bloques(pz.ColumnasFuera.Where(c => !hoja.ColumnasOcultas.Contains(c))),
+                    });
                 }
             }
         }

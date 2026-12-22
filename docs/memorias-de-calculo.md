@@ -305,3 +305,10 @@ En el libro de sismo cambiaron estas partes:
 - **2.3.6 y 2.3.7 Desplazamientos:** primero las capturas, cada una con la nota «NOTA: El programa ETABS exagera la imagen…», y después la tabla.
 
 **Mensajes de error de IRREGULARIDADES.** Los manejadores de error del módulo `Irregularidades` llamaban a AppNormal, que hace `Err.Clear`, antes del MsgBox. Por eso el mensaje salía siempre «Error 0: En:» y no decía qué falló. `tools/sismo_vba_errores.py` guarda el número y la descripción del error antes de AppNormal, y marca los pasos de Actualizar_Valores_ETABS (buscar la hoja, conectar con ETABS). El resto del código queda igual y Excel vuelve a compilar el proyecto al abrir el libro.
+
+## Sin trabarse al hacer las imágenes de Excel
+
+- **Por bloques:** cada imagen oculta en Excel lo que no sale por bloques de renglones o columnas seguidos (`PedidoDeImagen.BloquesDeFilas` y `BloquesDeColumnas`). Antes se ocultaba renglón por renglón, y en la hoja de muros eran cientos de llamadas.
+- **Vista previa por vueltas:** en cada vuelta se hacen las imágenes que caben en 0.4 s, al menos una. Mientras tanto se ve la imagen anterior del pedazo (o la tabla) y la siguiente vuelta sigue sola.
+- **Mientras se escribe:** si los valores de Excel cambiaron hace menos de 2 s, no se rehace ninguna imagen.
+- **Al exportar a Word:** se hacen todas, de a poco y con el avance en la barra de estado («faltan N»), sin congelar la ventana.
