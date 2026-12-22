@@ -275,15 +275,28 @@ hoja_tipos = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
 # Areas de impresion: lo que sale en la memoria (2.3.1 a 2.3.7) y al imprimir, como en la memoria
 # modelo. Sin ellas saldria lo usado de la hoja (el espectro trae 1001 renglones).
 AREAS = {
-    'IRREGULARIDADES': ['$B$1:$I$120'],
-    # Datos y tabla hasta Te = 5 s (renglon 519) y, aparte, las graficas.
-    'ESPECTRO (ER) MOC 2015': ['$A$1:$T$519', '$U$14:$AH$70'],
-    'ESPECTRO (EPR) MOC 2015 ': ['$A$1:$T$519', '$U$13:$AH$40'],
-    'CORTANTE BASAL X': ['$A$1:$I$80'],
-    'CORTANTE BASAL Y': ['$A$1:$I$80'],
-    # Los momentos torsionantes (revision de minimos y momentos de diseño).
-    'MOMENTOS TORSIONANTES DINAMICO': ['$A$61:$L$88'],
-    'DESPLAZAMIENTOS HORIZONTALES': ['$A$1:$O$35', '$A$36:$O$97'],
+    # La tabla de condiciones: en la memoria sale al ancho de la hoja, partida en 2 o 3 paginas
+    # entre una condicion y otra (nunca a media celda combinada).
+    # Hasta la columna G (CUMPLE / NO CUMPLE), como en la memoria modelo: sin los «DATOS
+    # AUXILIARES» de H:I (areas de cortante y dimensiones que usan las condiciones 10 y 11),
+    # que achicaban la tabla una cuarta parte.
+    'IRREGULARIDADES': ['$B$1:$G$120'],
+    # Datos y tabla hasta Te = 5 s (renglon 519). La grafica va aparte en la memoria, sola y
+    # por su nombre (CatalogoMemoria: «#Gráfico 2» en ER, «#Gráfico 1» en EPR); un area sobre
+    # las graficas traia tambien la captura azul de PRODISIS que esta junto a ellas.
+    'ESPECTRO (ER) MOC 2015': ['$A$1:$T$519'],
+    'ESPECTRO (EPR) MOC 2015 ': ['$A$1:$T$519'],
+    # Una pagina hasta donde acaba la grafica (renglon 42) y otra con lo demas, como en la
+    # memoria modelo; hasta la columna I.
+    'CORTANTE BASAL X': ['$A$1:$I$42', '$A$43:$I$80'],
+    'CORTANTE BASAL Y': ['$A$1:$I$42', '$A$43:$I$80'],
+    # Toda la hoja: dimensiones, cortantes, excentricidades, revision de minimos y momentos,
+    # con la formula de Mo (cuadro de texto en A87, que llega al renglon 89). En la memoria
+    # sale en las paginas que hagan falta, cortada entre un apartado y otro.
+    'MOMENTOS TORSIONANTES DINAMICO': ['$A$1:$L$89'],
+    # Solo las tablas de derivas, hasta «¿CUMPLE?» (J en servicio, K en colapso), como en la
+    # memoria modelo: sin la tabla de distorsiones de M:O, que hacia la imagen el doble de ancha.
+    'DESPLAZAMIENTOS HORIZONTALES': ['$B$1:$J$35', '$B$36:$K$69'],
 }
 # En cada pagina del espectro se repite el encabezado de la tabla (renglon 18).
 TITULOS = {'ESPECTRO (ER) MOC 2015': '$18:$18', 'ESPECTRO (EPR) MOC 2015 ': '$18:$18'}

@@ -280,29 +280,42 @@ El libro de sismo (clave `regularidad`) llena 2.3.1 a 2.3.7, cada hoja en su sub
 
 | Subsección | Hoja |
 |---|---|
-| 2.3.1 Condiciones de regularidad | IRREGULARIDADES |
-| 2.3.2 Espectro de diseño sísmico | ESPECTRO (ER) |
-| 2.3.3 Modos de vibrar | MASA PARTICIPATIVA |
+| 2.3.1 Condiciones de regularidad | IRREGULARIDADES (B a G, sin la trazabilidad) |
+| 2.3.2 Espectro de diseño sísmico | ESPECTRO (ER) o (EPR) y su primera gráfica |
+| 2.3.3 Modos de vibrar | la tabla de MODOS (libro MODOS DE VIBRACION) |
 | 2.3.4 Revisión cortante basal | CORTANTE BASAL X y Y |
-| 2.3.5 Momentos torsionantes | MOMENTOS TORSIONANTES DINAMICO |
-| 2.3.6 Desplazamientos (ELS) | DESPLAZAMIENTOS HORIZONTALES A1:O35 |
-| 2.3.7 Desplazamientos (prevención colapso) | DESPLAZAMIENTOS HORIZONTALES A36:O97 |
+| 2.3.5 Momentos torsionantes | MOMENTOS TORSIONANTES DINAMICO, toda la hoja |
+| 2.3.6 Desplazamientos (ELS) | DESPLAZAMIENTOS HORIZONTALES B1:J35 |
+| 2.3.7 Desplazamientos (prevención colapso) | DESPLAZAMIENTOS HORIZONTALES B36:K69 |
 
-`Adicionales` acepta «HOJA|RANGO». Si un lugar lo llenó otro libro con una hoja de más, el libro propio de ese lugar lo toma (MODOS DE VIBRACION toma 2.3.3).
+`Adicionales` acepta «HOJA|RANGO|CONDICIÓN». En lugar del rango, «#Gráfico 2» pide esa gráfica de la hoja, sola (`HojaIncluida.Grafico`). Si un lugar lo llenó otro libro con una hoja de más, el libro propio de ese lugar lo toma (MODOS DE VIBRACION toma 2.3.3).
 
-El libro trae áreas de impresión para esas hojas: el espectro sale en dos partes, los datos y las gráficas. Los renglones vacíos del final de un área no salen.
+El libro trae áreas de impresión para esas hojas. Los renglones vacíos del final de un área no salen; un renglón con una gráfica o un cuadro de texto encima no cuenta como vacío.
 
 ## Las hojas de cálculo abarcan toda la hoja de Word
 
-Cada imagen de Excel se pone al ancho útil de la hoja: se agranda o se achica según haga falta. Lo que cabe a lo alto se calcula con esa escala, así que una tabla larga se parte en páginas y cada página lleva su encabezado.
+Cada imagen de Excel se pone al ancho útil de la hoja (504 pt): se agranda o se achica según haga falta. Lo que cabe a lo alto (590 pt) se calcula con esa escala. Si la hoja no cabe, se parte en páginas (`TablaDeHoja.Paginar`), para todas las hojas de la empresa:
 
-En el libro de sismo cambiaron estas partes:
+1. Si lo que queda cabe pasándose hasta 20 % (`TablaDeHoja.Holgura`), va entero y apenas más chico (al 83 % del ancho o más).
+2. Si no, se corta antes del último título de apartado que deje la página llena al menos al 60 %. Un título de apartado es un renglón con un solo texto después de un renglón vacío, como «EXCENTRICIDAD ACCIDENTAL NEGATIVA».
+3. Si no hay, en el último renglón que la deje llena al menos al 85 %: una tabla larga, renglón por renglón.
+4. Si tampoco, en el primer corte que se pase de la página sin pasar de la holgura. Así una gráfica que llega al pie de la hoja va con lo de arriba.
+5. Si nada de eso sirve, en el último título de apartado que llene un 30 %, en el último corte que quepa o en el primero que se pueda.
 
-- **2.3.2 Espectro:** sale la hoja ER o la EPR, según lo elegido en CORTANTE BASAL X!M8. Para eso `HojaIncluida.SoloSi` acepta condiciones como «'CORTANTE BASAL X'!M8=ER». La tabla va hasta Te = 5 s (A1:T519), con el renglón 18 repetido en cada página. Las gráficas van aparte (U14:AH70 en ER y U13:AH40 en EPR).
-- **2.3.3 Modos:** solo la tabla del libro MODOS DE VIBRACION.
-- **2.3.4 Cortante basal:** columnas A a I.
-- **2.3.5 Momentos torsionantes:** de A61 a L88 (revisión de mínimos y momentos).
-- **2.3.6 y 2.3.7 Desplazamientos:** primero las capturas, cada una con la nota «NOTA: El programa ETABS exagera la imagen…», y después la tabla.
+Nunca se corta a media celda combinada ni a media gráfica, imagen o cuadro de texto (`HojaConFormato.Dibujos`, leído del dibujo de la hoja sin sus imágenes). Tampoco antes de los renglones de título ni en un pedazo sin datos. Los pedazos de después repiten los títulos («Imprimir títulos»).
+
+En Word ninguna imagen pasa de 590 pt de alto: así la primera cabe bajo el título de su sección.
+
+En el libro de sismo:
+
+- **2.3.1 Irregularidades:** de B a G, como en la memoria modelo, sin los «DATOS AUXILIARES» de H e I. La «TRAZABILIDAD DE LOS DATOS» se queda en el libro y no sale en la memoria (`CatalogoMemoria.FinesDeHoja`, por su texto, porque su renglón cambia con el número de niveles). Sale en dos páginas: condiciones 1 a 7, y 8 a 11 con la clasificación.
+- **2.3.2 Espectro:** sale la hoja ER o la EPR, según lo elegido en CORTANTE BASAL X!M8 (`HojaIncluida.SoloSi`). La tabla va hasta Te = 5 s (A1:T519), con el renglón 18 repetido en cada página. Después, solo la primera gráfica: «Gráfico 2» en ER y «Gráfico 1» en EPR, dibujada por Excel por su nombre (`ExcelMotor.ImagenesDeFormas`). No van «Gráfico 12» (ER contra EPR) ni la captura azul de PRODISIS de junto.
+- **2.3.3 Modos:** solo la tabla de MODOS (C25:N129), con los renglones 28 y 29 en cada página. `tools/modos_memoria.py ORIGEN.xlsm DESTINO.xlsm` cambia solo el área de impresión y los títulos del libro; las macros quedan igual.
+- **2.3.4 Cortante basal:** columnas A a I. Una página hasta donde acaba la gráfica (renglón 42) y lo demás en otra, como en la memoria modelo.
+- **2.3.5 Momentos torsionantes:** toda la hoja (A1:L89, con la fórmula de Mo). Sale en dos páginas, cortada antes de «EXCENTRICIDAD ACCIDENTAL NEGATIVA».
+- **2.3.6 y 2.3.7 Desplazamientos:** primero las capturas, cada una con la nota «NOTA: El programa ETABS exagera la imagen…». Después la tabla de derivas hasta «¿CUMPLE?», sin la tabla de distorsiones de M a O, que hacía la imagen el doble de ancha.
+
+**Memorias hechas antes.** Al abrir una memoria, `EditorMemoria.ActualizarDelCatalogo` agrega la gráfica del espectro después de su tabla y cambia los rangos viejos de desplazamientos (A1:O35 y A36:O97). Un libro copiado con una versión anterior trae las áreas de impresión viejas. En la memoria salen las de ahora (`CatalogoMemoria.AreasAnteriores`), sin tocar el archivo ni sus datos. Si el usuario cambió el área en Excel, se respeta la suya.
 
 **Mensajes de error de IRREGULARIDADES.** Los manejadores de error del módulo `Irregularidades` llamaban a AppNormal, que hace `Err.Clear`, antes del MsgBox. Por eso el mensaje salía siempre «Error 0: En:» y no decía qué falló. `tools/sismo_vba_errores.py` guarda el número y la descripción del error antes de AppNormal, y marca los pasos de Actualizar_Valores_ETABS (buscar la hoja, conectar con ETABS). El resto del código queda igual y Excel vuelve a compilar el proyecto al abrir el libro.
 

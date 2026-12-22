@@ -287,14 +287,7 @@ public static class EditorMemoria
         // sismo: 2.3.2 a 2.3.7). «HOJA|A1:K40» lleva solo ese rango de la hoja.
         foreach (var (lugar, hojaYRango) in entrada?.Adicionales ?? Array.Empty<(string, string)>())
         {
-            // «HOJA|RANGO|CONDICION»: el rango y la condicion son opcionales.
-            var partes = hojaYRango.Split('|', 3);
-            var inc = new HojaIncluida
-            {
-                Nombre = partes[0],
-                Rango = partes.Length > 1 && partes[1].Length > 0 ? partes[1] : null,
-                SoloSi = partes.Length > 2 && partes[2].Length > 0 ? partes[2] : null,
-            };
+            var inc = HojaDeCatalogo(hojaYRango);
 
             if (LugarLibre(p, lugar) is { } otro)
             {
@@ -303,12 +296,12 @@ public static class EditorMemoria
             else if (p.Secciones.FirstOrDefault(x => x.Plantilla == lugar && x.Fuente?.Archivo == archivoRelativo) is { } mismo)
             {
                 // El mismo lugar ya tiene este libro (2.3.4 lleva el cortante X y el Y).
-                if (!mismo.Fuente!.Hojas.Any(h => h.Nombre == inc.Nombre && h.Rango == inc.Rango && h.SoloSi == inc.SoloSi))
+                if (!mismo.Fuente!.Hojas.Any(h => h.Nombre == inc.Nombre && h.Rango == inc.Rango && h.SoloSi == inc.SoloSi && h.Grafico == inc.Grafico))
                 {
                     mismo.Fuente.Hojas.Add(inc);
                 }
             }
-            else if (nueva && !s.Fuente!.Hojas.Any(h => h.Nombre == inc.Nombre && h.Rango == inc.Rango))
+            else if (nueva && !s.Fuente!.Hojas.Any(h => h.Nombre == inc.Nombre && h.Rango == inc.Rango && h.SoloSi == inc.SoloSi && h.Grafico == inc.Grafico))
             {
                 // Una segunda copia del libro (otra viga de acero): todo va en su seccion nueva.
                 s.Fuente.Hojas.Add(inc);
@@ -316,6 +309,80 @@ public static class EditorMemoria
         }
 
         return s;
+    }
+
+    /// <summary>
+    /// Una hoja de las «Adicionales» del catalogo: «HOJA|RANGO|CONDICION», con el rango y la
+    /// condicion opcionales; «#Gráfico 2» en lugar del rango es esa grafica de la hoja.
+    /// </summary>
+    public static HojaIncluida HojaDeCatalogo(string hojaYRango)
+    {
+        var partes = hojaYRango.Split('|', 3);
+        var rango = partes.Length > 1 && partes[1].Length > 0 ? partes[1] : null;
+        return new HojaIncluida
+        {
+            Nombre = partes[0],
+            Rango = rango is not null && !rango.StartsWith('#') ? rango : null,
+            Grafico = rango is not null && rango.StartsWith('#') ? rango[1..] : null,
+            SoloSi = partes.Length > 2 && partes[2].Length > 0 ? partes[2] : null,
+        };
+    }
+
+    /// <summary>
+    /// Pone al dia, al abrir una memoria hecha con una version anterior, lo que el catalogo
+    /// pone en cada lugar y que cambio despues:
+    /// <list type="bullet">
+    /// <item>la grafica del espectro (ER o EPR) que ahora va aparte, despues de su tabla, en
+    /// los lugares que tienen esa tabla con su condicion (los llenó el catalogo);</item>
+    /// <item>los rangos que el catalogo ponia antes (CatalogoMemoria.RangosAnteriores): los
+    /// desplazamientos ya no llegan hasta la columna O.</item>
+    /// </list>
+    /// Lo que el usuario cambio (otro rango, una hoja quitada) no se toca. Devuelve si cambio algo.
+    /// </summary>
+    public static bool ActualizarDelCatalogo(ProyectoMemoria p)
+    {
+        var cambio = false;
+
+        foreach (var s in p.Secciones.Where(x => x.Fuente is { Hojas.Count: > 0 }))
+        {
+            var hojas = s.Fuente!.Hojas;
+
+            foreach (var (lugar, hoja, viejo, nuevo) in CatalogoMemoria.RangosAnteriores.Where(r => r.Lugar == s.Plantilla))
+            {
+                foreach (var h in hojas.Where(x => x.Nombre.Trim() == hoja.Trim() && x.Grafico is null
+                                                   && string.Equals(x.Rango, viejo, StringComparison.OrdinalIgnoreCase)))
+                {
+                    h.Rango = nuevo;
+                    cambio = true;
+                }
+            }
+
+            var archivo = Path.GetFileName(s.Fuente.Archivo ?? string.Empty);
+
+            foreach (var entrada in CatalogoMemoria.Hojas.Where(e => e.Adicionales is not null
+                         && string.Equals(e.Archivo, archivo, StringComparison.OrdinalIgnoreCase)))
+            {
+                foreach (var (_, texto) in entrada.Adicionales!.Where(a => a.Lugar == s.Plantilla))
+                {
+                    var g = HojaDeCatalogo(texto);
+
+                    if (g.Grafico is null || hojas.Any(x => x.Nombre == g.Nombre && x.SoloSi == g.SoloSi && x.Grafico is not null))
+                    {
+                        continue;
+                    }
+
+                    var tabla = hojas.FindIndex(x => x.Nombre == g.Nombre && x.SoloSi == g.SoloSi && x.Grafico is null);
+
+                    if (tabla >= 0)
+                    {
+                        hojas.Insert(tabla + 1, g);
+                        cambio = true;
+                    }
+                }
+            }
+        }
+
+        return cambio;
     }
 
     /// <summary>Mete una seccion al final del capitulo con esa clave.</summary>

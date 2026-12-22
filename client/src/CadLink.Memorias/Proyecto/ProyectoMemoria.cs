@@ -78,6 +78,12 @@ public sealed class HojaIncluida
     /// libro de sismo trae el espectro ER y el EPR; sale el que se eligio). Vacio = siempre.
     /// </summary>
     public string? SoloSi { get; set; }
+
+    /// <summary>
+    /// El nombre de una grafica de la hoja («Gráfico 2»): sale esa grafica sola, como imagen
+    /// (la hace Excel), en lugar de un rango de celdas.
+    /// </summary>
+    public string? Grafico { get; set; }
 }
 
 /// <summary>De donde salen los calculos de una seccion: un libro de Excel del proyecto.</summary>
@@ -214,6 +220,9 @@ public static class ArchivoMemoria
             }
         }
 
+        // Una memoria hecha con una version anterior: la grafica del espectro que ahora va
+        // aparte y los rangos que cambiaron en el catalogo.
+        EditorMemoria.ActualizarDelCatalogo(p);
         return p;
     }
 

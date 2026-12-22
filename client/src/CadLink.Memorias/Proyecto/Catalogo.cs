@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using CadLink.Memorias.Excel;
 
 namespace CadLink.Memorias.Proyecto;
 
@@ -16,6 +17,9 @@ namespace CadLink.Memorias.Proyecto;
 // ============================================================================
 
 public sealed record CapituloCatalogo(string Clave, int Orden, string Titulo);
+
+/// <summary>Un area de impresion vieja de una hoja de la empresa y la de ahora («A1:I42,A43:I80»), con sus renglones de titulo.</summary>
+public sealed record AreaAnterior(string Archivo, string Hoja, string Vieja, string Nueva, (int Desde, int Hasta)? FilasDeTitulo = null);
 
 /// <summary>
 /// Una hoja de calculo de la empresa. «Clave» es tambien la de su lugar en la memoria modelo
@@ -71,14 +75,22 @@ public static class CatalogoMemoria
             new[]
             {
                 // Sale el espectro que se eligio en CORTANTE BASAL X (celda M8: ER o EPR).
+                // La tabla hasta 5 s y, aparte, solo la primera grafica (sin la captura de PRODISIS).
                 ("espectro", "ESPECTRO (ER) MOC 2015||'CORTANTE BASAL X'!M8=ER"),
+                ("espectro", "ESPECTRO (ER) MOC 2015|#Gráfico 2|'CORTANTE BASAL X'!M8=ER"),
                 ("espectro", "ESPECTRO (EPR) MOC 2015 ||'CORTANTE BASAL X'!M8=EPR"),
+                ("espectro", "ESPECTRO (EPR) MOC 2015 |#Gráfico 1|'CORTANTE BASAL X'!M8=EPR"),
                 // 2.3.3 MODOS DE VIBRAR: solo la tabla del libro MODOS DE VIBRACION.
+                // Cortante: una pagina hasta donde acaba la grafica y lo demas en otra (las dos
+                // areas de impresion de la hoja). Momentos torsionantes: toda la hoja.
                 ("cortante-basal", "CORTANTE BASAL X"),
                 ("cortante-basal", "CORTANTE BASAL Y"),
                 ("torsion", "MOMENTOS TORSIONANTES DINAMICO"),
-                ("desplazamientos-els", "DESPLAZAMIENTOS HORIZONTALES|A1:O35"),
-                ("desplazamientos-colapso", "DESPLAZAMIENTOS HORIZONTALES|A36:O97"),
+                // Solo las tablas de derivas (hasta «¿CUMPLE?»), como en la memoria modelo: sin la
+                // tabla de distorsiones de la columna M a la O, que hacia la imagen el doble de
+                // ancha y la letra de la mitad.
+                ("desplazamientos-els", "DESPLAZAMIENTOS HORIZONTALES|B1:J35"),
+                ("desplazamientos-colapso", "DESPLAZAMIENTOS HORIZONTALES|B36:K69"),
             }),
         new HojaCatalogo("modos", "MODOS DE VIBRACION.xlsm", "analisis", "MODOS DE VIBRAR DE LA ESTRUCTURA",
             "Periodos, participación de masa y modos de ETABS", null,
@@ -108,6 +120,77 @@ public static class CatalogoMemoria
             "Zapata central y de lindero", null,
             "Las zapatas corridas se diseñaron con las descargas de los muros y la capacidad de carga del terreno."),
     };
+
+    /// <summary>
+    /// Las areas de impresion que traian las hojas de la empresa en versiones anteriores de
+    /// CadLink, y las de ahora. Un libro que se copio a una memoria antes (con el area vieja)
+    /// sale en la memoria con la nueva sin tener que copiarlo otra vez ni perder sus datos. Si
+    /// el area del libro no es la vieja (el usuario la cambio en Excel), se respeta la suya.
+    /// </summary>
+    public static readonly IReadOnlyList<AreaAnterior> AreasAnteriores = new[]
+    {
+        // Irregularidades sin los datos auxiliares de H:I (como la memoria modelo: mas grande).
+        new AreaAnterior("1. ANALISIS SISMICO DINAMICO.xlsm", "IRREGULARIDADES", "B1:I120", "B1:G120"),
+        // El area de las graficas del espectro traia tambien la captura azul de PRODISIS.
+        new AreaAnterior("1. ANALISIS SISMICO DINAMICO.xlsm", "ESPECTRO (ER) MOC 2015", "A1:T519,U14:AH70", "A1:T519"),
+        new AreaAnterior("1. ANALISIS SISMICO DINAMICO.xlsm", "ESPECTRO (EPR) MOC 2015 ", "A1:T519,U13:AH40", "A1:T519"),
+        new AreaAnterior("1. ANALISIS SISMICO DINAMICO.xlsm", "CORTANTE BASAL X", "A1:I80", "A1:I42,A43:I80"),
+        new AreaAnterior("1. ANALISIS SISMICO DINAMICO.xlsm", "CORTANTE BASAL Y", "A1:I80", "A1:I42,A43:I80"),
+        new AreaAnterior("1. ANALISIS SISMICO DINAMICO.xlsm", "MOMENTOS TORSIONANTES DINAMICO", "A61:L88", "A1:L89"),
+        new AreaAnterior("1. ANALISIS SISMICO DINAMICO.xlsm", "DESPLAZAMIENTOS HORIZONTALES", "A1:O35,A36:O97", "B1:J35,B36:K69"),
+        // Modos: solo la tabla de resultados, con su encabezado en cada pagina.
+        new AreaAnterior("MODOS DE VIBRACION.xlsm", "MODOS", "A1:O192", "C25:N129", (28, 29)),
+    };
+
+    /// <summary>
+    /// Donde termina, en la memoria, una hoja de la empresa: desde el renglon con ese texto ya no
+    /// sale (en el libro sigue). IRREGULARIDADES trae al final la «TRAZABILIDAD DE LOS DATOS»
+    /// (de que archivo de ETABS, cuando y con que tablas se importo): sirve para revisar el
+    /// libro, la memoria modelo no la trae, y sin ella la tabla sale grande en dos paginas
+    /// (condiciones 1 a 7, y 8 a 11 con la clasificacion), como en la memoria modelo.
+    /// </summary>
+    public static readonly IReadOnlyList<(string Archivo, string Hoja, string Texto)> FinesDeHoja = new[]
+    {
+        ("1. ANALISIS SISMICO DINAMICO.xlsm", "IRREGULARIDADES", "TRAZABILIDAD DE LOS DATOS"),
+    };
+
+    /// <summary>El texto donde termina la hoja en la memoria (FinesDeHoja), o null.</summary>
+    public static string? FinDeHoja(string archivo, string hoja)
+    {
+        var base0 = Regex.Replace(Path.GetFileNameWithoutExtension(archivo), @"\s*\(\d+\)$", string.Empty);
+        return FinesDeHoja.Where(f => string.Equals(Path.GetFileNameWithoutExtension(f.Archivo), base0, StringComparison.OrdinalIgnoreCase)
+                                      && string.Equals(f.Hoja.Trim(), hoja.Trim(), StringComparison.OrdinalIgnoreCase))
+            .Select(f => f.Texto).FirstOrDefault();
+    }
+
+    /// <summary>Los rangos que el catalogo ponia antes en un lugar (se cambian por el de ahora al abrir la memoria).</summary>
+    public static readonly IReadOnlyList<(string Lugar, string Hoja, string Viejo, string Nuevo)> RangosAnteriores = new[]
+    {
+        ("desplazamientos-els", "DESPLAZAMIENTOS HORIZONTALES", "A1:O35", "B1:J35"),
+        ("desplazamientos-colapso", "DESPLAZAMIENTOS HORIZONTALES", "A36:O97", "B36:K69"),
+    };
+
+    /// <summary>
+    /// Pone en el libro (ya leido) las areas de impresion nuevas de las hojas que aun traen la
+    /// vieja (AreasAnteriores). «archivo»: el nombre del libro; una copia «... (2).xlsm» cuenta
+    /// como el mismo libro.
+    /// </summary>
+    public static void PonerAreasNuevas(LibroConFormato libro, string archivo)
+    {
+        var base0 = Regex.Replace(Path.GetFileNameWithoutExtension(archivo), @"\s*\(\d+\)$", string.Empty);
+
+        foreach (var a in AreasAnteriores.Where(x => string.Equals(Path.GetFileNameWithoutExtension(x.Archivo), base0, StringComparison.OrdinalIgnoreCase)))
+        {
+            if (libro.Info(a.Hoja) is not { } info || string.Join(",", info.AreaDeImpresion) != a.Vieja)
+            {
+                continue;
+            }
+
+            var nuevas = a.Nueva.Split(',').Select(t => RangoCeldas.TryParse(t, out var r) ? r : (RangoCeldas?)null)
+                .Where(r => r is not null).Select(r => r!.Value).ToList();
+            libro.CambiarAreaDeImpresion(info.Nombre, nuevas, a.FilasDeTitulo ?? info.FilasDeTitulo);
+        }
+    }
 
     public static HojaCatalogo? Buscar(string? clave) => Hojas.FirstOrDefault(h => h.Clave == clave);
 

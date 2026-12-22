@@ -51,6 +51,14 @@ public sealed class HojaConFormato
 
     public List<RangoCeldas> Combinadas { get; } = new();
 
+    /// <summary>
+    /// Las graficas, imagenes y cuadros de texto que se imprimen con la hoja, con las celdas que
+    /// tapan (sin los botones de macro ni los controles de formulario, que no se imprimen). Al
+    /// partir una hoja en paginas no se corta a media grafica, y los renglones que solo tienen
+    /// un dibujo (la formula de los momentos torsionantes) no se toman por vacios.
+    /// </summary>
+    public List<DibujoEnHoja> Dibujos { get; } = new();
+
     /// <summary>En las unidades del «width» de &lt;col&gt;; 9.140625 son los 64 px de una columna normal.</summary>
     public double AnchoPorOmision { get; internal set; } = 9.140625;
 
@@ -76,6 +84,9 @@ public sealed class HojaConFormato
 
     public double AltoFila(int fila) => Altos.TryGetValue(fila, out var a) ? a : AltoPorOmision;
 }
+
+/// <summary>Un dibujo de la hoja que se imprime («Gráfico 2», «Imagen 3»...) y las celdas que tapa.</summary>
+public sealed record DibujoEnHoja(string Nombre, RangoCeldas Celdas, bool EsGrafica);
 
 /// <summary>Un rango rectangular de celdas, en numeros (1 = A, 1 = primer renglon).</summary>
 public readonly record struct RangoCeldas(int Fila1, int Columna1, int Fila2, int Columna2)
@@ -151,18 +162,35 @@ public sealed class LibroConFormato
     private readonly List<string> _comunes;
     private readonly Dictionary<string, HojaConFormato> _leidas = new(StringComparer.Ordinal);
 
+    private readonly List<InfoHoja> _hojas;
+
     private LibroConFormato(Dictionary<string, byte[]> partes, List<InfoHoja> hojas, Dictionary<string, string> rutas,
         List<string> comunes, EstilosExcel estilos, bool fecha1904)
     {
         _partes = partes;
-        Hojas = hojas;
+        _hojas = hojas;
         _rutaDeHoja = rutas;
         _comunes = comunes;
         Estilos = estilos;
         Fecha1904 = fecha1904;
     }
 
-    public IReadOnlyList<InfoHoja> Hojas { get; }
+    public IReadOnlyList<InfoHoja> Hojas => _hojas;
+
+    /// <summary>
+    /// Cambia el area de impresion de una hoja solo en lo leido (el archivo no se toca): la de
+    /// un libro que se copio con una version anterior de CadLink (CatalogoMemoria.PonerAreasNuevas).
+    /// Se llama recien leido el libro, antes de compartirlo.
+    /// </summary>
+    public void CambiarAreaDeImpresion(string hoja, IReadOnlyList<RangoCeldas> areas, (int Desde, int Hasta)? filasDeTitulo)
+    {
+        var i = _hojas.FindIndex(h => h.Nombre == hoja);
+
+        if (i >= 0)
+        {
+            _hojas[i] = _hojas[i] with { AreaDeImpresion = areas, FilasDeTitulo = filasDeTitulo };
+        }
+    }
 
     /// <summary>Los nombres del libro (de todo el libro, no de una hoja) que son un rango: hoja y rango.</summary>
     public IReadOnlyDictionary<string, (string Hoja, RangoCeldas Rango)> Nombres { get; private init; } =
@@ -201,9 +229,12 @@ public sealed class LibroConFormato
                     continue;
                 }
 
-                // Lo que no hace falta para pintar celdas se salta: dibujos, graficas, VBA, etc.
+                // Lo que no hace falta para pintar celdas se salta: graficas, imagenes, VBA, etc.
+                // Del dibujo de cada hoja (xl/drawings/drawingN.xml, unos cuantos KB) se lee
+                // solo donde esta cada grafica o imagen, para no partir las paginas a media
+                // grafica; sus imagenes y las graficas mismas no se leen.
                 if (n.StartsWith("xl/charts/", StringComparison.OrdinalIgnoreCase)
-                    || n.StartsWith("xl/drawings/", StringComparison.OrdinalIgnoreCase)
+                    || (n.StartsWith("xl/drawings/", StringComparison.OrdinalIgnoreCase) && !EsDibujoDeHoja(n))
                     || n.StartsWith("xl/pivot", StringComparison.OrdinalIgnoreCase)
                     || n.StartsWith("xl/externalLinks/", StringComparison.OrdinalIgnoreCase)
                     || n.Contains("calcChain", StringComparison.OrdinalIgnoreCase))
@@ -466,9 +497,174 @@ public sealed class LibroConFormato
             }
 
             var hoja = LeerHoja(info.Nombre, bytes);
+            LeerDibujos(hoja, ruta);
             _leidas[info.Nombre] = hoja;
             return hoja;
         }
+    }
+
+    private static bool EsDibujoDeHoja(string parte) =>
+        System.Text.RegularExpressions.Regex.IsMatch(parte, @"^xl/drawings/drawing\d+\.xml$",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// Donde esta cada grafica, imagen o cuadro de texto de la hoja (en su dibujo,
+    /// xl/drawings/drawingN.xml). Solo lo que se imprime: los botones de macro (formas con
+    /// macro), los controles de formulario (van dentro de mc:AlternateContent, ocultos) y lo
+    /// marcado para no imprimirse (fPrintsWithSheet="0") no cuentan.
+    /// </summary>
+    private void LeerDibujos(HojaConFormato hoja, string rutaHoja)
+    {
+        var barra = rutaHoja.LastIndexOf('/');
+        var rels = $"{rutaHoja[..(barra + 1)]}_rels/{rutaHoja[(barra + 1)..]}.rels";
+
+        if (!_partes.TryGetValue(rels, out var br))
+        {
+            return;
+        }
+
+        try
+        {
+            XNamespace pr = "http://schemas.openxmlformats.org/package/2006/relationships";
+
+            foreach (var rel in CargarXml(br).Root!.Elements(pr + "Relationship"))
+            {
+                var tipo = (string?)rel.Attribute("Type") ?? string.Empty;
+                var destino = (string?)rel.Attribute("Target");
+
+                if (!tipo.EndsWith("/drawing", StringComparison.Ordinal) || destino is null
+                    || (string?)rel.Attribute("TargetMode") == "External")
+                {
+                    continue;
+                }
+
+                if (_partes.TryGetValue(ResolverParte(rutaHoja, destino), out var bd))
+                {
+                    hoja.Dibujos.AddRange(Anclas(hoja, CargarXml(bd)));
+                }
+            }
+        }
+        catch (XmlException)
+        {
+            // Un dibujo que no se entiende no impide leer las celdas.
+        }
+    }
+
+    private static List<DibujoEnHoja> Anclas(HojaConFormato hoja, XDocument d)
+    {
+        XNamespace xdr = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
+        var res = new List<DibujoEnHoja>();
+
+        static double Emu(XAttribute? a) =>
+            double.TryParse((string?)a, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v / 12700.0 : 0;
+
+        (int Col, double X, int Fila, double Y) Punto(XElement? e)
+        {
+            int Ent(string n) => int.TryParse(e?.Element(xdr + n)?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : 0;
+            double Pt(string n) => double.TryParse(e?.Element(xdr + n)?.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v / 12700.0 : 0;
+            return (Ent("col") + 1, Pt("colOff"), Ent("row") + 1, Pt("rowOff"));
+        }
+
+        // Hasta que renglon (o columna) llega algo que empieza en «desde» y mide «distancia» pt.
+        static int Alcanza(int desde, double distancia, Func<int, double> tamano)
+        {
+            var i = desde;
+
+            for (var vuelta = 0; vuelta < 20000; vuelta++, i++)
+            {
+                var t = tamano(i);
+
+                if (distancia <= t + 0.01)
+                {
+                    break;
+                }
+
+                distancia -= t;
+            }
+
+            return i;
+        }
+
+        double Alto(int f) => hoja.FilasOcultas.Contains(f) ? 0 : hoja.AltoFila(f);
+        double Ancho(int c) => hoja.ColumnasOcultas.Contains(c) ? 0 : TablaDeHoja.AnchoEnPuntos(hoja.AnchoColumna(c));
+
+        foreach (var anc in d.Root!.Elements())
+        {
+            var dos = anc.Name == xdr + "twoCellAnchor";
+            var una = anc.Name == xdr + "oneCellAnchor";
+
+            if ((!dos && !una && anc.Name != xdr + "absoluteAnchor")
+                || (string?)anc.Element(xdr + "clientData")?.Attribute("fPrintsWithSheet") is "0" or "false")
+            {
+                continue;
+            }
+
+            // La forma del ancla; un cuadro de texto con una ecuacion (la formula de Mo de los
+            // momentos torsionantes) la trae dentro de mc:AlternateContent.
+            bool EsForma(XElement e) => e.Name == xdr + "sp" || e.Name == xdr + "pic" || e.Name == xdr + "grpSp"
+                                        || e.Name == xdr + "cxnSp" || e.Name == xdr + "graphicFrame";
+            var forma = anc.Elements().FirstOrDefault(EsForma) ?? anc.Descendants().FirstOrDefault(EsForma);
+
+            if (forma is null || ((string?)forma.Attribute("macro"))?.Length > 0
+                || (string?)forma.Descendants(xdr + "cNvPr").FirstOrDefault()?.Attribute("hidden") is "1" or "true")
+            {
+                continue;
+            }
+
+            var nombre = (string?)forma.Descendants(xdr + "cNvPr").FirstOrDefault()?.Attribute("name") ?? string.Empty;
+            RangoCeldas celdas;
+
+            if (dos)
+            {
+                var (c1, _, f1, _) = Punto(anc.Element(xdr + "from"));
+                var (c2, x2, f2, y2) = Punto(anc.Element(xdr + "to"));
+
+                // Lo que llega justo al borde de arriba de un renglon (desplazamiento 0) no lo tapa.
+                celdas = new RangoCeldas(f1, c1, Math.Max(f1, y2 > 0.5 ? f2 : f2 - 1), Math.Max(c1, x2 > 0.5 ? c2 : c2 - 1));
+            }
+            else
+            {
+                // Con su tamaño (ext): los renglones y columnas que alcanza desde donde empieza.
+                var ext = anc.Element(xdr + "ext");
+                var pos = anc.Element(xdr + "pos");
+                var (c1, x1, f1, y1) = una ? Punto(anc.Element(xdr + "from")) : (1, Emu(pos?.Attribute("x")), 1, Emu(pos?.Attribute("y")));
+                celdas = new RangoCeldas(f1, c1, Alcanza(f1, y1 + Emu(ext?.Attribute("cy")), Alto), Alcanza(c1, x1 + Emu(ext?.Attribute("cx")), Ancho));
+            }
+
+            res.Add(new DibujoEnHoja(nombre, celdas, forma.Name == xdr + "graphicFrame"));
+        }
+
+        return res;
+    }
+
+    /// <summary>«../drawings/drawing9.xml» desde «xl/worksheets/sheet9.xml» = «xl/drawings/drawing9.xml».</summary>
+    private static string ResolverParte(string origen, string destino)
+    {
+        destino = destino.Replace('\\', '/');
+
+        if (destino.StartsWith('/'))
+        {
+            return destino.TrimStart('/');
+        }
+
+        var pila = origen.Split('/').SkipLast(1).ToList();
+
+        foreach (var p in destino.Split('/'))
+        {
+            if (p == "..")
+            {
+                if (pila.Count > 0)
+                {
+                    pila.RemoveAt(pila.Count - 1);
+                }
+            }
+            else if (p.Length > 0 && p != ".")
+            {
+                pila.Add(p);
+            }
+        }
+
+        return string.Join("/", pila);
     }
 
     private HojaConFormato LeerHoja(string nombre, byte[] bytes)

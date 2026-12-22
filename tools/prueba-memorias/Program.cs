@@ -71,6 +71,14 @@ internal static class Program
             return 0;
         }
 
+        // «dotnet run -- paginas»: como sale cada hoja de la empresa en la memoria (pedazos,
+        // escala al ancho de la hoja y alto de cada pagina), para revisar a ojo.
+        if (args.Length >= 1 && args[0] == "paginas")
+        {
+            Paginas(Path.Combine(plantillas, "Hojas"));
+            return 0;
+        }
+
         var salida = Path.Combine(Path.GetTempPath(), "prueba-memorias");
 
         if (Directory.Exists(salida))
@@ -159,6 +167,45 @@ internal static class Program
     }
 
     // ------------------------------------------------------------------ 2
+
+    private static void Paginas(string carpeta)
+    {
+        foreach (var entrada in CatalogoMemoria.Hojas.Where(h => h.Archivo.Length > 0))
+        {
+            var libro = LibroConFormato.Abrir(Path.Combine(carpeta, entrada.Archivo));
+            var hojas = CatalogoMemoria.HojasPropuestas(entrada, libro.Hojas.Select(h => (h.Nombre, h.Oculta)).ToList())
+                .Select(h => new HojaIncluida { Nombre = h })
+                .Concat((entrada.Adicionales ?? Array.Empty<(string, string)>()).Select(a => EditorMemoria.HojaDeCatalogo(a.Hoja)));
+            Console.WriteLine($"== {entrada.Archivo}");
+
+            foreach (var h in hojas)
+            {
+                if (libro.Hoja(h.Nombre) is not { } hoja)
+                {
+                    continue;
+                }
+
+                if (h.Grafico is not null)
+                {
+                    Console.WriteLine($"   {h.Nombre.Trim()} #{h.Grafico}: {hoja.Dibujos.FirstOrDefault(d => d.Nombre == h.Grafico)?.Celdas.ToString() ?? "NO ESTÁ"}");
+                    continue;
+                }
+
+                foreach (var pz in TablaDeHoja.Piezas(libro, hoja, h.Rango, null, EscalaTabla.AnchoUtilCartaPt, ArmadorMemoria.AltoUtilPt,
+                             false, CatalogoMemoria.FinDeHoja(entrada.Archivo, hoja.Nombre)))
+                {
+                    var ancho = Enumerable.Range(pz.Rango.Columna1, pz.Rango.Columnas).Where(c => !hoja.ColumnasOcultas.Contains(c) && !pz.ColumnasFuera.Contains(c))
+                        .Sum(c => TablaDeHoja.AnchoEnPuntos(hoja.AnchoColumna(c)));
+                    var alto = Enumerable.Range(pz.Rango.Fila1, pz.Rango.Filas).Where(f => !hoja.FilasOcultas.Contains(f) && !pz.FilasFuera.Contains(f)).Sum(hoja.AltoFila);
+                    var k = EscalaTabla.AnchoUtilCartaPt / ancho;
+                    var altoPagina = alto * k;
+                    var final = altoPagina > ArmadorMemoria.AltoUtilPt ? k * ArmadorMemoria.AltoUtilPt / altoPagina : k;
+                    Console.WriteLine($"   {h.Nombre.Trim(),-34} {pz.Rango,-12} ancho {ancho,5:0} pt  escala {final:0.00}  alto en la hoja {Math.Min(altoPagina, ArmadorMemoria.AltoUtilPt),4:0} pt"
+                                      + (altoPagina > ArmadorMemoria.AltoUtilPt ? $" (se achica al {100 * ArmadorMemoria.AltoUtilPt / altoPagina:0} %)" : string.Empty));
+                }
+            }
+        }
+    }
 
     private static void Libros(string carpeta)
     {
@@ -351,7 +398,8 @@ internal static class Program
             string.Join(" ", piezasMC.Select(x => x.Rango)));
         var chicas = TablaDeHoja.Piezas(muros, hojaCSm, null, null, EscalaTabla.AnchoUtilCartaPt, 200);
         Check("MUROS: una tabla más alta que la hoja se parte y cada pedazo lleva los encabezados",
-            chicas.Count > piezasCS.Count && chicas.All(pz => Enumerable.Range(4, 5).All(f => pz.Rango.Contiene(f, 1) && !pz.FilasFuera.Contains(f))));
+            chicas.Count > piezasCS.Count && chicas.All(pz => Enumerable.Range(4, 5).All(f => pz.Rango.Contiene(f, 1) && !pz.FilasFuera.Contains(f))),
+            $"{piezasCS.Count} pedazos a 590 pt, {chicas.Count} a 200 pt: " + string.Join(" ", chicas.Take(12).Select(x => x.Rango + "-" + x.FilasFuera.Count)));
         var datosM = muros.Hoja("DATOS")!;
         Check("MUROS: DATOS E69 elige el refuerzo horizontal que sale (malla / varillas en juntas / ambos)",
             Tm(datosM, 69, 5) == "MALLA ELECTROSOLDADA" && datosM.Celdas[(70, 5)].EsFormula);
@@ -401,39 +449,154 @@ internal static class Program
         var entradaSis = CatalogoMemoria.Buscar("regularidad")!;
         EditorMemoria.AgregarHoja(memSis, entradaSis, "hojas/1. ANALISIS SISMICO DINAMICO.xlsm",
             CatalogoMemoria.HojasPropuestas(entradaSis, sis.Hojas.Select(h => (h.Nombre, h.Oculta)).ToList()), entradaSis.Titulo, entradaSis.Capitulo);
-        string HojasDe(string lugar) => string.Join("+", memSis.Secciones.First(x => x.Plantilla == lugar).Fuente?.Hojas.Select(h => h.Nombre.Trim() + (h.Rango is null ? "" : "|" + h.Rango)) ?? Array.Empty<string>());
+        string HojasDeM(ProyectoMemoria m, string lugar) => string.Join("+", m.Secciones.First(x => x.Plantilla == lugar).Fuente?.Hojas
+            .Select(h => h.Nombre.Trim() + (h.Grafico is null ? "" : "#" + h.Grafico) + (h.Rango is null ? "" : "|" + h.Rango)) ?? Array.Empty<string>());
+        string HojasDe(string lugar) => HojasDeM(memSis, lugar);
         Console.WriteLine("        2.3: " + string.Join("  ", new[] { "regularidad", "espectro", "modos", "cortante-basal", "torsion", "desplazamientos-els", "desplazamientos-colapso" }.Select(l => l + "=" + HojasDe(l))));
         Check("SISMO: en Word va como el modelo, cada hoja en su subsección 2.3.1 a 2.3.7",
-            HojasDe("regularidad") == "IRREGULARIDADES" && HojasDe("espectro") == "ESPECTRO (ER) MOC 2015+ESPECTRO (EPR) MOC 2015" && HojasDe("modos") == ""
+            HojasDe("regularidad") == "IRREGULARIDADES"
+            && HojasDe("espectro") == "ESPECTRO (ER) MOC 2015+ESPECTRO (ER) MOC 2015#Gráfico 2+ESPECTRO (EPR) MOC 2015+ESPECTRO (EPR) MOC 2015#Gráfico 1"
+            && HojasDe("modos") == ""
             && HojasDe("cortante-basal") == "CORTANTE BASAL X+CORTANTE BASAL Y" && HojasDe("torsion") == "MOMENTOS TORSIONANTES DINAMICO"
-            && HojasDe("desplazamientos-els").EndsWith("|A1:O35") && HojasDe("desplazamientos-colapso").EndsWith("|A36:O97")
+            && HojasDe("desplazamientos-els") == "DESPLAZAMIENTOS HORIZONTALES|B1:J35"
+            && HojasDe("desplazamientos-colapso") == "DESPLAZAMIENTOS HORIZONTALES|B36:K69"
             && memSis.Secciones.First(x => x.Plantilla == "regularidad").Titulo == "CONDICIONES DE REGULARIDAD"
             && !memSis.Secciones.Any(x => x.Titulo.Contains("MDOC CFE 2015")));
-        var piezasEsp = TablaDeHoja.Piezas(sis, sis.Hoja("ESPECTRO (ER) MOC 2015")!, null, null, EscalaTabla.AnchoUtilCartaPt, ArmadorMemoria.AltoUtilPt);
-        var piezasIrr = TablaDeHoja.Piezas(sis, sis.Hoja("IRREGULARIDADES")!, null, null, EscalaTabla.AnchoUtilCartaPt, ArmadorMemoria.AltoUtilPt);
+
+        // Lo que mide un pedazo puesto al ancho de la hoja carta, y si cabe en una pagina.
+        double AltoAlAncho(HojaConFormato h, PiezaDeHoja pz)
+        {
+            var ancho = Enumerable.Range(pz.Rango.Columna1, pz.Rango.Columnas).Where(c => !h.ColumnasOcultas.Contains(c) && !pz.ColumnasFuera.Contains(c))
+                .Sum(c => TablaDeHoja.AnchoEnPuntos(h.AnchoColumna(c)));
+            var alto = Enumerable.Range(pz.Rango.Fila1, pz.Rango.Filas).Where(f => !h.FilasOcultas.Contains(f) && !pz.FilasFuera.Contains(f)).Sum(h.AltoFila);
+            return alto * EscalaTabla.AnchoUtilCartaPt / ancho;
+        }
+        bool CabeEnPagina(HojaConFormato h, PiezaDeHoja pz) => AltoAlAncho(h, pz) <= ArmadorMemoria.AltoUtilPt * TablaDeHoja.Holgura + 0.5;
+        bool CortaCombinada(HojaConFormato h, PiezaDeHoja pz) => h.Combinadas.Any(cb => cb.Fila2 > cb.Fila1 && cb.Fila1 < pz.Rango.Fila1
+            && pz.Rango.Fila1 <= cb.Fila2 && cb.Columna2 >= pz.Rango.Columna1 && cb.Columna1 <= pz.Rango.Columna2);
+        string Medidas(HojaConFormato h, IEnumerable<PiezaDeHoja> pzs) => string.Join(" ", pzs.Select(x => $"{x.Rango} {AltoAlAncho(h, x):0}pt"));
+        List<PiezaDeHoja> PiezasDe(LibroConFormato l, string hoja, string? rango = null, bool soloConValores = false, string? fin = null) =>
+            TablaDeHoja.Piezas(l, l.Hoja(hoja)!, rango, null, EscalaTabla.AnchoUtilCartaPt, ArmadorMemoria.AltoUtilPt, soloConValores, fin);
+
         var hojaEsp = sis.Hoja("ESPECTRO (ER) MOC 2015")!;
-        Check("SISMO: el espectro sale con su tabla hasta 5 s (en páginas, con el encabezado repetido) y aparte las gráficas; IRREGULARIDADES sin renglones vacíos al final",
-            piezasEsp.Count >= 3 && piezasEsp[0].Rango.Fila1 == 1 && piezasEsp.Any(x => x.Rango.Fila2 == 519)
-            && piezasEsp.Where(x => x.Rango.Columna1 == 1).Skip(1).All(x => x.Rango.Fila1 == 18 && !x.FilasFuera.Contains(18))
-            && piezasEsp.Any(x => x.Rango.Columna1 == 21) && piezasIrr.Count >= 1 && piezasIrr[^1].Rango.Fila2 < 120,
-            string.Join(" ", piezasEsp.Concat(piezasIrr).Select(x => x.Rango)));
+        var hojaIrr = sis.Hoja("IRREGULARIDADES")!;
+        var piezasEsp = PiezasDe(sis, "ESPECTRO (ER) MOC 2015");
+        var finIrr = CatalogoMemoria.FinDeHoja(Path.GetFileName(rutaSis), "IRREGULARIDADES");
+        var piezasIrr = PiezasDe(sis, "IRREGULARIDADES", fin: finIrr);
+        var filaTrazabilidad = Enumerable.Range(1, 200).FirstOrDefault(f => Tm(hojaIrr, f, 2) == "TRAZABILIDAD DE LOS DATOS");
+        Check("SISMO: el espectro sale con su tabla hasta 5 s, al ancho de la hoja, en páginas con el encabezado repetido y sin el área de las gráficas",
+            piezasEsp.Count >= 3 && piezasEsp[0].Rango.Fila1 == 1 && piezasEsp[^1].Rango.Fila2 == 519
+            && piezasEsp.Skip(1).All(x => x.Rango.Fila1 == 18 && !x.FilasFuera.Contains(18))
+            && piezasEsp.All(x => x.Rango.Columna1 == 1 && x.Rango.Columna2 == 20 && CabeEnPagina(hojaEsp, x)),
+            Medidas(hojaEsp, piezasEsp));
+        Check("SISMO: IRREGULARIDADES hasta CUMPLE (sin los datos auxiliares ni la trazabilidad), en 2 o 3 páginas al ancho de la hoja, cortada entre una condición y otra",
+            finIrr == "TRAZABILIDAD DE LOS DATOS" && filaTrazabilidad > 50
+            && piezasIrr.Count is >= 2 and <= 3 && piezasIrr.All(x => CabeEnPagina(hojaIrr, x) && !CortaCombinada(hojaIrr, x) && x.Rango.Columna2 == 7)
+            && piezasIrr[0].Rango.Fila1 == 1 && piezasIrr[^1].Rango.Fila2 < filaTrazabilidad
+            && Tm(hojaIrr, piezasIrr[^1].Rango.Fila2, 2).StartsWith("Factor correctivo")
+            && piezasIrr.Zip(piezasIrr.Skip(1)).All(par => par.Second.Rango.Fila1 == par.First.Rango.Fila2 + 1),
+            Medidas(hojaIrr, piezasIrr) + $" · trazabilidad en {filaTrazabilidad}");
+
+        // Del espectro sale solo la primera grafica: ER «Gráfico 2» (no «Gráfico 12», ER contra
+        // EPR) y EPR «Gráfico 1»; la captura azul de PRODISIS («Imagen 10») no.
+        var dibEr = hojaEsp.Dibujos;
+        var dibEpr = sis.Hoja("ESPECTRO (EPR) MOC 2015 ")!.Dibujos;
+        Check("SISMO: del espectro va solo la primera gráfica (ER «Gráfico 2», EPR «Gráfico 1»), sin la de ER contra EPR ni la captura de PRODISIS",
+            dibEr.Any(d => d.EsGrafica && d.Nombre == "Gráfico 2" && d.Celdas.Columna1 == 21) && dibEr.Any(d => d.EsGrafica && d.Nombre == "Gráfico 12")
+            && dibEpr.Any(d => d.EsGrafica && d.Nombre == "Gráfico 1") && dibEr.Any(d => !d.EsGrafica && d.Nombre == "Imagen 10")
+            && memSis.Secciones.First(x => x.Plantilla == "espectro").Fuente!.Hojas.Where(h => h.Grafico is not null).Select(h => h.Grafico!)
+                .SequenceEqual(new[] { "Gráfico 2", "Gráfico 1" }),
+            string.Join(", ", dibEr.Select(d => $"{d.Nombre} {d.Celdas}")));
 
         Check("SISMO: sale el espectro elegido en CORTANTE BASAL X (M8 = ER o EPR)",
             ArmadorMemoria.Cumple(sis, "'CORTANTE BASAL X'!M8=ER") && !ArmadorMemoria.Cumple(sis, "'CORTANTE BASAL X'!M8=EPR"));
-        var piezasCb = TablaDeHoja.Piezas(sis, sis.Hoja("CORTANTE BASAL X")!, null, null, EscalaTabla.AnchoUtilCartaPt, ArmadorMemoria.AltoUtilPt);
-        var piezasTor = TablaDeHoja.Piezas(sis, sis.Hoja("MOMENTOS TORSIONANTES DINAMICO")!, null, null, EscalaTabla.AnchoUtilCartaPt, ArmadorMemoria.AltoUtilPt);
-        Check("SISMO: cortante basal hasta la columna I; momentos torsionantes desde su tabla de momentos",
-            piezasCb.All(x => x.Rango.Columna2 == 9) && piezasTor.Count >= 1 && piezasTor[0].Rango.Fila1 == 61,
-            string.Join(" ", piezasCb.Concat(piezasTor).Select(x => x.Rango)));
+        var hojaCb = sis.Hoja("CORTANTE BASAL X")!;
+        var hojaTor = sis.Hoja("MOMENTOS TORSIONANTES DINAMICO")!;
+        var piezasCb = PiezasDe(sis, "CORTANTE BASAL X");
+        var piezasTor = PiezasDe(sis, "MOMENTOS TORSIONANTES DINAMICO");
+        var grafCb = hojaCb.Dibujos.First(d => d.EsGrafica);
+        Check("SISMO: cortante basal hasta la columna I, una página hasta donde acaba la gráfica y lo demás en otra",
+            piezasCb.Count == 2 && piezasCb.All(x => x.Rango.Columna2 == 9 && CabeEnPagina(hojaCb, x)) && piezasCb[0].Rango.Fila1 == 1
+            && piezasCb[0].Rango.Fila2 == grafCb.Celdas.Fila2 && piezasCb[1].Rango.Fila1 == grafCb.Celdas.Fila2 + 1,
+            Medidas(hojaCb, piezasCb) + $" · gráfica {grafCb.Celdas}");
+        var formulaMo = hojaTor.Dibujos.FirstOrDefault(d => d.Nombre == "CuadroTexto 3");
+        Check("SISMO: momentos torsionantes con toda la hoja, en las páginas que hagan falta, cortada entre un apartado y otro (con la fórmula de Mo)",
+            piezasTor.Count == 2 && piezasTor[0].Rango.Fila1 == 1 && Tm(hojaTor, piezasTor[1].Rango.Fila1, 1).StartsWith("EXCENTRICIDAD ACCIDENTAL NEGATIVA")
+            && formulaMo is not null && piezasTor[^1].Rango.Fila2 >= formulaMo.Celdas.Fila2
+            && piezasTor.All(x => x.Rango.Columna2 == 12 && CabeEnPagina(hojaTor, x)),
+            Medidas(hojaTor, piezasTor) + $" · fórmula {formulaMo?.Celdas}");
+        var hojaDes = sis.Hoja("DESPLAZAMIENTOS HORIZONTALES")!;
+        var desEls = PiezasDe(sis, "DESPLAZAMIENTOS HORIZONTALES", "B1:J35");
+        var desCol = PiezasDe(sis, "DESPLAZAMIENTOS HORIZONTALES", "B36:K69");
+        Check("SISMO: desplazamientos solo con sus tablas de derivas (hasta «¿CUMPLE?»), una página cada una",
+            desEls.Count == 1 && desCol.Count == 1 && Tm(hojaDes, 7, 10) == "¿CUMPLE?" && Tm(hojaDes, 42, 11) == "¿CUMPLE?"
+            && CabeEnPagina(hojaDes, desEls[0]) && CabeEnPagina(hojaDes, desCol[0]),
+            Medidas(hojaDes, desEls.Concat(desCol)));
+
+        // Un libro de sismo copiado a una memoria con una version anterior (areas viejas): en la
+        // memoria sale con las de ahora; un area que puso el usuario se respeta.
+        var sisViejo = LibroConFormato.Abrir(rutaSis);
+        RangoCeldas Rg(string t) => RangoCeldas.TryParse(t, out var r) ? r : default;
+        sisViejo.CambiarAreaDeImpresion("ESPECTRO (ER) MOC 2015", new[] { Rg("A1:T519"), Rg("U14:AH70") }, (18, 18));
+        sisViejo.CambiarAreaDeImpresion("CORTANTE BASAL X", new[] { Rg("A1:I80") }, null);
+        sisViejo.CambiarAreaDeImpresion("MOMENTOS TORSIONANTES DINAMICO", new[] { Rg("A61:L88") }, null);
+        sisViejo.CambiarAreaDeImpresion("IRREGULARIDADES", new[] { Rg("B1:I120") }, null);
+        sisViejo.CambiarAreaDeImpresion("CORTANTE BASAL Y", new[] { Rg("A1:I60") }, null);
+        var espViejo = PiezasDe(sisViejo, "ESPECTRO (ER) MOC 2015");
+        var espViejoSinGraficas = PiezasDe(sisViejo, "ESPECTRO (ER) MOC 2015", null, soloConValores: true);
+        var cbViejo = PiezasDe(sisViejo, "CORTANTE BASAL X");
+        CatalogoMemoria.PonerAreasNuevas(sisViejo, "1. ANALISIS SISMICO DINAMICO (2).xlsm");
+        string Areas(LibroConFormato l, string h) => string.Join(",", l.Info(h)!.AreaDeImpresion);
+        Check("un libro de sismo copiado antes sale con las áreas de ahora (sin la captura de PRODISIS, momentos completos); un área puesta por el usuario se respeta",
+            Areas(sisViejo, "ESPECTRO (ER) MOC 2015") == "A1:T519" && sisViejo.Info("ESPECTRO (ER) MOC 2015")!.FilasDeTitulo == (18, 18)
+            && Areas(sisViejo, "CORTANTE BASAL X") == "A1:I42,A43:I80" && Areas(sisViejo, "MOMENTOS TORSIONANTES DINAMICO") == "A1:L89"
+            && Areas(sisViejo, "IRREGULARIDADES") == "B1:G120" && Areas(sisViejo, "CORTANTE BASAL Y") == "A1:I60",
+            $"{Areas(sisViejo, "ESPECTRO (ER) MOC 2015")} · {Areas(sisViejo, "CORTANTE BASAL X")} · {Areas(sisViejo, "MOMENTOS TORSIONANTES DINAMICO")}");
+        Check("con el área vieja del cortante (A1:I80) también se corta donde acaba la gráfica; con las gráficas aparte, el área de solo gráficas no sale",
+            cbViejo.Select(x => x.Rango.ToString()).SequenceEqual(piezasCb.Select(x => x.Rango.ToString()))
+            && espViejo.Any(x => x.Rango.Columna1 == 21) && !espViejoSinGraficas.Any(x => x.Rango.Columna1 == 21),
+            string.Join(" ", cbViejo.Select(x => x.Rango)) + " · " + string.Join(" ", espViejo.Where(x => x.Rango.Columna1 > 1).Select(x => x.Rango)));
+
+        // Una memoria hecha antes: sin la grafica del espectro y con los desplazamientos hasta la O.
+        var memVieja = EditorMemoria.Nueva(new DatosMemoria { Proyecto = "VIEJA" });
+        EditorMemoria.AgregarHoja(memVieja, entradaSis, "hojas/1. ANALISIS SISMICO DINAMICO.xlsm",
+            CatalogoMemoria.HojasPropuestas(entradaSis, sis.Hojas.Select(h => (h.Nombre, h.Oculta)).ToList()), entradaSis.Titulo, entradaSis.Capitulo);
+        foreach (var sv in memVieja.Secciones.Where(x => x.Fuente is not null))
+        {
+            sv.Fuente!.Hojas.RemoveAll(h => h.Grafico is not null);
+            sv.Fuente.Hojas.ForEach(h => h.Rango = h.Rango switch { "B1:J35" => "A1:O35", "B36:K69" => "A36:O97", var r => r });
+        }
+        var hojasViejas = HojasDeM(memVieja, "espectro") + " " + HojasDeM(memVieja, "desplazamientos-els");
+        var cambio1 = EditorMemoria.ActualizarDelCatalogo(memVieja);
+        var cambio2 = EditorMemoria.ActualizarDelCatalogo(memVieja);
+        memVieja.Secciones.First(x => x.Plantilla == "desplazamientos-colapso").Fuente!.Hojas[0].Rango = "B36:K50";
+        var cambio3 = EditorMemoria.ActualizarDelCatalogo(memVieja);
+        Check("una memoria hecha antes se pone al día al abrirla (la gráfica del espectro tras su tabla, desplazamientos sin la columna O), una sola vez y sin tocar lo del usuario",
+            cambio1 && !cambio2 && !cambio3 && HojasDeM(memVieja, "espectro") == HojasDe("espectro")
+            && HojasDeM(memVieja, "desplazamientos-els") == HojasDe("desplazamientos-els")
+            && HojasDeM(memVieja, "desplazamientos-colapso") == "DESPLAZAMIENTOS HORIZONTALES|B36:K50",
+            hojasViejas + " → " + HojasDeM(memVieja, "espectro"));
 
         Check("las imágenes ocultan por bloques seguidos (una llamada a Excel por bloque, no por renglón)",
             PedidoDeImagen.Bloques(new[] { 5, 6, 7, 9, 10, 20 }).SequenceEqual(new[] { (5, 7), (9, 10), (20, 20) }));
 
-        // La de modos tiene area de impresion: se respeta.
-        var modos = LibroConFormato.Abrir(Path.Combine(carpeta, "MODOS DE VIBRACION.xlsm"));
+        // Modos: en la memoria solo la tabla de resultados (antes toda la hoja, A1:O192).
+        var modos = LibroConFormato.Abrir(rutaModos);
         var infoModos = modos.Info("MODOS")!;
-        Check("MODOS trae su área de impresión A1:O192", infoModos.AreaDeImpresion.Count == 1 && infoModos.AreaDeImpresion[0].ToString() == "A1:O192",
-            string.Join(",", infoModos.AreaDeImpresion));
+        var hojaModos = modos.Hoja("MODOS")!;
+        var piezasModos = PiezasDe(modos, "MODOS");
+        Check("MODOS: en la memoria solo la tabla de resultados, al ancho de la hoja y partida en páginas con su encabezado en cada una",
+            infoModos.AreaDeImpresion.Count == 1 && infoModos.AreaDeImpresion[0].ToString() == "C25:N129" && infoModos.FilasDeTitulo == (28, 29)
+            && Tm(hojaModos, 25, 3) == "RESULTADOS DEL ANÁLISIS MODAL" && Tm(hojaModos, 28, 4) == "Modo"
+            && piezasModos.Count >= 2 && piezasModos[0].Rango.Fila1 == 25 && piezasModos[^1].Rango.Fila2 <= 129
+            && piezasModos.Skip(1).All(x => x.Rango.Fila1 == 28 && !x.FilasFuera.Contains(28))
+            && piezasModos.All(x => x.Rango.Columna1 == 3 && x.Rango.Columna2 == 14 && CabeEnPagina(hojaModos, x)),
+            Medidas(hojaModos, piezasModos));
+        var modosViejo = LibroConFormato.Abrir(rutaModos);
+        modosViejo.CambiarAreaDeImpresion("MODOS", new[] { Rg("A1:O192") }, null);
+        CatalogoMemoria.PonerAreasNuevas(modosViejo, "MODOS DE VIBRACION.xlsm");
+        Check("MODOS: un libro copiado antes (toda la hoja) sale solo con la tabla",
+            Areas(modosViejo, "MODOS") == "C25:N129" && modosViejo.Info("MODOS")!.FilasDeTitulo == (28, 29));
 
         // Trabes: las dos hojas estan marcadas «visible» explicitamente.
         var trabes = LibroConFormato.Abrir(Path.Combine(carpeta, "TRABES DE CONCRETO - NTC 2023 - CORREGIDO.xlsm"));
@@ -615,7 +778,26 @@ internal static class Program
         {
             var xi = r.ReadToEnd();
             Check("el Word pega la imagen del cálculo centrada", xi.Contains("name=\"calculo\"") && z.Entries.Count(e => e.FullName.StartsWith("word/media/clk")) >= 2);
+
+            // 600 x 900 px: al ancho de la hoja mediria 756 pt de alto; se achica a los 590 pt
+            // con que se parten las hojas, para que quepa bajo el titulo de su seccion.
+            var iCalc = xi.IndexOf("name=\"calculo\"", StringComparison.Ordinal);
+            var mExt = System.Text.RegularExpressions.Regex.Match(xi[xi.LastIndexOf("<wp:extent ", iCalc, StringComparison.Ordinal)..], "cx=\"(\\d+)\" cy=\"(\\d+)\"");
+            var cyCalc = long.Parse(mExt.Groups[2].Value) / 12700.0;
+            Check("una imagen de cálculo más alta que la hoja se achica a 590 pt (cabe bajo el título de su sección)",
+                Math.Abs(cyCalc - ArmadorMemoria.AltoUtilPt) < 1, $"{cyCalc:0.#} pt");
         }
+
+        // El espectro: la tabla y, aparte, solo su primera grafica, que dibuja Excel por su nombre.
+        var pedGraf = armador.PedidosDeImagen(p).Where(x => x.Grafico is not null).ToList();
+        var pngGraf = Path.Combine(salida, "grafica-espectro.png");
+        File.WriteAllBytes(pngGraf, Png(700, 450));
+        var docGraf = armador.Armar(p, null, pedGraf.ToDictionary(x => x.Clave, _ => pngGraf));
+        Check("del espectro elegido (ER) se pide a Excel solo su primera gráfica, y va en 2.3.2 como imagen",
+            pedGraf.Count == 1 && pedGraf[0].Grafico == "Gráfico 2" && pedGraf[0].Hoja == "ESPECTRO (ER) MOC 2015"
+            && docGraf.Cuerpo.OfType<BloqueImagenCalculo>().Any(b => b.Rango == "Gráfico 2"),
+            string.Join(", ", pedGraf.Select(x => x.Hoja + "#" + x.Grafico)));
+        Check("sin Excel la gráfica avisa que sale cuando haya Excel", doc.Avisos.Any(a => a.Contains("«Gráfico 2»")));
 
         // La pestaña «Hojas de cálculo» pinta una hoja sola a tamaño real.
         var unaTabla = tablas.First().Tabla;

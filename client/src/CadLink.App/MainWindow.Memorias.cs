@@ -677,7 +677,9 @@ public partial class MainWindow
 
             foreach (var h in libro.Hojas)
             {
-                var elegida = fuente.Hojas.FirstOrDefault(x => string.Equals(x.Nombre, h.Nombre, StringComparison.Ordinal));
+                // El rango que se muestra es el de la tabla de la hoja (no el de su grafica aparte).
+                var elegida = fuente.Hojas.FirstOrDefault(x => string.Equals(x.Nombre, h.Nombre, StringComparison.Ordinal) && x.Grafico is null)
+                              ?? fuente.Hojas.FirstOrDefault(x => string.Equals(x.Nombre, h.Nombre, StringComparison.Ordinal));
                 var he = new HojaElegible(h.Nombre, h.Oculta, elegida is not null, elegida?.Rango);
                 he.PropertyChanged += OnHojaElegibleCambiada;
                 _hojasElegibles.Add(he);
@@ -733,10 +735,33 @@ public partial class MainWindow
             return;
         }
 
-        s.Fuente.Hojas = _hojasElegibles
-            .Where(h => h.Incluida)
-            .Select(h => new HojaIncluida { Nombre = h.Nombre, Rango = string.IsNullOrWhiteSpace(h.Rango) ? null : h.Rango.Trim() })
-            .ToList();
+        // Las hojas que siguen marcadas conservan lo que les puso el catalogo: la condicion (el
+        // espectro ER o el EPR) y su grafica aparte. Antes se rehacian solo con nombre y rango,
+        // y al marcar otra hoja se perdian (salian los dos espectros y ninguna grafica).
+        var antes = s.Fuente.Hojas;
+        var nuevas = new List<HojaIncluida>();
+
+        foreach (var h in _hojasElegibles.Where(x => x.Incluida))
+        {
+            var rango = string.IsNullOrWhiteSpace(h.Rango) ? null : h.Rango.Trim();
+            var suyas = antes.Where(x => string.Equals(x.Nombre, h.Nombre, StringComparison.Ordinal)).ToList();
+
+            if (suyas.Count == 0)
+            {
+                nuevas.Add(new HojaIncluida { Nombre = h.Nombre, Rango = rango });
+                continue;
+            }
+
+            // El rango escrito es el de la tabla de la hoja (la primera que no es grafica).
+            if (suyas.FirstOrDefault(x => x.Grafico is null) is { } tabla)
+            {
+                tabla.Rango = rango;
+            }
+
+            nuevas.AddRange(suyas);
+        }
+
+        s.Fuente.Hojas = nuevas;
 
         var malos = _hojasElegibles.Where(h => h.Incluida && !string.IsNullOrWhiteSpace(h.Rango) && !RangoCeldas.TryParse(h.Rango, out _))
             .Select(h => h.Nombre).ToList();
@@ -1578,11 +1603,25 @@ public partial class MainWindow
 
             IReadOnlyDictionary<(int Fila, int Columna), object?>? v = null;
             vivos?.TryGetValue(pd.ClaveValores, out v);
-            var huella = Firma(new Dictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>
+            var marca = clave + "|" + fi.LastWriteTimeUtc.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var valores = new Dictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>
             {
-                [clave + "|" + fi.LastWriteTimeUtc.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture)] =
-                    v ?? new Dictionary<(int Fila, int Columna), object?>(),
-            });
+                [marca] = v ?? new Dictionary<(int Fila, int Columna), object?>(),
+            };
+
+            // Una grafica cambia con los datos de su hoja (la tabla del espectro): su imagen se
+            // rehace cuando cambian los valores en vivo de esa hoja, no solo al guardar.
+            if (pd.Grafico is not null && vivos is not null)
+            {
+                var prefijo = ArmadorMemoria.Clave(pd.Ruta) + "|" + pd.Hoja + "|";
+
+                foreach (var (k, valoresHoja) in vivos.Where(x => x.Key.StartsWith(prefijo, StringComparison.Ordinal)))
+                {
+                    valores[marca + "|" + k] = valoresHoja;
+                }
+            }
+
+            var huella = Firma(valores);
             var png = Path.Combine(carpeta, huella + ".png");
 
             if (!File.Exists(png))
@@ -1606,8 +1645,20 @@ public partial class MainWindow
                     Estado("Preparando las imágenes de Excel de los cálculos...");
                 }
 
+                if (pd.Grafico is { } grafico)
+                {
+                    // Una grafica sola (la primera del espectro), dibujada por Excel por su
+                    // nombre: sin las capturas de PRODISIS ni las otras graficas de junto.
+                    var formas = ExcelMotor.ImagenesDeFormas(pd.Ruta, pd.Hoja, new[] { grafico });
+
+                    if (!formas.TryGetValue(grafico, out var bytes) || !GuardarImagen(png, bytes))
+                    {
+                        Estado(ExcelMotor.Error ?? $"Excel no entregó la gráfica «{grafico}» de la hoja «{pd.Hoja}».");
+                        continue;
+                    }
+                }
                 // Los castillos y cadenas sin datos no salen en la imagen (siguen en el libro).
-                if (!ExcelMotor.Imagen(pd.Ruta, pd.Hoja, pd.Pieza.Rango, png, pd.BloquesDeFilas, pd.BloquesDeColumnas))
+                else if (!ExcelMotor.Imagen(pd.Ruta, pd.Hoja, pd.Pieza.Rango, png, pd.BloquesDeFilas, pd.BloquesDeColumnas))
                 {
                     Estado((ExcelMotor.Error ?? "No se pudo hacer la imagen del cálculo.") + " Se usa la tabla.");
                     continue;
@@ -1659,6 +1710,28 @@ public partial class MainWindow
             var libros = vivos.Keys.Select(k => k.Split('|')[0]).Distinct().Count();
             MemoriaEstadoText.Text = $"● En vivo con Excel: {libros} libro(s) de esta memoria abiertos" +
                                      (sinGuardar.Count > 0 ? $" · sin guardar: {string.Join(", ", sinGuardar)}" : string.Empty);
+        }
+    }
+
+    /// <summary>Guarda el PNG de una grafica (primero a un temporal, para no dejar uno a medias).</summary>
+    private static bool GuardarImagen(string destino, byte[] bytes)
+    {
+        if (bytes.Length == 0)
+        {
+            return false;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(destino)!);
+            var tmp = destino + ".tmp.png";
+            File.WriteAllBytes(tmp, bytes);
+            File.Move(tmp, destino, overwrite: true);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
         }
     }
 

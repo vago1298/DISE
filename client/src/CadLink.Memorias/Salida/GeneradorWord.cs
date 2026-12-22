@@ -757,10 +757,14 @@ public static class GeneradorWord
             }
 
             // Al ancho de la hoja, como en la memoria modelo (las hojas de calculo abarcan toda
-            // la hoja; si son largas, ya vienen partidas en pedazos de una pagina).
+            // la hoja; si son largas, ya vienen partidas en pedazos de una pagina). A lo alto,
+            // lo que se usa para partirlas (ArmadorMemoria.AltoUtilPt): asi el primer pedazo
+            // cabe debajo del titulo de su seccion y no se va solo a la pagina siguiente
+            // dejando el titulo abandonado. Un pedazo que se paso un poco (la grafica del
+            // cortante basal) sale apenas mas angosto.
             var anchoEmu = anchoUtilTwips * 635;
             var altoEmu = anchoEmu * py / px;
-            var maxY = AltoUtilTwips() * 635.0 * 0.95;
+            var maxY = Math.Min(AltoUtilTwips() * 635.0 * 0.95, ArmadorMemoria.AltoUtilPt * 12700.0);
 
             if (altoEmu > maxY)
             {

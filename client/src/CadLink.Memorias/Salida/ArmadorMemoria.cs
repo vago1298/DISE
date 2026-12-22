@@ -87,6 +87,9 @@ public readonly record struct PedidoEnVivo(string Ruta, string Hoja, RangoCeldas
 /// <summary>Un pedazo de una hoja que va como imagen de Excel: se copia «Pieza.Rango» con lo de «Pieza» oculto.</summary>
 public sealed record PedidoDeImagen(string Ruta, string Hoja, PiezaDeHoja Pieza)
 {
+    /// <summary>El nombre de la grafica, si el pedido es una grafica sola (y no un rango).</summary>
+    public string? Grafico { get; init; }
+
     /// <summary>
     /// Lo que hay que ocultar al copiar, en bloques seguidos («10-40»): sin lo que el libro ya
     /// tiene oculto (asi se vuelve a mostrar solo lo que se oculto). Ocultar por bloques es una
@@ -115,7 +118,7 @@ public sealed record PedidoDeImagen(string Ruta, string Hoja, PiezaDeHoja Pieza)
         return res;
     }
 
-    public string Clave => ArmadorMemoria.ClaveImagen(Ruta, Hoja, Pieza);
+    public string Clave => Grafico is { } g ? ArmadorMemoria.ClaveGrafico(Ruta, Hoja, g) : ArmadorMemoria.ClaveImagen(Ruta, Hoja, Pieza);
 
     /// <summary>La de los valores en vivo (los de la caja del pedazo).</summary>
     public string ClaveValores => ArmadorMemoria.ClaveVivo(Ruta, Hoja, Pieza.Caja);
@@ -159,6 +162,10 @@ public sealed class ArmadorMemoria
         try
         {
             var libro = LibroConFormato.Abrir(ruta);
+
+            // Un libro de la empresa copiado con una version anterior trae las areas de
+            // impresion viejas: en la memoria salen las de ahora (el archivo no se toca).
+            CatalogoMemoria.PonerAreasNuevas(libro, Path.GetFileName(ruta));
 
             lock (_candado)
             {
@@ -217,7 +224,7 @@ public sealed class ArmadorMemoria
             {
                 var hoja = libro.Hoja(h.Nombre);
 
-                if (hoja is null || !Cumple(libro, h.SoloSi))
+                if (hoja is null || !Cumple(libro, h.SoloSi) || h.Grafico is not null)
                 {
                     continue;
                 }
@@ -307,7 +314,19 @@ public sealed class ArmadorMemoria
                     continue;
                 }
 
-                foreach (var pz in Piezas(libro, hoja, ruta, h.Rango, vivos))
+                // Una grafica sola: la dibuja Excel por su nombre (ExcelMotor.ImagenesDeFormas).
+                if (h.Grafico is { Length: > 0 } g)
+                {
+                    if (TieneGrafica(hoja, g))
+                    {
+                        lista.Add(new PedidoDeImagen(ruta, hoja.Nombre, new PiezaDeHoja(new RangoCeldas(1, 1, 1, 1), new RangoCeldas(1, 1, 1, 1),
+                            new SortedSet<int>(), new SortedSet<int>())) { Grafico = g });
+                    }
+
+                    continue;
+                }
+
+                foreach (var pz in Piezas(libro, hoja, ruta, h.Rango, vivos, GraficasAparte(f, h)))
                 {
                     lista.Add(new PedidoDeImagen(ruta, hoja.Nombre, pz)
                     {
@@ -322,10 +341,19 @@ public sealed class ArmadorMemoria
     }
 
     private static List<PiezaDeHoja> Piezas(LibroConFormato libro, HojaConFormato hoja, string ruta, string? rango,
-        IReadOnlyDictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>? vivos) =>
+        IReadOnlyDictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>? vivos, bool graficasAparte) =>
         TablaDeHoja.Piezas(libro, hoja, rango,
             caja => vivos is not null && vivos.TryGetValue(ClaveVivo(ruta, hoja.Nombre, caja), out var v) ? v : null,
-            EscalaTabla.AnchoUtilCartaPt, AltoUtilPt);
+            EscalaTabla.AnchoUtilCartaPt, AltoUtilPt, graficasAparte, CatalogoMemoria.FinDeHoja(Path.GetFileName(ruta), hoja.Nombre));
+
+    /// <summary>
+    /// Las graficas de esta hoja van aparte, cada una por su nombre (el espectro: solo la
+    /// primera): las areas de impresion que solo tienen dibujos no salen con la tabla. Asi un
+    /// libro copiado antes, con el area de las graficas que traia tambien la captura de
+    /// PRODISIS, ya no la pone.
+    /// </summary>
+    private static bool GraficasAparte(FuenteExcel f, HojaIncluida h) =>
+        h.Grafico is null && f.Hojas.Any(x => x.Grafico is not null && string.Equals(x.Nombre, h.Nombre, StringComparison.Ordinal));
 
     /// <summary>
     /// Arma el documento. «vivos»: los valores que Excel tiene ahora mismo (clave = ClaveVivo);
@@ -479,8 +507,30 @@ public sealed class ArmadorMemoria
                 continue;
             }
 
+            if (h.Grafico is { Length: > 0 } grafico)
+            {
+                if (!TieneGrafica(hoja, grafico))
+                {
+                    Avisar(doc, $"{numero} {titulo}: la hoja «{h.Nombre}» ya no tiene la gráfica «{grafico}» (¿se le cambió el nombre?).");
+                    continue;
+                }
+
+                // La grafica sale como imagen de Excel; sin Excel no hay como dibujarla.
+                if (_imagenes is not null && _imagenes.TryGetValue(ClaveGrafico(ruta, hoja.Nombre, grafico), out var pngG) && File.Exists(pngG))
+                {
+                    doc.Cuerpo.Add(new BloqueImagenCalculo(pngG, 0, Path.GetFileName(ruta), hoja.Nombre, grafico, f.HojaPorPagina && !primera));
+                    primera = false;
+                }
+                else if (_imagenes is null)
+                {
+                    Avisar(doc, $"{numero} {titulo}: la gráfica «{grafico}» sale en la memoria cuando CadLink tenga Excel.");
+                }
+
+                continue;
+            }
+
             // Cada area de impresion en pedazos que caben en la hoja (con sus titulos).
-            var piezas = Piezas(libro, hoja, ruta, h.Rango, vivos);
+            var piezas = Piezas(libro, hoja, ruta, h.Rango, vivos, GraficasAparte(f, h));
 
             if (piezas.Count == 0)
             {
@@ -531,6 +581,13 @@ public sealed class ArmadorMemoria
     private IReadOnlyDictionary<string, string>? _imagenes;
 
     public static string ClaveVivo(string ruta, string hoja, RangoCeldas r) => $"{Clave(ruta)}|{hoja}|{r}";
+
+    /// <summary>La de la imagen de una grafica de la hoja.</summary>
+    public static string ClaveGrafico(string ruta, string hoja, string grafico) => $"{Clave(ruta)}|{hoja}|grafico:{grafico}";
+
+    /// <summary>La hoja tiene un dibujo con ese nombre (la grafica «Gráfico 2»).</summary>
+    private static bool TieneGrafica(HojaConFormato hoja, string nombre) =>
+        hoja.Dibujos.Any(d => string.Equals(d.Nombre.Trim(), nombre.Trim(), StringComparison.Ordinal));
 
     /// <summary>La de la imagen de un pedazo: su rango y lo que se oculta.</summary>
     public static string ClaveImagen(string ruta, string hoja, PiezaDeHoja pz) => $"{Clave(ruta)}|{hoja}|{pz.Firma}";
