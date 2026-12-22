@@ -1528,7 +1528,8 @@ public partial class MainWindow
                     Estado("Preparando las imágenes de Excel de los cálculos...");
                 }
 
-                if (!ExcelMotor.Imagen(pd.Ruta, pd.Hoja, pd.Rango, png))
+                // Los castillos y cadenas sin datos no salen en la imagen (siguen en el libro).
+                if (!ExcelMotor.Imagen(pd.Ruta, pd.Hoja, pd.Rango, png, _armador.FilasQueNoSalen(pd, v)))
                 {
                     Estado((ExcelMotor.Error ?? "No se pudo hacer la imagen del cálculo.") + " Se usa la tabla.");
                     continue;

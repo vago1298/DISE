@@ -199,6 +199,16 @@ public sealed class ArmadorMemoria
     /// Arma el documento. «vivos» trae, por pedido, los valores que Excel tiene ahora mismo
     /// (clave = Clave(ruta) | hoja | rango); puede ser null.
     /// </summary>
+    /// <summary>
+    /// Los renglones del pedido que no salen en la memoria (castillos y cadenas sin datos):
+    /// la imagen de Excel se hace con ellos ocultos. «vivos»: lo que Excel tiene ahora.
+    /// </summary>
+    public IReadOnlyCollection<int> FilasQueNoSalen(PedidoEnVivo pd, IReadOnlyDictionary<(int Fila, int Columna), object?>? vivos = null)
+    {
+        var hoja = Libro(pd.Ruta, out _)?.Hoja(pd.Hoja);
+        return hoja is null ? Array.Empty<int>() : SeccionesDelLibro.FilasSinDatos(hoja, pd.Rango, vivos);
+    }
+
     /// <summary>Los rangos que van como imagen de Excel (secciones con «ComoImagen»).</summary>
     public List<PedidoEnVivo> PedidosDeImagen(ProyectoMemoria p) =>
         Pedidos(p).Where(x => EditorMemoria.Visibles(p).Any(s => s.Fuente is { ComoImagen: true } f
@@ -368,7 +378,8 @@ public sealed class ArmadorMemoria
                 IReadOnlyDictionary<(int Fila, int Columna), object?>? enVivo = null;
                 vivos?.TryGetValue(ClaveVivo(ruta, hoja.Nombre, r), out enVivo);
 
-                var tabla = TablaDeHoja.Extraer(libro, hoja, r, enVivo);
+                // Los castillos y cadenas sin datos no salen en la memoria (siguen en el libro).
+                var tabla = TablaDeHoja.Extraer(libro, hoja, r, enVivo, SeccionesDelLibro.FilasSinDatos(hoja, r, enVivo));
 
                 // La primera hoja de la seccion va pegada a su titulo; las demas, con
                 // «una hoja por pagina», empiezan en pagina nueva como al imprimir.

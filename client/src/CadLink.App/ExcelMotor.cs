@@ -292,7 +292,11 @@ internal static class ExcelMotor
     /// La imagen PNG de un rango, como la pega Excel (formato de impresion, a doble resolucion).
     /// Devuelve false si no se pudo; la memoria usa entonces la tabla.
     /// </summary>
-    public static bool Imagen(string ruta, string hoja, RangoCeldas rango, string destino)
+    /// <remarks>
+    /// «ocultar»: renglones que no salen en la imagen (los castillos sin datos). Se ocultan solo
+    /// para copiarla y se vuelven a mostrar enseguida; el libro no queda como modificado.
+    /// </remarks>
+    public static bool Imagen(string ruta, string hoja, RangoCeldas rango, string destino, IReadOnlyCollection<int>? ocultar = null)
     {
         Error = null;
         var libro = Libro(ruta);
@@ -304,11 +308,24 @@ internal static class ExcelMotor
 
         dynamic? grafico = null;
         var guardado = true;
+        var ocultos = new List<int>();
 
         try
         {
             guardado = (bool)libro.Saved;
             dynamic h = libro.Worksheets.Item(hoja);
+
+            foreach (var f in ocultar ?? Array.Empty<int>())
+            {
+                dynamic renglon = h.Rows(f);
+
+                if (!(bool)renglon.Hidden)
+                {
+                    renglon.Hidden = true;
+                    ocultos.Add(f);
+                }
+            }
+
             dynamic r = h.Range(rango.ToString());
             double ancho = r.Width;
             double alto = r.Height;
@@ -363,7 +380,17 @@ internal static class ExcelMotor
             {
                 grafico?.Delete();
 
-                // El grafico temporal no cuenta como cambio del libro.
+                if (ocultos.Count > 0)
+                {
+                    dynamic hv = libro.Worksheets.Item(hoja);
+
+                    foreach (var f in ocultos)
+                    {
+                        hv.Rows(f).Hidden = false;
+                    }
+                }
+
+                // El grafico temporal (y los renglones ocultados) no cuentan como cambio del libro.
                 if (guardado)
                 {
                     libro.Saved = true;

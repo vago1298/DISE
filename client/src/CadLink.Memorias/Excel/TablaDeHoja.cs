@@ -235,9 +235,12 @@ public static class TablaDeHoja
         _ => true,
     };
 
-    /// <summary>Arma la tabla de un rango de la hoja.</summary>
+    /// <summary>
+    /// Arma la tabla de un rango de la hoja. «ocultar»: renglones que tampoco salen, ademas de
+    /// los ocultos en el libro (los de castillos sin datos, en la memoria).
+    /// </summary>
     public static TablaMemoria Extraer(LibroConFormato libro, HojaConFormato hoja, RangoCeldas rango,
-        IReadOnlyDictionary<(int Fila, int Columna), object?>? vivos = null)
+        IReadOnlyDictionary<(int Fila, int Columna), object?>? vivos = null, IReadOnlyCollection<int>? ocultar = null)
     {
         var estilos = libro.Estilos;
 
@@ -247,7 +250,7 @@ public static class TablaDeHoja
             .ToList();
 
         var todasFilas = Enumerable.Range(rango.Fila1, rango.Filas)
-            .Where(f => !hoja.FilasOcultas.Contains(f) && hoja.AltoFila(f) > 0.01)
+            .Where(f => !hoja.FilasOcultas.Contains(f) && hoja.AltoFila(f) > 0.01 && ocultar?.Contains(f) != true)
             .ToList();
 
         var recortada = todasFilas.Count > MaximoFilas;

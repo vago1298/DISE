@@ -45,8 +45,9 @@ public static class DisenoMemoria
     public const int BlancosSubseccion = 7;
 
     /// <summary>
-    /// Lo que se baja el bloque de una hoja de titulo para que quede centrado en la hoja, en
-    /// twips: el alto util del cuerpo (unas 8 in) menos el del bloque (unas 2.3 in), entre dos.
+    /// Lo que se bajaba el bloque de una hoja de titulo con un renglon alto, en twips. Ya no se
+    /// usa en el Word: ahi cada hoja de titulo es un apartado con alineacion vertical centrada
+    /// (GeneradorWord.SeccionCuerpo). Se deja para comprobar que no vuelva.
     /// </summary>
     public const int EspacioHojaTitulo = 3900;
 

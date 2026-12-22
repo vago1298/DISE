@@ -66,11 +66,108 @@ public static class SeccionesDelLibro
             _ => 0,
         };
 
+        var tablas = Tablas(hoja, Texto);
+
+        // Los estribos de las tablas aparte, por ID.
+        var estribos = new Dictionary<string, (double Est, double S, double SExt)>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var (fila, col, cols, _, _) in tablas.Where(x => x.EsDeEstribos))
+        {
+            for (var f = fila + 1; f <= fila + 300; f++)
+            {
+                if (hoja.FilasOcultas.Contains(f))
+                {
+                    continue;
+                }
+
+                var id = Texto(f, col).Trim();
+                var s = cols.TryGetValue("s", out var cs) ? Num(f, cs) : 0;
+
+                if (id.Length == 0)
+                {
+                    if (s == 0)
+                    {
+                        break;
+                    }
+
+                    continue;
+                }
+
+                estribos.TryAdd(id, (cols.TryGetValue("est", out var ce) ? Num(f, ce) : 0, s,
+                    cols.TryGetValue("sext", out var cx) ? Num(f, cx) : 0));
+            }
+        }
+
+        foreach (var (fila, col, cols, cant, varN) in tablas.Where(x => x.EsPrincipal))
+        {
+            for (var f = fila + 1; f <= fila + 300; f++)
+            {
+                if (hoja.FilasOcultas.Contains(f))
+                {
+                    continue;
+                }
+
+                var id = Texto(f, col).Trim();
+
+                if (id.Length == 0)
+                {
+                    // Se termina la tabla en el primer renglon visible sin ID y sin medidas.
+                    if (Num(f, cols["t"]) == 0 && Num(f, cols["h"]) == 0)
+                    {
+                        break;
+                    }
+
+                    continue;
+                }
+
+                var t = Num(f, cols["t"]);
+                var h = Num(f, cols["h"]);
+
+                if (t <= 0 || h <= 0)
+                {
+                    continue;
+                }
+
+                var s = cols.TryGetValue("s", out var cs) ? Num(f, cs) : 0;
+                var sExt = cols.TryGetValue("sext", out var ce) ? Num(f, ce) : 0;
+                var est = cols.TryGetValue("est", out var cest) ? Num(f, cest) : 0;
+
+                // Lo que no esta en la tabla principal sale de la de estribos, por el ID.
+                if (estribos.TryGetValue(id, out var otra))
+                {
+                    est = est > 0 ? est : otra.Est;
+                    s = s > 0 ? s : otra.S;
+                    sExt = sExt > 0 ? sExt : otra.SExt;
+                }
+
+                yield return new SeccionDelLibro(
+                    id, t, h,
+                    cols.TryGetValue("r", out var cr) ? Num(f, cr) : 0,
+                    cols.TryGetValue("fc", out var cf) ? Num(f, cf) : 0,
+                    (int)Math.Round(Num(f, cant[0])), Num(f, varN[0]),
+                    cant.Count > 1 && varN.Count > 1 ? (int)Math.Round(Num(f, cant[1])) : 0,
+                    varN.Count > 1 ? Num(f, varN[1]) : 0,
+                    est, s, sExt > 0 ? sExt : s);
+            }
+        }
+    }
+
+    private sealed record TablaDeSecciones(int Fila, int Col, Dictionary<string, int> Cols, List<int> Cant, List<int> VarN)
+    {
+        /// <summary>La de las medidas y las varillas (una seccion por renglon).</summary>
+        public bool EsPrincipal => Cols.ContainsKey("t") && Cols.ContainsKey("h") && Cant.Count > 0 && VarN.Count > 0;
+
+        /// <summary>La de los estribos, aparte, que se junta con la principal por el ID.</summary>
+        public bool EsDeEstribos => !Cols.ContainsKey("t") && !Cols.ContainsKey("h") && (Cols.ContainsKey("est") || Cols.ContainsKey("s"));
+    }
+
+    private static List<TablaDeSecciones> Tablas(HojaConFormato hoja, Func<int, int, string> Texto)
+    {
         // Los renglones de encabezados: los que tienen «ID». La tabla principal trae ademas
         // «t (cm)», «h (cm)» y las varillas; el libro en formato vertical pone los estribos en
         // una segunda tabla debajo («ID», «# Var Est», «s (cm)», «s extremos»), que se junta
         // con la principal por el ID.
-        var tablas = new List<(int Fila, int Col, Dictionary<string, int> Cols, List<int> Cant, List<int> VarN)>();
+        var tablas = new List<TablaDeSecciones>();
 
         foreach (var ((fila, col), cel) in hoja.Celdas.Where(kv => kv.Value.Valor is string s && Norm(s) == "id")
                      .OrderBy(kv => kv.Key.Item1).ThenBy(kv => kv.Key.Item2).ToList())
@@ -126,97 +223,88 @@ public static class SeccionesDelLibro
                 }
             }
 
-            tablas.Add((fila, col, cols, cant, varN));
+            tablas.Add(new TablaDeSecciones(fila, col, cols, cant, varN));
         }
 
-        // Los estribos de las tablas aparte, por ID.
-        var estribos = new Dictionary<string, (double Est, double S, double SExt)>(StringComparer.OrdinalIgnoreCase);
+        return tablas;
+    }
 
-        foreach (var (fila, col, cols, _, _) in tablas.Where(x => !x.Cols.ContainsKey("t") && !x.Cols.ContainsKey("h")
-                     && (x.Cols.ContainsKey("est") || x.Cols.ContainsKey("s"))))
+    /// <summary>
+    /// Los renglones de las tablas de secciones que NO son seccion (sin ID, o con ID pero sin
+    /// t o h), dentro de «rango». En la memoria no salen: se ocultan al hacer la imagen de Excel
+    /// y al armar la tabla. En el libro siguen ahi para capturarlos.
+    /// </summary>
+    /// <remarks>
+    /// Solo en hojas que traen la tabla principal de castillos y cadenas (ID, t, h y varillas):
+    /// otra hoja con una columna «ID» no se toca. En la tabla de estribos (la segunda del
+    /// formato vertical) el renglon no sale si no tiene ID o si no tiene separacion «s», que es
+    /// lo que da la formula cuando a su ID le faltan las medidas.
+    /// </remarks>
+    public static SortedSet<int> FilasSinDatos(HojaConFormato hoja, RangoCeldas rango,
+        IReadOnlyDictionary<(int Fila, int Columna), object?>? vivos = null)
+    {
+        object? Valor(int f, int c)
         {
-            for (var f = fila + 1; f <= fila + 300; f++)
+            if (vivos is not null && vivos.TryGetValue((f, c), out var v))
             {
-                if (hoja.FilasOcultas.Contains(f))
-                {
-                    continue;
-                }
-
-                var id = Texto(f, col).Trim();
-                var s = cols.TryGetValue("s", out var cs) ? Num(f, cs) : 0;
-
-                if (id.Length == 0)
-                {
-                    if (s == 0)
-                    {
-                        break;
-                    }
-
-                    continue;
-                }
-
-                estribos.TryAdd(id, (cols.TryGetValue("est", out var ce) ? Num(f, ce) : 0, s,
-                    cols.TryGetValue("sext", out var cx) ? Num(f, cx) : 0));
+                return v;
             }
+
+            return hoja.Celdas.TryGetValue((f, c), out var cel) ? cel.Valor : null;
         }
 
-        foreach (var (fila, col, cols, cant, varN) in tablas)
+        string Texto(int f, int c) => Convert.ToString(Valor(f, c), CultureInfo.InvariantCulture) ?? string.Empty;
+
+        double Num(int f, int c) => Valor(f, c) switch
         {
-            if (!cols.ContainsKey("t") || !cols.ContainsKey("h") || cant.Count == 0 || varN.Count == 0)
+            double d => d,
+            string s when double.TryParse(s.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) => d,
+            _ => 0,
+        };
+
+        var res = new SortedSet<int>();
+        var tablas = Tablas(hoja, Texto);
+
+        if (!tablas.Any(t => t.EsPrincipal))
+        {
+            return res;
+        }
+
+        foreach (var t in tablas.Where(x => x.EsPrincipal || x.EsDeEstribos))
+        {
+            if (t.Col < rango.Columna1 || t.Col > rango.Columna2)
             {
                 continue;
             }
 
-            for (var f = fila + 1; f <= fila + 300; f++)
+            // El cuerpo de la tabla: los renglones seguidos, debajo del encabezado, cuya celda
+            // del ID existe (tiene su borde); se acaba en el primero que no la tiene o en otro
+            // encabezado.
+            for (var f = t.Fila + 1; f <= Math.Min(rango.Fila2, t.Fila + 300); f++)
             {
-                if (hoja.FilasOcultas.Contains(f))
+                if (!hoja.Celdas.ContainsKey((f, t.Col)) || Norm(Texto(f, t.Col)) == "id")
+                {
+                    break;
+                }
+
+                if (f < rango.Fila1)
                 {
                     continue;
                 }
 
-                var id = Texto(f, col).Trim();
+                var id = Texto(f, t.Col).Trim();
+                var vacio = t.EsPrincipal
+                    ? id.Length == 0 || Num(f, t.Cols["t"]) <= 0 || Num(f, t.Cols["h"]) <= 0
+                    : id.Length == 0 || (t.Cols.TryGetValue("s", out var cs) && Num(f, cs) <= 0);
 
-                if (id.Length == 0)
+                if (vacio)
                 {
-                    // Se termina la tabla en el primer renglon visible sin ID y sin medidas.
-                    if (Num(f, cols["t"]) == 0 && Num(f, cols["h"]) == 0)
-                    {
-                        break;
-                    }
-
-                    continue;
+                    res.Add(f);
                 }
-
-                var t = Num(f, cols["t"]);
-                var h = Num(f, cols["h"]);
-
-                if (t <= 0 || h <= 0)
-                {
-                    continue;
-                }
-
-                var s = cols.TryGetValue("s", out var cs) ? Num(f, cs) : 0;
-                var sExt = cols.TryGetValue("sext", out var ce) ? Num(f, ce) : 0;
-                var est = cols.TryGetValue("est", out var cest) ? Num(f, cest) : 0;
-
-                // Lo que no esta en la tabla principal sale de la de estribos, por el ID.
-                if (estribos.TryGetValue(id, out var otra))
-                {
-                    est = est > 0 ? est : otra.Est;
-                    s = s > 0 ? s : otra.S;
-                    sExt = sExt > 0 ? sExt : otra.SExt;
-                }
-
-                yield return new SeccionDelLibro(
-                    id, t, h,
-                    cols.TryGetValue("r", out var cr) ? Num(f, cr) : 0,
-                    cols.TryGetValue("fc", out var cf) ? Num(f, cf) : 0,
-                    (int)Math.Round(Num(f, cant[0])), Num(f, varN[0]),
-                    cant.Count > 1 && varN.Count > 1 ? (int)Math.Round(Num(f, cant[1])) : 0,
-                    varN.Count > 1 ? Num(f, varN[1]) : 0,
-                    est, s, sExt > 0 ? sExt : s);
             }
         }
+
+        return res;
     }
 
     /// <summary>«#3», «#2.5».</summary>

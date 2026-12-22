@@ -13,7 +13,7 @@ en dos tablas, una debajo de la otra, que caben a lo ancho de la pagina de la me
      estribo, separacion s, s en extremos, longitud de extremos y las revisiones de estribos
      (6.2.2.3), dimensiones minimas (6.2.1.1 b) y f'c (6.2.1.3.1).
 
-Cada tabla es un area de impresion propia: en la memoria sale cada una como imagen al 100 %
+Sin notas al pie (la empresa no las quiere). Cada tabla es un area de impresion propia: en la memoria sale cada una como imagen al 100 %
 (la mas alta mide unos 510 pt, cabe en los 615 pt de la hoja) y en Excel cada una en su hoja.
 Los datos se capturan en la tabla 1 (y el estribo en la 2); lo demas son formulas, las mismas
 del libro. Los renglones sin ID van en blanco y sus formulas no muestran nada, asi la memoria no
@@ -427,24 +427,8 @@ for k, d in enumerate(filas_origen[:N]):
 FIN1 = T1 + N - 1
 FIN2 = T2 + N - 1
 
-# --- notas
-NOTAS = FIN2 + 2
-alto[FIN2 + 1] = 6
-poner('B', NOTAS, S_NOTA_T, 'NOTAS')
-alto[NOTAS] = 12
-notas = [
-    '1. Los datos en azul se capturan; lo demás se calcula. Cada renglón de la tabla 2 corresponde al mismo ID de la tabla 1.',
-    '2. Refuerzo longitudinal: al menos cuatro barras con área no menor que la de la ec. 6.2.3.2 (NTC-M 6.2.2.2).',
-    '3. Estribos cerrados con área no menor que la de la ec. 6.2.3.3; separación s no mayor que 1.5 t ni que 20 cm '
-    '(6.2.2.3). As real del estribo: dos ramas.',
-    '4. En los extremos del castillo, s no mayor que hc/2 en una longitud no menor que la indicada (6.2.3.2).',
-]
-for i, t in enumerate(notas):
-    f = NOTAS + 1 + i
-    poner('B', f, S_NOTA, t)
-    combinar('B', f, 'N', f, S_NOTA)
-    alto[f] = 19 if len(t) > 165 else 11
-FIN_NOTAS = NOTAS + len(notas)
+# Sin notas al pie: la empresa no las quiere en la memoria.
+FIN_NOTAS = FIN2
 
 # --- tabla de varillas (fuera del area de impresion)
 poner('P', T1_BARRA, S_VAR_T, 'TABLA DE VARILLAS')

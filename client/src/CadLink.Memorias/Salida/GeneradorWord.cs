@@ -330,6 +330,82 @@ public static class GeneradorWord
         private static double? Doble(XAttribute? a) =>
             double.TryParse((string?)a, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : null;
 
+        /// <summary>Apartados del cuerpo ya cerrados (las hojas de titulo llevan el suyo).</summary>
+        private int _seccionesDelCuerpo;
+
+        /// <summary>
+        /// Donde termino el ultimo cambio de apartado en el texto del documento: si no se ha
+        /// escrito nada despues, lo que sigue ya empieza apartado (y hoja) nuevo.
+        /// </summary>
+        private int _finDeApartado = -1;
+
+        /// <summary>
+        /// Un apartado del cuerpo, igual al del formato (encabezado, pie, margenes). Solo el
+        /// primero lleva «empezar en 1»: los demas siguen la numeracion. «centrada»: el texto va
+        /// a media hoja (alineacion vertical centrada), que es como Word centra una hoja de
+        /// titulo sin depender de renglones en blanco.
+        /// </summary>
+        private string SeccionCuerpo(bool centrada)
+        {
+            XNamespace w = W;
+            var s = new XElement(Seccion(2));
+
+            if (_seccionesDelCuerpo > 0)
+            {
+                s.Elements(w + "pgNumType").Remove();
+            }
+
+            s.Elements(w + "vAlign").Remove();
+
+            if (centrada)
+            {
+                // Orden del esquema: ... pgNumType, cols, formProt, vAlign, noEndnote, titlePg, ... docGrid.
+                var v = new XElement(w + "vAlign", new XAttribute(w + "val", "center"));
+                var antes = s.Elements().FirstOrDefault(e => e.Name.LocalName is "noEndnote" or "titlePg" or "textDirection"
+                    or "bidi" or "rtlGutter" or "docGrid" or "printerSettings" or "sectPrChange");
+
+                if (antes is null)
+                {
+                    s.Add(v);
+                }
+                else
+                {
+                    antes.AddBeforeSelf(v);
+                }
+            }
+
+            _seccionesDelCuerpo++;
+            return SeccionXml(s);
+        }
+
+        /// <summary>
+        /// Cierra el apartado de lo que va antes de una hoja de titulo. Si eso acababa con un salto
+        /// de pagina, el salto se quita: el cambio de apartado ya empieza hoja nueva, y con los
+        /// dos quedaria una hoja en blanco.
+        /// </summary>
+        private void CerrarApartado(StringBuilder sb)
+        {
+            if (sb.Length == _finDeApartado)
+            {
+                return;
+            }
+
+            const string salto = "<w:r><w:br w:type=\"page\"/></w:r></w:p>";
+            var texto = sb.Length >= 200 ? sb.ToString(sb.Length - 200, 200) : sb.ToString();
+
+            if (texto.EndsWith("<w:p>" + salto, StringComparison.Ordinal))
+            {
+                sb.Length -= ("<w:p>" + salto).Length;
+            }
+            else if (texto.EndsWith(salto, StringComparison.Ordinal))
+            {
+                sb.Length -= salto.Length;
+                sb.Append("</w:p>");
+            }
+
+            sb.Append("<w:p><w:pPr>").Append(SeccionCuerpo(false)).Append("</w:pPr></w:p>");
+        }
+
         private static string SeccionXml(XElement s)
         {
             var copia = new XElement(s);
@@ -346,6 +422,8 @@ public static class GeneradorWord
         {
             var anchoUtil = AnchoUtilTwips();
             var cuerpo = new StringBuilder(256 * 1024);
+            _seccionesDelCuerpo = 0;
+            _finDeApartado = -1;
 
             Portada(cuerpo, doc);
             Indice(cuerpo, doc);
@@ -360,7 +438,7 @@ public static class GeneradorWord
                 .Append(" xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\"")
                 .Append(" xmlns:wps=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\"")
                 .Append(" xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\" mc:Ignorable=\"w14\">");
-            documento.Append("<w:body>").Append(cuerpo).Append(SeccionXml(Seccion(2))).Append("</w:body></w:document>");
+            documento.Append("<w:body>").Append(cuerpo).Append(SeccionCuerpo(false)).Append("</w:body></w:document>");
 
             // El encabezado y el pie con los datos del ingeniero y la empresa de esta memoria.
             foreach (var nombre in _partes.Keys.Where(k => System.Text.RegularExpressions.Regex.IsMatch(k, @"^word/(header|footer)\d*\.xml$")).ToList())
@@ -554,6 +632,7 @@ public static class GeneradorWord
             Campo(sb, " TOC \\h \\z \\c \"Fig\" ", figuras, _ => Estilo("table of figures", "Tabladeilustraciones"));
 
             sb.Append("<w:p><w:pPr>").Append(SeccionXml(Seccion(1))).Append("</w:pPr></w:p>");
+            _finDeApartado = sb.Length;
         }
 
         /// <summary>Un campo de Word de varios parrafos (TOC) con su resultado guardado.</summary>
@@ -789,11 +868,11 @@ public static class GeneradorWord
         {
             var barras = DisenoMemoria.Barras(t.Nivel, padre is not null);
 
-            // El bloque va centrado en la hoja: un renglon de alto exacto lo baja a media pagina
-            // (los renglones en blanco dependen del estilo Normal y no darian siempre lo mismo).
-            sb.Append(_hojaNueva ? "<w:p/>" : "<w:p><w:pPr><w:pageBreakBefore/></w:pPr></w:p>");
-            sb.Append("<w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"")
-              .Append(DisenoMemoria.EspacioHojaTitulo.ToString(Inv)).Append("\" w:lineRule=\"exact\"/></w:pPr></w:p>");
+            // La hoja de titulo es un apartado propio con alineacion vertical centrada: asi Word
+            // la pone a media hoja siempre. (Con un renglon alto para bajarla, en Word no siempre
+            // quedaba al centro.) El encabezado, el pie y la numeracion siguen igual.
+            CerrarApartado(sb);
+            sb.Append("<w:p/>");
             sb.Append("<w:p>").Append(BarraRoja(barras[0])).Append("</w:p><w:p/>");
 
             if (padre is not null)
@@ -815,8 +894,9 @@ public static class GeneradorWord
 
             sb.Append("<w:p>").Append(BarraRoja(barras[1])).Append("</w:p><w:p/>");
             Encabezado(sb, t, t.Nivel, "<w:jc w:val=\"center\"/>", t.Nivel >= 3 ? "002060" : null);
-            sb.Append("<w:p>").Append(BarraRoja(barras[2])).Append("<w:r><w:br w:type=\"page\"/></w:r></w:p>");
+            sb.Append("<w:p><w:pPr>").Append(SeccionCuerpo(true)).Append("</w:pPr>").Append(BarraRoja(barras[2])).Append("</w:p>");
             _hojaNueva = true;
+            _finDeApartado = sb.Length;
         }
 
         private static string Sangria(int izquierda, int derecha, int primeraLinea, int colgante)

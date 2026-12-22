@@ -117,7 +117,7 @@ El libro «6. Cadenas y Castillos» está en el catálogo (capítulo 4) y se cor
 - Antes era una sola tabla de 25 columnas; ahora son dos tablas, una debajo de la otra, de 13 columnas y 492 pt de ancho (la hoja de la memoria tiene 504 pt útiles), así que la imagen entra al 100 %, con letra de 8 pt.
 - Tabla 1, geometría y acero longitudinal: ID, t, h, r, f'c, As mín, varillas (dos diámetros), As real, y las revisiones de As mín y de 4 varillas (6.2.2.2).
 - Tabla 2, refuerzo transversal: el ID se repite solo, y lleva estribo, d, As mín y As real del estribo, s, s en extremos, longitud de extremos, y las revisiones de estribos (6.2.2.3), de dimensiones mínimas (6.2.1.1) y de f'c ≥ 200 (6.2.1.3).
-- Cada tabla es un área de impresión: en la memoria sale como una imagen propia y en Excel en una página propia. El encabezado lleva los fy, las dos fórmulas y el croquis de la sección; abajo van notas con las referencias a la NTC.
+- Cada tabla es un área de impresión: en la memoria sale como una imagen propia y en Excel en una página propia. El encabezado lleva los fy, las dos fórmulas y el croquis de la sección. No lleva notas al pie.
 - La tabla de varillas queda a la derecha (P14:U24), fuera de lo que se imprime.
 - Los renglones sin ID quedan en blanco.
 - `SeccionesDelLibro` junta las dos tablas por el ID, así que las secciones siguen pasando a «Secciones Concreto» con su estribo y su separación.
@@ -180,3 +180,11 @@ Para regenerar el formato incrustado desde otra memoria terminada (por ejemplo, 
 - **Formato condicional.** No se aplica. Los «CUMPLE / NO CUMPLE» salen con el formato fijo de la celda, no con el color condicional.
 - **Hojas muy anchas.** Una hoja que pasa del ancho de la página se reduce para que quepa, con un mínimo de letra de 4.5 pt. Si la hoja tiene columnas auxiliares a la derecha (TRABE llega hasta la BF), escribe el rango de la hoja que va impreso, por ejemplo `B2:R164`.
 - **Hojas muy largas.** Se copian como máximo 1500 renglones visibles por hoja.
+
+## Hojas de título a media hoja en Word
+
+En el Word, cada hoja de título (1.1 INTRODUCCIÓN, 4.3 DISEÑO DE CADENAS Y CASTILLOS...) es un apartado propio con alineación vertical centrada, así que Word la pone a media hoja siempre. Antes se bajaba con un renglón de alto fijo, y en Word no siempre quedaba al centro. Lo que va antes y lo que va después son otros apartados, con el mismo encabezado, el mismo pie y la numeración seguida: solo el primer apartado del cuerpo empieza en 1. El salto de página que había antes de la hoja de título se quita para que no quede una hoja en blanco.
+
+## Castillos y cadenas sin datos
+
+Los renglones sin ID, o con ID pero sin t o h (K-7 a K-11 en el ejemplo), no salen en la memoria. CadLink los oculta solo para hacer la imagen de Excel y los vuelve a mostrar enseguida; en la tabla sin Excel tampoco salen. En el libro siguen ahí para capturarlos. Tampoco pasan a «Secciones Concreto». Esto solo aplica en hojas que traen la tabla de castillos (ID, t, h y varillas); las demás hojas no pierden renglones (`SeccionesDelLibro.FilasSinDatos`).

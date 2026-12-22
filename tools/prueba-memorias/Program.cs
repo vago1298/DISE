@@ -256,6 +256,18 @@ internal static class Program
             && seccionesCC.Any(x => x.Id == "CC-1") && seccionesCC.Any(x => x.Id == "CI-1")
             && !seccionesCC.Any(x => x.Id == "K-7") && SeccionesDelLibro.ElementoDe("CC-1") == "CADENA DE CERRAMIENTO");
 
+        var ocultasCC = infoCC.AreaDeImpresion.SelectMany(r => SeccionesDelLibro.FilasSinDatos(hojaCC, r)).ToList();
+        var tablaCC = TablaDeHoja.Extraer(libroCC, hojaCC, infoCC.AreaDeImpresion[0], null, SeccionesDelLibro.FilasSinDatos(hojaCC, infoCC.AreaDeImpresion[0]));
+        Console.WriteLine("        renglones que no salen: " + string.Join(",", ocultasCC));
+        Check("CADENAS: en la memoria no salen los renglones sin datos (K-7 a K-11 y los vacíos), en las dos tablas",
+            ocultasCC.Contains(21) && ocultasCC.Contains(25) && ocultasCC.Contains(30) && ocultasCC.Contains(44) && ocultasCC.Contains(57)
+            && !ocultasCC.Contains(15) && !ocultasCC.Contains(26) && !ocultasCC.Contains(38) && !ocultasCC.Contains(49)
+            && ocultasCC.Count == 2 * 10 && !tablaCC.FilasExcel.Contains(21) && tablaCC.FilasExcel.Contains(29)
+            && !seccionesCC.Any(x => x.Id is "K-8" or "K-9" or "K-10" or "K-11"));
+        var trabesH = LibroConFormato.Abrir(Path.Combine(carpeta, "TRABES DE CONCRETO - NTC 2023 - CORREGIDO.xlsm"));
+        Check("CADENAS: las demás hojas no pierden renglones",
+            trabesH.Hojas.All(i => trabesH.Hoja(i.Nombre) is not { } hh || TablaDeHoja.Rangos(trabesH, hh, null).All(r => SeccionesDelLibro.FilasSinDatos(hh, r).Count == 0)));
+
         // La de modos tiene area de impresion: se respeta.
         var modos = LibroConFormato.Abrir(Path.Combine(carpeta, "MODOS DE VIBRACION.xlsm"));
         var infoModos = modos.Info("MODOS")!;
@@ -478,7 +490,9 @@ internal static class Program
                 pies.Contains("555 000 1111") && pies.Contains("CED. PROF. 9999999") && !pies.Contains("1718634"));
             Check("el encabezado del cuerpo lleva el nombre del proyecto", encs.Contains("CASA HABITACIÓN DE PRUEBA"));
             var d0 = Leer("word/document.xml");
-            Check("las hojas de título bajan el bloque a media hoja", d0.Contains($"w:line=\"{DisenoMemoria.EspacioHojaTitulo}\" w:lineRule=\"exact\""));
+            Check("las hojas de título van a media hoja en Word (apartado propio con alineación vertical centrada)",
+                System.Text.RegularExpressions.Regex.IsMatch(d0, "<w:vAlign w:val=\"center\"\\s?/><w:docGrid")
+                && !d0.Contains($"w:line=\"{DisenoMemoria.EspacioHojaTitulo}\" w:lineRule=\"exact\""));
         }
 
         var htmlOtro = GeneradorHtml.Escribir(docOtro, encabezados: GeneradorWord.Encabezados());
@@ -631,7 +645,11 @@ internal static class Program
         Check($"{nombre}: toda celda tiene párrafo", sinP == 0, sinP.ToString());
 
         var secciones = d2.Descendants(w + "sectPr").Count();
-        Check($"{nombre}: portada, índice y cuerpo en apartados ({secciones})", secciones == 3);
+        // Portada, indice y cuerpo; dentro del cuerpo, cada hoja de titulo es un apartado propio
+        // (centrado a media hoja) y lo que le sigue, otro.
+        var centradas = d2.Descendants(w + "sectPr").Count(sp => (string?)sp.Element(w + "vAlign")?.Attribute(w + "val") == "center");
+        Check($"{nombre}: portada, índice y cuerpo en apartados ({secciones}, {centradas} hojas de título)",
+            secciones >= 3 && (secciones == 3 || centradas > 0));
 
         string settings;
 
@@ -659,7 +677,9 @@ internal static class Program
         // y solo el pie del cuerpo lleva el numero de pagina.
         var sects = System.Text.RegularExpressions.Regex.Matches(documento, "<w:sectPr\\b.*?</w:sectPr>", System.Text.RegularExpressions.RegexOptions.Singleline)
             .Select(m => m.Value).ToList();
-        Check($"{nombre}: el cuerpo empieza en la página 1 (apartado 3)", sects.Count == 3 && sects[2].Contains("w:pgNumType w:start=\"1\""));
+        Check($"{nombre}: el cuerpo empieza en la página 1 (apartado 3) y sigue la numeración en los demás",
+            sects.Count >= 3 && sects[2].Contains("w:pgNumType w:start=\"1\"") && sects.Skip(3).All(x => !x.Contains("pgNumType"))
+            && (!sects[2].Contains("w:headerReference") || sects.Skip(2).All(x => x.Contains("w:headerReference") && x.Contains("w:footerReference"))));
         Check($"{nombre}: la lista del capítulo va alineada (secciones a 1134, subsecciones a 1701)",
             documento.Contains("<w:ind w:left=\"1134\"/><w:jc w:val=\"left\"/>") && documento.Contains("<w:ind w:left=\"1701\" w:firstLine=\"189\"/><w:jc w:val=\"both\"/>"));
 
