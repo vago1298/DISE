@@ -426,8 +426,13 @@ public static class GeneradorHtml
     /// Una hoja de calculo sola, a su tamaño real (sin encoger), para la pestaña «Hojas de
     /// cálculo»: es lo que se ve mientras se calcula en Excel, con los valores en vivo.
     /// </summary>
+    /// <remarks>
+    /// «dibujos»: las imagenes y formas de Excel de la hoja con la imagen que les toca (data URI
+    /// o ruta); se ponen donde estan en la hoja, encima de las celdas y debajo de los botones,
+    /// sin tapar los clics (se puede escribir en la celda de abajo).
+    /// </remarks>
     public static string Hoja(TablaMemoria? tabla, string titulo, string? aviso, bool oscuro, bool editable = false,
-        IReadOnlyList<Excel.BotonMacro>? botones = null)
+        IReadOnlyList<Excel.BotonMacro>? botones = null, IReadOnlyList<(Excel.ImagenDeHoja Dibujo, string Src)>? dibujos = null)
     {
         var sb = new StringBuilder(64 * 1024);
         var fondo = oscuro ? "#1e1f22" : "#e9ebee";
@@ -446,6 +451,7 @@ public static class GeneradorHtml
           .Append("padding:1px 3px;border:1px solid #8a8a8a;border-radius:2px;background:linear-gradient(#fdfdfd,#e1e1e1);color:#000;cursor:pointer;overflow:hidden;}")
           .Append("button.macro:hover{border-color:#1a73e8;background:linear-gradient(#eef5ff,#cfe2ff);}")
           .Append("button.macro:active{background:#bcd4f6;}")
+          .Append("img.dib{position:absolute;pointer-events:none;}")
           .Append("</style></head><body>");
 
         if (!string.IsNullOrEmpty(aviso))
@@ -463,6 +469,24 @@ public static class GeneradorHtml
         {
             sb.Append("<div class=\"lienzo\">");
             Tabla(sb, tabla, double.MaxValue, editable);
+
+            // Las imagenes y dibujos de Excel, donde estan en la hoja.
+            foreach (var (d, src) in dibujos ?? Array.Empty<(Excel.ImagenDeHoja, string)>())
+            {
+                var x1 = tabla.X(d.Columna1, d.DesplX1);
+                var y1 = tabla.Y(d.Fila1, d.DesplY1);
+                var x2 = tabla.X(d.Columna2, d.DesplX2);
+                var y2 = tabla.Y(d.Fila2, d.DesplY2);
+
+                if (x2 - x1 < 2 || y2 - y1 < 2 || string.IsNullOrEmpty(src))
+                {
+                    continue;
+                }
+
+                sb.Append("<img class=\"dib\" alt=\"").Append(H(d.Nombre)).Append("\" src=\"").Append(H(src))
+                  .Append("\" style=\"left:").Append(Pt(x1)).Append(";top:").Append(Pt(y1)).Append(";width:").Append(Pt(x2 - x1))
+                  .Append(";height:").Append(Pt(y2 - y1)).Append("\">");
+            }
 
             // Los botones de macro, donde estan en la hoja. Al pulsarlos, CadLink corre la macro en Excel.
             foreach (var b in botones ?? Array.Empty<Excel.BotonMacro>())

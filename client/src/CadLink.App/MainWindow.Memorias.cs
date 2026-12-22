@@ -192,8 +192,16 @@ public partial class MainWindow
             {
                 ProgramarVista();
             }
-            else if (ReferenceEquals(Sheets.SelectedItem, HojasTab) && _hojaEntrada is not null)
+            else if (ReferenceEquals(Sheets.SelectedItem, HojasTab))
             {
+                // Lo que esta en la memoria abierta, en verde.
+                RefrescarListaHojas();
+
+                if (_hojaEntrada is null)
+                {
+                    return;
+                }
+
                 // La copia de trabajo depende de la memoria abierta: se vuelve a buscar.
                 _hojaRuta = _hojaFija ?? CopiaDeTrabajo(_hojaEntrada);
                 LlenarPestanasDeHoja();

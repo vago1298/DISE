@@ -268,6 +268,21 @@ internal static class Program
         Check("CADENAS: las demás hojas no pierden renglones",
             trabesH.Hojas.All(i => trabesH.Hoja(i.Nombre) is not { } hh || TablaDeHoja.Rangos(trabesH, hh, null).All(r => SeccionesDelLibro.FilasSinDatos(hh, r).Count == 0)));
 
+        // Los dibujos de Excel en la vista de la hoja: las formulas y el croquis de cadenas.
+        var dibCC = ImagenesDeHoja.Leer(rutaCC).GetValueOrDefault("Cadenas y Castillos") ?? new List<ImagenDeHoja>();
+        Console.WriteLine("        dibujos: " + string.Join(", ", dibCC.Select(d => $"{d.Nombre} ({d.Columna1},{d.Fila1})-({d.Columna2},{d.Fila2}){(d.EsForma ? " forma" : " imagen")}")));
+        var tablaVista = TablaDeHoja.Extraer(libroCC, hojaCC, TablaDeHoja.Rangos(libroCC, hojaCC, null)[0]);
+        var htmlDib = GeneradorHtml.Hoja(tablaVista, "cadenas", null, false, editable: true,
+            dibujos: dibCC.Select(d => (d, "data:image/png;base64,AAAA")).ToList());
+        Check("la vista de la hoja pone los dibujos de Excel donde están (fórmulas y croquis de cadenas)",
+            dibCC.Count == 3 && dibCC.All(d => d.EsForma) && dibCC.Any(d => d.Nombre == "Group 35")
+            && System.Text.RegularExpressions.Regex.Matches(htmlDib, "<img class=\"dib\"").Count == 3 && htmlDib.Contains("pointer-events:none"));
+        var rutaModos = Path.Combine(carpeta, "MODOS DE VIBRACION.xlsm");
+        var dibModos = ImagenesDeHoja.Leer(rutaModos).Values.SelectMany(x => x).ToList();
+        Check("las gráficas de Excel también van en la vista (MODOS DE VIBRACION: GRAF_MODO, la dibuja Excel)",
+            dibModos.Any(d => d.Nombre == "GRAF_MODO" && d.EsForma),
+            string.Join(", ", dibModos.Select(d => d.Nombre + ":" + (d.Tipo ?? "forma"))));
+
         // La de modos tiene area de impresion: se respeta.
         var modos = LibroConFormato.Abrir(Path.Combine(carpeta, "MODOS DE VIBRACION.xlsm"));
         var infoModos = modos.Info("MODOS")!;

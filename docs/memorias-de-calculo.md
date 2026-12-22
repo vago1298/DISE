@@ -188,3 +188,11 @@ En el Word, cada hoja de título (1.1 INTRODUCCIÓN, 4.3 DISEÑO DE CADENAS Y CA
 ## Castillos y cadenas sin datos
 
 Los renglones sin ID, o con ID pero sin t o h (K-7 a K-11 en el ejemplo), no salen en la memoria. CadLink los oculta solo para hacer la imagen de Excel y los vuelve a mostrar enseguida; en la tabla sin Excel tampoco salen. En el libro siguen ahí para capturarlos. Tampoco pasan a «Secciones Concreto». Esto solo aplica en hojas que traen la tabla de castillos (ID, t, h y varillas); las demás hojas no pierden renglones (`SeccionesDelLibro.FilasSinDatos`).
+
+## Pestaña «Hojas de cálculo»: lo que está en la memoria, sus hojas y sus dibujos
+
+- **En verde claro, lo que ya está en la memoria abierta.** El libro se marca en la lista con «· en la memoria». Debajo de cada libro salen sus hojas (pestañas visibles), y van en verde las que entran en la memoria. Al pulsar una hoja, se muestra a la derecha. La lista se pone al día al entrar a la pestaña y al hacer una copia nueva.
+- **Las imágenes y dibujos de Excel se ven en la hoja**, donde están en Excel: los cuadros de texto con fórmulas, los croquis hechos con formas, las gráficas y las imágenes pegadas. Van encima de las celdas, pero sin tapar los clics, así que se puede seguir escribiendo en la celda de abajo.
+  - Las imágenes PNG o JPG pegadas salen directo del libro (`ImagenesDeHoja`).
+  - Las formas, las gráficas y las imágenes EMF las dibuja Excel (`ExcelMotor.ImagenesDeFormas`). Sin Excel, esas no se ven.
+  - Los dibujos se rehacen solo cuando cambia el libro guardado o la hoja; al escribir en las celdas no se rehacen.

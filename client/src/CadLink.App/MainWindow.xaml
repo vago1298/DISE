@@ -600,14 +600,41 @@
                         <TextBlock DockPanel.Dock="Top" FontSize="11.5" TextWrapping="Wrap" Margin="0,0,0,6"
                                    Foreground="{DynamicResource MutedTextBrush}"
                                    Text="Elige una y pulsa «Calcular en Excel». Lo que escribas en Excel se ve a la derecha al momento. Con una memoria abierta, la hoja entra sola en su capítulo." />
-                        <ListBox x:Name="HojasCatalogoList" SelectionChanged="OnHojaCatalogoElegida">
+                        <!-- En verde claro: lo que ya esta en la memoria abierta (el libro y sus hojas).
+                             Debajo de cada libro van sus hojas; pulsar una la muestra. -->
+                        <ListBox x:Name="HojasCatalogoList" SelectionChanged="OnHojaCatalogoElegida"
+                                 HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
-                                    <StackPanel Margin="0,3">
-                                        <TextBlock Text="{Binding Titulo}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                        <TextBlock Text="{Binding Detalle}" FontSize="11" TextWrapping="Wrap"
-                                                   Foreground="{DynamicResource MutedTextBrush}" />
-                                    </StackPanel>
+                                    <Border Background="{Binding Fondo}" CornerRadius="3" Padding="5,3" Margin="-2,1">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Titulo}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                            <TextBlock Text="{Binding Detalle}" FontSize="11" TextWrapping="Wrap"
+                                                       Foreground="{DynamicResource MutedTextBrush}" />
+                                            <ItemsControl ItemsSource="{Binding Hojas}" Visibility="{Binding HojasVisibles}" Margin="0,3,0,0">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <WrapPanel />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Button Click="OnHojaDelLibroPulsada" ToolTip="{Binding Ayuda}" Cursor="Hand"
+                                                                Margin="0,2,4,0" Focusable="False">
+                                                            <Button.Template>
+                                                                <ControlTemplate TargetType="Button">
+                                                                    <Border Background="{Binding Fondo}" BorderBrush="{DynamicResource BorderBrush}"
+                                                                            BorderThickness="1" CornerRadius="3" Padding="6,1">
+                                                                        <TextBlock Text="{Binding Nombre}" FontSize="11" />
+                                                                    </Border>
+                                                                </ControlTemplate>
+                                                            </Button.Template>
+                                                        </Button>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </Border>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>

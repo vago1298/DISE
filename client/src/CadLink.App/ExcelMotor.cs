@@ -403,6 +403,131 @@ internal static class ExcelMotor
     }
 
     /// <summary>
+    /// Las formas de una hoja (cuadros de texto con formulas, croquis, imagenes EMF) dibujadas
+    /// por Excel, en PNG, por el nombre de la forma. Sin los botones de macro ni los controles
+    /// de formulario (esos se dibujan como botones), ni los comentarios. Diccionario vacio si no
+    /// se pudo.
+    /// </summary>
+    public static Dictionary<string, byte[]> ImagenesDeFormas(string ruta, string hoja, IReadOnlyCollection<string> nombres)
+    {
+        Error = null;
+        var res = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        var libro = Libro(ruta);
+
+        if (libro is null || nombres.Count == 0)
+        {
+            return res;
+        }
+
+        var guardado = true;
+        var tmp = Path.Combine(Path.GetTempPath(), "CadLink", "formas");
+        Directory.CreateDirectory(tmp);
+
+        try
+        {
+            guardado = (bool)libro.Saved;
+            dynamic h = libro.Worksheets.Item(hoja);
+            dynamic formas = h.Shapes;
+            int total = formas.Count;
+
+            for (var i = 1; i <= total; i++)
+            {
+                dynamic? grafico = null;
+
+                try
+                {
+                    dynamic f = formas.Item(i);
+                    string nombre = f.Name;
+
+                    // 8 = msoFormControl, 4 = msoComment, 12 = msoOLEControlObject.
+                    int tipo = f.Type;
+
+                    if (res.ContainsKey(nombre) || !nombres.Contains(nombre) || tipo is 4 or 8 or 12 || (int)f.Visible == 0)
+                    {
+                        continue;
+                    }
+
+                    double ancho = f.Width;
+                    double alto = f.Height;
+
+                    if (ancho < 1 || alto < 1)
+                    {
+                        continue;
+                    }
+
+                    // Como la imagen de un rango: xlPrinter + xlPicture, pegada en un grafico temporal.
+                    f.CopyPicture(2, -4147);
+                    const double escala = 2.5;
+                    grafico = h.ChartObjects().Add(0, 0, ancho * escala, alto * escala);
+                    dynamic chart = grafico.Chart;
+                    chart.ChartArea.Format.Line.Visible = 0;
+                    chart.ChartArea.Format.Fill.Visible = 0;
+
+                    for (var intento = 0; intento < 3 && (int)chart.Shapes.Count == 0; intento++)
+                    {
+                        chart.Paste();
+
+                        if ((int)chart.Shapes.Count == 0)
+                        {
+                            Thread.Sleep(150);
+                        }
+                    }
+
+                    if ((int)chart.Shapes.Count == 0)
+                    {
+                        continue;
+                    }
+
+                    dynamic pegada = chart.Shapes.Item(chart.Shapes.Count);
+                    pegada.Left = 0;
+                    pegada.Top = 0;
+                    pegada.Width = ancho * escala;
+                    pegada.Height = alto * escala;
+
+                    var png = Path.Combine(tmp, Guid.NewGuid().ToString("N") + ".png");
+                    chart.Export(png, "PNG");
+                    res[nombre] = File.ReadAllBytes(png);
+                    File.Delete(png);
+                }
+                catch (Exception ex) when (ex is COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or IOException)
+                {
+                    // Una forma que no se deja copiar no detiene a las demas.
+                }
+                finally
+                {
+                    try
+                    {
+                        grafico?.Delete();
+                    }
+                    catch (COMException)
+                    {
+                    }
+                }
+            }
+        }
+        catch (Exception ex) when (ex is COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
+        {
+            Error = "No se pudieron dibujar las formas de la hoja: " + ex.Message;
+        }
+        finally
+        {
+            try
+            {
+                // Los graficos temporales no cuentan como cambio del libro.
+                if (guardado)
+                {
+                    libro.Saved = true;
+                }
+            }
+            catch (COMException)
+            {
+            }
+        }
+
+        return res;
+    }
+
+    /// <summary>
     /// Corre una macro del libro, como si se pulsara su boton en Excel.
     /// </summary>
     /// <remarks>

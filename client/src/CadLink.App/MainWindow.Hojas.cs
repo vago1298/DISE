@@ -11,19 +11,48 @@ using Microsoft.Win32;
 namespace CadLink.App;
 
 /// <summary>Un renglon de la lista de hojas de calculo.</summary>
+/// <remarks>
+/// Lo que ya esta en la memoria abierta va en verde claro: el libro, y debajo, cada hoja (pestaña)
+/// del libro, en verde las que entran en la memoria. Pulsar una hoja la muestra.
+/// </remarks>
 public sealed class EntradaHojaVista
 {
-    public EntradaHojaVista(HojaCatalogo entrada)
+    /// <summary>Verde claro; con transparencia para que se lea tambien con el tema oscuro.</summary>
+    public static readonly System.Windows.Media.Brush VerdeMemoria = Congelado(System.Windows.Media.Color.FromArgb(0x70, 0x9C, 0xD6, 0x8F));
+
+    private static System.Windows.Media.Brush Congelado(System.Windows.Media.Color c)
+    {
+        var b = new System.Windows.Media.SolidColorBrush(c);
+        b.Freeze();
+        return b;
+    }
+
+    public EntradaHojaVista(HojaCatalogo entrada, bool enMemoria = false, IReadOnlyList<HojaDelLibroVista>? hojas = null)
     {
         Entrada = entrada;
         var cap = CatalogoMemoria.CapituloDe(entrada.Capitulo);
         Titulo = entrada.Clave == CatalogoMemoria.ClaveViento ? "VIENTO — MDOC VIENTO 2020 (CFE)" : entrada.Titulo;
-        Detalle = entrada.Descripcion + (cap is null ? string.Empty : $" · cap. {cap.Orden}");
+        Detalle = entrada.Descripcion + (cap is null ? string.Empty : $" · cap. {cap.Orden}") + (enMemoria ? " · en la memoria" : string.Empty);
+        EnMemoria = enMemoria;
+        Hojas = hojas ?? Array.Empty<HojaDelLibroVista>();
     }
 
     public HojaCatalogo Entrada { get; }
     public string Titulo { get; }
     public string Detalle { get; }
+    public bool EnMemoria { get; }
+    public System.Windows.Media.Brush Fondo => EnMemoria ? VerdeMemoria : System.Windows.Media.Brushes.Transparent;
+
+    /// <summary>Las hojas (pestañas) visibles del libro.</summary>
+    public IReadOnlyList<HojaDelLibroVista> Hojas { get; }
+    public Visibility HojasVisibles => Hojas.Count > 1 || EnMemoria && Hojas.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+}
+
+/// <summary>Una hoja (pestaña) de un libro en la lista; en verde si entra en la memoria.</summary>
+public sealed record HojaDelLibroVista(EntradaHojaVista? Libro, HojaCatalogo Entrada, string Nombre, bool EnMemoria)
+{
+    public System.Windows.Media.Brush Fondo => EnMemoria ? EntradaHojaVista.VerdeMemoria : System.Windows.Media.Brushes.Transparent;
+    public string Ayuda => EnMemoria ? "Esta hoja está en la memoria de cálculo. Pulsa para verla." : "Pulsa para ver esta hoja.";
 }
 
 /// <summary>
@@ -235,8 +264,82 @@ public partial class MainWindow
             ExcelMotor.Apagar();
         };
 
-        HojasCatalogoList.ItemsSource = CatalogoMemoria.Hojas.Select(h => new EntradaHojaVista(h)).ToList();
+        RefrescarListaHojas();
         HojaEstadoText.Text = "Elige una hoja de cálculo de la lista.";
+    }
+
+    /// <summary>
+    /// Vuelve a llenar la lista: en verde claro los libros que ya estan en la memoria abierta, y
+    /// debajo de cada libro sus hojas (en verde las que entran en la memoria). Se conserva lo
+    /// elegido.
+    /// </summary>
+    private void RefrescarListaHojas()
+    {
+        var elegida = (HojasCatalogoList.SelectedItem as EntradaHojaVista)?.Entrada.Clave;
+        var lista = new List<EntradaHojaVista>();
+
+        foreach (var h in CatalogoMemoria.Hojas)
+        {
+            var fuentes = _memoria?.Secciones.Where(s => s.Plantilla == h.Clave && s.Fuente is { Archivo.Length: > 0 })
+                .Select(s => s.Fuente!).ToList() ?? new List<FuenteExcel>();
+            var enMemoria = h.Clave == CatalogoMemoria.ClaveViento
+                ? _memoria?.Secciones.Any(s => s.Plantilla == h.Clave) == true
+                : fuentes.Count > 0;
+            var hojasEnMemoria = fuentes.SelectMany(f => f.Hojas.Select(x => x.Nombre)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            // Las hojas del libro: de la copia de la memoria si ya la hay; si no, de la hoja de la empresa.
+            var nombres = new List<string>();
+
+            if (h.Clave != CatalogoMemoria.ClaveViento)
+            {
+                var ruta = (CopiaDeTrabajo(h) is { } copia && enMemoria) ? copia : Path.Combine(CarpetaPlantillas, "Hojas", h.Archivo);
+
+                if (File.Exists(ruta) && _armadorHojas.Libro(ruta, out _) is { } libro)
+                {
+                    nombres.AddRange(libro.Hojas.Where(x => !x.Oculta || hojasEnMemoria.Contains(x.Nombre)).Select(x => x.Nombre));
+                }
+            }
+
+            var hojas = new List<HojaDelLibroVista>();
+            var entrada = new EntradaHojaVista(h, enMemoria, hojas);
+            hojas.AddRange(nombres.Select(n => new HojaDelLibroVista(entrada, h, n, hojasEnMemoria.Contains(n))));
+            lista.Add(entrada);
+        }
+
+        _cargandoLista = true;
+
+        try
+        {
+            HojasCatalogoList.ItemsSource = lista;
+            HojasCatalogoList.SelectedItem = elegida is null ? null : lista.FirstOrDefault(x => x.Entrada.Clave == elegida);
+        }
+        finally
+        {
+            _cargandoLista = false;
+        }
+    }
+
+    private bool _cargandoLista;
+
+    /// <summary>Una hoja de un libro, pulsada en la lista: se elige su libro y se muestra esa hoja.</summary>
+    private void OnHojaDelLibroPulsada(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not HojaDelLibroVista h)
+        {
+            return;
+        }
+
+        e.Handled = true;
+
+        if (!ReferenceEquals(HojasCatalogoList.SelectedItem, h.Libro))
+        {
+            HojasCatalogoList.SelectedItem = h.Libro;
+        }
+
+        if (HojaPestanaCombo.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == h.Nombre) is { } item)
+        {
+            HojaPestanaCombo.SelectedItem = item;
+        }
     }
 
     /// <summary>La copia de trabajo de una hoja: la de la memoria abierta, o la suelta en Documentos; o null.</summary>
@@ -261,7 +364,7 @@ public partial class MainWindow
 
     private void OnHojaCatalogoElegida(object sender, SelectionChangedEventArgs e)
     {
-        if (HojasCatalogoList.SelectedItem is not EntradaHojaVista v)
+        if (_cargandoLista || HojasCatalogoList.SelectedItem is not EntradaHojaVista v)
         {
             return;
         }
@@ -449,6 +552,8 @@ public partial class MainWindow
             HojaEstadoText.Text = "No se pudo abrir Excel: " + ex.Message;
         }
 
+        // Si la copia se agrego a la memoria, el libro se pone en verde.
+        RefrescarListaHojas();
         LlenarPestanasDeHoja();
     }
 
@@ -512,6 +617,58 @@ public partial class MainWindow
         _ = PintarHojaAsync();
     }
 
+    /// <summary>Los dibujos ya hechos de la ultima hoja (no cambian al escribir en las celdas).</summary>
+    private string _dibujosFirma = string.Empty;
+    private List<(ImagenDeHoja Dibujo, string Src)> _dibujos = new();
+
+    /// <summary>
+    /// Las imagenes y dibujos de Excel de la hoja, para verla como en Excel: las imagenes salen
+    /// del libro; las formas (cuadros de texto con formulas, croquis) las dibuja Excel. Se
+    /// rehacen solo si cambia el libro guardado o la hoja.
+    /// </summary>
+    private List<(ImagenDeHoja Dibujo, string Src)> DibujosDeHoja(string ruta, string nombreHoja, FileInfo fi)
+    {
+        var firma = $"{ruta}|{nombreHoja}|{fi.LastWriteTimeUtc.Ticks}|{fi.Length}";
+
+        if (firma == _dibujosFirma)
+        {
+            return _dibujos;
+        }
+
+        var res = new List<(ImagenDeHoja, string)>();
+
+        try
+        {
+            if (ImagenesDeHoja.Leer(ruta).TryGetValue(nombreHoja, out var lista))
+            {
+                var formas = lista.Where(d => d.EsForma).Select(d => d.Nombre).ToHashSet(StringComparer.Ordinal);
+                var deExcel = formas.Count > 0 && ExcelMotor.HayExcel
+                    ? ExcelMotor.ImagenesDeFormas(ruta, nombreHoja, formas)
+                    : new Dictionary<string, byte[]>();
+
+                foreach (var d in lista)
+                {
+                    if (d.Contenido is { } bytes && d.Tipo is { } tipo)
+                    {
+                        res.Add((d, $"data:{tipo};base64,{Convert.ToBase64String(bytes)}"));
+                    }
+                    else if (deExcel.TryGetValue(d.Nombre, out var png))
+                    {
+                        res.Add((d, "data:image/png;base64," + Convert.ToBase64String(png)));
+                    }
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return _dibujos;
+        }
+
+        _dibujosFirma = firma;
+        _dibujos = res;
+        return res;
+    }
+
     private async Task PintarHojaAsync()
     {
         var ruta = LibroMostrado();
@@ -558,6 +715,7 @@ public partial class MainWindow
             var oscuro = Tema.Oscuro;
             var titulo = $"{Path.GetFileName(ruta)} — {hoja.Nombre}";
             var destino = Path.Combine(Path.GetDirectoryName(RutaVista())!, "hoja.html");
+            var dibujos = DibujosDeHoja(ruta, hoja.Nombre, fi);
 
             await Task.Run(() =>
             {
@@ -575,7 +733,7 @@ public partial class MainWindow
                 var aviso = tabla is { FormulasSinValor: > 0 } && vivos is null
                     ? "Esta hoja no trae resultados guardados: escribe cualquier dato (o pulsa «Calcular en Excel») y Excel los calcula."
                     : null;
-                File.WriteAllText(destino, GeneradorHtml.Hoja(tabla, titulo, aviso, oscuro, editable: true, botones: botones), new UTF8Encoding(false));
+                File.WriteAllText(destino, GeneradorHtml.Hoja(tabla, titulo, aviso, oscuro, editable: true, botones: botones, dibujos: dibujos), new UTF8Encoding(false));
             });
 
             if (await AsegurarVistaHojaAsync() && _vistaHoja?.CoreWebView2 is { } core)
