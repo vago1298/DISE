@@ -1286,7 +1286,38 @@ internal static class Program
             var cyCalc = long.Parse(mExt.Groups[2].Value) / 12700.0;
             Check("una imagen de cálculo más alta que la hoja se achica a 590 pt (cabe bajo el título de su sección)",
                 Math.Abs(cyCalc - ArmadorMemoria.AltoUtilPt) < 1, $"{cyCalc:0.#} pt");
+            Check("sin su dibujo vectorial (EMF) el Word lleva el PNG, como antes",
+                z.Entries.Any(e => e.FullName.StartsWith("word/media/clk") && e.FullName.EndsWith(".png")) && !z.Entries.Any(e => e.FullName.EndsWith(".emf")));
         }
+
+        // Con el dibujo vectorial de Excel junto al PNG («huella.emf»), el Word lleva el EMF: se
+        // ve nitido con cualquier zoom. Las medidas en la hoja salen del PNG (las mismas de antes).
+        var emfCalc = Path.ChangeExtension(pngCalc, ".emf");
+        File.WriteAllBytes(emfCalc, EmfDePrueba(15240, 22860));
+        Check("ImagenVectorial: reconoce el EMF y lee lo que mide en el papel",
+            ImagenVectorial.Hermana(pngCalc) == emfCalc && ImagenVectorial.Medidas(File.ReadAllBytes(emfCalc)) == (15240, 22860)
+            && !ImagenVectorial.EsEmf(Png(10, 10)));
+        var rutaVect = Path.Combine(salida, "memoria-imagenes-vectoriales.docx");
+        GeneradorWord.Escribir(docImg, rutaVect);
+        using (var z = ZipFile.OpenRead(rutaVect))
+        {
+            string Texto(string parte)
+            {
+                using var r = new StreamReader(z.GetEntry(parte)!.Open());
+                return r.ReadToEnd();
+            }
+
+            var xv = Texto("word/document.xml");
+            var iv = xv.IndexOf("name=\"calculo\"", StringComparison.Ordinal);
+            var ext = System.Text.RegularExpressions.Regex.Match(xv[xv.LastIndexOf("<wp:extent ", iv, StringComparison.Ordinal)..], "cx=\"(\\d+)\" cy=\"(\\d+)\"");
+            Check("con su EMF, el Word lleva el dibujo vectorial (y su tipo en [Content_Types].xml) en lugar del PNG",
+                z.Entries.Any(e => e.FullName.StartsWith("word/media/clk") && e.FullName.EndsWith(".emf"))
+                && Texto("[Content_Types].xml").Contains("Extension=\"emf\" ContentType=\"image/x-emf\""));
+            Check("y del mismo tamaño en la hoja que el PNG", Math.Abs(long.Parse(ext.Groups[2].Value) / 12700.0 - ArmadorMemoria.AltoUtilPt) < 1,
+                ext.Value);
+        }
+
+        File.Delete(emfCalc);
 
         // El espectro: la tabla y, aparte, solo su primera grafica, que dibuja Excel por su nombre.
         var pedGraf = armador.PedidosDeImagen(p).Where(x => x.Grafico is not null).ToList();
@@ -1697,6 +1728,31 @@ internal static class Program
     // ------------------------------------------------------------------ utilidades
 
     /// <summary>Un PNG de prueba (degradado) con las medidas pedidas.</summary>
+    /// <summary>
+    /// Un EMF minimo y valido: el encabezado (EMR_HEADER, 108 bytes, con su firma « EMF» y lo
+    /// que mide en el papel en centesimas de mm) y el registro de fin (EMR_EOF).
+    /// </summary>
+    private static byte[] EmfDePrueba(int anchoCentMm, int altoCentMm)
+    {
+        var b = new byte[108 + 20];
+        void Ent(int i, int v) => BitConverter.GetBytes(v).CopyTo(b, i);
+        Ent(0, 1);                       // EMR_HEADER
+        Ent(4, 108);                     // tamaño del encabezado
+        Ent(16, 576); Ent(20, 864);      // Bounds (pixeles)
+        Ent(32, anchoCentMm); Ent(36, altoCentMm); // Frame: derecha y abajo (izquierda y arriba en 0)
+        Ent(40, 0x464D4520);             // « EMF»
+        Ent(44, 0x00010000);             // version
+        Ent(48, b.Length);               // tamaño del archivo
+        Ent(52, 2);                      // registros
+        Ent(56, 1);                      // objetos (handles)
+        Ent(72, 1920); Ent(76, 1080);    // dispositivo en pixeles
+        Ent(80, 508); Ent(84, 286);      // dispositivo en mm
+        Ent(108, 14);                    // EMR_EOF
+        Ent(112, 20);
+        Ent(124, 20);
+        return b;
+    }
+
     private static byte[] Png(int ancho, int alto)
     {
         using var ms = new MemoryStream();

@@ -339,9 +339,13 @@ internal static class ExcelMotor
             double ancho = r.Width;
             double alto = r.Height;
 
-            // xlPrinter (2) + xlPicture (-4147): la imagen vectorial como sale impresa.
+            // xlPrinter (2) + xlPicture (-4147): la imagen vectorial como sale impresa. Ese dibujo
+            // (EMF) se guarda tal cual para el Word, que asi se ve nitido con cualquier zoom; el PNG
+            // (para la vista previa) se hace pegandolo en un grafico temporal, a unos 300 ppp.
+            Directory.CreateDirectory(Path.GetDirectoryName(destino)!);
             r.CopyPicture(2, -4147);
-            const double escala = 2.5;
+            PortapapelesEmf.GuardarJuntoA(destino);
+            var escala = EscalaDeImagen(ancho, alto);
             grafico = h.ChartObjects().Add(0, 0, ancho * escala, alto * escala);
             dynamic chart = grafico.Chart;
             chart.ChartArea.Format.Line.Visible = 0;
@@ -372,7 +376,6 @@ internal static class ExcelMotor
             forma.Width = ancho * escala;
             forma.Height = alto * escala;
 
-            Directory.CreateDirectory(Path.GetDirectoryName(destino)!);
             var tmp = destino + ".tmp.png";
             chart.Export(tmp, "PNG");
             File.Move(tmp, destino, overwrite: true);
@@ -417,12 +420,28 @@ internal static class ExcelMotor
     }
 
     /// <summary>
+    /// Cuanto se agranda el dibujo de Excel para su PNG: que salga a unos 300 ppp al ancho de la
+    /// hoja de Word (7 pulgadas: 2100 pixeles), aunque el rango sea angosto y en el Word se estire
+    /// al ancho de la hoja. Antes era 2.5 siempre (unos 240 ppp en un rango del ancho de la hoja,
+    /// y la mitad en uno angosto). Tope de 4000 puntos por lado para el grafico temporal.
+    /// </summary>
+    private static double EscalaDeImagen(double ancho, double alto)
+    {
+        // Chart.Export saca 96 pixeles por cada 72 puntos del grafico.
+        var porAncho = 2100.0 * 72 / 96 / Math.Max(ancho, 1);
+        var tope = Math.Min(4000 / Math.Max(ancho, 1), 4000 / Math.Max(alto, 1));
+        return Math.Max(1, Math.Min(Math.Clamp(porAncho, 2.5, 8), tope));
+    }
+
+    /// <summary>
     /// Las formas de una hoja (cuadros de texto con formulas, croquis, imagenes EMF) dibujadas
-    /// por Excel, en PNG, por el nombre de la forma. Sin los botones de macro ni los controles
+    /// por Excel, en PNG, por el nombre de la forma. Con «vectoriales», ademas su dibujo
+    /// vectorial (EMF) para el Word. Sin los botones de macro ni los controles
     /// de formulario (esos se dibujan como botones), ni los comentarios. Diccionario vacio si no
     /// se pudo.
     /// </summary>
-    public static Dictionary<string, byte[]> ImagenesDeFormas(string ruta, string hoja, IReadOnlyCollection<string> nombres)
+    public static Dictionary<string, byte[]> ImagenesDeFormas(string ruta, string hoja, IReadOnlyCollection<string> nombres,
+        Dictionary<string, byte[]>? vectoriales = null)
     {
         Error = null;
         var res = new Dictionary<string, byte[]>(StringComparer.Ordinal);
@@ -469,9 +488,16 @@ internal static class ExcelMotor
                         continue;
                     }
 
-                    // Como la imagen de un rango: xlPrinter + xlPicture, pegada en un grafico temporal.
+                    // Como la imagen de un rango: xlPrinter + xlPicture, pegada en un grafico temporal
+                    // (y el dibujo vectorial, si lo piden, para el Word).
                     f.CopyPicture(2, -4147);
-                    const double escala = 2.5;
+
+                    if (vectoriales is not null && PortapapelesEmf.Leer() is { } emf)
+                    {
+                        vectoriales[nombre] = emf;
+                    }
+
+                    var escala = EscalaDeImagen(ancho, alto);
                     grafico = h.ChartObjects().Add(0, 0, ancho * escala, alto * escala);
                     dynamic chart = grafico.Chart;
                     chart.ChartArea.Format.Line.Visible = 0;

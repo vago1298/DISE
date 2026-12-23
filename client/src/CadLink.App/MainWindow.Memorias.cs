@@ -1755,8 +1755,9 @@ public partial class MainWindow
                 }
             }
 
+            // «v2»: las imagenes de antes (PNG a 240 ppp, sin su dibujo vectorial) se rehacen una vez.
             var huella = Firma(valores);
-            var png = Path.Combine(carpeta, huella + ".png");
+            var png = Path.Combine(carpeta, "v2 " + huella + ".png");
 
             if (!File.Exists(png))
             {
@@ -1784,12 +1785,19 @@ public partial class MainWindow
                 {
                     // Una grafica sola (la primera del espectro), dibujada por Excel por su
                     // nombre: sin las capturas de PRODISIS ni las otras graficas de junto.
-                    var formas = ExcelMotor.ImagenesDeFormas(pd.Ruta, pd.Hoja, new[] { grafico });
+                    var vectoriales = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+                    var formas = ExcelMotor.ImagenesDeFormas(pd.Ruta, pd.Hoja, new[] { grafico }, vectoriales);
 
                     if (!formas.TryGetValue(grafico, out var bytes) || !GuardarImagen(png, bytes))
                     {
                         Estado(ExcelMotor.Error ?? $"Excel no entregó la gráfica «{grafico}» de la hoja «{pd.Hoja}».");
                         continue;
+                    }
+
+                    // Su dibujo vectorial, para que en el Word se vea nitida (ImagenVectorial).
+                    if (vectoriales.TryGetValue(grafico, out var emf))
+                    {
+                        GuardarImagen(Path.ChangeExtension(png, ".emf"), emf);
                     }
                 }
                 // Los castillos y cadenas sin datos no salen en la imagen (siguen en el libro).
@@ -1807,6 +1815,7 @@ public partial class MainWindow
                 try
                 {
                     File.Delete(vieja);
+                    File.Delete(Path.ChangeExtension(vieja, ".emf"));
                 }
                 catch (IOException)
                 {
@@ -1859,7 +1868,7 @@ public partial class MainWindow
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(destino)!);
-            var tmp = destino + ".tmp.png";
+            var tmp = destino + ".tmp" + Path.GetExtension(destino);
             File.WriteAllBytes(tmp, bytes);
             File.Move(tmp, destino, overwrite: true);
             return true;

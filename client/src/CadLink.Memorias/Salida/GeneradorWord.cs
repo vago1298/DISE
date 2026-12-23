@@ -742,7 +742,11 @@ public static class GeneradorWord
         /// </summary>
         private void ImagenCalculo(StringBuilder sb, BloqueImagenCalculo ic, double anchoUtilTwips)
         {
-            var rid = RegistrarImagen(ic.Ruta);
+            // El dibujo vectorial de Excel (EMF), si se guardo junto al PNG: nitido con cualquier
+            // zoom y al imprimir (ImagenVectorial). Las medidas salen del PNG, que es el mismo
+            // rango; asi la pagina queda igual que antes.
+            var emf = ImagenVectorial.Hermana(ic.Ruta);
+            var rid = RegistrarImagen(emf ?? ic.Ruta);
 
             if (rid is null)
             {
@@ -750,6 +754,18 @@ public static class GeneradorWord
             }
 
             var (px, py) = MedidasImagen.Pixeles(_partes["word/" + _imagenes.First(x => x.Id == rid).Destino]);
+
+            if (emf is not null)
+            {
+                try
+                {
+                    (px, py) = MedidasImagen.Pixeles(File.ReadAllBytes(ic.Ruta));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // Sin el PNG: las medidas del EMF (su tamaño en el papel).
+                }
+            }
 
             if (px <= 0 || py <= 0)
             {
@@ -1811,7 +1827,13 @@ public static class MedidasImagen
         {
         }
 
-        // Sin medidas (TIFF, EMF...): 6 x 4.5 pulgadas a 96 ppp.
+        // EMF: su tamaño en el papel (centesimas de mm); solo importa la proporcion.
+        if (ImagenVectorial.Medidas(b) is { Ancho: > 0 } emf)
+        {
+            return emf;
+        }
+
+        // Sin medidas (TIFF...): 6 x 4.5 pulgadas a 96 ppp.
         return (576, 432);
     }
 
