@@ -71,11 +71,18 @@ public sealed class EstilosExcel
 
     public int Cantidad => _xfs.Count;
 
+    /// <summary>
+    /// Los 12 colores del tema del libro, «RRGGBB», en el orden de Excel: lt1, dk1, lt2, dk2,
+    /// accent1..accent6, hlink, folHlink (los de las graficas: accent1 es la primera serie).
+    /// </summary>
+    public IReadOnlyList<string> ColoresDelTema { get; private set; } = Array.Empty<string>();
+
     /// <summary>Lee los estilos. Si falta alguna parte, se usan los de omision de Excel.</summary>
     public static EstilosExcel Leer(XDocument? estilos, XDocument? tema)
     {
         var res = new EstilosExcel();
         var colores = ColoresTema(tema);
+        res.ColoresDelTema = colores;
 
         if (estilos?.Root is null)
         {

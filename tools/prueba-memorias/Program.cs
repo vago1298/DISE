@@ -148,6 +148,7 @@ internal static class Program
                                             _ => "",
                                         })))),
                                     string s => "nota: " + s,
+                                    CadLink.Memorias.Calculo.GraficaApp g => $"GRAFICA «{g.Definicion.Titulo}» ({g.Definicion.Tipo}) · " + string.Join(" | ", g.Series.Select(x => $"{x.Nombre} #{x.Color} {x.X.Count} pts")),
                                     _ => "?",
                                 }).TrimEnd());
                             }
@@ -537,6 +538,47 @@ internal static class Program
             string.Join(", ", botonesDatos.Select(b => b.Nombre)));
         Check("SISMO como app: el boton de los espectros sale en la hoja DATOS",
             App(sismo, "DATOS").Botones.Any(b => b.Nombre == "Mandar_Espectros_ETABS_SAP"));
+
+        // Las graficas del espectro, en vivo: definidas como en el libro y con los valores que
+        // calcula CadLink; al cambiar un dato (la zona sismica) la grafica cambia.
+        var er = App(sismo, "ESPECTRO (ER) MOC 2015");
+        var grER = er.Graficas.ToList();
+        var g0 = grER.FirstOrDefault();
+        Check("ESPECTRO (ER) como app: sus dos graficas, con las series y el eje de Excel (Te hasta 6 s)",
+            grER.Count == 2 && g0 is { Definicion: { Tipo: "dispersion", Titulo: "ESPECTRO DE DISEÑO SÍSMICO", EjeX.Maximo: 6 } }
+            && g0.Series.Select(s => s.Nombre).SequenceEqual(new[] { "ESPECTRO REGIONAL", "ESPECTRO DE SERVICIO", "ESPECTRO DE DISEÑO X", "ESPECTRO DE DISEÑO Y" })
+            && g0.Series.All(s => s.X.Count == 1001 && s.Color.Length == 6 && System.Text.RegularExpressions.Regex.IsMatch(s.Color, "^[0-9A-F]{6}$")),
+            string.Join(" / ", grER.Select(g => $"{g.Definicion.Titulo}: " + string.Join(", ", g.Series.Select(s => $"{s.Nombre} {s.X.Count} #{s.Color}")))));
+        Check("ESPECTRO (ER) como app: la grafica va en «Parámetros sísmicos», antes de la tabla del espectro (no al final de 300 renglones)",
+            er.Bloques.FirstOrDefault(b => b.Partes.Contains(g0!)) is { Titulo: "Parámetros sísmicos del MOC 2015" } bloqueG
+            && bloqueG.Partes.IndexOf(g0!) < bloqueG.Partes.FindIndex(p => p is CadLink.Memorias.Calculo.TablaApp { Filas.Count: > 100 }));
+        var htmlEr = CadLink.Memorias.Salida.GeneradorApp.Html(er, "SISMO", new[] { "ESPECTRO (ER) MOC 2015" }, oscuro: false);
+        Check("ESPECTRO (ER) como app: la pagina trae las graficas y su script (se dibujan y se redibujan en vivo)",
+            htmlEr.Contains("<div class=\"grafica\" id=\"g0\"></div>") && htmlEr.Contains("window.__graficas=") && htmlEr.Contains("function dibujar(id)")
+            && htmlEr.Contains("if(GR[id]){ GR[id].s=v[id].s; dibujar(id); return; }"));
+
+        var zona = Renglones(er).Select(r => r.Valores.FirstOrDefault(v => v.Opciones?.Contains("D") == true && v.Crudo != "D")).FirstOrDefault(v => v is not null);
+        var valoresEr = new Dictionary<string, string>();
+        CadLink.Memorias.Salida.GeneradorApp.Valores(er, valoresEr);
+        var antesSa = g0!.Series[0].Y.Max();
+
+        if (zona is not null)
+        {
+            sismo.Calc.Escribir("ESPECTRO (ER) MOC 2015", zona.Fila, zona.Columna, "D", out _);
+        }
+
+        var er2 = App(sismo, "ESPECTRO (ER) MOC 2015");
+        var despuesSa = er2.Graficas.First().Series[0].Y.Max();
+        var cambiosEr = System.Text.Json.JsonDocument.Parse(CadLink.Memorias.Salida.GeneradorApp.Valores(er2, valoresEr)).RootElement;
+        Check("ESPECTRO (ER) como app: al cambiar la zona sísmica la gráfica cambia, y a la página van sus series nuevas",
+            zona is not null && Math.Abs(despuesSa - antesSa) > 1e-6 && cambiosEr.TryGetProperty("g0", out var g0Nueva)
+            && g0Nueva.GetProperty("s").GetArrayLength() == 4 && er2.Firma == er.Firma,
+            $"zona {zona?.Crudo} → D · Sa máx {antesSa:0.###} → {despuesSa:0.###}");
+
+        if (zona is not null)
+        {
+            sismo.Calc.Escribir("ESPECTRO (ER) MOC 2015", zona.Fila, zona.Columna, zona.Crudo, out _);
+        }
 
         var torsion = App(sismo, "MOMENTOS TORSIONANTES DINAMICO");
         Check("MOMENTOS TORSIONANTES como app: «Story | Bx | By» es una tabla con su encabezado",

@@ -103,6 +103,7 @@ Las macros se habilitan para los libros que abre CadLink. Las que leen de ETABS 
 
 En la memoria modelo los cálculos están pegados como imagen de Excel. Cada sección con hojas trae «Pegar como imagen de Excel» marcado:
 - la imagen la hace Excel (`Range.CopyPicture`), así que sale igual a la hoja, con el formato condicional;
+- al Word va el dibujo vectorial de Excel (EMF, el mismo de «Pegar como imagen»), así que se ve nítido con cualquier zoom, al imprimir y en el PDF; la vista previa usa un PNG a unos 300 ppp al ancho de la hoja (`ImagenVectorial`, `PortapapelesEmf`);
 - se rehace sola cuando cambia el libro;
 - sin marcar, o sin Excel en la PC, va como tabla de Word, que se puede corregir en Word.
 
@@ -376,6 +377,8 @@ El botón «Hacer PDF» (junto a «Word» en la pestaña de la memoria) guarda l
 Cada hoja de cálculo se ve como una aplicación y no como la cuadrícula de Excel. Los cálculos los hace CadLink en código («Cálculo en CadLink»), con la lógica de las fórmulas del libro: dan lo mismo que Excel. El libro de Excel no se abre, y «Exportar a Excel» entrega tu libro con su formato, sus macros y los datos que escribiste en la app.
 
 **Cómo se ve.** A la izquierda, las hojas del libro (cada una es un módulo). En medio, los apartados de la hoja como tarjetas («1. DATOS GENERALES Y MATERIALES»). Cada renglón trae su nombre, el dato en una caja (o una lista, si la celda tiene lista en Excel), el resultado, la unidad, la revisión en verde (CUMPLE, OK) o rojo (NO CUMPLE, =>Replantear) y la referencia de la norma. Las tablas (espectros, muros por eje, castillos, desplazamientos) salen como tablas con su encabezado. Los botones de macro de la hoja salen arriba del apartado donde están en Excel y se corren con Excel, como siempre.
+
+**Las gráficas, en vivo.** Las gráficas de la hoja (los espectros ER y EPR, el del cortante basal, los de la NTC 2023...) salen en la app dibujadas por CadLink, con los valores que calcula al momento: al cambiar la zona, el suelo o Q, la gráfica cambia enseguida, como en Excel. CadLink lee cómo es cada gráfica en el libro (`xl/charts/chartN.xml`, `GraficasDeHoja`): tipo, título, de qué celdas sale cada serie, sus colores (con los del tema del libro), los ejes con sus títulos, mínimo y máximo, y la leyenda. No usa la imagen de Excel ni los valores que la gráfica guardó la última vez. Al pasar el ratón muestra el valor de cada serie en ese punto. Cada gráfica va en el apartado donde está en la hoja, antes de la tabla de donde sale.
 
 **Cómo se usa.** Escribe un dato y pulsa Enter o cambia de caja: CadLink calcula y cambian solo los valores, sin volver a cargar la página (los que cambiaron parpadean en amarillo). En una caja también se puede escribir una fórmula («=3.7+0.15»); se calcula y la caja la conserva. «Ver como hoja» cambia a la hoja de Excel tal como sale en la memoria, y «Ver como app» regresa.
 

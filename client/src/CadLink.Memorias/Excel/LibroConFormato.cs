@@ -59,6 +59,12 @@ public sealed class HojaConFormato
     /// </summary>
     public List<DibujoEnHoja> Dibujos { get; } = new();
 
+    /// <summary>
+    /// Las graficas de la hoja con su definicion (series, rangos, ejes y colores), para dibujarlas
+    /// en vivo en la app de la hoja (GraficasDeHoja). Tambien las que no se imprimen.
+    /// </summary>
+    public List<GraficaExcel> Graficas { get; } = new();
+
     /// <summary>En las unidades del «width» de &lt;col&gt;; 9.140625 son los 64 px de una columna normal.</summary>
     public double AnchoPorOmision { get; internal set; } = 9.140625;
 
@@ -236,12 +242,17 @@ public sealed class LibroConFormato
                     continue;
                 }
 
-                // Lo que no hace falta para pintar celdas se salta: graficas, imagenes, VBA, etc.
-                // Del dibujo de cada hoja (xl/drawings/drawingN.xml, unos cuantos KB) se lee
-                // solo donde esta cada grafica o imagen, para no partir las paginas a media
-                // grafica; sus imagenes y las graficas mismas no se leen.
-                if (n.StartsWith("xl/charts/", StringComparison.OrdinalIgnoreCase)
-                    || (n.StartsWith("xl/drawings/", StringComparison.OrdinalIgnoreCase) && !EsDibujoDeHoja(n))
+                // Lo que no hace falta para pintar celdas se salta: imagenes, VBA, etc. Del dibujo
+                // de cada hoja (xl/drawings/drawingN.xml, unos cuantos KB) se lee donde esta cada
+                // grafica o imagen, para no partir las paginas a media grafica; y de las graficas,
+                // su definicion (xl/charts/chartN.xml y las relaciones del dibujo que llevan a
+                // ella), para dibujarlas en vivo en la app de la hoja. Sus estilos y colores
+                // (styleN, colorsN) y las imagenes no se leen.
+                var esGrafica = System.Text.RegularExpressions.Regex.IsMatch(n, @"^xl/charts/chart\d+\.xml$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+                var esRelDeDibujo = System.Text.RegularExpressions.Regex.IsMatch(n, @"^xl/drawings/_rels/drawing\d+\.xml\.rels$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+                if ((n.StartsWith("xl/charts/", StringComparison.OrdinalIgnoreCase) && !esGrafica)
+                    || (n.StartsWith("xl/drawings/", StringComparison.OrdinalIgnoreCase) && !EsDibujoDeHoja(n) && !esRelDeDibujo)
                     || n.StartsWith("xl/pivot", StringComparison.OrdinalIgnoreCase)
                     || n.StartsWith("xl/externalLinks/", StringComparison.OrdinalIgnoreCase)
                     || n.Contains("calcChain", StringComparison.OrdinalIgnoreCase))
@@ -556,9 +567,13 @@ public sealed class LibroConFormato
                     continue;
                 }
 
-                if (_partes.TryGetValue(ResolverParte(rutaHoja, destino), out var bd))
+                var parteDibujo = ResolverParte(rutaHoja, destino);
+
+                if (_partes.TryGetValue(parteDibujo, out var bd))
                 {
-                    hoja.Dibujos.AddRange(Anclas(hoja, CargarXml(bd)));
+                    var dibujo = CargarXml(bd);
+                    hoja.Dibujos.AddRange(Anclas(hoja, dibujo));
+                    LeerGraficas(hoja, parteDibujo, dibujo);
                 }
             }
         }
@@ -653,6 +668,75 @@ public sealed class LibroConFormato
         }
 
         return res;
+    }
+
+    /// <summary>
+    /// Las graficas del dibujo de la hoja: cada graphicFrame con un c:chart, su parte chartN.xml
+    /// (por las relaciones del dibujo) y las celdas que tapa. Una grafica que no se entiende no
+    /// impide leer las demas ni la hoja.
+    /// </summary>
+    private void LeerGraficas(HojaConFormato hoja, string parteDibujo, XDocument dibujo)
+    {
+        XNamespace xdr = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
+        XNamespace c = "http://schemas.openxmlformats.org/drawingml/2006/chart";
+        XNamespace r = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        XNamespace pr = "http://schemas.openxmlformats.org/package/2006/relationships";
+        var barra = parteDibujo.LastIndexOf('/');
+        var rels = $"{parteDibujo[..(barra + 1)]}_rels/{parteDibujo[(barra + 1)..]}.rels";
+
+        if (!_partes.TryGetValue(rels, out var br))
+        {
+            return;
+        }
+
+        var destinos = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (var rel in CargarXml(br).Root!.Elements(pr + "Relationship"))
+        {
+            if (((string?)rel.Attribute("Type") ?? string.Empty).EndsWith("/chart", StringComparison.Ordinal)
+                && (string?)rel.Attribute("Id") is { } id && (string?)rel.Attribute("Target") is { } t)
+            {
+                destinos[id] = ResolverParte(parteDibujo, t);
+            }
+        }
+
+        if (destinos.Count == 0)
+        {
+            return;
+        }
+
+        int Ent(XElement? e, string n) => int.TryParse(e?.Element(xdr + n)?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : 0;
+
+        foreach (var anc in dibujo.Root!.Elements().Where(e => e.Name == xdr + "twoCellAnchor" || e.Name == xdr + "oneCellAnchor"))
+        {
+            foreach (var marco in anc.Descendants(xdr + "graphicFrame"))
+            {
+                var id = (string?)marco.Descendants(c + "chart").FirstOrDefault()?.Attribute(r + "id");
+
+                if (id is null || !destinos.TryGetValue(id, out var parte) || !_partes.TryGetValue(parte, out var bc))
+                {
+                    continue;
+                }
+
+                var nombre = (string?)marco.Descendants(xdr + "cNvPr").FirstOrDefault()?.Attribute("name") ?? parte;
+                var de = anc.Element(xdr + "from");
+                var a = anc.Element(xdr + "to") ?? de;
+                var celdas = new RangoCeldas(Ent(de, "row") + 1, Ent(de, "col") + 1, Math.Max(Ent(de, "row"), Ent(a, "row")) + 1,
+                    Math.Max(Ent(de, "col"), Ent(a, "col")) + 1);
+
+                try
+                {
+                    if (GraficasDeHoja.Leer(CargarXml(bc), nombre, celdas, Estilos.ColoresDelTema) is { } g)
+                    {
+                        hoja.Graficas.Add(g);
+                    }
+                }
+                catch (Exception ex) when (ex is XmlException or FormatException or ArgumentException)
+                {
+                    // Una grafica que no se entiende se deja fuera de la app (sigue en el libro).
+                }
+            }
+        }
     }
 
     /// <summary>«../drawings/drawing9.xml» desde «xl/worksheets/sheet9.xml» = «xl/drawings/drawing9.xml».</summary>

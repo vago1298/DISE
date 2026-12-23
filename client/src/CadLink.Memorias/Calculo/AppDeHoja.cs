@@ -49,7 +49,18 @@ public sealed record RenglonApp(int Fila, string Etiqueta, IReadOnlyList<CampoAp
 /// Una tabla de la hoja. Encabezados por columna (con «\n» si vienen de dos renglones); cada
 /// celda es un CampoApp, un texto (string: el nombre del muro, el nivel) o null.
 /// </summary>
-public sealed record TablaApp(IReadOnlyList<int> Columnas, IReadOnlyList<string> Encabezados, IReadOnlyList<IReadOnlyList<object?>> Filas, int Omitidas);
+public sealed record TablaApp(IReadOnlyList<int> Columnas, IReadOnlyList<string> Encabezados, IReadOnlyList<IReadOnlyList<object?>> Filas, int Omitidas,
+    int Fila1 = 0, int Fila2 = 0);
+
+/// <summary>Una serie de una grafica con sus valores de ahora (X e Y en pares; en lineas y barras, X es el numero de categoria).</summary>
+public sealed record SerieApp(string Nombre, string Color, double AnchoPt, bool Marcadores, IReadOnlyList<double> X, IReadOnlyList<double> Y,
+    IReadOnlyList<string>? Categorias);
+
+/// <summary>
+/// Una grafica de la hoja, dibujada por CadLink con los valores que calcula al momento (como la
+/// dibuja Excel, pero en vivo: cambia al escribir un dato). «Indice»: su lugar en la hoja.
+/// </summary>
+public sealed record GraficaApp(int Indice, GraficaExcel Definicion, IReadOnlyList<SerieApp> Series);
 
 /// <summary>Un apartado de la app: su titulo y lo que lleva (renglones, notas y tablas, en orden).</summary>
 public sealed class BloqueApp
@@ -62,7 +73,7 @@ public sealed class BloqueApp
     /// <summary>0, o 1 en el panel derecho de las hojas con dos columnas de calculo.</summary>
     public int Panel { get; init; }
 
-    /// <summary>En orden: RenglonApp, TablaApp o string (una nota).</summary>
+    /// <summary>En orden: RenglonApp, TablaApp, GraficaApp o string (una nota).</summary>
     public List<object> Partes { get; } = new();
 
     /// <summary>Los botones de macro que estan en este apartado de la hoja (los corre Excel, como siempre).</summary>
@@ -80,13 +91,16 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
 
     public IEnumerable<BotonMacro> Botones => Bloques.SelectMany(b => b.Botones);
 
+    public IEnumerable<GraficaApp> Graficas => Bloques.SelectMany(b => b.Partes).OfType<GraficaApp>();
+
     public int Datos => Celdas.Count(c => c.EsDato);
 
     public int Resultados => Celdas.Count(c => !c.EsDato);
 
     /// <summary>Cambia si cambia lo que se ve (no los valores): con la misma firma solo se actualizan los valores.</summary>
     public string Firma => Libro + "|" + Hoja + "|" + string.Join(",", Celdas.Select(c => $"{c.Fila}.{c.Columna}{(c.EsDato ? "d" : "r")}"))
-                           + "|" + string.Join(",", Botones.Select(b => b.Macro));
+                           + "|" + string.Join(",", Botones.Select(b => b.Macro))
+                           + "|" + string.Join(",", Graficas.Select(g => g.Indice + ":" + g.Series.Count));
 
     private static readonly Regex NoCumple = new(@"\bNO\s+CUMPLE\b|^NO\s+PASA|\bINSUFICIENTE\b|^NO\s+APLICA\b(?!.)|\bFALLA\b|^\s*=>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex Cumple = new(@"\bCUMPLE\b|\bOK\b|\bSI\s+PASA\b|^PASA\b|\bSUFICIENTE\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -242,7 +256,178 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
 
         lector.Bloques.RemoveAll(b => b.Partes.Count == 0 && b.Titulo is null);
         PonerBotones(lector.Bloques, botones, hueco, area.Fila1);
+        PonerGraficas(lector.Bloques, GraficasEnVivo(calc, hf, vivos), hueco, area.Fila1);
         return new AppDeHoja(libro, hf.Nombre, lector.Bloques);
+    }
+
+    // ---------------------------------------------------------------- graficas en vivo
+
+    /// <summary>
+    /// Las graficas de la hoja con los valores de ahora de cada serie, leidos de las celdas de
+    /// donde salen (los calcula CadLink; con el libro abierto en Excel, los de Excel para esta
+    /// hoja). Asi la grafica cambia al momento al escribir un dato, como en Excel. Una serie sin
+    /// ningun par de numeros no se dibuja.
+    /// </summary>
+    private static List<GraficaApp> GraficasEnVivo(LibroCalculo calc, HojaConFormato hf, IReadOnlyDictionary<(int Fila, int Columna), object?>? vivos)
+    {
+        var res = new List<GraficaApp>();
+        var leidos = new Dictionary<(string Hoja, RangoCeldas Rango), Dictionary<(int Fila, int Columna), object?>>();
+
+        // Los valores de un rango de una serie, en orden (una columna o un renglon).
+        List<object?> Celdas(string? formula)
+        {
+            if (GraficasDeHoja.Referencia(formula, hf.Nombre) is not { } r)
+            {
+                return new List<object?>();
+            }
+
+            if (!leidos.TryGetValue(r, out var v))
+            {
+                v = calc.Valores(r.Hoja, r.Rango);
+                leidos[r] = v;
+            }
+
+            var lista = new List<object?>();
+            var enColumna = r.Rango.Columnas == 1 || r.Rango.Filas > 1;
+            var n = enColumna ? r.Rango.Filas : r.Rango.Columnas;
+
+            for (var k = 0; k < n; k++)
+            {
+                var (f, c) = enColumna ? (r.Rango.Fila1 + k, r.Rango.Columna1) : (r.Rango.Fila1, r.Rango.Columna1 + k);
+                object? x;
+
+                if (vivos is not null && r.Hoja == hf.Nombre && vivos.TryGetValue((f, c), out var vv))
+                {
+                    x = vv;
+                }
+                else
+                {
+                    v.TryGetValue((f, c), out x);
+                }
+
+                lista.Add(x);
+            }
+
+            return lista;
+        }
+
+        static double? Numero(object? x) => x switch
+        {
+            double d when !double.IsNaN(d) && !double.IsInfinity(d) => d,
+            bool b => b ? 1 : 0,
+            _ => null,
+        };
+
+        for (var i = 0; i < hf.Graficas.Count; i++)
+        {
+            var g = hf.Graficas[i];
+            var series = new List<SerieApp>();
+
+            foreach (var s in g.Series)
+            {
+                var ys = Celdas(s.RefY);
+                var xs = s.RefX is null ? null : Celdas(s.RefX);
+                var conCategorias = g.Tipo != "dispersion";
+                var x = new List<double>();
+                var y = new List<double>();
+                var cat = conCategorias ? new List<string>() : null;
+
+                for (var k = 0; k < ys.Count; k++)
+                {
+                    if (Numero(ys[k]) is not { } yk)
+                    {
+                        continue;
+                    }
+
+                    if (conCategorias)
+                    {
+                        x.Add(k + 1);
+                        cat!.Add(xs is not null && k < xs.Count && xs[k] is { } c0
+                            ? ConvExcel.Texto(c0)
+                            : (k + 1).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    }
+                    else if (xs is null)
+                    {
+                        x.Add(k + 1);
+                    }
+                    else if (k < xs.Count && Numero(xs[k]) is { } xk)
+                    {
+                        x.Add(xk);
+                    }
+                    else
+                    {
+                        continue;
+                    }
+
+                    y.Add(yk);
+                }
+
+                if (y.Count == 0)
+                {
+                    continue;
+                }
+
+                // El nombre de la serie, de su celda si sale de una (cambia con los datos).
+                var nombre = s.Nombre;
+
+                if (s.RefNombre is not null && Celdas(s.RefNombre).FirstOrDefault(v => v is not null) is { } nv
+                    && ConvExcel.Texto(nv) is { Length: > 0 } tn)
+                {
+                    nombre = tn;
+                }
+
+                series.Add(new SerieApp(nombre, s.Color, s.AnchoPt, s.Marcadores, x, y, cat));
+            }
+
+            if (series.Count > 0)
+            {
+                res.Add(new GraficaApp(i, g, series));
+            }
+        }
+
+        return res;
+    }
+
+    /// <summary>
+    /// Cada grafica va en el apartado donde esta en la hoja (como los botones) y, dentro de el,
+    /// antes de la tabla junto a la que esta (la del espectro: asi se ve sin bajar los 300
+    /// renglones de la tabla) o en su lugar por renglon.
+    /// </summary>
+    private static void PonerGraficas(List<BloqueApp> bloques, List<GraficaApp> graficas, (int Desde, int Hasta)? hueco, int primeraFila)
+    {
+        if (graficas.Count == 0)
+        {
+            return;
+        }
+
+        if (bloques.Count == 0)
+        {
+            bloques.Add(new BloqueApp { Fila = primeraFila });
+        }
+
+        static int Desde(object p) => p switch
+        {
+            RenglonApp r => r.Fila,
+            TablaApp t => t.Fila1,
+            _ => 0,
+        };
+
+        foreach (var g in graficas.OrderBy(g => g.Definicion.Celdas.Fila1))
+        {
+            var (f1, f2) = (g.Definicion.Celdas.Fila1, g.Definicion.Celdas.Fila2);
+            var panel = hueco is { } h && g.Definicion.Celdas.Columna1 > (h.Desde + h.Hasta) / 2 ? 1 : 0;
+            var destino = bloques.LastOrDefault(x => x.Panel == panel && x.Fila <= f1)
+                          ?? bloques.LastOrDefault(x => x.Fila <= f1)
+                          ?? bloques[0];
+            var i = destino.Partes.FindIndex(p => p is TablaApp t && t.Fila1 <= f2 && t.Fila2 >= f1);
+
+            if (i < 0)
+            {
+                i = destino.Partes.FindIndex(p => Desde(p) > f1);
+            }
+
+            destino.Partes.Insert(i < 0 ? destino.Partes.Count : i, g);
+        }
     }
 
     /// <summary>El texto como se lee: sin saltos de renglon ni espacios de mas.</summary>
@@ -881,7 +1066,7 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
                     : null).ToList())
                 .ToList();
             _actual.Partes.Add(new TablaApp(cols, enc.Any(e => e.Length > 0) ? enc : Array.Empty<string>(), filas,
-                Math.Max(0, _tabla.Count - MaximoFilasDeTabla)));
+                Math.Max(0, _tabla.Count - MaximoFilasDeTabla), _tabla[0].Fila, _tabla[^1].Fila));
             _ultimasColumnas = cols.ToHashSet();
             _tabla.Clear();
             _columnasTabla.Clear();
