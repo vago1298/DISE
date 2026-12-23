@@ -103,6 +103,62 @@ internal static class Program
             return 0;
         }
 
+        // «dotnet run -- app [libro [hoja]]»: como sale cada hoja como app (para revisar a ojo).
+        if (args.Length >= 1 && args[0] == "app")
+        {
+            var libros = args.Length > 1 ? new List<string> { args[1] } : Directory.GetFiles(Path.Combine(plantillas, "Hojas")).OrderBy(x => x).ToList();
+            var dir = Path.Combine(Path.GetTempPath(), "prueba-memorias", "apps");
+            Directory.CreateDirectory(dir);
+
+            foreach (var ruta in libros)
+            {
+                var calc = CadLink.Memorias.Calculo.LibroCalculo.Abrir(ruta);
+                var fmt = LibroConFormato.Abrir(ruta);
+                var visibles = fmt.Hojas.Where(h => !h.Oculta).Select(h => h.Nombre).ToList();
+                var botonesLibro = BotonesMacro.Leer(ruta);
+                Console.WriteLine($"== {Path.GetFileName(ruta)}");
+
+                foreach (var nombreHoja in args.Length > 2 ? new List<string> { args[2] } : visibles)
+                {
+                    botonesLibro.TryGetValue(nombreHoja, out var botonesHoja);
+                    var app = CadLink.Memorias.Calculo.AppDeHoja.Armar(calc, fmt, nombreHoja, Path.GetFileName(ruta), botonesHoja);
+                    var renglones = app.Bloques.SelectMany(b => b.Partes).OfType<CadLink.Memorias.Calculo.RenglonApp>().ToList();
+                    var tablas = app.Bloques.SelectMany(b => b.Partes).OfType<CadLink.Memorias.Calculo.TablaApp>().ToList();
+                    Console.WriteLine($"   [{nombreHoja}] apartados {app.Bloques.Count} · renglones {renglones.Count} · tablas {tablas.Count} ({tablas.Sum(t => t.Filas.Count)} filas) · datos {app.Datos} · resultados {app.Resultados}");
+                    File.WriteAllText(Path.Combine(dir, string.Concat((Path.GetFileNameWithoutExtension(ruta) + " - " + nombreHoja).Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch)) + ".html"),
+                        CadLink.Memorias.Salida.GeneradorApp.Html(app, Path.GetFileNameWithoutExtension(ruta), visibles, false), Encoding.UTF8);
+
+                    if (args.Length > 2)
+                    {
+                        foreach (var b in app.Bloques)
+                        {
+                            Console.WriteLine("     # " + b.Titulo + (b.Panel > 0 ? "  (panel derecho)" : "") + (b.Botones.Count > 0 ? "  [botones: " + string.Join(", ", b.Botones.Select(x => x.Texto)) + "]" : ""));
+
+                            foreach (var p in b.Partes.Take(40))
+                            {
+                                Console.WriteLine("       " + (p switch
+                                {
+                                    CadLink.Memorias.Calculo.RenglonApp r => $"{r.Fila}: «{r.Etiqueta}» = " + string.Join(" | ", r.Valores.Select(c => (c.EsDato ? "[" + c.Crudo + (c.Opciones is null ? "" : $" ▾{c.Opciones.Count}") + "]" : c.Texto) + (c.Estado.Length > 0 ? "(" + c.Estado + ")" : ""))) + (r.Unidad is null ? "" : " " + r.Unidad) + (r.Nota is null ? "" : "  ~ " + r.Nota) + (r.Entre is null ? "" : "  {entre: " + string.Join(" / ", r.Entre.Values) + "}"),
+                                    CadLink.Memorias.Calculo.TablaApp t => $"TABLA {t.Filas.Count} filas × {t.Columnas.Count} col · enc: {string.Join(" | ", t.Encabezados).Replace("\n", " / ")}"
+                                        + string.Concat(t.Filas.Take(6).Select(fl => "\n         · " + string.Join(" | ", fl.Select(x => x switch
+                                        {
+                                            CadLink.Memorias.Calculo.CampoApp { EsDato: true } c => "[" + c.Crudo + (c.Opciones is null ? "" : "▾") + "]",
+                                            CadLink.Memorias.Calculo.CampoApp c => c.Texto,
+                                            string s => "'" + s + "'",
+                                            _ => "",
+                                        })))),
+                                    string s => "nota: " + s,
+                                    _ => "?",
+                                }).TrimEnd());
+                            }
+                        }
+                    }
+                }
+            }
+
+            return 0;
+        }
+
         // «dotnet run -- calculo [libros]»: CadLink recalcula cada libro y se compara con lo que
         // guardo Excel (sin libros: los de la empresa).
         if (args.Length >= 1 && args[0] == "calculo")
@@ -167,6 +223,10 @@ internal static class Program
         Console.WriteLine();
         Console.WriteLine("[5] Cálculo en CadLink (sin Excel)");
         CalculoEnCadLink(Path.Combine(plantillas, "Hojas"), salida);
+
+        Console.WriteLine();
+        Console.WriteLine("[6] Las hojas como app (como MDOC Viento)");
+        HojasComoApp(Path.Combine(plantillas, "Hojas"));
 
         Console.WriteLine();
         Console.WriteLine(new string('=', 60));
@@ -378,6 +438,163 @@ internal static class Program
         var conResultado = hojaTrabe.Celdas.Values.Count(c => c.EsFormula && c.Valor is double);
         Check("un libro sin resultados guardados sale en la memoria con los que calcula CadLink", conResultado > 200,
             $"{conResultado} con número, {sinResultado} vacíos");
+    }
+
+    // ------------------------------------------------------------------ 6
+
+    private static void HojasComoApp(string carpetaHojas)
+    {
+        (CadLink.Memorias.Calculo.LibroCalculo Calc, LibroConFormato Formato, Dictionary<string, List<BotonMacro>> Botones) Abrir(string archivo)
+        {
+            var ruta = Path.Combine(carpetaHojas, archivo);
+            return (CadLink.Memorias.Calculo.LibroCalculo.Abrir(ruta), LibroConFormato.Abrir(ruta), BotonesMacro.Leer(ruta));
+        }
+
+        CadLink.Memorias.Calculo.AppDeHoja App((CadLink.Memorias.Calculo.LibroCalculo Calc, LibroConFormato Formato, Dictionary<string, List<BotonMacro>> Botones) l, string hoja) =>
+            CadLink.Memorias.Calculo.AppDeHoja.Armar(l.Calc, l.Formato, hoja, "prueba", l.Botones.GetValueOrDefault(hoja));
+
+        static List<CadLink.Memorias.Calculo.RenglonApp> Renglones(CadLink.Memorias.Calculo.AppDeHoja a) =>
+            a.Bloques.SelectMany(b => b.Partes).OfType<CadLink.Memorias.Calculo.RenglonApp>().ToList();
+
+        static List<CadLink.Memorias.Calculo.TablaApp> Tablas(CadLink.Memorias.Calculo.AppDeHoja a) =>
+            a.Bloques.SelectMany(b => b.Partes).OfType<CadLink.Memorias.Calculo.TablaApp>().ToList();
+
+        // La losa maciza: datos, listas, resultados, unidades, revisiones y sus botones.
+        var losa = Abrir("LOSA MACIZA - NTC 2023 - FINAL ACTUALIZADO.xlsm");
+        const string tablero = "L. ENTREPISO (TABLERO 1 PB)";
+        var reloj = System.Diagnostics.Stopwatch.StartNew();
+        var app = App(losa, tablero);
+        var tiempo = reloj.Elapsed.TotalMilliseconds;
+        var rs = Renglones(app);
+        CadLink.Memorias.Calculo.RenglonApp? R(int fila) => rs.FirstOrDefault(r => r.Fila == fila);
+        Console.WriteLine($"        losa maciza: {app.Bloques.Count} apartados, {rs.Count} renglones, {app.Datos} datos, {app.Resultados} resultados ({tiempo:0} ms)");
+        Check("LOSA como app: sus apartados con titulo (1. DATOS GENERALES...)", app.Bloques.Any(b => b.Titulo == "1. DATOS GENERALES Y MATERIALES"));
+        Check("LOSA como app: «Claro corto, a1» es un dato (3.7) y el tipo de tablero un resultado",
+            R(12) is { Etiqueta: "Claro corto, a1", Valores: [{ EsDato: true, Crudo: "3.7" }] } && R(9) is { Valores: [{ EsDato: false, Texto: "3" }] },
+            $"{R(12)?.Etiqueta} {R(12)?.Valores.FirstOrDefault()?.Crudo} · {R(9)?.Valores.FirstOrDefault()?.Texto}");
+        Check("LOSA como app: las listas de la hoja salen como listas (7 tipos de tablero, 5 f'c)",
+            R(8)?.Valores[0].Opciones?.Count == 7 && R(20)?.Valores[0].Opciones?.Count == 5,
+            $"{R(8)?.Valores[0].Opciones?.Count} · {R(20)?.Valores[0].Opciones?.Count}");
+        Check("LOSA como app: la revision sale en verde o rojo (renglon 15 CUMPLE, renglon 41 NO CUMPLE)",
+            R(15)?.Valores[^1].Estado == "cumple" && R(41)?.Valores[^1].Estado == "no-cumple",
+            $"{R(15)?.Valores[^1].Texto} · {R(41)?.Valores[^1].Texto}");
+        Check("LOSA como app: un numero con el color de los datos es dato aunque no lo use una formula, con la unidad de su formato (W = 80 kg/m²)",
+            R(58) is { Etiqueta: "Carga viva media, W", Unidad: "kg/m²", Valores: [{ EsDato: true, Crudo: "80" }] },
+            $"{R(58)?.Etiqueta} · {R(58)?.Valores.FirstOrDefault()?.Crudo} · {R(58)?.Unidad}");
+        Check("LOSA como app: el FR (una formula de puro numero) es un valor, no texto", R(26) is { Valores: [{ EsDato: false, Texto: "0.90" }] },
+            R(26)?.Valores.FirstOrDefault()?.Texto ?? R(26)?.Nota ?? "-");
+        Check("LOSA como app: los botones de ETABS quedan en el apartado de las deflexiones",
+            app.Bloques.FirstOrDefault(b => b.Botones.Any(x => x.Nombre == "LeerDeflexionesETABS"))?.Titulo?.StartsWith("7. DEFLEXIONES", StringComparison.Ordinal) == true);
+        Check("LOSA como app: se arma rapido (menos de 3 s)", tiempo < 3000, $"{tiempo:0} ms");
+
+        // Escribir en la app: el resultado cambia y lo escrito sigue siendo dato (tambien una formula).
+        var c12 = R(12)!.Valores[0];
+        var antes = R(14)?.Valores[0].Texto;
+        losa.Calc.Escribir(tablero, c12.Fila, c12.Columna, "=3.7+0.15", out _);
+        var otra = App(losa, tablero);
+        var r12 = Renglones(otra).FirstOrDefault(r => r.Fila == 12);
+        var despues = Renglones(otra).FirstOrDefault(r => r.Fila == 14)?.Valores[0].Texto;
+        Check("LOSA como app: una formula escrita en un dato se calcula y sigue editable («=3.7+0.15»)",
+            r12 is { Valores: [{ EsDato: true, Crudo: "=3.7+0.15" }] } && antes != despues
+            && losa.Calc.Clase(tablero, c12.Fila, c12.Columna) == CadLink.Memorias.Calculo.ClaseDeCelda.Escrita,
+            $"{r12?.Valores.FirstOrDefault()?.Crudo} · m {antes} → {despues}");
+        var valoresAntes = new Dictionary<string, string>();
+        CadLink.Memorias.Salida.GeneradorApp.Valores(app, valoresAntes);
+        var cambios = System.Text.Json.JsonDocument.Parse(CadLink.Memorias.Salida.GeneradorApp.Valores(otra, valoresAntes)).RootElement;
+        var ninguno = CadLink.Memorias.Salida.GeneradorApp.Valores(otra, valoresAntes);
+        Check("LOSA como app: a la pagina solo van los valores que cambiaron",
+            cambios.EnumerateObject().Count() > 0 && cambios.EnumerateObject().Count() < otra.Celdas.Count()
+            && cambios.TryGetProperty($"v{c12.Fila}_{c12.Columna}", out _) && ninguno == "{}",
+            $"{cambios.EnumerateObject().Count()} cambios · después {ninguno}");
+
+        var html = CadLink.Memorias.Salida.GeneradorApp.Html(app, "LOSA", losa.Formato.Hojas.Select(h => h.Nombre).ToList(), oscuro: false);
+        Check("LOSA como app: la pagina trae cajas y listas que mandan el dato a CadLink, y los botones de macro",
+            html.Contains($"data-f=\"{c12.Fila}\" data-c=\"{c12.Columna}\"") && html.Contains("<select class=\"dato\"")
+            && html.Contains("chrome.webview.postMessage") && html.Contains("class=\"macro\" data-m=\"LeerDeflexionesETABS\"")
+            && html.Contains("window.cadlink="));
+
+        // Cortante basal: las fracciones de Excel (nombre arriba, denominador abajo) en un renglon.
+        var sismo = Abrir("1. ANALISIS SISMICO DINAMICO.xlsm");
+        var cortante = App(sismo, "CORTANTE BASAL X");
+        var rc = Renglones(cortante);
+        Check("CORTANTE como app: las fracciones se leen en un renglon («V0/WT») y no salen como titulos",
+            rc.Any(r => r.Etiqueta == "V0/WT") && rc.Any(r => r.Etiqueta.EndsWith("/(Q'(Te0X,Q)R (Te0X,R0)ρ)", StringComparison.Ordinal))
+            && !cortante.Bloques.Any(b => b.Titulo is "WT" or "Q'(Te0X,Q)R (Te0X,R0)ρ"),
+            string.Join(" | ", rc.Where(r => r.Etiqueta.Contains('/')).Select(r => r.Etiqueta)));
+        Check("CORTANTE como app: los botones de ETABS y SAP van en los datos de la dirección X",
+            cortante.Bloques.FirstOrDefault(b => b.Titulo == "DATOS DIRECCIÓN X")?.Botones.Count == 2);
+        Check("CORTANTE como app: los textos de varios renglones se leen en uno", rc.All(r => !r.Etiqueta.Contains('\n') && r.Nota?.Contains('\n') != true));
+        Check("CORTANTE como app: la unidad de su celda junto al valor (cortante basal minimo en t)",
+            rc.FirstOrDefault(r => r.Fila == 71)?.Unidad == "t", rc.FirstOrDefault(r => r.Fila == 71)?.Unidad ?? "-");
+
+        var torsion = App(sismo, "MOMENTOS TORSIONANTES DINAMICO");
+        Check("MOMENTOS TORSIONANTES como app: «Story | Bx | By» es una tabla con su encabezado",
+            Tablas(torsion).Any(t => t.Encabezados.SequenceEqual(new[] { "Story", "Bx", "By" }) && t.Filas.Count == 5),
+            string.Join(" / ", Tablas(torsion).Select(t => string.Join("|", t.Encabezados))));
+
+        // TRABES: dos paneles lado a lado y unidades escritas con formula («="t·m"»).
+        var trabes = Abrir("TRABES DE CONCRETO - NTC 2023 - CORREGIDO.xlsm");
+        var trabe = App(trabes, "TRABE");
+        Check("TRABES como app: el panel derecho (revisiones) se lee aparte, despues del izquierdo",
+            trabe.Bloques.Any(b => b is { Panel: 1, Titulo: "REVISION POR FLEXION" }) && trabe.Bloques.First().Panel == 0);
+        Check("TRABES como app: las unidades escritas con formula son unidades («t·m»), no resultados",
+            Renglones(trabe).FirstOrDefault(r => r.Fila == 37) is { Unidad: "t·m", Valores: [{ EsDato: true }] },
+            Renglones(trabe).FirstOrDefault(r => r.Fila == 37)?.Unidad ?? "-");
+        Check("TRABES: la unidad «t·m» es una formula sin referencias (Clase = Constante)",
+            trabes.Calc.Clase("TRABE", 37, 12) == CadLink.Memorias.Calculo.ClaseDeCelda.Constante);
+
+        // CADENAS: la tabla de castillos completa, con los que aun no tienen todos sus datos.
+        var cadenas = Abrir("6. Cadenas y Castillos.xlsm");
+        var cyc = App(cadenas, "Cadenas y Castillos");
+        var tablaK = Tablas(cyc).FirstOrDefault(t => t.Encabezados.Count > 0 && t.Encabezados[0] == "ID");
+        Check("CADENAS como app: las dos tablas de castillos con su encabezado y todos sus renglones (los K sin medidas tambien)",
+            Tablas(cyc).Count == 2 && tablaK is { Filas.Count: 20 } && Tablas(cyc).All(t => t.Filas.Count == 20)
+            && Tablas(cyc)[1].Filas.Any(f => f.OfType<CadLink.Memorias.Calculo.CampoApp>().Any(c => c.Texto == "K-7")),
+            string.Join(" / ", Tablas(cyc).Select(t => $"{t.Filas.Count} · {t.Encabezados.FirstOrDefault()}")));
+        Check("CADENAS como app: sus botones (agregar y quitar renglones) estan en la app",
+            cyc.Botones.Select(b => b.Nombre).Intersect(new[] { "AgregarK", "AgregarCC", "AgregarCD", "AgregarCI", "QuitarRenglonesEnBlanco" }).Count() == 5);
+
+        // MUROS: tablas por eje con el encabezado de dos renglones (nombre y unidad), repetido en EJE Y.
+        var muros = Abrir("Rev. Muros.Mampo.xlsm");
+        var mpb = App(muros, "MPB");
+        var tm = Tablas(mpb);
+        Check("MUROS como app: EJE X y EJE Y con su encabezado de dos renglones («MURO / ID»)",
+            mpb.Bloques.Any(b => b.Titulo == "EJE X") && tm.Count == 2 && tm.All(t => t.Encabezados.FirstOrDefault() == "MURO\nID"),
+            string.Join(" / ", tm.Select(t => t.Encabezados.FirstOrDefault())));
+        reloj.Restart();
+        var elem = App(muros, "ELEM. MECA.");
+        Console.WriteLine($"        muros, ELEM. MECA.: {elem.Datos} datos en {reloj.Elapsed.TotalMilliseconds:0} ms");
+        Check("MUROS como app: la hoja mas grande (ELEM. MECA.) se arma en menos de 5 s y sus tablas se recortan a 300 renglones",
+            reloj.Elapsed.TotalSeconds < 5 && Tablas(elem).All(t => t.Filas.Count <= CadLink.Memorias.Calculo.AppDeHoja.MaximoFilasDeTabla),
+            $"{reloj.Elapsed.TotalMilliseconds:0} ms");
+        Check("MUROS como app: el PANEL de macros trae sus 16 botones", App(muros, "PANEL").Botones.Count() == 16,
+            App(muros, "PANEL").Botones.Count().ToString());
+
+        // Todas las hojas visibles de todos los libros se arman sin error.
+        var hojas = 0;
+        var fallas = new List<string>();
+
+        foreach (var ruta in Directory.GetFiles(carpetaHojas).Where(f => f.EndsWith(".xlsx") || f.EndsWith(".xlsm")).OrderBy(f => f))
+        {
+            var l = Abrir(Path.GetFileName(ruta));
+
+            foreach (var h in l.Formato.Hojas.Where(h => !h.Oculta))
+            {
+                try
+                {
+                    var a = App(l, h.Nombre);
+                    _ = CadLink.Memorias.Salida.GeneradorApp.Html(a, "x", new[] { h.Nombre }, oscuro: true);
+                    System.Text.Json.JsonDocument.Parse(CadLink.Memorias.Salida.GeneradorApp.Valores(a)).Dispose();
+                    hojas++;
+                }
+                catch (Exception ex)
+                {
+                    fallas.Add($"{Path.GetFileName(ruta)}!{h.Nombre}: {ex.Message}");
+                }
+            }
+        }
+
+        Check($"todas las hojas visibles de los 11 libros se ven como app ({hojas})", fallas.Count == 0 && hojas > 80, string.Join(" | ", fallas.Take(3)));
     }
 
     // ------------------------------------------------------------------ 1

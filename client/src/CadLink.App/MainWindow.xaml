@@ -652,8 +652,10 @@
                                 <WrapPanel>
                                     <Button x:Name="HojaCalcularButton" Content="Calcular aquí (Excel)" Style="{StaticResource PrimaryButtonStyle}" Margin="0,2,6,2"
                                             Click="OnHojaCalcular" ToolTip="Muestra Excel DENTRO de CadLink con la copia de trabajo (para las macros de ETABS y las gráficas). Para escribir datos no hace falta: escríbelos en la vista y CadLink calcula al momento." />
+                                    <Button x:Name="HojaModoButton" Content="Ver como hoja" Style="{StaticResource SecondaryButtonStyle}" Margin="0,2,6,2"
+                                            Click="OnHojaCambiarModo" ToolTip="La hoja se ve como app (datos, resultados y revisiones, como MDOC Viento) o como la hoja de Excel, tal como sale en la memoria." />
                                     <Button x:Name="HojaVistaButton" Content="Vista para la memoria" Style="{StaticResource SecondaryButtonStyle}" Margin="0,2,6,2"
-                                            Click="OnHojaVerVista" Visibility="Collapsed" ToolTip="Guarda el libro y regresa a la vista de la hoja como sale en la memoria." />
+                                            Click="OnHojaVerVista" Visibility="Collapsed" ToolTip="Guarda el libro y regresa a la app (o a la hoja como sale en la memoria)." />
                                     <Button Content="Copia nueva" Style="{StaticResource SecondaryButtonStyle}" Margin="0,2,6,2"
                                             Click="OnHojaCopiaNueva" ToolTip="Otra copia en blanco de la hoja de la empresa (por ejemplo, para otra trabe)." />
                                     <Button Content="Exportar a Excel..." Style="{StaticResource SecondaryButtonStyle}" Margin="0,2,14,2"

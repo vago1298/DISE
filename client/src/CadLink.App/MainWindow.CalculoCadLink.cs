@@ -1,6 +1,8 @@
 using System.IO;
+using System.Windows;
 using CadLink.Memorias.Calculo;
 using CadLink.Memorias.Excel;
+using CadLink.Memorias.Salida;
 
 namespace CadLink.App;
 
@@ -269,6 +271,189 @@ public partial class MainWindow
         }
 
         Guardado(ruta, m, error);
+    }
+
+    // ---------------------------------------------------------------- la hoja como app
+
+    /// <summary>La hoja se ve como app (como MDOC Viento); si no, como la hoja de Excel (como sale en la memoria).</summary>
+    private bool _modoApp = true;
+
+    /// <summary>Lo que muestra la app ahora: con la misma estructura solo se cambian los valores.</summary>
+    private string _appFirma = string.Empty;
+
+    /// <summary>Libro, hoja y version del calculo de lo que ya se pinto: si no cambian, no se rehace nada.</summary>
+    private string _appClave = string.Empty;
+
+    private void OnHojaCambiarModo(object sender, RoutedEventArgs e)
+    {
+        if (_excelIntegrado is not null)
+        {
+            QuitarExcelIntegrado(recordar: false);
+        }
+
+        _modoApp = !_modoApp;
+        HojaModoButton.Content = _modoApp ? "Ver como hoja" : "Ver como app";
+        _appFirma = string.Empty;
+        _appClave = string.Empty;
+        _hojaFirma = string.Empty;
+        _ = PintarHojaAsync();
+    }
+
+    /// <summary>Lo que ya tiene la pagina de la app: solo se le mandan los valores que cambian.</summary>
+    private readonly Dictionary<string, string> _appValores = new();
+
+    /// <summary>Libro y hoja que muestra la app: al volver a pintarla se queda donde estaba.</summary>
+    private string _appMostrada = string.Empty;
+
+    /// <summary>Los botones de macro de cada libro, leidos una vez por cada version del archivo.</summary>
+    private readonly Dictionary<string, (DateTime Fecha, Dictionary<string, List<BotonMacro>> Botones)> _botonesApp = new(StringComparer.OrdinalIgnoreCase);
+
+    private List<BotonMacro>? BotonesDeApp(string ruta, string hoja, DateTime fecha)
+    {
+        if (!_botonesApp.TryGetValue(ruta, out var b) || b.Fecha != fecha)
+        {
+            try
+            {
+                b = (fecha, BotonesMacro.Leer(ruta));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                b = (fecha, new Dictionary<string, List<BotonMacro>>());
+            }
+
+            _botonesApp[ruta] = b;
+        }
+
+        return b.Botones.TryGetValue(hoja, out var lista) ? lista : null;
+    }
+
+    /// <summary>
+    /// Pinta la hoja como app: sus apartados, datos (cajas y listas), resultados, revisiones y
+    /// botones de macro, calculados por CadLink. Si ya se esta viendo la misma app, solo se
+    /// cambian los valores. False si este libro no se puede ver como app (CadLink no lo pudo
+    /// leer): entonces se ve como hoja.
+    /// </summary>
+    private async Task<bool> PintarAppAsync(string ruta, string nombreHoja)
+    {
+        var motor = await MotorAsync(ruta);
+        var libro = _armadorHojas.Libro(ruta, out _);
+        var hoja = libro?.Hoja(nombreHoja);
+
+        if (motor is null || libro is null || hoja is null || motor.Libro.Hoja(hoja.Nombre) is null)
+        {
+            return false;
+        }
+
+        var fi = new FileInfo(ruta);
+
+        // Con el libro abierto en el Excel del usuario calcula Excel (lo que escribe va ahi, en
+        // vivo): la app muestra los valores de Excel. Si no, los calcula CadLink.
+        IReadOnlyDictionary<(int Fila, int Columna), object?>? vivos = null;
+
+        if (_hojaRuta is not null && !CalculaCadLink(ruta) && TablaDeHoja.RangoDeVista(libro, hoja) is { } rango)
+        {
+            var leidos = ExcelEnVivo.Leer(new[] { new PedidoEnVivo(ruta, hoja.Nombre, rango) }, out _, out _);
+            leidos.TryGetValue(ArmadorMemoria.ClaveVivo(ruta, hoja.Nombre, rango), out vivos);
+        }
+
+        var clave = $"{ruta}|{nombreHoja}|{System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(motor.Libro)}|{motor.Libro.Version}|" +
+                    $"{fi.LastWriteTimeUtc.Ticks}|{Tema.Oscuro}|" +
+                    (vivos is null ? string.Empty : Firma(new Dictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>> { ["v"] = vivos }));
+
+        if (clave == _appClave)
+        {
+            return true;
+        }
+
+        var botones = BotonesDeApp(ruta, hoja.Nombre, fi.LastWriteTimeUtc);
+        AppDeHoja app;
+
+        try
+        {
+            app = await Task.Run(() =>
+            {
+                motor.Turno.Wait();
+
+                try
+                {
+                    return AppDeHoja.Armar(motor.Libro, libro, hoja.Nombre, Path.GetFileName(ruta), botones, vivos);
+                }
+                finally
+                {
+                    motor.Turno.Release();
+                }
+            });
+        }
+        catch (InvalidOperationException ex)
+        {
+            HojaEstadoText.Text = ex.Message;
+            return true;
+        }
+
+        if (!await AsegurarVistaHojaAsync() || _vistaHoja?.CoreWebView2 is not { } core)
+        {
+            return true;
+        }
+
+        _appClave = clave;
+        var firma = ruta + "|" + app.Firma + "|" + Tema.Oscuro;
+
+        if (firma == _appFirma)
+        {
+            // La misma app: solo los valores que cambiaron (no se pierde lo que se escribe ni el lugar).
+            try
+            {
+                var nuevos = GeneradorApp.Valores(app, _appValores);
+
+                if (nuevos != "{}")
+                {
+                    await core.ExecuteScriptAsync("window.cadlink && cadlink(" + nuevos + ")");
+                }
+            }
+            catch (InvalidOperationException)
+            {
+                _appFirma = string.Empty;
+            }
+
+            return true;
+        }
+
+        // Otra app (u otra hoja): se escribe la pagina. Si es la misma hoja, se queda donde estaba.
+        var mostrada = ruta + "|" + hoja.Nombre;
+
+        if (mostrada == _appMostrada)
+        {
+            try
+            {
+                var pos = (await core.ExecuteScriptAsync("window.scrollX + ',' + window.scrollY")).Trim('"');
+                _hojaScroll = System.Text.RegularExpressions.Regex.IsMatch(pos, @"^[0-9.]+,[0-9.]+$") ? pos : "0,0";
+            }
+            catch (InvalidOperationException)
+            {
+                _hojaScroll = "0,0";
+            }
+        }
+        else
+        {
+            _hojaScroll = "0,0";
+        }
+
+        _appMostrada = mostrada;
+        _appFirma = firma;
+        _appValores.Clear();
+        GeneradorApp.Valores(app, _appValores);
+        var titulo = _hojaEntrada?.Titulo ?? Path.GetFileNameWithoutExtension(ruta);
+        var hojas = libro.Hojas.Where(h => !h.Oculta).Select(h => h.Nombre).ToList();
+        var aviso = motor.Libro.CalculaTodo
+            ? null
+            : "Este libro usa funciones que CadLink todavía no calcula (" + string.Join(", ", motor.Libro.NoSoportadas.Take(5)) + "): sus datos se calculan con Excel.";
+        var destino = Path.Combine(Path.GetDirectoryName(RutaVista())!, "app.html");
+        await File.WriteAllTextAsync(destino, GeneradorApp.Html(app, titulo, hojas, Tema.Oscuro, aviso), new System.Text.UTF8Encoding(false));
+        core.Navigate(new Uri(destino).AbsoluteUri + "?v=" + (++_vueltaVista).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        HojaEstadoText.Text = vivos is not null
+            ? $"● En vivo con Excel: {Path.GetFileName(ruta)} · «{hoja.Nombre}» (el libro está abierto en tu Excel: ahí se calcula)."
+            : $"{titulo} · «{hoja.Nombre}»: {app.Datos} datos y {app.Resultados} resultados. Escribe los datos y CadLink calcula al momento, sin Excel.";
+        return true;
     }
 
     /// <summary>Guarda lo calculado en CadLink y pone Excel en la pestaña.</summary>

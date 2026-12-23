@@ -104,6 +104,15 @@ public partial class MainWindow
         {
             using var j = System.Text.Json.JsonDocument.Parse(e.WebMessageAsJson);
 
+            // La app pide otra hoja del libro.
+            if (j.RootElement.TryGetProperty("hoja", out var otraHoja))
+            {
+                var nombre = otraHoja.GetString();
+                HojaPestanaCombo.SelectedItem = HojaPestanaCombo.Items.OfType<ComboBoxItem>().FirstOrDefault(i => i.Tag as string == nombre)
+                                                ?? HojaPestanaCombo.SelectedItem;
+                return;
+            }
+
             // Un boton de macro de la hoja.
             if (j.RootElement.TryGetProperty("macro", out var macro))
             {
@@ -168,6 +177,7 @@ public partial class MainWindow
         _timerGuardarHoja?.Stop();
         _timerGuardarHoja?.Start();
         _hojaFirma = string.Empty;
+        _appClave = string.Empty;
         _ = PintarHojaAsync();
 
         // La memoria tambien sigue los valores nuevos, aunque todavia no se guarden.
@@ -211,6 +221,7 @@ public partial class MainWindow
 
             _hojasPorGuardar.Add(_hojaRuta);
             _hojaFirma = string.Empty;
+            _appClave = string.Empty;
             GuardarHojasEditadas();
             HojaEstadoText.Text = $"Listo: «{texto.Replace('\n', ' ').Trim()}».";
             return;
@@ -236,6 +247,7 @@ public partial class MainWindow
         _timerGuardarHoja?.Stop();
         _timerGuardarHoja?.Start();
         _hojaFirma = string.Empty;
+        _appClave = string.Empty;
     }
 
     private System.Windows.Threading.DispatcherTimer? _timerCuadros;
@@ -720,9 +732,13 @@ public partial class MainWindow
             _excelDelUsuario = delUsuario;
             HojaVistaHost.Child = _excelIntegrado;
             _modoExcel = true;
+
+            // El boton regresa a lo que se estaba viendo: la app o la hoja como sale en la memoria.
+            var regreso = _modoApp ? "Volver a la app" : "Vista para la memoria";
+            HojaVistaButton.Content = regreso;
             HojaVistaButton.Visibility = Visibility.Visible;
             HojaEstadoText.Text = $"Excel dentro de CadLink: {Path.GetFileName(_hojaRuta)}. Escribe, usa las macros y mira las gráficas aquí; " +
-                                  "«Vista para la memoria» guarda el libro y regresa a la vista.";
+                                  $"«{regreso}» guarda el libro y regresa.";
             return true;
         }
         finally
@@ -764,6 +780,8 @@ public partial class MainWindow
     {
         QuitarExcelIntegrado(recordar: false);
         _hojaFirma = string.Empty;
+        _appFirma = string.Empty;
+        _appClave = string.Empty;
         _ = PintarHojaAsync();
     }
 
@@ -986,6 +1004,13 @@ public partial class MainWindow
 
         try
         {
+            // Como app (como MDOC Viento): MainWindow.CalculoCadLink.cs. Un libro que CadLink no
+            // pudo leer se ve como hoja.
+            if (_modoApp && await PintarAppAsync(ruta, nombreHoja))
+            {
+                return;
+            }
+
             // Se vuelve a pedir el libro: si se guardo en Excel, la cache lo relee.
             var libro = _armadorHojas.Libro(ruta, out var error);
             var hoja = libro?.Hoja(nombreHoja);

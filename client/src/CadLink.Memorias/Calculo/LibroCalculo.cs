@@ -52,6 +52,9 @@ public sealed class HojaCalculo
 
     internal Dictionary<long, Celda> Celdas { get; } = new();
 
+    /// <summary>Las celdas con lista (validacion de datos) y la formula de sus opciones.</summary>
+    internal List<(RangoCeldas Rango, string Formula)> Listas { get; } = new();
+
     internal int MaxFila { get; set; }
 
     internal int MaxColumna { get; set; }
@@ -104,6 +107,22 @@ internal sealed class Celda
     public bool Editada;
 }
 
+/// <summary>Lo que es una celda para la app de la hoja (LibroCalculo.Clase).</summary>
+public enum ClaseDeCelda
+{
+    /// <summary>Sin formula: un dato o un texto.</summary>
+    Valor,
+
+    /// <summary>Una formula del libro que depende de otras celdas: un resultado.</summary>
+    Resultado,
+
+    /// <summary>Una formula del libro sin referencias: un texto («="t·m"») o un valor fijo («=0.9»), que no se escribe.</summary>
+    Constante,
+
+    /// <summary>Una formula que el usuario escribio en CadLink: sigue siendo un dato.</summary>
+    Escrita,
+}
+
 /// <summary>Una celda en la que el resultado de CadLink no es el de Excel.</summary>
 public sealed record DiferenciaConExcel(string Hoja, string Celda, string Formula, object? Excel, object? CadLink);
 
@@ -143,6 +162,9 @@ public sealed class LibroCalculo
     public IReadOnlyList<string> Invalidas => _invalidas;
 
     public int Formulas { get; private set; }
+
+    /// <summary>Cambia cada vez que se escribe un dato: si es la misma, lo que se ve sigue al dia.</summary>
+    public int Version => _generacion;
 
     /// <summary>Hay datos escritos en CadLink que todavia no se guardan en el archivo.</summary>
     public bool HayCambios => _cambiosSinGuardar;
@@ -358,6 +380,15 @@ public sealed class LibroCalculo
                 continue;
             }
 
+            // Las listas de las celdas (validacion de datos): las opciones de los datos que se
+            // eligen («SI/NO», el tipo de suelo...). Tambien las de Excel 2010 (x14), que van al
+            // final de la hoja cuando la lista esta en otra hoja.
+            if (xr.LocalName == "dataValidation")
+            {
+                LeerLista(h, xr);
+                continue;
+            }
+
             if (xr.LocalName != "c")
             {
                 continue;
@@ -521,6 +552,221 @@ public sealed class LibroCalculo
         }
     }
 
+    private static void LeerLista(HojaCalculo h, XmlReader xr)
+    {
+        var tipo = xr.GetAttribute("type");
+        var sqref = xr.GetAttribute("sqref");
+        string? formula = null;
+
+        using (var sub = xr.ReadSubtree())
+        {
+            var en = string.Empty;
+
+            while (sub.Read())
+            {
+                if (sub.NodeType == XmlNodeType.Element)
+                {
+                    en = sub.LocalName;
+                }
+                else if (sub.NodeType is XmlNodeType.Text or XmlNodeType.CDATA)
+                {
+                    if (en is "formula1" or "f" && formula is null)
+                    {
+                        formula = sub.Value;
+                    }
+                    else if (en == "sqref")
+                    {
+                        sqref = sub.Value;
+                    }
+                }
+            }
+        }
+
+        if (tipo != "list" || sqref is null || formula is null)
+        {
+            return;
+        }
+
+        foreach (var parte in sqref.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (RangoCeldas.TryParse(parte, out var r))
+            {
+                h.Listas.Add((r, formula));
+            }
+        }
+    }
+
+    /// <summary>Las opciones de la lista de una celda (validacion de datos), o null si no tiene.</summary>
+    public IReadOnlyList<string>? Opciones(string hoja, int fila, int columna)
+    {
+        var h = Hoja(hoja);
+
+        if (h is null || h.Listas.FirstOrDefault(x => x.Rango.Contiene(fila, columna)) is not { Formula: { } formula })
+        {
+            return null;
+        }
+
+        var f = formula.Trim();
+
+        // «"SI,NO"»: las opciones escritas en la lista.
+        if (f.StartsWith('"') && f.EndsWith('"') && f.Length >= 2)
+        {
+            return f[1..^1].Split(',').Select(x => x.Trim()).Where(x => x.Length > 0).ToList();
+        }
+
+        // Un rango o un nombre: sus valores, sin vacios ni repetidos. Se guardan por formula y por
+        // version del calculo: una lista suele cubrir muchas celdas (C20:C60) y la app pregunta
+        // por cada una; asi se calcula una vez (y otra solo si cambio algun dato, por si la
+        // lista sale de un calculo).
+        var llave = (h.Indice, f);
+
+        if (_opciones.TryGetValue(llave, out var ya) && ya.Version == _generacion)
+        {
+            return ya.Lista;
+        }
+
+        var lista = EnPila(() =>
+        {
+            try
+            {
+                var v = LectorFormula.Leer(f, this).Evaluar(this, new Contexto(h, fila, columna, 0, 0, false));
+                var valores = v switch
+                {
+                    Rango r => AMatriz(r).V.Cast<object?>(),
+                    Matriz m => m.V.Cast<object?>(),
+                    _ => new[] { v },
+                };
+                return (IReadOnlyList<string>?)valores.Where(x => x is not null and not ErrorExcel).Select(ConvExcel.Texto)
+                    .Where(x => x.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+            }
+            catch (FormulaInvalida)
+            {
+                return null;
+            }
+        });
+        _opciones[llave] = (_generacion, lista);
+        return lista;
+    }
+
+    private readonly Dictionary<(int Hoja, string Formula), (int Version, IReadOnlyList<string>? Lista)> _opciones = new();
+
+    private Dictionary<HojaCalculo, HashSet<(int Fila, int Columna)>>? _usadas;
+
+    /// <summary>
+    /// Las celdas que usan las formulas una por una (o en rangos chicos, hasta 8 celdas): son
+    /// los datos del calculo. Las de rangos grandes (las tablas de VLOOKUP) no cuentan.
+    /// </summary>
+    public bool EsDato(string hoja, int fila, int columna)
+    {
+        var h = Hoja(hoja);
+
+        if (h is null)
+        {
+            return false;
+        }
+
+        _usadas ??= EnPila(CeldasUsadas);
+        return _usadas.TryGetValue(h, out var s) && s.Contains((fila, columna));
+    }
+
+    private Dictionary<HojaCalculo, HashSet<(int Fila, int Columna)>> CeldasUsadas()
+    {
+        var res = new Dictionary<HojaCalculo, HashSet<(int Fila, int Columna)>>();
+        var nombresVistos = new HashSet<string>(StringComparer.Ordinal);
+
+        void Anotar(HojaCalculo h, int f1, int c1, int f2, int c2, bool sinLimite = false)
+        {
+            if (h.Externa || (!sinLimite && ((long)(f2 - f1 + 1) * (c2 - c1 + 1)) > 8))
+            {
+                return;
+            }
+
+            if (!res.TryGetValue(h, out var s))
+            {
+                res[h] = s = new HashSet<(int Fila, int Columna)>();
+            }
+
+            for (var f = f1; f <= f2; f++)
+            {
+                for (var c = c1; c <= c2; c++)
+                {
+                    s.Add((f, c));
+                }
+            }
+        }
+
+        void Recorrer(Nodo? n, in Contexto c)
+        {
+            switch (n)
+            {
+                case NReferencia r:
+                    if (r.Evaluar(this, c) is Rango rg)
+                    {
+                        Anotar(rg.Hoja, rg.F1, rg.C1, rg.F2, rg.C2);
+                    }
+
+                    break;
+                case NNombre nn:
+                    var hoja = nn.Hoja ?? c.Hoja;
+
+                    if (nombresVistos.Add(hoja.Indice + "|" + nn.Nombre) && ArbolDeNombre(nn.Nombre, hoja) is { } an)
+                    {
+                        Recorrer(an, new Contexto(c.Hoja, c.Fila, c.Columna, 0, 0, false));
+                    }
+
+                    break;
+                case NFuncion fn:
+                    foreach (var a in fn.Args)
+                    {
+                        Recorrer(a, c);
+                    }
+
+                    break;
+                case NBinario b:
+                    Recorrer(b.A, c);
+                    Recorrer(b.B, c);
+                    break;
+                case NUnario u:
+                    Recorrer(u.A, c);
+                    break;
+                case NEntre e:
+                    Recorrer(e.A, c);
+                    Recorrer(e.B, c);
+                    break;
+            }
+        }
+
+        foreach (var h in _hojas)
+        {
+            foreach (var (k, cel) in h.Celdas.ToList())
+            {
+                if (!cel.Formula)
+                {
+                    continue;
+                }
+
+                var (f, c) = HojaCalculo.DeClave(k);
+                Preparar(h, cel, f, c);
+
+                if (cel.Arbol is not null)
+                {
+                    Recorrer(cel.Arbol, new Contexto(h, f, c, cel.DF, cel.DC, false));
+                }
+            }
+        }
+
+        // Lo que se elige de una lista tambien es dato (aunque lo use una formula por un rango).
+        foreach (var h in _hojas)
+        {
+            foreach (var (r, _) in h.Listas)
+            {
+                Anotar(h, r.Fila1, r.Columna1, Math.Min(r.Fila2, r.Fila1 + 200), Math.Min(r.Columna2, r.Columna1 + 20), sinLimite: true);
+            }
+        }
+
+        return res;
+    }
+
     // ------------------------------------------------------------------ hojas y nombres
 
     public HojaCalculo? Hoja(string nombre) => _porNombre.TryGetValue(nombre, out var h) ? h
@@ -565,6 +811,13 @@ public sealed class LibroCalculo
 
     internal object? EvaluarNombre(string nombre, HojaCalculo hoja, in Contexto c)
     {
+        var arbol = ArbolDeNombre(nombre, hoja);
+        return arbol is null ? ErroresExcel.Nombre : arbol.Evaluar(this, new Contexto(c.Hoja, c.Fila, c.Columna, 0, 0, c.Matricial));
+    }
+
+    /// <summary>El arbol de un nombre definido (el local de la hoja, si no el del libro), o null.</summary>
+    internal Nodo? ArbolDeNombre(string nombre, HojaCalculo hoja)
+    {
         var clave = nombre.ToUpperInvariant();
         string? texto;
         string llave;
@@ -591,7 +844,7 @@ public sealed class LibroCalculo
         }
         else
         {
-            return ErroresExcel.Nombre;
+            return null;
         }
 
         if (!_arbolesNombre.TryGetValue(llave, out var arbol))
@@ -608,7 +861,7 @@ public sealed class LibroCalculo
             _arbolesNombre[llave] = arbol;
         }
 
-        return arbol is null ? ErroresExcel.Nombre : arbol.Evaluar(this, new Contexto(c.Hoja, c.Fila, c.Columna, 0, 0, c.Matricial));
+        return arbol;
     }
 
     // ------------------------------------------------------------------ valores
@@ -947,6 +1200,47 @@ public sealed class LibroCalculo
             return res;
         });
     }
+
+    /// <summary>La celda tiene formula (del libro, o escrita en CadLink).</summary>
+    public bool EsFormula(string hoja, int fila, int columna) =>
+        Hoja(hoja) is { } h && h.Celdas.TryGetValue(HojaCalculo.Clave(fila, columna), out var c) && c.Formula;
+
+    /// <summary>
+    /// Lo que es una celda para la app (AppDeHoja). Hace falta distinguir mas que «tiene
+    /// formula»: los libros escriben unidades y rotulos con formulas sin referencias
+    /// («="t·m"» en TRABES), que en la app son texto y no resultados; y una formula que el
+    /// usuario escribio en CadLink («=3.7+0.15») sigue siendo un dato que puede volver a cambiar.
+    /// </summary>
+    public ClaseDeCelda Clase(string hoja, int fila, int columna)
+    {
+        if (Hoja(hoja) is not { } h || !h.Celdas.TryGetValue(HojaCalculo.Clave(fila, columna), out var cel) || !cel.Formula)
+        {
+            return ClaseDeCelda.Valor;
+        }
+
+        if (cel.Editada)
+        {
+            return ClaseDeCelda.Escrita;
+        }
+
+        Preparar(h, cel, fila, columna);
+        return cel.Arbol is { } a && SoloConstantes(a) ? ClaseDeCelda.Constante : ClaseDeCelda.Resultado;
+    }
+
+    /// <summary>La formula que el usuario escribio en CadLink en esa celda («=3.7+0.15»), o null.</summary>
+    public string? FormulaEscrita(string hoja, int fila, int columna) =>
+        Hoja(hoja) is { } h && h.Celdas.TryGetValue(HojaCalculo.Clave(fila, columna), out var c) && c is { Formula: true, Editada: true, Texto: { } t }
+            ? "=" + t
+            : null;
+
+    /// <summary>Una formula que no depende de nada: numeros, textos y operaciones entre ellos.</summary>
+    private static bool SoloConstantes(Nodo n) => n switch
+    {
+        NConstante or NMatriz => true,
+        NUnario u => SoloConstantes(u.A),
+        NBinario b => SoloConstantes(b.A) && SoloConstantes(b.B),
+        _ => false,
+    };
 
     /// <summary>Los resultados de las formulas de una hoja, como quedaron en el ultimo calculo (Recalcular).</summary>
     public Dictionary<(int Fila, int Columna), object?> ValoresDeFormulas(string hoja)

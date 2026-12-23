@@ -81,7 +81,7 @@ El cálculo de las hojas lo hace Excel, con los libros tal como están: no se re
 
 ## Editar las hojas en CadLink
 
-En «Hojas de cálculo», o con «Editar en CadLink» en una sección de la memoria, la hoja se ve con su formato y **los datos se escriben ahí mismo**: haz clic en una celda que no sea fórmula, escribe y pulsa Enter (Tab pasa a la siguiente, Esc deshace).
+En «Hojas de cálculo», o con «Editar en CadLink» en una sección de la memoria, cada hoja se ve **como una app**, como MDOC Viento: apartados, datos para escribir o elegir, resultados y revisiones en verde o rojo (ver «La hoja como app» más abajo). Con «Ver como hoja» se ve la hoja con su formato de Excel, tal como sale en la memoria, y los datos también se escriben ahí: haz clic en una celda que no sea fórmula, escribe y pulsa Enter (Tab pasa a la siguiente, Esc deshace).
 
 - **CadLink calcula el libro él mismo, sin Excel**, como MDOC Viento (ver «Cálculo en CadLink» más abajo). El resultado sale al momento. Las celdas con fórmula no se editan.
 - A los 2.5 segundos del último cambio el libro se guarda solo: en el archivo cambian solo las celdas que cambiaron. La memoria lo ve y se actualiza: la vista previa y el Word siguiente ya llevan los valores nuevos.
@@ -339,4 +339,32 @@ Las hojas de cálculo se editan y se recalculan dentro de CadLink, como MDOC Vie
 ## El nombre del proyecto en el encabezado
 
 Como en la memoria modelo, el renglón «PROYECTO: NOMBRE» del encabezado va todo en negritas. En el Word el nombre es el resultado del campo REF NOM, con el formato del renglón. Antes CadLink juntaba todo el renglón fuera del campo y dejaba el campo vacío; al actualizar los campos, Word ponía el nombre dos veces. Si la memoria todavía no tiene nombre, la vista previa dice dónde escribirlo («Datos del proyecto»).
+
+## Hacer PDF
+
+El botón «Hacer PDF» (junto a «Word» en la pestaña de la memoria) guarda la memoria en PDF. El nombre que propone es `MEMORIA DE CÁLCULO NOMBRE DEL PROYECTO.pdf`, todo en mayúsculas, con el nombre de «Datos del proyecto» (sin nombre, el del archivo de la memoria). Se quitan los caracteres que Windows no deja en un nombre de archivo.
+
+- **Con Word** (lo normal): CadLink arma el mismo Word que «Word», Word lo abre escondido, actualiza los campos, el índice y el índice de figuras, y lo exporta a PDF (`WordPdf.cs`, `ExportAsFixedFormat`). El PDF queda idéntico al Word: mismas páginas, mismos números en el índice. Word se cierra al terminar si no tenías otro documento abierto.
+- **Sin Word**: el PDF sale de la vista previa (WebView2, `PrintToPdfAsync`) en hoja carta sin márgenes extra; los saltos de página son los de la vista previa y el índice puede no traer los números de página.
+
+## La hoja como app (como MDOC Viento)
+
+Cada hoja de cálculo se ve como una aplicación y no como la cuadrícula de Excel. Los cálculos los hace CadLink en código («Cálculo en CadLink»), con la lógica de las fórmulas del libro: dan lo mismo que Excel. El libro de Excel no se abre, y «Exportar a Excel» entrega tu libro con su formato, sus macros y los datos que escribiste en la app.
+
+**Cómo se ve.** A la izquierda, las hojas del libro (cada una es un módulo). En medio, los apartados de la hoja como tarjetas («1. DATOS GENERALES Y MATERIALES»). Cada renglón trae su nombre, el dato en una caja (o una lista, si la celda tiene lista en Excel), el resultado, la unidad, la revisión en verde (CUMPLE, OK) o rojo (NO CUMPLE, =>Replantear) y la referencia de la norma. Las tablas (espectros, muros por eje, castillos, desplazamientos) salen como tablas con su encabezado. Los botones de macro de la hoja salen arriba del apartado donde están en Excel y se corren con Excel, como siempre.
+
+**Cómo se usa.** Escribe un dato y pulsa Enter o cambia de caja: CadLink calcula y cambian solo los valores, sin volver a cargar la página (los que cambiaron parpadean en amarillo). En una caja también se puede escribir una fórmula («=3.7+0.15»); se calcula y la caja la conserva. «Ver como hoja» cambia a la hoja de Excel tal como sale en la memoria, y «Ver como app» regresa.
+
+**Sirve para los libros que subas después.** Nada está escrito para un libro en particular: la app sale de la hoja misma (`AppDeHoja.cs`):
+- un **dato** es una celda sin fórmula que usan las fórmulas, que tiene lista, o un número con el color de los datos de la hoja (el relleno de casi todas las celdas que usan las fórmulas: «celdas verdes = datos»);
+- un **resultado** es una celda con fórmula; las fórmulas de puro texto («="t·m"», como pone TRABES sus unidades) son texto;
+- el **nombre** del renglón es el texto de la izquierda, la **unidad** un texto corto a la derecha (o el texto del formato de número, «0.0 "kg/m²"»), y lo que sigue es la nota;
+- un **título** de apartado es un renglón con un solo texto corto, en mayúsculas o en negritas;
+- una **fracción** escrita en dos renglones (el nombre arriba con una raya, el denominador abajo y el resultado combinado en los dos) se lee en uno: «V0/WT»;
+- un renglón con cuatro o más valores es de una **tabla**, y también los que le siguen pegados con menos (un castillo al que aún le faltan medidas). Su encabezado son los renglones de textos de arriba (hasta dos, como «LONGITUD DEL MURO» y «L (m)»); la tabla siguiente con las mismas columnas lo repite (EJE Y después de EJE X);
+- las hojas con **dos columnas de cálculo** lado a lado (TRABES) se leen como dos paneles: primero el izquierdo y luego el derecho.
+
+Si un libro nuevo usa una función que CadLink todavía no calcula, la app lo avisa y ese libro lo sigue calculando Excel. Si el libro está abierto en tu Excel, la app muestra los valores de Excel en vivo. Las tablas muy largas muestran 300 renglones; completas se ven con «Ver como hoja».
+
+Comprobado en `tools/prueba-memorias` (apartado 6): las 83 hojas visibles de los 11 libros se arman como app, y en la losa, el cortante basal, los momentos torsionantes, TRABES, cadenas y muros se revisan los datos, las listas, las unidades, las revisiones, las fracciones, los paneles, las tablas y los botones.
 
