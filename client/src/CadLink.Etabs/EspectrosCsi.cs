@@ -77,6 +77,39 @@ public static class EspectrosCsi
     private static Resultado Fallo(string nombre, EtabsConnection cx, int codigo) =>
         new(nombre, false, $"{cx.NombreDelDestino} devolvió {codigo} (¿el modelo está bloqueado? desbloquéalo e intenta de nuevo)");
 
+    /// <summary>
+    /// ¿El modelo está bloqueado? Lo está en cuanto se corre el análisis, y así ETABS y SAP2000
+    /// no dejan cambiar las funciones de espectro: SetUser devuelve error sin decir por qué.
+    /// null si el programa no lo dice.
+    /// </summary>
+    public static bool? Bloqueado(EtabsConnection cx)
+    {
+        try
+        {
+            return Com.Call(cx.SapModel, "GetModelIsLocked", Array.Empty<object?>()) is bool b ? b : null;
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or MissingMethodException
+                                       or TargetInvocationException or InvalidCastException or EtabsException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Desbloquea el modelo (el programa borra los resultados del análisis). True si quedó desbloqueado.</summary>
+    public static bool Desbloquear(EtabsConnection cx)
+    {
+        try
+        {
+            var r = Com.Call(cx.SapModel, "SetModelIsLocked", new object?[] { false });
+            return (r is null || Convert.ToInt32(r, System.Globalization.CultureInfo.InvariantCulture) == 0) && Bloqueado(cx) != true;
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or MissingMethodException
+                                       or TargetInvocationException or InvalidCastException or FormatException or EtabsException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Los metodos con ese nombre: del tipo del objeto y de todas sus interfaces.</summary>
     private static IEnumerable<MethodInfo> Metodos(object objetivo, string nombre)
     {

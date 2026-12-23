@@ -577,9 +577,11 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// Manda los espectros del libro a ETABS o SAP2000: los lee (con lo que Excel tenga en ese
-    /// momento, si el libro esta abierto), escribe SX.txt, SY.txt y SERVICIO.txt en la carpeta
-    /// «espectros» junto al libro y los carga como funciones de espectro. No usa las macros.
+    /// Manda los espectros del libro a ETABS, a SAP2000 o a los dos: los lee (con lo que Excel
+    /// tenga en ese momento, si el libro esta abierto, o con lo calculado en CadLink), escribe
+    /// SX.txt, SY.txt y SERVICIO.txt en la carpeta «espectros» junto al libro y los carga como
+    /// funciones de espectro. Al final dice en un cuadro que se cargo en cada programa y que no
+    /// (antes solo lo decia la barra de estado, y no se notaba). No usa las macros.
     /// </summary>
     private void OnEnviarEspectros(object sender, RoutedEventArgs e)
     {
@@ -591,13 +593,25 @@ public partial class MainWindow
             return;
         }
 
-        var destino = EspectroDestinoCombo.SelectedIndex == 1
-            ? CadLink.Etabs.EtabsConnection.ProgramaCsi.Sap2000
-            : CadLink.Etabs.EtabsConnection.ProgramaCsi.Etabs;
+        // ETABS, SAP2000 o los dos (en ese orden).
+        var destinos = EspectroDestinoCombo.SelectedIndex switch
+        {
+            1 => new[] { CadLink.Etabs.EtabsConnection.ProgramaCsi.Sap2000 },
+            2 => new[] { CadLink.Etabs.EtabsConnection.ProgramaCsi.Etabs, CadLink.Etabs.EtabsConnection.ProgramaCsi.Sap2000 },
+            _ => new[] { CadLink.Etabs.EtabsConnection.ProgramaCsi.Etabs },
+        };
         Cursor = System.Windows.Input.Cursors.Wait;
 
         try
         {
+            // Lo escrito en CadLink va primero al archivo: los espectros salen con los datos de ahora.
+            GuardarCalculoAhora(ruta);
+
+            if (_armadorHojas.Libro(ruta, out _) is { } alDia)
+            {
+                libro = alDia;
+            }
+
             var espectros = EspectrosDelLibro.Leer(libro, (hoja, rango) =>
             {
                 var pedido = new PedidoEnVivo(ruta, hoja, rango);
@@ -613,22 +627,20 @@ public partial class MainWindow
 
             var carpeta = Path.Combine(Path.GetDirectoryName(ruta)!, "espectros");
             var archivos = EspectrosDelLibro.EscribirTxt(espectros, carpeta);
+            var informe = new List<string>();
+            var algunaCargada = false;
 
-            using var cx = new CadLink.Etabs.EtabsConnection { Destino = destino };
-            cx.Conectar();
-            var resultados = CadLink.Etabs.EspectrosCsi.Enviar(cx, espectros.Select(x =>
-                (x.Nombre, x.Periodos, x.Ordenadas, (string?)Path.Combine(carpeta, x.Archivo + ".txt"))));
-            var bien = resultados.Where(r => r.Ok).Select(r => r.Funcion).ToList();
-            var mal = resultados.Where(r => !r.Ok).Select(r => $"{r.Funcion}: {r.Mensaje}").ToList();
-            HojaEstadoText.Text = (bien.Count > 0
-                                      ? $"En {cx.NombreDelDestino} ({cx.Modelo}): {string.Join(", ", bien)}. Ordenadas en g: en el caso de espectro usa factor de escala = g (9.81 m/s²). "
-                                      : string.Empty)
-                                  + (mal.Count > 0 ? "No se cargaron: " + string.Join("; ", mal) + ". " : string.Empty)
-                                  + $"Archivos: {string.Join(", ", archivos.Select(Path.GetFileName))} en {carpeta}.";
-        }
-        catch (CadLink.Etabs.EtabsException ex)
-        {
-            HojaEstadoText.Text = "No se pudo conectar: " + ex.Message + " (Los archivos de texto sí quedaron en la carpeta «espectros».)";
+            foreach (var destino in destinos)
+            {
+                informe.Add(EspectrosA(destino, espectros, carpeta, destinos.Length == 1, ref algunaCargada));
+            }
+
+            var texto = string.Join("\n\n", informe) +
+                        $"\n\nArchivos de texto: {string.Join(", ", archivos.Select(Path.GetFileName))} en {carpeta}." +
+                        "\nLas ordenadas van en g: en el caso de espectro el factor de escala es g (9.81 m/s²).";
+            HojaEstadoText.Text = texto.Replace("\n\n", " · ").Replace('\n', ' ');
+            MessageBox.Show(this, texto, "Espectros a " + string.Join(" y ", destinos.Select(d => d == CadLink.Etabs.EtabsConnection.ProgramaCsi.Sap2000 ? "SAP2000" : "ETABS")),
+                MessageBoxButton.OK, algunaCargada ? MessageBoxImage.Information : MessageBoxImage.Warning);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -636,13 +648,66 @@ public partial class MainWindow
         }
         catch (Exception ex)
         {
-            // Lo que responda ETABS o SAP2000 no debe tirar CadLink: se informa y ya.
-            HojaEstadoText.Text = "No se pudieron cargar los espectros: " + ex.Message +
-                                  " (Los archivos de texto sí quedaron en la carpeta «espectros»; en ETABS: Define > Functions > Response Spectrum > From File.)";
+            // Leer el libro o Excel no debe tirar CadLink: se informa y ya.
+            HojaEstadoText.Text = "No se pudieron mandar los espectros: " + ex.Message;
         }
         finally
         {
             Cursor = null;
+        }
+    }
+
+    /// <summary>
+    /// Carga los espectros en un programa y dice cómo le fue (para el cuadro del final). Si el
+    /// modelo está bloqueado (ya se corrió el análisis), el programa no deja cambiar las
+    /// funciones: se pregunta antes de desbloquearlo, porque así se borran los resultados.
+    /// </summary>
+    private string EspectrosA(CadLink.Etabs.EtabsConnection.ProgramaCsi destino, List<EspectroDelLibro> espectros, string carpeta,
+        bool conDetalle, ref bool algunaCargada)
+    {
+        var nombre = destino == CadLink.Etabs.EtabsConnection.ProgramaCsi.Sap2000 ? "SAP2000" : "ETABS";
+
+        try
+        {
+            using var cx = new CadLink.Etabs.EtabsConnection { Destino = destino };
+            cx.Conectar();
+
+            if (CadLink.Etabs.EspectrosCsi.Bloqueado(cx) == true)
+            {
+                if (MessageBox.Show(this,
+                        $"{nombre}: el modelo está bloqueado (ya se corrió el análisis) y así no deja cambiar las funciones de espectro.\n\n" +
+                        $"¿Desbloquearlo para cargar los espectros? {nombre} borra los resultados del análisis; después vuelve a correrlo (F5).",
+                        "Espectros a " + nombre, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                {
+                    return $"{nombre}: no se cargó nada (el modelo sigue bloqueado).";
+                }
+
+                if (!CadLink.Etabs.EspectrosCsi.Desbloquear(cx))
+                {
+                    return $"{nombre}: no se pudo desbloquear el modelo; desbloquéalo en {nombre} (candado) e intenta de nuevo.";
+                }
+            }
+
+            var resultados = CadLink.Etabs.EspectrosCsi.Enviar(cx, espectros.Select(x =>
+                (x.Nombre, x.Periodos, x.Ordenadas, (string?)Path.Combine(carpeta, x.Archivo + ".txt"))));
+            algunaCargada |= resultados.Any(r => r.Ok);
+            return $"{nombre} ({cx.Modelo}):\n" +
+                   string.Join("\n", resultados.Select(r => $"  {r.Funcion}: {(r.Ok ? "cargada" : "NO se cargó")}, {r.Mensaje}"));
+        }
+        catch (CadLink.Etabs.EtabsException ex)
+        {
+            // Sin el programa abierto el mensaje es largo (los intentos de conexion): con los dos
+            // programas basta el primer renglon; con uno solo va el detalle, para saber que paso.
+            var detalle = conDetalle
+                ? (ex.Message.Length > 1500 ? ex.Message[..1500] + "…" : ex.Message)
+                : ex.Message.Split('\n')[0].Trim();
+            return $"{nombre}: no se pudo conectar (¿está abierto, con el modelo?).\n{detalle}";
+        }
+        catch (Exception ex)
+        {
+            // Lo que responda ETABS o SAP2000 no debe tirar CadLink: se informa y ya.
+            return $"{nombre}: no se pudieron cargar los espectros: {ex.Message} " +
+                   $"(los archivos de texto sí quedaron; en {nombre}: Define > Functions > Response Spectrum > From File).";
         }
     }
 

@@ -604,6 +604,19 @@ internal static class ExcelMotor
             app.UserControl = true;
             libro.Activate();
 
+            // Tambien su ventana: con Excel dentro de CadLink puede quedar sin ventana activa, y
+            // sin libro activo Excel no deja a la macro leer el modo de calculo
+            // (Application.Calculation da «Error 13: No coinciden los tipos», como en
+            // IRREGULARIDADES) ni usar ActiveSheet.
+            try
+            {
+                libro.Windows.Item(1).Activate();
+            }
+            catch (Exception ex) when (ex is COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
+            {
+                // Sin ventana que activar: la macro corre igual (la de IRREGULARIDADES ya se cuida sola).
+            }
+
             try
             {
                 libro.Worksheets.Item(hoja).Activate();

@@ -527,6 +527,17 @@ internal static class Program
         Check("CORTANTE como app: la unidad de su celda junto al valor (cortante basal minimo en t)",
             rc.FirstOrDefault(r => r.Fila == 71)?.Unidad == "t", rc.FirstOrDefault(r => r.Fila == 71)?.Unidad ?? "-");
 
+        // Los espectros a ETABS y SAP2000 desde el libro: macro nueva (modulo CadLinkEspectros) y
+        // su boton en DATOS, junto al de GENERAR TXT ESPECTROS (que queda igual).
+        var rutaSismo = Path.Combine(carpetaHojas, "1. ANALISIS SISMICO DINAMICO.xlsm");
+        var botonesDatos = sismo.Botones.GetValueOrDefault("DATOS") ?? new List<BotonMacro>();
+        Check("SISMO: en DATOS, junto a GENERAR TXT ESPECTROS, el boton que manda los espectros a ETABS y SAP2000 (modulo CadLinkEspectros)",
+            botonesDatos.Any(b => b.Nombre == "ExportarRangosATXT") && botonesDatos.Any(b => b.Nombre == "Mandar_Espectros_ETABS_SAP")
+            && Encoding.Latin1.GetString(LeerParte(rutaSismo, "xl/vbaProject.bin")).Contains("Module=CadLinkEspectros"),
+            string.Join(", ", botonesDatos.Select(b => b.Nombre)));
+        Check("SISMO como app: el boton de los espectros sale en la hoja DATOS",
+            App(sismo, "DATOS").Botones.Any(b => b.Nombre == "Mandar_Espectros_ETABS_SAP"));
+
         var torsion = App(sismo, "MOMENTOS TORSIONANTES DINAMICO");
         Check("MOMENTOS TORSIONANTES como app: «Story | Bx | By» es una tabla con su encabezado",
             Tablas(torsion).Any(t => t.Encabezados.SequenceEqual(new[] { "Story", "Bx", "By" }) && t.Filas.Count == 5),

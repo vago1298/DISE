@@ -89,7 +89,7 @@ En «Hojas de cálculo», o con «Editar en CadLink» en una sección de la memo
 
 ### Los botones de macro
 
-Los botones de tus libros salen sobre la hoja, en el mismo lugar y con su texto: los de formulario («SINCRONIZAR CON ETABS», «Extraer Modos»...) y las formas con macro (los del PANEL de muros). Se leen del libro (`BotonesMacro.cs`), así que si agregas uno en Excel aparece solo. Son 51 botones en los 8 libros con macros.
+Los botones de tus libros salen sobre la hoja, en el mismo lugar y con su texto: los de formulario («SINCRONIZAR CON ETABS», «Extraer Modos»...) y las formas con macro (los del PANEL de muros). Se leen del libro (`BotonesMacro.cs`), así que si agregas uno en Excel aparece solo. Son 74 botones en los 10 libros con macros.
 
 Al pulsar uno, CadLink corre esa macro en Excel, sobre la copia de trabajo y nunca sobre la hoja de la empresa:
 - antes activa el libro y su hoja, porque las macros usan la hoja y la celda activas (por ejemplo, «Enviar fila activa»);
@@ -250,12 +250,24 @@ El libro «1. ANALISIS SISMICO DINAMICO.xlsm» se revisó contra el MDOC 2015 y 
 
 **Hoja TIPOS DE ESTRUCTURA.** Trae las secciones 3.3 a 3.15 con sus Q, Ro y ζe recomendados y una nota del método de cada sección. Con «Aplicar» = SI, esos valores pasan a ESPECTRO (ER); donde la tabla deja vacío, se queda lo capturado. Para industriales, tanques, chimeneas, torres y aerogeneradores no se aplica α.
 
-**Espectros a ETABS o SAP2000.** En la pestaña Hojas de cálculo, con un libro que tenga los nombres SISMOX, SISMOY y ESPECTROSERVICIO, aparece el botón «Espectros a [ETABS | SAP2000]». El botón:
-1. Lee los espectros, con lo que Excel tenga en ese momento.
+**Espectros a ETABS y SAP2000.** En la pestaña Hojas de cálculo, con un libro que tenga los nombres SISMOX, SISMOY y ESPECTROSERVICIO, aparece el botón «Espectros a [ETABS y SAP2000 | ETABS | SAP2000]». El botón:
+1. Guarda lo escrito en CadLink y lee los espectros (con lo que Excel tenga en ese momento, si el libro está abierto en Excel).
 2. Escribe SX.txt, SY.txt y SERVICIO.txt en la carpeta «espectros» junto al libro.
 3. Los carga como funciones de espectro (`FuncRS.SetUser`): «MDOC2015 SX», «MDOC2015 SY» y «MDOC2015 SERVICIO». Las ordenadas van en g, así que el factor de escala del caso es g.
+4. Si el modelo está bloqueado (ya se corrió el análisis), ETABS y SAP2000 no dejan cambiar funciones: CadLink pregunta antes de desbloquearlo, porque así se borran los resultados.
+5. Al final dice en un cuadro qué se cargó en cada programa y qué no, con el motivo. Antes solo lo decía la barra de estado y no se notaba.
 
-Código: `EspectrosDelLibro`, `CadLink.Etabs.EspectrosCsi`.
+En el mismo libro, la hoja DATOS trae además el botón «MANDAR ESPECTROS A ETABS Y SAP2000» (macro `Mandar_Espectros_ETABS_SAP`, módulo `CadLinkEspectros`, `tools/vba/CadLinkEspectros.bas`), abajo de «GENERAR TXT ESPECTROS». Hace lo mismo desde Excel: escribe los TXT en el Escritorio (como «GENERAR TXT ESPECTROS») y los carga en ETABS y en SAP2000, en los que estén abiertos. Se conecta como la macro de IRREGULARIDADES (objeto activo y después el Helper de la API), carga con `SetUser` (arreglos con base 0) o, si no responde, con `SetFromFile`, y también pregunta antes de desbloquear el modelo. «GENERAR TXT ESPECTROS» queda igual.
+
+Código: `EspectrosDelLibro`, `CadLink.Etabs.EspectrosCsi`, `tools/sismo_vba_etabs.py`.
+
+**IRREGULARIDADES: «Error 13: No coinciden los tipos · Ocurrió en: Conectar con ETABS».** La conexión sí funcionaba: los intentos terminaban en «Helper ETABSv1.Helper → Helper(CSI.ETABS.API.ETABSObject).SapModel → CONECTADO». Entre la conexión y la lectura del modelo solo corre `AppRapido`, que lee `Application.Calculation`. Excel da justo ese error al leer o cambiar el modo de cálculo cuando la macro arranca sin un libro activo, como cuando la lanza otro programa (CadLink, con Excel dentro de su ventana). `tools/sismo_vba_etabs.py` corrige el módulo:
+- `AppRapido` activa ese libro y lee y cambia el modo de cálculo con protección; si Excel no lo deja, la macro sigue sin cambiarlo (y `AppNormal` no lo restaura);
+- el paso «Preparar Excel» queda marcado: si algo falla ahí, el mensaje lo dice;
+- la hoja IRREGULARIDADES se busca y se crea en ese libro, no en el que esté activo;
+- poner el cursor en la tabla al final ya no puede tirar la macro.
+
+El resto del módulo queda igual. Las copias de trabajo que ya existían traen el módulo anterior: para tener el nuevo, «Copia nueva» del libro de sismo.
 
 **Macros desde CadLink sin abrir Excel.** Los botones de macro de todos los libros corren con Excel escondido. Si la macro pregunta algo (MsgBox, InputBox, formulario o error de VBA), CadLink pone el cuadro al frente (`VentanasDeExcel`). Las pruebas revisan que cada botón de cada libro llame a una macro que existe, que sea pública y que no tenga el nombre repetido.
 
