@@ -637,7 +637,8 @@ public partial class MainWindow
 
             var texto = string.Join("\n\n", informe) +
                         $"\n\nArchivos de texto: {string.Join(", ", archivos.Select(Path.GetFileName))} en {carpeta}." +
-                        "\nLas ordenadas van en g: en el caso de espectro el factor de escala es g (9.81 m/s²).";
+                        "\nLas ordenadas van en g: en el caso de espectro el factor de escala es g (9.81 m/s²)." +
+                        (algunaCargada ? "\nGuarda el modelo para conservar las funciones." : string.Empty);
             HojaEstadoText.Text = texto.Replace("\n\n", " · ").Replace('\n', ' ');
             MessageBox.Show(this, texto, "Espectros a " + string.Join(" y ", destinos.Select(d => d == CadLink.Etabs.EtabsConnection.ProgramaCsi.Sap2000 ? "SAP2000" : "ETABS")),
                 MessageBoxButton.OK, algunaCargada ? MessageBoxImage.Information : MessageBoxImage.Warning);

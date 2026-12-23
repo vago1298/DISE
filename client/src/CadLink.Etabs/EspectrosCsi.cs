@@ -10,15 +10,25 @@ namespace CadLink.Etabs;
 /// Se intenta, en este orden, y la primera que funcione se queda:
 /// <list type="number">
 /// <item><c>FuncRS.SetUser(Name, NumberItems, ref Period(), ref Value(), DampRatio)</c>, con los
-/// valores en memoria;</item>
+/// valores en memoria (SAP2000);</item>
 /// <item><c>FuncRS.SetFromFile(Name, FileName, HeadLines, PreChars, PointsPerLine, ValueType,
 /// FreqTypeInFile, DampRatio)</c>, con el archivo de texto que ya se escribio (periodo y
-/// ordenada por renglon: ValueType = 2, periodo contra valor).</item>
+/// ordenada por renglon: ValueType = 2, periodo contra valor);</item>
+/// <item>la tabla «Functions - Response Spectrum - User Defined» de la base de datos del
+/// programa (<see cref="EspectrosPorTabla"/>), todas las funciones que falten de una vez.</item>
 /// </list>
-/// Los argumentos se arman con la FIRMA REAL de cada metodo (por reflexion, buscando tambien en
-/// las interfaces que implementa el objeto: en ETABS el objeto es <c>wFunctionRS</c> y los metodos
-/// estan en la interfaz <c>cFunctionRS</c>; por IDispatch «no se encuentran»). Asi no importa la
-/// version de ETABS ni si los parametros son ByRef.
+/// </para>
+/// <para>
+/// <b>ETABS no trae las dos primeras.</b> Su <c>cFunctionRS</c> solo tiene las funciones NTC
+/// 2008 y 2018: por eso CadLink decía «la OAPI no trae SetUser ni SetFromFile» con ETABS
+/// conectado, y por eso antes, al llamarla por su nombre, daba «Method 'ETABSv1.wFunctionRS.
+/// SetUser' not found». En ETABS las funciones entran por la tabla, como en «Edit > Interactive
+/// Database Editing». SAP2000 sí trae SetUser y se queda con la primera.
+/// </para>
+/// <para>
+/// Los argumentos se arman con la FIRMA REAL de cada metodo (por reflexion, en el objeto, sus
+/// interfaces y las de los ensamblados de ETABS y SAP2000 cargados), asi no importa la version
+/// ni si los parametros son ByRef.
 /// </para>
 /// <para>
 /// Las ordenadas van en g, como en los archivos del libro de sismo: en el caso de carga de
@@ -33,49 +43,82 @@ public static class EspectrosCsi
     public static List<Resultado> Enviar(EtabsConnection cx,
         IEnumerable<(string Nombre, double[] Periodos, double[] Ordenadas, string? Archivo)> funciones, double amortiguamiento = 0.05)
     {
-        var res = new List<Resultado>();
-        object rs;
+        var lista = funciones.ToList();
+        var res = new Resultado?[lista.Count];
+        var porTabla = new List<int>();
+        var notas = new Dictionary<int, string>();
+        var func = Com.TryGet(cx.SapModel, "Func");
+        var rs = func is null ? null : Com.TryGet(func, "FuncRS");
 
-        try
+        for (var i = 0; i < lista.Count; i++)
         {
-            rs = Com.Get(Com.Get(cx.SapModel, "Func"), "FuncRS");
-        }
-        catch (Exception ex)
-        {
-            return funciones.Select(f => new Resultado(f.Nombre, false, "no se encontró Func.FuncRS: " + ex.Message)).ToList();
-        }
-
-        foreach (var (nombre, t, a, archivo) in funciones)
-        {
+            var (nombre, t, a, archivo) = lista[i];
             var errores = new List<string>();
 
             if (t.Length != a.Length || t.Length < 2)
             {
-                res.Add(new Resultado(nombre, false, "sin puntos suficientes"));
+                res[i] = new Resultado(nombre, false, "sin puntos suficientes");
                 continue;
             }
 
-            if (Llamar(rs, "SetUser", p => ArgsSetUser(p, nombre, t, a, amortiguamiento), errores) is { } r1)
+            if (rs is not null)
             {
-                res.Add(r1 == 0 ? new Resultado(nombre, true, $"{t.Length} puntos") : Fallo(nombre, cx, r1));
-                continue;
+                if (Llamar(rs, "SetUser", p => ArgsSetUser(p, nombre, t, a, amortiguamiento), errores) is { } r1)
+                {
+                    if (r1 == 0)
+                    {
+                        res[i] = new Resultado(nombre, true, $"{t.Length} puntos");
+                        continue;
+                    }
+
+                    errores.Add($"SetUser devolvió {r1}");
+                }
+                else if (archivo is not null && File.Exists(archivo)
+                         && Llamar(rs, "SetFromFile", p => ArgsSetFromFile(p, nombre, archivo, amortiguamiento), errores) is { } r2)
+                {
+                    if (r2 == 0)
+                    {
+                        res[i] = new Resultado(nombre, true, $"{t.Length} puntos (desde {Path.GetFileName(archivo)})");
+                        continue;
+                    }
+
+                    errores.Add($"SetFromFile devolvió {r2}");
+                }
             }
 
-            if (archivo is not null && File.Exists(archivo)
-                && Llamar(rs, "SetFromFile", p => ArgsSetFromFile(p, nombre, archivo, amortiguamiento), errores) is { } r2)
-            {
-                res.Add(r2 == 0 ? new Resultado(nombre, true, $"{t.Length} puntos (desde {Path.GetFileName(archivo)})") : Fallo(nombre, cx, r2));
-                continue;
-            }
-
-            res.Add(new Resultado(nombre, false, errores.Count == 0 ? "la OAPI no trae SetUser ni SetFromFile" : string.Join(" | ", errores)));
+            // Lo que falte (en ETABS, todo): por la tabla del programa.
+            notas[i] = string.Join(" | ", errores);
+            porTabla.Add(i);
         }
 
-        return res;
-    }
+        if (porTabla.Count > 0)
+        {
+            var carga = EspectrosPorTabla.Cargar(cx, porTabla.Select(i => (lista[i].Nombre, lista[i].Periodos, lista[i].Ordenadas)).ToList(), amortiguamiento);
 
-    private static Resultado Fallo(string nombre, EtabsConnection cx, int codigo) =>
-        new(nombre, false, $"{cx.NombreDelDestino} devolvió {codigo} (¿el modelo está bloqueado? desbloquéalo e intenta de nuevo)");
+            foreach (var i in porTabla)
+            {
+                var (nombre, t, _, _) = lista[i];
+
+                if (!carga.Ok)
+                {
+                    res[i] = new Resultado(nombre, false, carga.Mensaje + (notas[i].Length > 0 ? " (antes: " + notas[i] + ")" : string.Empty));
+                    continue;
+                }
+
+                // Lo que dice el programa que quedo, leido de vuelta.
+                var leidos = carga.PuntosLeidos.GetValueOrDefault(nombre);
+                var comprobado = leidos switch
+                {
+                    null => string.Empty,
+                    var n when n == t.Length => $"; {cx.NombreDelDestino} la lee con {n} puntos",
+                    var n => $"; ojo: {cx.NombreDelDestino} la lee con {n} puntos",
+                };
+                res[i] = new Resultado(nombre, true, $"{t.Length} puntos, {carga.Mensaje}{comprobado}");
+            }
+        }
+
+        return res.Select(r => r!).ToList();
+    }
 
     /// <summary>
     /// ¿El modelo está bloqueado? Lo está en cuanto se corre el análisis, y así ETABS y SAP2000

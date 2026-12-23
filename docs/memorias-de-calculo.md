@@ -253,11 +253,11 @@ El libro «1. ANALISIS SISMICO DINAMICO.xlsm» se revisó contra el MDOC 2015 y 
 **Espectros a ETABS y SAP2000.** En la pestaña Hojas de cálculo, con un libro que tenga los nombres SISMOX, SISMOY y ESPECTROSERVICIO, aparece el botón «Espectros a [ETABS y SAP2000 | ETABS | SAP2000]». El botón:
 1. Guarda lo escrito en CadLink y lee los espectros (con lo que Excel tenga en ese momento, si el libro está abierto en Excel).
 2. Escribe SX.txt, SY.txt y SERVICIO.txt en la carpeta «espectros» junto al libro.
-3. Los carga como funciones de espectro (`FuncRS.SetUser`): «MDOC2015 SX», «MDOC2015 SY» y «MDOC2015 SERVICIO». Las ordenadas van en g, así que el factor de escala del caso es g.
+3. Los carga como funciones de espectro «MDOC2015 SX», «MDOC2015 SY» y «MDOC2015 SERVICIO»: en SAP2000 con `FuncRS.SetUser`; en ETABS, que no trae esa llamada, por la tabla «Functions - Response Spectrum - User Defined» (ver abajo). Las ordenadas van en g, así que el factor de escala del caso es g.
 4. Si el modelo está bloqueado (ya se corrió el análisis), ETABS y SAP2000 no dejan cambiar funciones: CadLink pregunta antes de desbloquearlo, porque así se borran los resultados.
 5. Al final dice en un cuadro qué se cargó en cada programa y qué no, con el motivo. Antes solo lo decía la barra de estado y no se notaba.
 
-En el mismo libro, la hoja DATOS trae además el botón «MANDAR ESPECTROS A ETABS Y SAP2000» (macro `Mandar_Espectros_ETABS_SAP`, módulo `CadLinkEspectros`, `tools/vba/CadLinkEspectros.bas`), abajo de «GENERAR TXT ESPECTROS». Hace lo mismo desde Excel: escribe los TXT en el Escritorio (como «GENERAR TXT ESPECTROS») y los carga en ETABS y en SAP2000, en los que estén abiertos. Se conecta como la macro de IRREGULARIDADES (objeto activo y después el Helper de la API), carga con `SetUser` (arreglos con base 0) o, si no responde, con `SetFromFile`, y también pregunta antes de desbloquear el modelo. «GENERAR TXT ESPECTROS» queda igual.
+En el mismo libro, la hoja DATOS trae además el botón «MANDAR ESPECTROS A ETABS Y SAP2000» (macro `Mandar_Espectros_ETABS_SAP`, módulo `CadLinkEspectros`, `tools/vba/CadLinkEspectros.bas`), abajo de «GENERAR TXT ESPECTROS». Hace lo mismo desde Excel: escribe los TXT en el Escritorio (como «GENERAR TXT ESPECTROS») y los carga en ETABS y en SAP2000, en los que estén abiertos. Se conecta como la macro de IRREGULARIDADES (objeto activo y después el Helper de la API), carga con `SetUser` (arreglos con base 0) o `SetFromFile` y, en ETABS, por la misma tabla de funciones; también pregunta antes de desbloquear el modelo. «GENERAR TXT ESPECTROS» queda igual.
 
 Código: `EspectrosDelLibro`, `CadLink.Etabs.EspectrosCsi`, `tools/sismo_vba_etabs.py`.
 
@@ -282,9 +282,21 @@ El Excel usado es el motor de CadLink, o el del usuario si ya tenía el libro ab
 
 «Vista para la memoria» guarda el libro y regresa a la vista. Al cambiar de pestaña o cerrar CadLink, el libro se guarda y Excel se saca de la ventana. Al regresar a la pestaña, Excel vuelve a entrar. Los botones de la vista también abren el Excel de dentro y corren ahí la macro. «Exportar a Excel» guarda antes de copiar.
 
-## Espectros: SetUser o SetFromFile
+## Espectros: SetUser en SAP2000, la tabla de funciones en ETABS
 
-`EspectrosCsi` arma los argumentos con la firma real del método. La busca por reflexión en el objeto, en sus interfaces y en las de los ensamblados de ETABS y SAP2000 cargados. En ETABS el objeto es `wFunctionRS` y `SetUser` está en la interfaz `cFunctionRS`; por IDispatch daba «Method not found». Si `SetUser` no funciona, usa `SetFromFile` con el TXT que ya escribió. Ningún error de ETABS tira CadLink.
+**ETABS no trae `FuncRS.SetUser` ni `FuncRS.SetFromFile`.** Su `cFunctionRS` solo tiene las funciones NTC 2008 y 2018 (italianas); SAP2000 sí trae las dos. Por eso, con ETABS abierto y conectado, CadLink decía «la OAPI no trae SetUser ni SetFromFile», y antes, al llamarla por su nombre, «Method 'ETABSv1.wFunctionRS.SetUser' not found».
+
+En ETABS las funciones entran por la tabla de la base de datos «Functions - Response Spectrum - User Defined» (campos Name, Period, Value, DampRatio y GUID), como en Edit > Interactive Database Editing (`EspectrosPorTabla`):
+1. Se lee la tabla completa (`GetTableForEditingArray`).
+2. Se quitan solo los renglones de las funciones que se cargan (si ya existían, se reemplazan) y se agregan las nuevas: un renglón por punto, el nombre en cada renglón y el amortiguamiento en el primero, como ETABS escribe las que ya tiene.
+3. Se manda con todas las demás funciones del modelo igual (`SetTableForEditingArray`) y se aplica (`ApplyEditedTables`). Si ETABS no la acepta, se cancela la edición y se dice por qué, con su registro. Si el modelo no tiene otras funciones de donde copiar la forma y ETABS no acepta el amortiguamiento en el primer renglón, se manda otra vez con el amortiguamiento en todos.
+4. Se lee cada función de vuelta (`Func.GetValues`) para comprobar cuántos puntos quedaron.
+
+Si la tabla se llama distinto en otra versión, se busca entre las del programa (`GetAllTables`) una de espectros «User», y los campos se ubican por su nombre. Con el modelo bloqueado (ya se corrió el análisis) ETABS no acepta la tabla: CadLink pregunta antes de desbloquearlo.
+
+Los argumentos se arman con la firma real de cada método, por reflexión sobre las interfaces del ensamblado de ETABS o SAP2000 (`Com.CallConNombres` da las entradas por el nombre del parámetro). Ningún error de ETABS tira CadLink.
+
+Prueba: `tools/prueba-espectros-etabs` (`dotnet run`, corre también en Linux). Usa un ETABS de prueba (`EtabsFalso`: una librería ETABSv1 con las mismas interfaces y nombres de parámetros, sin nada de CSI, cuyo `FuncRS` tampoco trae SetUser) y recorre el camino completo del botón: conectar, ver el bloqueo, desbloquear, cargar por la tabla sin borrar las demás funciones, reemplazar las que ya existían y leerlas de vuelta.
 
 ## Sismo en Word como la memoria modelo
 

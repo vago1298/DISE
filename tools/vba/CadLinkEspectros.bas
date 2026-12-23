@@ -21,6 +21,11 @@ Option Explicit
 '  - Los espectros se cargan con FuncRS.SetUser, con los valores (arreglos con base 0: la API
 '    es .NET y no acepta arreglos que empiezan en 1). Si esa llamada no responde, con
 '    FuncRS.SetFromFile y el archivo de texto (solo textos y numeros).
+'  - ETABS no trae ninguna de las dos (su FuncRS solo tiene las NTC italianas; SAP2000 si las
+'    trae): ahi la funcion entra por la tabla "Functions - Response Spectrum - User Defined" de
+'    la base de datos, como en Edit > Interactive Database Editing. Se lee la tabla completa,
+'    se quitan los renglones de esa funcion (si ya existia) y se manda con todas las demas
+'    funciones del modelo igual (CargarPorTabla).
 '  - ETABS y SAP2000 no dejan cambiar funciones con el modelo BLOQUEADO (despues de correr el
 '    analisis): la macro pregunta antes de desbloquearlo, porque al hacerlo se borran los
 '    resultados del analisis.
@@ -237,8 +242,9 @@ Private Function PuedeCambiar(ByVal sm As Object, ByVal programa As String) As B
     End If
 End Function
 
-' Carga una funcion de espectro: SetUser con los valores y, si no responde, SetFromFile con
-' el archivo (sin encabezados, un par por renglon, periodo contra valor). 0 = bien.
+' Carga una funcion de espectro: SetUser con los valores (SAP2000); si no responde,
+' SetFromFile con el archivo (sin encabezados, un par por renglon, periodo contra valor); y si
+' el programa no trae ninguna de las dos (ETABS), por la tabla de funciones.
 Private Function Cargar(ByVal sm As Object, ByVal funcion As String, ByVal archivo As String, _
                         T() As Double, A() As Double, ByVal n As Long) As String
     Dim ret As Long, primero As String
@@ -261,11 +267,181 @@ Private Function Cargar(ByVal sm As Object, ByVal funcion As String, ByVal archi
     ret = sm.Func.FuncRS.SetFromFile(funcion, archivo, 0, 0, 1, 2, False, 0.05)
     If Err.Number = 0 And ret = 0 Then
         Cargar = funcion & ": cargada desde " & Mid$(archivo, InStrRev(archivo, "\") + 1)
-    ElseIf Err.Number <> 0 Then
-        Cargar = funcion & Tx(": NO se carg~o (SetUser ") & primero & "; SetFromFile error " & Err.Number & ")"
-    Else
-        Cargar = funcion & Tx(": NO se carg~o (SetUser ") & primero & Tx("; SetFromFile respondi~o ") & ret & ")"
+        Err.Clear
+        Exit Function
     End If
+    If Err.Number <> 0 Then
+        primero = primero & "; SetFromFile error " & Err.Number
+    Else
+        primero = primero & Tx("; SetFromFile respondi~o ") & ret
+    End If
+    Err.Clear
+    On Error GoTo 0
+
+    ' ETABS: por la tabla de funciones.
+    Dim porTabla As String
+    porTabla = CargarPorTabla(sm, funcion, T, A, n)
+    If Len(porTabla) = 0 Then
+        Cargar = funcion & ": cargada por la tabla de funciones (" & n & " puntos" & Comprobada(sm, funcion, n) & ")"
+    Else
+        Cargar = funcion & Tx(": NO se carg~o (") & porTabla & "; SetUser " & primero & ")"
+    End If
+End Function
+
+' La funcion por la tabla "Functions - Response Spectrum - User Defined" (Name, Period, Value,
+' DampRatio, GUID): un renglon por punto, el nombre en cada renglon y el amortiguamiento en el
+' primero (o en todos, si asi tiene el programa las demas funciones; y si no lo acepta, la otra
+' forma). Devuelve "" si se cargo, o el motivo. Con el modelo bloqueado el programa no la acepta.
+Private Function CargarPorTabla(ByVal sm As Object, ByVal funcion As String, T() As Double, A() As Double, _
+                                ByVal n As Long) As String
+    Const CLAVE As String = "Functions - Response Spectrum - User Defined"
+    Dim db As Object, ret As Long, version As Long, nReg As Long
+    Dim campos() As String, datos() As String, nuevos() As String
+    Dim nc As Long, nExist As Long, cNom As Long, cPer As Long, cVal As Long, cAmo As Long
+    Dim r As Long, c As Long, k As Long, total As Long, intento As Long
+    Dim actual As String, nombre As String, motivo As String
+    Dim enCada As Boolean, sabe As Boolean
+    Dim fatales As Long, errores As Long, avisos As Long, info As Long, bitacora As String
+
+    On Error Resume Next
+    Set db = sm.DatabaseTables
+    If Err.Number <> 0 Or db Is Nothing Then
+        CargarPorTabla = "el programa no trae las tablas (error " & Err.Number & ")"
+        Err.Clear
+        Exit Function
+    End If
+
+    For intento = 1 To 2
+        Erase campos
+        Erase datos
+        version = 0
+        nReg = 0
+        ret = -1
+        ret = db.GetTableForEditingArray(CLAVE, "", version, campos, nReg, datos)
+        If Err.Number <> 0 Or ret <> 0 Then
+            If Err.Number <> 0 Then
+                motivo = "no se pudo leer la tabla (error " & Err.Number & ")"
+            Else
+                motivo = Tx("no se pudo leer la tabla (respondi~o ") & ret & ")"
+            End If
+            Err.Clear
+            db.CancelTableEditing
+            Err.Clear
+            Exit For
+        End If
+
+        nc = 0
+        nc = UBound(campos) - LBound(campos) + 1
+        Err.Clear
+        nExist = 0
+        nExist = UBound(datos) - LBound(datos) + 1
+        Err.Clear
+
+        cNom = -1: cPer = -1: cVal = -1: cAmo = -1
+        For c = 0 To nc - 1
+            Select Case LCase$(Trim$(campos(LBound(campos) + c)))
+                Case "name": cNom = c
+                Case "period": cPer = c
+                Case "value": cVal = c
+                Case "dampratio": cAmo = c
+            End Select
+        Next c
+        If cNom < 0 Or cPer < 0 Or cVal < 0 Then
+            motivo = "la tabla no trae Name, Period y Value"
+            db.CancelTableEditing
+            Err.Clear
+            Exit For
+        End If
+        nExist = (nExist \ nc) * nc
+
+        ' La primera vez: como tiene el programa las demas funciones.
+        If intento = 1 Then
+            sabe = False
+            enCada = False
+            actual = ""
+            If cAmo >= 0 Then
+                For r = 0 To nExist \ nc - 1
+                    nombre = Trim$(datos(LBound(datos) + r * nc + cNom))
+                    If Len(actual) > 0 And (Len(nombre) = 0 Or StrComp(nombre, actual, vbTextCompare) = 0) Then
+                        sabe = True
+                        enCada = Len(Trim$(datos(LBound(datos) + r * nc + cAmo))) > 0
+                        Exit For
+                    End If
+                    If Len(nombre) > 0 Then actual = nombre
+                Next r
+            End If
+        Else
+            enCada = Not enCada
+        End If
+
+        ' Los renglones de las demas funciones, igual; los de esta, nuevos.
+        ReDim nuevos(0 To nExist + n * nc - 1)
+        total = 0
+        actual = ""
+        For r = 0 To nExist \ nc - 1
+            nombre = Trim$(datos(LBound(datos) + r * nc + cNom))
+            If Len(nombre) > 0 Then actual = nombre
+            If StrComp(actual, funcion, vbTextCompare) <> 0 Then
+                For c = 0 To nc - 1
+                    nuevos(total * nc + c) = datos(LBound(datos) + r * nc + c)
+                Next c
+                total = total + 1
+            End If
+        Next r
+        For k = 0 To n - 1
+            nuevos(total * nc + cNom) = funcion
+            nuevos(total * nc + cPer) = Numero(T(k))
+            nuevos(total * nc + cVal) = Numero(A(k))
+            If cAmo >= 0 And (k = 0 Or enCada) Then nuevos(total * nc + cAmo) = Numero(0.05)
+            total = total + 1
+        Next k
+        ReDim Preserve nuevos(0 To total * nc - 1)
+
+        ret = -1
+        ret = db.SetTableForEditingArray(CLAVE, version, campos, total, nuevos)
+        If Err.Number <> 0 Or ret <> 0 Then
+            If Err.Number <> 0 Then
+                motivo = "no se pudo mandar la tabla (error " & Err.Number & ")"
+            Else
+                motivo = Tx("no se pudo mandar la tabla (respondi~o ") & ret & ")"
+            End If
+            Err.Clear
+            db.CancelTableEditing
+            Err.Clear
+            Exit For
+        End If
+
+        fatales = 0: errores = 0: avisos = 0: info = 0: bitacora = ""
+        ret = -1
+        ret = db.ApplyEditedTables(True, fatales, errores, avisos, info, bitacora)
+        If Err.Number = 0 And ret = 0 And fatales = 0 And errores = 0 Then
+            CargarPorTabla = ""
+            Exit Function
+        End If
+        If Err.Number <> 0 Then
+            motivo = "no se pudo aplicar la tabla (error " & Err.Number & ")"
+        Else
+            motivo = Tx("el programa no acept~o la tabla: ") & fatales & " errores graves y " & errores & " errores"
+            bitacora = Trim$(Replace(Replace(bitacora, vbCr, " "), vbLf, " "))
+            If Len(bitacora) > 0 Then motivo = motivo & ": " & Left$(bitacora, 160)
+        End If
+        Err.Clear
+        db.CancelTableEditing
+        Err.Clear
+
+        ' Otra forma solo si el problema pudo ser el amortiguamiento.
+        If cAmo < 0 Or sabe Then Exit For
+    Next intento
+    CargarPorTabla = motivo
+End Function
+
+' "; comprobada" si el programa ya la tiene con esos puntos (Func.GetValues).
+Private Function Comprobada(ByVal sm As Object, ByVal funcion As String, ByVal n As Long) As String
+    Dim ret As Long, cuantos As Long, tt() As Double, vv() As Double
+    On Error Resume Next
+    ret = -1
+    ret = sm.Func.GetValues(funcion, cuantos, tt, vv)
+    If Err.Number = 0 And ret = 0 And cuantos = n Then Comprobada = ", comprobada"
     Err.Clear
 End Function
 
