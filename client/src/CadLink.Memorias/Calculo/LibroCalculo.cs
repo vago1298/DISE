@@ -55,6 +55,9 @@ public sealed class HojaCalculo
     /// <summary>Las celdas con lista (validacion de datos) y la formula de sus opciones.</summary>
     internal List<(RangoCeldas Rango, string Formula)> Listas { get; } = new();
 
+    /// <summary>Las celdas que copian cada formula compartida (lo arma LibroCalculo la primera vez que una macro escribe encima de una).</summary>
+    internal Dictionary<Celda, List<long>>? Hijas { get; set; }
+
     internal int MaxFila { get; set; }
 
     internal int MaxColumna { get; set; }
@@ -132,7 +135,7 @@ public sealed record ComparacionConExcel(int Formulas, int Iguales, int SinResul
     public double Porcentaje => Formulas - SinResultadoDeExcel <= 0 ? 100 : 100.0 * Iguales / (Formulas - SinResultadoDeExcel);
 }
 
-public sealed class LibroCalculo
+public sealed partial class LibroCalculo
 {
     private readonly List<HojaCalculo> _hojas = new();
     private readonly Dictionary<string, HojaCalculo> _porNombre = new(StringComparer.OrdinalIgnoreCase);
@@ -884,7 +887,9 @@ public sealed class LibroCalculo
             return null;
         }
 
-        if (!cel.Formula || cel.Fija || cel.Generacion == _generacion)
+        // Con el calculo en manual (una macro puso Application.Calculation = xlCalculationManual)
+        // se queda el ultimo resultado, como en Excel, hasta Calculate.
+        if (!cel.Formula || cel.Fija || cel.Generacion == _generacion || (Manual && cel.Generacion >= 0 && cel.Generacion >= _calculoManual))
         {
             return cel.Valor;
         }
@@ -1486,6 +1491,13 @@ public sealed class LibroCalculo
         }
 
         _cambiosSinGuardar = false;
+        FormatoPendiente = null;
+        _nombresDeMacro.Clear();
+
+        foreach (var h in _hojas)
+        {
+            h.Hijas = null;
+        }
     }
 
     /// <summary>

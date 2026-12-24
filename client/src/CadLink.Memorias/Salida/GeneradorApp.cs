@@ -30,7 +30,8 @@ public static class GeneradorApp
     private static string Id(int f, int c) => "v" + f.ToString(Inv) + "_" + c.ToString(Inv);
 
     /// <summary>La pagina de la app. «hojas»: las hojas del libro que se pueden elegir.</summary>
-    public static string Html(AppDeHoja app, string titulo, IReadOnlyList<string> hojas, bool oscuro, string? aviso = null)
+    /// <param name="motivoExcel">Por cada macro de un boton: null si la corre CadLink; si no, por que la corre Excel.</param>
+    public static string Html(AppDeHoja app, string titulo, IReadOnlyList<string> hojas, bool oscuro, string? aviso = null, Func<string, string?>? motivoExcel = null)
     {
         var sb = new StringBuilder(64 * 1024);
         sb.Append("<!DOCTYPE html><html lang=\"es\"><head><meta charset=\"utf-8\"><title>").Append(H(titulo)).Append("</title><style>")
@@ -85,8 +86,12 @@ public static class GeneradorApp
                 foreach (var m in b.Botones)
                 {
                     var texto = string.IsNullOrWhiteSpace(m.Texto) ? m.Nombre : m.Texto;
+                    var motivo = motivoExcel is null ? "no se revisó" : motivoExcel(m.Macro);
+                    var quien = motivo is null
+                        ? "la corre CadLink, sin abrir Excel (ETABS y SAP2000 por su API)"
+                        : "la corre Excel porque " + motivo;
                     sb.Append("<button class=\"macro\" data-m=\"").Append(H(m.Nombre)).Append("\" title=\"Macro «").Append(H(m.Nombre))
-                      .Append("»: la corre Excel, como en la hoja\">▶ ").Append(H(texto)).Append("</button>");
+                      .Append("»: ").Append(H(quien)).Append("\">▶ ").Append(H(texto)).Append("</button>");
                 }
 
                 sb.Append("</div>");

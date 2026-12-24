@@ -135,6 +135,15 @@ public partial class MainWindow
             return;
         }
 
+        if (_macroCorriendo)
+        {
+            HojaEstadoText.Text = "Espera a que termine la macro para escribir datos.";
+            return;
+        }
+
+        // La celda que se toco es la «activa» para las macros que usan ActiveCell.
+        _celdaActivaApp = (fila, columna);
+
         // La primera vez se hace la copia de trabajo: la hoja de la empresa no se toca.
         _hojaRuta ??= CopiaDeTrabajo(_hojaEntrada) ?? NuevaCopia(_hojaEntrada);
 
@@ -206,6 +215,40 @@ public partial class MainWindow
             return;
         }
 
+        if (_macroCorriendo)
+        {
+            HojaEstadoText.Text = "Espera a que termine la macro que está corriendo (o pulsa «Detener macro»).";
+            return;
+        }
+
+        // CadLink corre la macro el mismo, sin abrir Excel (MainWindow.Macros.cs), salvo que use
+        // algo que todavia no hace sin Excel (graficas, formas, Word) o que el libro este abierto
+        // en el Excel del usuario.
+        var motivo = CalculaCadLink(_hojaRuta) ? MotivoExcel(_hojaRuta, macro) : "el libro está abierto en Excel";
+
+        if (motivo is null)
+        {
+            _ = CorrerOExcelAsync(_hojaRuta, hoja, macro, texto);
+            return;
+        }
+
+        CorrerConExcel(_hojaRuta, hoja, macro, texto, motivo);
+    }
+
+    /// <summary>La corre CadLink; si al final no pudo (usa algo que no hace sin Excel), Excel.</summary>
+    private async Task CorrerOExcelAsync(string ruta, string hoja, string macro, string texto)
+    {
+        if (!await CorrerEnCadLinkAsync(ruta, hoja, macro, texto))
+        {
+            CorrerConExcel(ruta, hoja, macro, texto, MotivoExcel(ruta, macro));
+        }
+    }
+
+    /// <summary>La macro con Excel, como antes (dentro de CadLink, a la vista).</summary>
+    private void CorrerConExcel(string ruta, string hoja, string macro, string texto, string? motivo)
+    {
+        _hojaRuta = ruta;
+
         // Lo que se calculo en CadLink va al archivo antes de que Excel abra el libro.
         GuardarCalculoAhora(_hojaRuta);
 
@@ -238,8 +281,8 @@ public partial class MainWindow
         }
 
         var leyenda = string.IsNullOrWhiteSpace(texto) ? macro : texto.Replace('\n', ' ').Trim();
-        HojaEstadoText.Text = $"▶ Corriendo «{leyenda}» (Excel sigue escondido). Si la macro pregunta algo, el cuadro sale al frente; " +
-                              "lo que escriba se ve aquí y se guarda solo al terminar.";
+        HojaEstadoText.Text = $"▶ Corriendo «{leyenda}» con Excel" + (motivo is null ? string.Empty : $" (porque {motivo})") +
+                              ". Si la macro pregunta algo, el cuadro sale al frente; lo que escriba se ve aquí y se guarda solo al terminar.";
         VigilarCuadrosDeMacro(_hojaRuta);
 
         // Lo que haga la macro se guarda en cuanto Excel quede libre (el guardado reintenta).

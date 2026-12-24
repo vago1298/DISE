@@ -16,6 +16,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- El modulo de VBA de la prueba del interprete (seccion 7). -->
+    <None Include="macros\*.bas" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\client\src\CadLink.Memorias\CadLink.Memorias.csproj" />
   </ItemGroup>
 

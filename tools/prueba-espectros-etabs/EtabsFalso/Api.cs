@@ -44,6 +44,8 @@ public interface cSapModel
 {
     cFunction Func { get; }
 
+    cStory Story { get; }
+
     cDatabaseTables DatabaseTables { get; }
 
     string GetModelFilename(bool IncludePath = true);
@@ -57,6 +59,13 @@ public interface cSapModel
     int SetPresentUnits(eUnits Units);
 
     int GetProgramInfo(ref string ProgramName, ref string ProgramVersion, ref string ProgramLevel);
+}
+
+/// <summary>Los pisos (para las macros de los libros: LlenarNivelesETABS).</summary>
+public interface cStory
+{
+    int GetStories(ref int NumberStories, ref string[] StoryNames, ref double[] StoryElevations, ref double[] StoryHeights, ref bool[] IsMasterStory,
+        ref string[] SimilarToStory, ref bool[] SpliceAbove, ref double[] SpliceHeight);
 }
 
 public interface cFunction
@@ -91,6 +100,9 @@ public interface cDatabaseTables
         ref int NumInfoMsgs, ref string ImportLog);
 
     int CancelTableEditing();
+
+    int GetTableForDisplayArray(string TableKey, ref string[] FieldKeyList, string GroupName, ref int TableVersion, ref string[] FieldsKeysIncluded,
+        ref int NumberRecords, ref string[] TableData);
 }
 
 /// <summary>Lo que tiene el «modelo» de prueba y como se comporta.</summary>
@@ -112,6 +124,15 @@ public static class Simulador
 
     public static bool Editando { get; internal set; }
 
+    /// <summary>Los pisos del modelo de prueba: nombre, elevacion y altura (m), de abajo hacia arriba.</summary>
+    public static List<(string Nombre, double Elevacion, double Altura)> Pisos { get; } = new();
+
+    /// <summary>La masa traslacional UX de cada piso (tonf·s²/m), para la tabla «Mass Summary by Story».</summary>
+    public static Dictionary<string, double> Masas { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Las unidades que tenia el modelo y las que dejo la ultima macro.</summary>
+    public static eUnits Unidades { get; set; } = eUnits.kN_m_C;
+
     public static int Aplicadas { get; internal set; }
 
     public static void Reiniciar()
@@ -120,6 +141,9 @@ public static class Simulador
         ExigirAmortiguamientoEnCadaRenglon = false;
         NombreDeLaTabla = Tabla;
         Funciones.Clear();
+        Pisos.Clear();
+        Masas.Clear();
+        Unidades = eUnits.kN_m_C;
         Editando = false;
         Aplicadas = 0;
     }
@@ -142,9 +166,11 @@ public class wSapModel : cSapModel
 {
     private readonly wFunction _func = new();
     private readonly wDatabaseTables _tablas = new();
-    private eUnits _unidades = eUnits.Ton_m_C;
+    private readonly wStory _pisos = new();
 
     cFunction cSapModel.Func => _func;
+
+    cStory cSapModel.Story => _pisos;
 
     cDatabaseTables cSapModel.DatabaseTables => _tablas;
 
@@ -158,11 +184,11 @@ public class wSapModel : cSapModel
         return 0;
     }
 
-    eUnits cSapModel.GetPresentUnits() => _unidades;
+    eUnits cSapModel.GetPresentUnits() => Simulador.Unidades;
 
     int cSapModel.SetPresentUnits(eUnits Units)
     {
-        _unidades = Units;
+        Simulador.Unidades = Units;
         return 0;
     }
 
@@ -171,6 +197,26 @@ public class wSapModel : cSapModel
         ProgramName = "ETABS (prueba)";
         ProgramVersion = "21.0.0";
         ProgramLevel = "Ultimate";
+        return 0;
+    }
+}
+
+public class wStory : cStory
+{
+    int cStory.GetStories(ref int NumberStories, ref string[] StoryNames, ref double[] StoryElevations, ref double[] StoryHeights, ref bool[] IsMasterStory,
+        ref string[] SimilarToStory, ref bool[] SpliceAbove, ref double[] SpliceHeight)
+    {
+        // Como ETABS: la base va primero (elevacion 0, altura 0) y luego los pisos de abajo hacia arriba.
+        var pisos = new List<(string Nombre, double Elevacion, double Altura)> { ("Base", 0, 0) };
+        pisos.AddRange(Simulador.Pisos);
+        NumberStories = pisos.Count;
+        StoryNames = pisos.Select(p => p.Nombre).ToArray();
+        StoryElevations = pisos.Select(p => p.Elevacion).ToArray();
+        StoryHeights = pisos.Select(p => p.Altura).ToArray();
+        IsMasterStory = pisos.Select(_ => true).ToArray();
+        SimilarToStory = pisos.Select(_ => "None").ToArray();
+        SpliceAbove = pisos.Select(_ => false).ToArray();
+        SpliceHeight = pisos.Select(_ => 0.0).ToArray();
         return 0;
     }
 }
@@ -204,6 +250,30 @@ public class wFunctionRS : cFunctionRS
 
 public class wDatabaseTables : cDatabaseTables
 {
+    int cDatabaseTables.GetTableForDisplayArray(string TableKey, ref string[] FieldKeyList, string GroupName, ref int TableVersion, ref string[] FieldsKeysIncluded,
+        ref int NumberRecords, ref string[] TableData)
+    {
+        if (TableKey != "Mass Summary by Story")
+        {
+            return 1;
+        }
+
+        // Como ETABS: de arriba hacia abajo, con los numeros como texto (y en las unidades del modelo).
+        FieldsKeysIncluded = new[] { "Story", "UX", "UY", "UZ" };
+        var datos = new List<string>();
+
+        foreach (var (nombre, _, _) in Enumerable.Reverse(Simulador.Pisos))
+        {
+            var m = Simulador.Masas.TryGetValue(nombre, out var x) ? x : 0;
+            datos.AddRange(new[] { nombre, m.ToString("R", System.Globalization.CultureInfo.InvariantCulture), m.ToString("R", System.Globalization.CultureInfo.InvariantCulture), "0" });
+        }
+
+        TableData = datos.ToArray();
+        NumberRecords = datos.Count / 4;
+        TableVersion = 1;
+        return 0;
+    }
+
     private string[]? _campos;
     private string[]? _datos;
     private int _renglones;

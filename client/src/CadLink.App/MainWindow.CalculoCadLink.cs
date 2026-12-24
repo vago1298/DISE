@@ -166,6 +166,9 @@ public partial class MainWindow
         }
 
         HojaEstadoText.Text = $"● Calculado en CadLink · {LibroConFormato.NombreColumna(columna)}{fila} = {valor} · se guarda solo en unos segundos";
+
+        // Como en Excel, la macro de la hoja que se cambio (Worksheet_Change), si la tiene.
+        await EventoDeHojaAsync(ruta, hoja, fila, columna);
         _hojasPorGuardar.Add(ruta);
         _timerGuardarHoja?.Stop();
         _timerGuardarHoja?.Start();
@@ -249,6 +252,14 @@ public partial class MainWindow
     {
         if (!_motores.TryGetValue(ruta, out var m) || !m.Libro.HayCambios)
         {
+            return;
+        }
+
+        // Una macro corriendo tiene el libro (y puede estar esperando un cuadro en esta ventana):
+        // esperarla aqui trabaria CadLink. Ella guarda al terminar.
+        if (_macroCorriendo)
+        {
+            HojaEstadoText.Text = "La macro sigue corriendo: el libro se guarda cuando termine.";
             return;
         }
 
@@ -448,7 +459,7 @@ public partial class MainWindow
             ? null
             : "Este libro usa funciones que CadLink todavía no calcula (" + string.Join(", ", motor.Libro.NoSoportadas.Take(5)) + "): sus datos se calculan con Excel.";
         var destino = Path.Combine(Path.GetDirectoryName(RutaVista())!, "app.html");
-        await File.WriteAllTextAsync(destino, GeneradorApp.Html(app, titulo, hojas, Tema.Oscuro, aviso), new System.Text.UTF8Encoding(false));
+        await File.WriteAllTextAsync(destino, GeneradorApp.Html(app, titulo, hojas, Tema.Oscuro, aviso, m => MotivoExcel(ruta, m)), new System.Text.UTF8Encoding(false));
         core.Navigate(new Uri(destino).AbsoluteUri + "?v=" + (++_vueltaVista).ToString(System.Globalization.CultureInfo.InvariantCulture));
         HojaEstadoText.Text = vivos is not null
             ? $"● En vivo con Excel: {Path.GetFileName(ruta)} · «{hoja.Nombre}» (el libro está abierto en tu Excel: ahí se calcula)."

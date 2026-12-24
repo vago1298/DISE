@@ -1,0 +1,173 @@
+using System.Globalization;
+using CadLink.Etabs;
+using CadLink.Memorias.Calculo;
+using CadLink.Memorias.Excel;
+using CadLink.Memorias.Macros;
+using ETABSv1;
+
+// ============================================================================
+//  LAS MACROS DE ETABS, CORRIDAS POR CADLINK CONTRA UN ETABS DE PRUEBA
+// ============================================================================
+
+var fallas = new List<string>();
+var bien = 0;
+
+void Check(string que, bool ok, string detalle = "")
+{
+    if (ok)
+    {
+        bien++;
+        Console.WriteLine("  OK    " + que);
+    }
+    else
+    {
+        fallas.Add(que + (detalle.Length > 0 ? " — " + detalle : string.Empty));
+        Console.WriteLine("  FALLA " + que + (detalle.Length > 0 ? " — " + detalle : string.Empty));
+    }
+}
+
+EtabsAssembly.RutaConfigurada = Path.Combine(AppContext.BaseDirectory, "ETABSv1.dll");
+
+var raiz = new DirectoryInfo(AppContext.BaseDirectory);
+
+while (raiz is not null && !Directory.Exists(Path.Combine(raiz.FullName, "client", "src", "CadLink.Memorias")))
+{
+    raiz = raiz.Parent;
+}
+
+var hojas = Path.Combine(raiz!.FullName, "client", "src", "CadLink.App", "Plantillas", "Hojas");
+var salida = Path.Combine(Path.GetTempPath(), "prueba-macros-etabs");
+Directory.CreateDirectory(salida);
+
+// El «modelo»: tres pisos y sus masas (tonf·s²/m).
+void Modelo()
+{
+    Simulador.Reiniciar();
+    Simulador.Pisos.Add(("PB", 3.2, 3.2));
+    Simulador.Pisos.Add(("N1", 6.1, 2.9));
+    Simulador.Pisos.Add(("AZOTEA", 9.0, 2.9));
+    Simulador.Masas["PB"] = 12.5;
+    Simulador.Masas["N1"] = 11.0;
+    Simulador.Masas["AZOTEA"] = 6.25;
+    Simulador.Unidades = eUnits.kN_m_C;
+}
+
+foreach (var libro in new[] { "ZAPATA_CORRIDA_NTC2023.xlsm", "LOSA DE CIMENTACION NTC2023.xlsm" })
+{
+    Console.WriteLine($"[{libro}] LlenarNivelesETABS");
+    Modelo();
+    var copia = Path.Combine(salida, libro);
+    File.Copy(Path.Combine(hojas, libro), copia, overwrite: true);
+    var calc = LibroCalculo.Abrir(copia);
+    var fmt = LibroConFormato.Abrir(copia);
+    var macros = MacrosDelLibro.Leer(copia);
+    Check("la macro se puede correr en CadLink", macros.Revisar("LlenarNivelesETABS") is null, macros.Revisar("LlenarNivelesETABS") ?? string.Empty);
+    var host = new Anfitrion();
+    var r = macros.Correr("LlenarNivelesETABS", calc, fmt, copia, host, "MOMENTO DE VOLTEO");
+    Check($"la macro terminó ({r.Estado}, {r.Pasos} instrucciones, {r.Tiempo.TotalSeconds:0.00} s)", r.Estado == EstadoMacro.Terminada, $"{r.Mensaje} en {r.Donde} · {string.Join(" / ", host.Bitacora.TakeLast(4))}");
+    Check("dijo lo mismo que en Excel: «Niveles exportados: 3»", host.Mensajes.Any(m => m.StartsWith("Niveles exportados: 3", StringComparison.Ordinal)), string.Join(" | ", host.Mensajes));
+    Check("las unidades de ETABS quedaron como estaban (kN, m)", Simulador.Unidades == eUnits.kN_m_C, Simulador.Unidades.ToString());
+
+    // niv_ini: nombre, peso W = masa·g (3 decimales) y altura, de arriba hacia abajo.
+    var formula = calc.NombresDefinidosParaPrueba().First(n => n.Nombre == "niv_ini").Formula;
+    var (hoja, fila, col) = Celda(formula);
+    string V(int df, int dc) => calc.Valor(hoja, fila + df, col + dc) is { } v ? Convert.ToString(v, CultureInfo.InvariantCulture) ?? string.Empty : "(vacía)";
+    Check($"niv_ini ({formula}) = AZOTEA, {V(0, 1)}, {V(0, 2)}", V(0, 0) == "AZOTEA" && V(0, 1) == Math.Round(6.25 * 9.80665, 3).ToString("R", CultureInfo.InvariantCulture) && V(0, 2) == "2.9");
+    Check($"segundo nivel = {V(1, 0)}, {V(1, 1)}, {V(1, 2)}", V(1, 0) == "N1" && V(1, 1) == Math.Round(11.0 * 9.80665, 3).ToString("R", CultureInfo.InvariantCulture) && V(1, 2) == "2.9");
+    Check($"tercer nivel = {V(2, 0)}, {V(2, 1)}, {V(2, 2)}", V(2, 0) == "PB" && V(2, 2) == "3.2");
+    Check($"lo que sobraba de la tabla se borró (cuarto renglón: {V(3, 0)})", V(3, 0) == "(vacía)");
+
+    calc.Guardar(copia);
+    var otra = LibroCalculo.Abrir(copia);
+    Check("guardado: el libro se vuelve a abrir con los niveles de ETABS", Convert.ToString(otra.Valor(hoja, fila, col), CultureInfo.InvariantCulture) == "AZOTEA");
+}
+
+// ---------------------------------------------------------------- espectros
+// La macro del libro de sismo (Mandar_Espectros_ETABS_SAP, la del boton de DATOS): se conecta
+// con el Helper, ETABS no trae SetUser ni SetFromFile y las funciones entran por la tabla.
+foreach (var bloqueado in new[] { false, true })
+{
+    Console.WriteLine($"[sismo] Mandar_Espectros_ETABS_SAP con el modelo {(bloqueado ? "bloqueado (contesta Sí a desbloquear)" : "sin bloquear")}");
+    Modelo();
+    Simulador.Bloqueado = bloqueado;
+    Simulador.Funciones["OTRA"] = (0.05, new List<(double T, double V)> { (0, 0.1), (1, 0.2) });
+    Directory.CreateDirectory(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory, Environment.SpecialFolderOption.DoNotVerify));
+    const string libroSismo = "1. ANALISIS SISMICO DINAMICO.xlsm";
+    var copia = Path.Combine(salida, libroSismo);
+    File.Copy(Path.Combine(hojas, libroSismo), copia, overwrite: true);
+    var calc = LibroCalculo.Abrir(copia);
+    var fmt = LibroConFormato.Abrir(copia);
+    var macros = MacrosDelLibro.Leer(copia);
+    var host = new Anfitrion();
+    var r = macros.Correr("Mandar_Espectros_ETABS_SAP", calc, fmt, copia, host, "DATOS");
+    var resumen = string.Join(" | ", host.Mensajes).Replace("\r\n", " / ");
+    Check($"la macro terminó ({r.Estado}, {r.Pasos} instrucciones, {r.Tiempo.TotalSeconds:0.0} s)", r.Estado == EstadoMacro.Terminada, $"{r.Mensaje} en {r.Donde}");
+
+    foreach (var f in new[] { "MDOC2015 SX", "MDOC2015 SY", "MDOC2015 SERVICIO" })
+    {
+        Check($"«{f}» quedó en ETABS ({(Simulador.Funciones.TryGetValue(f, out var x) ? x.Puntos.Count : 0)} puntos, amortiguamiento {(Simulador.Funciones.TryGetValue(f, out var y) ? y.Amortiguamiento : 0)})",
+            Simulador.Funciones.TryGetValue(f, out var z) && z.Puntos.Count > 100 && Math.Abs(z.Amortiguamiento - 0.05) < 1e-9);
+    }
+
+    Check("las demás funciones del modelo se quedaron («OTRA»)", Simulador.Funciones.ContainsKey("OTRA"));
+
+    // Los valores: los del rango SISMOX del libro (periodo y ordenada en g).
+    var sx = Simulador.Funciones.TryGetValue("MDOC2015 SX", out var fsx) ? fsx.Puntos : new List<(double T, double V)>();
+    var rango = calc.NombresDefinidosParaPrueba().First(n => n.Nombre.Equals("SISMOX", StringComparison.OrdinalIgnoreCase)).Formula;
+    Check($"los valores son los del rango SISMOX del libro ({rango}): T={sx.ElementAtOrDefault(10).T:0.###}, a={sx.ElementAtOrDefault(10).V:0.####}",
+        sx.Count > 10 && sx[10].V > 0 && sx.Zip(sx.Skip(1)).All(p => p.Second.T > p.First.T));
+    Check("el cuadro dice que se cargaron por la tabla de funciones", resumen.Contains("cargada por la tabla de funciones", StringComparison.Ordinal), resumen);
+
+    if (bloqueado)
+    {
+        Check("preguntó antes de desbloquear el modelo, y lo desbloqueó", host.Mensajes.Any(m => m.Contains("BLOQUEADO", StringComparison.Ordinal)) && !Simulador.Bloqueado, resumen);
+    }
+}
+
+Console.WriteLine();
+Console.WriteLine(new string('=', 60));
+Console.WriteLine(fallas.Count == 0 ? $" RESULTADO: todo bien ({bien})" : $" FALLARON {fallas.Count}:\n" + string.Join("\n", fallas.Select(f => "  - " + f)));
+return fallas.Count == 0 ? 0 : 1;
+
+static (string Hoja, int Fila, int Columna) Celda(string formula)
+{
+    var t = formula.TrimStart('=');
+    var bang = t.LastIndexOf('!');
+    var hoja = t[..bang].Trim('\'');
+    LibroConFormato.Referencia(t[(bang + 1)..].Replace("$", string.Empty), out var f, out var c);
+    return (hoja, f, c);
+}
+
+/// <summary>El anfitrion de la prueba: los cuadros se anotan; ETABS por ObjetosCsi, como en la app.</summary>
+internal sealed class Anfitrion : IAnfitrionVba
+{
+    public List<string> Mensajes { get; } = new();
+
+    public List<string> Bitacora { get; } = new();
+
+    public int Mensaje(string texto, int botones, string titulo)
+    {
+        Mensajes.Add(texto);
+        return (botones & 7) is 3 or 4 ? 6 : 1;
+    }
+
+    public string? Pedir(string texto, string titulo, string porOmision) => porOmision;
+
+    public void Estado(string? texto)
+    {
+    }
+
+    public void Anotar(string linea) => Bitacora.Add(linea);
+
+    public void Esperar()
+    {
+    }
+
+    public ObjetoExterno? Crear(string clase) => ObjetosCsi.Crear(clase, out var i) is { } o ? new ObjetoExterno(o, i) : null;
+
+    public ObjetoExterno? Obtener(string? ruta, string? clase) => ObjetosCsi.Obtener(ruta, clase, out var i) is { } o ? new ObjetoExterno(o, i) : null;
+
+    public Type? Tipo(string nombre) => ObjetosCsi.Tipo(nombre);
+
+    public IEnumerable<Type> QuienDeclara(string miembro) => ObjetosCsi.QuienDeclara(miembro);
+}

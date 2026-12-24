@@ -103,6 +103,42 @@ internal static class Program
             return 0;
         }
 
+        // «dotnet run -- volcar LIBRO CARPETA»: escribe el codigo de cada modulo (para compararlo).
+        if (args.Length >= 3 && args[0] == "volcar")
+        {
+            Directory.CreateDirectory(args[2]);
+
+            foreach (var m in CadLink.Memorias.Macros.ProyectoVba.Leer(args[1]).Modulos)
+            {
+                File.WriteAllText(Path.Combine(args[2], m.Nombre + ".bas"), m.Codigo, new UTF8Encoding(false));
+            }
+
+            return 0;
+        }
+
+        // «dotnet run -- correr LIBRO MACRO [HOJA] [respuestas...]»: corre una macro en una copia
+        // del libro (sin Excel) y dice que paso; guarda la copia y la vuelve a leer.
+        if (args.Length >= 3 && args[0] == "correr")
+        {
+            return PruebaMacros.CorrerUna(args[1], args[2], args.Length > 3 ? args[3] : null, args.Skip(4).ToArray());
+        }
+
+        // «dotnet run -- todos»: corre en copias cada boton que CadLink puede correr, sin ETABS, y
+        // dice donde termina cada uno (para encontrar lo que le falta al interprete).
+        if (args.Length >= 1 && args[0] == "todos")
+        {
+            return PruebaMacros.CorrerTodos(Path.Combine(plantillas, "Hojas"), args.Length > 1 ? args[1] : null);
+        }
+
+        // «dotnet run -- macros»: solo la prueba de las macros (seccion 7).
+        if (args.Length >= 1 && args[0] == "macros")
+        {
+            Console.WriteLine("[7] Las macros corren en CadLink (sin Excel)");
+            PruebaMacros.Todo(Path.Combine(plantillas, "Hojas"), Check);
+            Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
+            return Fallos.Count == 0 ? 0 : 1;
+        }
+
         // «dotnet run -- app [libro [hoja]]»: como sale cada hoja como app (para revisar a ojo).
         if (args.Length >= 1 && args[0] == "app")
         {
@@ -228,6 +264,10 @@ internal static class Program
         Console.WriteLine();
         Console.WriteLine("[6] Las hojas como app (como MDOC Viento)");
         HojasComoApp(Path.Combine(plantillas, "Hojas"));
+
+        Console.WriteLine();
+        Console.WriteLine("[7] Las macros corren en CadLink (sin Excel)");
+        PruebaMacros.Todo(Path.Combine(plantillas, "Hojas"), Check);
 
         Console.WriteLine();
         Console.WriteLine(new string('=', 60));

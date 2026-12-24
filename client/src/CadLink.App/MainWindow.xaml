@@ -674,8 +674,14 @@
                                         </ComboBox>
                                     </StackPanel>
                                 </WrapPanel>
-                                <TextBlock x:Name="HojaEstadoText" FontSize="11.5" TextWrapping="Wrap" Margin="0,2,0,0"
-                                           Foreground="{DynamicResource MutedTextBrush}" />
+                                <DockPanel Margin="0,2,0,0">
+                                    <!-- Solo mientras CadLink corre una macro de la hoja (MainWindow.Macros.cs). -->
+                                    <Button x:Name="DetenerMacroBoton" DockPanel.Dock="Right" Content="Detener macro" Visibility="Collapsed"
+                                            Style="{StaticResource SecondaryButtonStyle}" Margin="8,0,0,0" Click="OnDetenerMacro"
+                                            ToolTip="Detiene la macro que está corriendo en CadLink. Lo que alcanzó a hacer se queda, como en Excel." />
+                                    <TextBlock x:Name="HojaEstadoText" FontSize="11.5" TextWrapping="Wrap" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource MutedTextBrush}" />
+                                </DockPanel>
                             </StackPanel>
                         </Border>
                         <Border x:Name="HojaVistaHost" Grid.Row="1" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
