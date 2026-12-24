@@ -262,6 +262,9 @@ public abstract class Face
 
     /// <summary>Revit API: Face.GetEdgesAsCurveLoops(). El contorno que se suelda.</summary>
     public IList<CurveLoop> GetEdgesAsCurveLoops() => new List<CurveLoop>();
+
+    /// <summary>Revit API: Face.Area, en pies cuadrados. Para medir angulos y largueros de sus caras.</summary>
+    public double Area => 0;
 }
 
 /// <summary>Revit API: PlanarFace.FaceNormal y Origin.</summary>
@@ -305,4 +308,10 @@ public sealed class Solid : GeometryObject
     public EdgeArray Edges => new();
 
     public double Volume => 0;
+
+    /// <summary>
+    /// Revit API: Solid.IntersectWithCurve(Curve, SolidCurveIntersectionOptions). Lo que hay detras
+    /// del ala de un angulo, por el eje de cada tornillo. Lanza si la curva va casi sobre una cara.
+    /// </summary>
+    public SolidCurveIntersection IntersectWithCurve(Curve curva, SolidCurveIntersectionOptions opciones) => new();
 }

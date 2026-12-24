@@ -381,8 +381,11 @@ public static class ArchivoDetalles
 /// <c>Soldadura</c> es TODO lo de un extremo de viga -el filete, las placas de la conexion a
 /// momento o la placa embebida en el muro-, para que cambiar de una a otra quite la anterior.
 /// <c>SoldaduraColumna</c> es el filete de la base o de la cabeza de una columna.
+/// <c>TornillosAngulo</c> son los tornillos y anclas de un angulo, y <c>Contraflambeo</c> los
+/// redondos entre largueros (su llave lleva los largueros que atraviesa: ver
+/// <c>Contraflambeo.Llave</c>).
 /// </remarks>
-public enum ClaseDetalle { Placa, Zapata, Corrida, Soldadura, SoldaduraColumna, Encamisado, PlacaViga, ArmadoZapata, ConexionDelLibro, ArmadoLosa, MallaMuro }
+public enum ClaseDetalle { Placa, Zapata, Corrida, Soldadura, SoldaduraColumna, Encamisado, PlacaViga, ArmadoZapata, ConexionDelLibro, ArmadoLosa, MallaMuro, TornillosAngulo, Contraflambeo }
 
 /// <summary>
 /// La llave de lo que CadLink pone sobre una pieza del modelo: <c>CadLink|Placa|123456</c>.

@@ -368,6 +368,9 @@ def revisar_columnas_de_datagrid(ruta, xaml):
 # se parecen a algo nuestro, que son los que darian un falso positivo.
 # ----------------------------------------------------------------------
 AJENOS = {
+    # De la Revit API: UIApplication.MainWindowHandle, el dueno de los cuadros de los botones.
+    # Se parece a la MainWindow de la aplicacion, pero no es un error de nombre.
+    "MainWindowHandle",
     "BackgroundScaleFactor", "UseBackgroundColor", "BackgroundColor", "BackgroundFill",
     "AttachmentPoint", "InsertionPoint", "ParagraphAlignment", "TextAlignmentPoint",
     "HorizontalAlignment", "VerticalAlignment", "VerticalContentAlignment",

@@ -279,6 +279,40 @@ def conexiones_libro():
     return f
 
 
+def tornillos_angulo():
+    # El muro gris detras, el angulo azul contra el y sobre el larguero, y sus tornillos oscuros:
+    # dos en el ala acostada (tornillos) y dos en la parada (anclas al muro).
+    gris = (GRIS, (150, 158, 168, 255), (110, 118, 130, 255))
+    cx, cy, s = 11.5, 15.5, 0.85
+    f = caja(-1, -3.2, -2, 20, 3.2, 14, cx=cx, cy=cy, s=s, colores=gris)
+    f += caja(0, 0, 0, 18, 1.6, 10.5, cx=cx, cy=cy, s=s)
+    f += caja(0, 1.6, 0, 18, 7.4, 1.6, cx=cx, cy=cy, s=s)
+    for x in (4.5, 13.5):
+        hx, hy = iso(x, 5.6, 1.6, cx, cy, s)
+        f.append(circulo(hx, hy, 1.7, OSCURO))
+        f.append(circulo(hx - 0.35, hy - 0.35, 0.6, GRIS))
+        ax, ay = iso(x, 1.6, 6.8, cx, cy, s)
+        f.append(circulo(ax, ay, 1.7, OSCURO))
+        f.append(circulo(ax - 0.35, ay - 0.35, 0.6, GRIS))
+    return f
+
+
+def contraflambeo():
+    # Tres largueros azules uno junto al otro y, a los tercios, las dos lineas de redondos rojos
+    # que los amarran, con sus tuercas oscuras en cada larguero: como se dibujan en planta. Los
+    # redondos van encima para que se lean en 16 px; en el modelo atraviesan las almas.
+    cx, cy, s = 14.0, 9.8, 0.78
+    f = []
+    for y in (0.0, 7.0, 14.0):
+        f += caja(0, y, 0, 22, 2, 3, cx=cx, cy=cy, s=s)
+    for x in (7.5, 14.5):
+        f.append(linea(iso(x, -0.5, 3.1, cx, cy, s), iso(x, 16.5, 3.1, cx, cy, s), 1.5, ROJO))
+        for y in (1.0, 8.0, 15.0):
+            px, py = iso(x, y, 3.1, cx, cy, s)
+            f.append(circulo(px, py, 1.15, OSCURO))
+    return f
+
+
 ICONOS = {
     "importar-etabs": importar_etabs,
     "armar-modelo": armar_modelo,
@@ -299,6 +333,8 @@ ICONOS = {
     "malla-muro": malla_muro,
     "conexiones-libro": conexiones_libro,
     "soltar-piezas": soltar_piezas,
+    "tornillos-angulo": tornillos_angulo,
+    "contraflambeo": contraflambeo,
 }
 
 
