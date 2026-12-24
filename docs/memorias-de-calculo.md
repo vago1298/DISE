@@ -1,0 +1,414 @@
+# Memorias de cálculo y MDOC Viento en CadLink
+
+CadLink tiene ahora tres pestañas nuevas, las primeras de la tira:
+
+- **Memorias de cálculo**: arma la memoria con las hojas de cálculo de la empresa, la muestra mientras se trabaja en Excel y la exporta a Word (editable) y a Excel.
+- **Hojas de cálculo**: las 9 hojas de la empresa, para calcular desde CadLink. Eliges una y pulsas «Calcular en Excel»: se abre tu copia de trabajo en Excel, con sus fórmulas y macros, y en la pestaña se ve la hoja con los valores en vivo. Con una memoria abierta, la copia es la de la memoria y entra sola en su capítulo; sin memoria, va a `Documentos\CadLink\Hojas de cálculo`. Desde aquí también se exporta el libro a Excel. MDOC Viento está en la misma lista y lleva a su pestaña.
+- **Viento (CFE 2020)**: el programa MDOC Viento 2020, el mismo de siempre, dentro de CadLink. Su reporte en Excel entra solo a la memoria abierta.
+
+El cálculo de las hojas lo hace Excel, con los libros tal como están: no se reescribieron, para no perder nada de lo que ya está revisado. Por eso cada PC necesita Microsoft Excel instalado.
+
+## Cómo se usa
+
+1. **Nueva memoria**. Pide un nombre y una carpeta. La memoria es una carpeta:
+
+   ```
+   Casa Ramos\
+     Casa Ramos.memoria.json   datos, capítulos y qué hojas salen
+     hojas\                    COPIAS de las hojas de cálculo de esta obra
+     viento\                   proyecto y reporte de MDOC Viento
+     imagenes\                 plantas, renders, capturas de ETABS
+   ```
+
+   La memoria nueva trae **toda la estructura de la memoria modelo** (Casa Thania Ramos), con su texto de introducción y sus especificaciones:
+
+   ```
+   1. CONSIDERACIONES DE PROYECTO     1.1 Introducción · 1.2 Plantas arquitectónicas · 1.3 Análisis de cargas
+   2. ANÁLISIS DE LA ESTRUCTURA       2.1 Datos de entrada (2.1.1 Modelo 3D, 2.1.2 Estados de carga)
+                                      2.2 Datos de salida (2.2.1 Identificación de elementos)
+                                      2.3 Análisis sísmico (regularidad, espectro, modos, cortante basal,
+                                          torsión, desplazamientos ELS y colapso) · 2.4 Análisis por viento
+   3. SISTEMA DE PISO                 3.1 Losa maciza · 3.2 Losa de escalera
+   4. DISEÑO DE ELEMENTOS             4.1 Muros · 4.2 Trabes · 4.3 Cadenas y castillos · 4.4 Viga de acero · 4.5 Placa base
+   5. CIMENTACIÓN                     5.1 Losa de cimentación · 5.2 Zapata corrida · 5.3 Contratrabes
+   6. ESPECIFICACIONES
+   ```
+
+   **Qué aparece y qué no.** Cada sección tiene «Aparece: Automático / Siempre / Nunca».
+   - **Automático** (lo normal): la sección aparece en cuanto tiene algo, sea texto, figuras o una hoja de cálculo. Un capítulo aparece si aparece alguna de sus secciones.
+   - **Siempre**: la sección sale aunque esté vacía.
+   - **Nunca**: la sección no sale.
+
+   La numeración se corre sola. Si la obra no tiene escalera ni viento, no aparecen, y la zapata corrida queda como 5.1 si no hay losa de cimentación. En la lista de la izquierda, las secciones en gris son las que no aparecen.
+
+   Los datos del proyecto (nombre, ubicación, quién calculó, cédula, fecha, imagen de portada...) se escriben una vez. Los textos los usan con campos como `{PROYECTO}` o `{UBICACION}`.
+
+2. **Agregar hoja**. Elige una hoja de cálculo de la lista y pulsa «Agregar hoja». CadLink copia el libro a `hojas\` y **llena su lugar** en la memoria: la losa maciza en «Losa maciza», los modos en «2.3 → Modos de vibrar», y el libro de acero llena «Viga de acero» y también «Placa base» con su hoja PLACA BASE. Si su lugar ya tiene libro (una segunda trabe), la sección nueva va justo después.
+
+   | Hoja de la empresa | Capítulo | Hojas que salen al agregarla |
+   |---|---|---|
+   | 2. ANALISIS DE CARGAS | 1 | las visibles, menos ETABS |
+   | Reporte de MDOC Viento | 2 | todas (entra sola desde la pestaña Viento) |
+   | MODOS DE VIBRACION | 2 | MODOS (con su área de impresión) |
+   | LOSA MACIZA | 3 | las visibles |
+   | LOSA DE ESCALERA | 3 | rampa y dentada |
+   | Rev. Muros.Mampo | 4 | RESUMEN (hay 70 hojas: palomea las que quieras) |
+   | TRABES DE CONCRETO | 4 | TRABE |
+   | Conexiones de Acero | 4 | RESUMEN (palomea las conexiones que diseñaste) |
+   | LOSA DE CIMENTACION | 5 | las visibles, menos ETABS |
+   | ZAPATA CORRIDA | 5 | las visibles, menos ETABS |
+
+   Con «Libro propio...» se agrega cualquier otro libro de Excel, en el capítulo de la sección elegida.
+
+3. **Abrir en Excel**. Abre la copia de esta memoria. **Lo que se escribe en Excel aparece en la vista previa en uno o dos segundos, sin guardar.** Al guardar en Excel, la memoria lee el archivo otra vez.
+
+4. **Editar**. En medio se edita la sección elegida: título, nivel (capítulo, sección o subsección), si sale o no, su texto, qué hojas del libro salen y con qué rango, y sus figuras con su pie («Fig. 1.1» se numera solo). «Subir» y «Bajar» mueven una sección dentro de su capítulo; un capítulo se mueve con todas sus secciones. Todo se guarda solo, a los pocos segundos de cada cambio.
+
+   Marcas del texto: cada renglón es un párrafo, `# ` hace un subtítulo en negritas, `- ` una viñeta y `> ` un párrafo centrado.
+
+5. **Exportar Word**. CadLink **arma el documento completo desde cero**, con el formato de tu memoria: no abre ni copia ninguna memoria existente. El formato va dentro del programa, en el recurso `CadLink.Memorias/Formato/formato-memoria.docx`, sacado de la memoria modelo sin su contenido. Trae los estilos (Título 1, 2 y 3, INFO, Fuerte...), los encabezados y pies con los logos, el campo REF NOM del encabezado, los márgenes y los tres apartados de página. Igual que la memoria modelo, el documento lleva:
+   - **portada**: «MEMORIA DE CÁLCULO», el proyecto, los renglones INFO y la imagen grande del modelo detrás del texto;
+   - **índice** de contenido e **índice de figuras**, como campos de Word. Al abrir el archivo, Word pregunta si actualiza los campos: di que Sí para que salgan los números de página;
+   - **portada de cada capítulo**: el título a media altura y abajo la lista de sus secciones que aparecen, en azul y alineada a la derecha;
+   - **cada sección en hoja nueva**, con el rótulo de su capítulo arriba («1.CONSIDERACIONES DE PROYECTO») y su título centrado;
+   - **cada subsección en hoja nueva**, con el rótulo de su sección («2.3 ANÁLISIS SÍSMICO...»), salvo que vaya justo debajo del título de su sección;
+   - figuras con «Fig. 1.1», numeradas por capítulo;
+   - los cálculos de Excel como **tablas de Word con su formato**: fuentes, rellenos, bordes, celdas combinadas y anchos. No son imágenes, así que se pueden corregir en Word.
+
+   Con «Otro formato...» se pueden tomar los encabezados y estilos de otro `.docx`.
+
+6. **Exportar Excel**. Copia todos los libros de la memoria, con sus fórmulas y sus macros, a la carpeta que se elija. Avisa si algún libro tiene cambios sin guardar en Excel.
+
+## Editar las hojas en CadLink
+
+En «Hojas de cálculo», o con «Editar en CadLink» en una sección de la memoria, cada hoja se ve **como una app**, como MDOC Viento: apartados, datos para escribir o elegir, resultados y revisiones en verde o rojo (ver «La hoja como app» más abajo). Con «Ver como hoja» se ve la hoja con su formato de Excel, tal como sale en la memoria, y los datos también se escriben ahí: haz clic en una celda que no sea fórmula, escribe y pulsa Enter (Tab pasa a la siguiente, Esc deshace).
+
+- **CadLink calcula el libro él mismo, sin Excel**, como MDOC Viento (ver «Cálculo en CadLink» más abajo). El resultado sale al momento. Las celdas con fórmula no se editan.
+- A los 2.5 segundos del último cambio el libro se guarda solo: en el archivo cambian solo las celdas que cambiaron. La memoria lo ve y se actualiza: la vista previa y el Word siguiente ya llevan los valores nuevos.
+- Si el libro está abierto en tu Excel («Abrir en Excel»), CadLink escribe en ese Excel para no tener dos copias distintas. También lo hace Excel si el libro usa una función que CadLink todavía no calcula; la barra de estado dice cuál.
+
+### Los botones de macro
+
+Los botones de tus libros salen sobre la hoja, en el mismo lugar y con su texto: los de formulario («SINCRONIZAR CON ETABS», «Extraer Modos»...) y las formas con macro (los del PANEL de muros). Se leen del libro (`BotonesMacro.cs`), así que si agregas uno en Excel aparece solo. Son 74 botones en los 10 libros con macros.
+
+Al pulsar uno, **CadLink corre la macro él mismo, sin abrir Excel** (ver «Las macros corren en CadLink», abajo). Solo los botones que usan algo que CadLink todavía no hace sin Excel (gráficas, formas, Word, formato condicional, insertar renglones) se corren en Excel, sobre la copia de trabajo y nunca sobre la hoja de la empresa:
+- antes activa el libro y su hoja, porque las macros usan la hoja y la celda activas (por ejemplo, «Enviar fila activa»);
+- Excel se muestra mientras la macro corre, para que veas sus avisos, formularios y preguntas, la conexión con ETABS o el dibujo de los modos de vibrar;
+- la macro se lanza con `Application.OnTime`, así CadLink no se congela con las macros largas o con la animación;
+- la hoja de CadLink se va actualizando con lo que la macro escribe, y al terminar el libro se guarda solo y la memoria se actualiza.
+
+Las macros se habilitan para los libros que abre CadLink. Las que leen de ETABS necesitan ETABS abierto, igual que en Excel.
+
+## Cálculos como imagen, como en la memoria modelo
+
+En la memoria modelo los cálculos están pegados como imagen de Excel. Cada sección con hojas trae «Pegar como imagen de Excel» marcado:
+- la imagen la hace Excel (`Range.CopyPicture`), así que sale igual a la hoja, con el formato condicional;
+- al Word va el dibujo vectorial de Excel (EMF, el mismo de «Pegar como imagen»), así que se ve nítido con cualquier zoom, al imprimir y en el PDF; la vista previa usa un PNG a unos 300 ppp al ancho de la hoja (`ImagenVectorial`, `PortapapelesEmf`);
+- se rehace sola cuando cambia el libro;
+- sin marcar, o sin Excel en la PC, va como tabla de Word, que se puede corregir en Word.
+
+Al hacer las imágenes, Excel usa el portapapeles: lo que tuvieras copiado se pierde.
+
+## Cadenas y castillos: sus secciones pasan a «Secciones Concreto»
+
+El libro «6. Cadenas y Castillos» está en el catálogo (capítulo 4) y se corrigió contra la NTC-Mampostería 2023 con `tools/corregir_cadenas_castillos.py` (lista de cambios en el PR).
+
+**Formato vertical.** La versión actual del libro (la que subió la empresa como «Cadenas y Castillos.xlsx») se rearmó con `tools/formato_cadenas_castillos.py ORIGEN.xlsx DESTINO.xlsx` para que quepa en la hoja carta vertical de la memoria sin reducirse:
+
+- Antes era una sola tabla de 25 columnas; ahora son dos tablas, una debajo de la otra, de 13 columnas y 492 pt de ancho (la hoja de la memoria tiene 504 pt útiles), así que la imagen entra al 100 %, con letra de 8 pt.
+- Tabla 1, geometría y acero longitudinal: ID, t, h, r, f'c, As mín, varillas (dos diámetros), As real, y las revisiones de As mín y de 4 varillas (6.2.2.2).
+- Tabla 2, refuerzo transversal: el ID se repite solo, y lleva estribo, d, As mín y As real del estribo, s, s en extremos, longitud de extremos, y las revisiones de estribos (6.2.2.3), de dimensiones mínimas (6.2.1.1) y de f'c ≥ 200 (6.2.1.3).
+- Cada tabla es un área de impresión: en la memoria sale como una imagen propia y en Excel en una página propia. El encabezado lleva los fy, las dos fórmulas y el croquis de la sección. No lleva notas al pie.
+- La tabla de varillas queda a la derecha (P14:U24), fuera de lo que se imprime.
+- Los renglones sin ID quedan en blanco.
+- `SeccionesDelLibro` junta las dos tablas por el ID, así que las secciones siguen pasando a «Secciones Concreto» con su estribo y su separación.
+
+Cada vez que el libro se agrega a la memoria o se guarda (desde CadLink o desde Excel), cada renglón con ID pasa a la pestaña «Secciones Concreto»:
+- se toman el elemento por su prefijo (K- castillo, CC- cadena de cerramiento, CD- de desplante, CI- intermedia), t × h, el recubrimiento y el f'c;
+- las varillas se reparten en dos lechos y se toma el estribo con su separación, con la zona de extremos (por ejemplo, 7.5-20-7.5);
+- si ya hay una sección con ese ID se actualiza, y si no, se agrega;
+- no se borra nada: lo que captures a mano en la pestaña se queda, y una sección cuyo ID quites del libro también;
+- los renglones ocultos del libro no pasan.
+
+## Viento
+
+La pestaña «Viento (CFE 2020)» arranca MDOC Viento al entrar a ella. Si hay una memoria abierta, sus proyectos y reportes se guardan en la carpeta `viento\` de esa memoria. Al pulsar «Excel» en el paso «Reporte», el reporte aparece en la memoria como «2.x Análisis por viento», con todas sus tablas.
+
+MDOC Viento no se reescribió. Corre igual que antes, con su interfaz y sus 108 pruebas contra los ejemplos del manual de CFE, pero en «modo embebido»:
+- `MDOC_Viento.pyw --embebido` no abre navegador;
+- escribe el puerto en la primera línea;
+- guarda en la carpeta que dice `MDOC_CARPETA`, que se puede cambiar con `/api/carpeta`;
+- termina cuando CadLink cierra su entrada estándar.
+
+El código está en `mdoc-viento/` y se copia a `MdocViento\` junto al ejecutable.
+
+El instalador mete un Python embebido (3.12, con comtypes para SAP2000/ETABS) en `python\` junto a `CadLink.exe`, con `installer/python-embebido.ps1`. Si no lo hay, CadLink usa el Python de la PC (`py -3` o `python`).
+
+## Cómo está hecho
+
+| Parte | Dónde | Se prueba en Linux |
+|---|---|---|
+| Leer los libros con formato (estilos, tema y tintes, combinadas, anchos, alto de renglones, ocultos, área de impresión, formatos de número) | `client/src/CadLink.Memorias/Excel` | sí |
+| Proyecto de la memoria, catálogo, numeración, mover, campos | `client/src/CadLink.Memorias/Proyecto` | sí |
+| Armar el documento, HTML de la vista previa, Word | `client/src/CadLink.Memorias/Salida` | sí |
+| Pestaña WPF, vigilante de la carpeta, WebView2 | `client/src/CadLink.App/MainWindow.Memorias.cs` | no |
+| Valores en vivo de Excel por COM (`Range.Value2`) | `client/src/CadLink.App/ExcelEnVivo.cs` | no |
+| MDOC Viento dentro de CadLink | `client/src/CadLink.App/MainWindow.Viento.cs`, `mdoc-viento/` | el lado de Python sí |
+
+`CadLink.Memorias` es `net8.0` sin paquetes, como `CadLink.Ifc`. Para probarlo:
+
+```
+cd tools/prueba-memorias && dotnet run
+```
+
+La prueba lee los 9 libros reales y arma una memoria completa. Escribe el HTML y dos Word (con la plantilla y sin ella) y revisa el `.docx` por dentro:
+- que el XML esté bien formado;
+- que ninguna relación esté rota;
+- los tipos de contenido;
+- el orden de `tcPr`;
+- que cada renglón cubra la cuadrícula de la tabla;
+- que cada celda tenga párrafo;
+- los campos del índice, el marcador `NOM` del encabezado y los apartados.
+
+Para regenerar el formato incrustado desde otra memoria terminada (por ejemplo, si cambian el logo o el encabezado), se pasan a la prueba los argumentos `plantilla RUTA.docx`. Eso reescribe `CadLink.Memorias/Formato/formato-memoria.docx`; después hay que volver a compilar.
+
+`CadLink.App` sí usa un paquete de NuGet nuevo: `Microsoft.Web.WebView2`. `dotnet publish` lo baja la primera vez.
+
+## Límites conocidos
+
+- **Fórmulas sin resultado guardado.** El libro de TRABES se guardó con un programa que no es Excel, así que sus fórmulas no traen resultado. Ahora CadLink las calcula (`ArmadorMemoria.ResultadosDeCadLink`, en libros de hasta 8 MB que piden recalcular al abrir) y la memoria sale completa sin abrir Excel.
+- **Gráficas e imágenes dentro de las hojas.** Las gráficas (como la de MODOS DE VIBRACION) y las imágenes pegadas en la hoja no se copian. Se agregan como figura: copia la gráfica en Excel, pégala en Paint, guárdala como PNG y súbela con «Agregar imágenes...».
+- **Formato condicional.** No se aplica. Los «CUMPLE / NO CUMPLE» salen con el formato fijo de la celda, no con el color condicional.
+- **Hojas muy anchas.** Una hoja que pasa del ancho de la página se reduce para que quepa, con un mínimo de letra de 4.5 pt. Si la hoja tiene columnas auxiliares a la derecha (TRABE llega hasta la BF), escribe el rango de la hoja que va impreso, por ejemplo `B2:R164`.
+- **Hojas muy largas.** Se copian como máximo 1500 renglones visibles por hoja.
+
+## Hojas de título a media hoja en Word
+
+En el Word, cada hoja de título (1.1 INTRODUCCIÓN, 4.3 DISEÑO DE CADENAS Y CASTILLOS...) es un apartado propio con alineación vertical centrada, así que Word la pone a media hoja siempre. Antes se bajaba con un renglón de alto fijo, y en Word no siempre quedaba al centro. Lo que va antes y lo que va después son otros apartados, con el mismo encabezado, el mismo pie y la numeración seguida: solo el primer apartado del cuerpo empieza en 1. El salto de página que había antes de la hoja de título se quita para que no quede una hoja en blanco.
+
+## Castillos y cadenas sin datos
+
+Los renglones sin ID, o con ID pero sin t o h (K-7 a K-11 en el ejemplo), no salen en la memoria. CadLink los oculta solo para hacer la imagen de Excel y los vuelve a mostrar enseguida; en la tabla sin Excel tampoco salen. En el libro siguen ahí para capturarlos. Tampoco pasan a «Secciones Concreto». Esto solo aplica en hojas que traen la tabla de castillos (ID, t, h y varillas); las demás hojas no pierden renglones (`SeccionesDelLibro.FilasSinDatos`).
+
+## Pestaña «Hojas de cálculo»: lo que está en la memoria, sus hojas y sus dibujos
+
+- **En verde claro, lo que ya está en la memoria abierta.** El libro se marca en la lista con «· en la memoria». Debajo de cada libro salen sus hojas (pestañas visibles), y van en verde las que entran en la memoria. Al pulsar una hoja, se muestra a la derecha. La lista se pone al día al entrar a la pestaña y al hacer una copia nueva.
+- **Las imágenes y dibujos de Excel se ven en la hoja**, donde están en Excel: los cuadros de texto con fórmulas, los croquis hechos con formas, las gráficas y las imágenes pegadas. Van encima de las celdas, pero sin tapar los clics, así que se puede seguir escribiendo en la celda de abajo.
+  - Las imágenes PNG o JPG pegadas salen directo del libro (`ImagenesDeHoja`).
+  - Las formas, las gráficas y las imágenes EMF las dibuja Excel (`ExcelMotor.ImagenesDeFormas`). Sin Excel, esas no se ven.
+  - Los dibujos se rehacen solo cuando cambia el libro guardado o la hoja; al escribir en las celdas no se rehacen.
+
+## Cadenas y castillos: botones para agregar y quitar renglones
+
+El libro ahora es «6. Cadenas y Castillos.xlsm», con macros. A la derecha de las tablas, fuera de lo que se imprime, trae los botones «Agregar K», «Agregar CC», «Agregar CD», «Agregar CI» y «Quitar renglones en blanco». El código está en `tools/vba/Castillos.bas`, y `tools/vba_proyecto.py` arma el `vbaProject.bin` sin Excel.
+
+- **Agregar** pone el elemento nuevo después del último de su tipo, o en el primer renglón en blanco si no hay ninguno de ese tipo. Le da el número siguiente (K-12, CC-3...) y datos de inicio que luego se cambian en la hoja: 15 x 15 para K y CI, 15 x 20 para CC, 15 x 25 para CD, r = 2, f'c = 200, 4 del #3 y estribo del #2. Si no hay lugar, abre un renglón en las dos tablas, con el formato y las fórmulas de su vecino.
+- **Quitar renglones en blanco** borra los renglones sin ID de las dos tablas. Siempre deja al menos uno.
+- Solo se mueven las celdas de B a N, así que la tabla de varillas no se toca. Las áreas de impresión, los formatos y las listas se ajustan solos.
+- En CadLink, la vista de la hoja muestra todo lo que se imprime (las dos tablas), los botones y la tabla de varillas. Los botones corren las mismas macros sin abrir la ventana de Excel, y el libro se guarda enseguida.
+- Las memorias que ya tenían la copia .xlsx la conservan; los botones salen en las copias nuevas.
+
+## Revisión de muros (Rev. Muros.Mampo.xlsm) en la memoria
+
+El libro se prepara con `tools/muros_memoria.py ORIGEN.xlsm DESTINO.xlsm`, que trabaja sobre el XML sin Excel.
+
+**Tablas que caben en la hoja carta.** Cada tabla ancha se parte en bloques de columnas. Cada bloque es un área de impresión, y la columna del muro (A) y los encabezados (renglones 4 a 8) se repiten en cada bloque («Imprimir títulos»):
+
+| Hoja | Bloques |
+|---|---|
+| CV | A:K, L:AD |
+| CS | A:AI, AJ:AT, AU:BS (depende del refuerzo elegido) |
+| FC | A:R, S:AB, AC:AN |
+| MC | A:R, S:AL, AM:BF (hasta DECISIÓN; sin el diagnóstico ni las auxiliares) |
+| AP | A:M, N:AA, AB:AP |
+| ENTREPISO | A:H, I:O |
+| RESUMEN | A:E, F:H, I:L |
+
+Excel imprime igual: carta vertical, un bloque a lo ancho por hoja.
+
+CadLink respeta los títulos de impresión en cualquier libro (`TablaDeHoja.Piezas`):
+- Pone delante las columnas y renglones de título.
+- Parte en varios pedazos un área más alta que la hoja; cada pedazo lleva sus encabezados.
+- No saca las áreas sin columnas visibles.
+- Quita los renglones cuya celda de título es una fórmula que dio vacío (un muro que no existe).
+
+Para la imagen de Excel, oculta esos renglones y columnas solo mientras la copia.
+
+**MC.** La columna del muro solo lleva ID si el muro es de CONCRETO. Los de mampostería ya no salen en esa hoja, ni en la memoria ni al imprimir.
+
+**Refuerzo en el cortante sísmico.** DATOS E69 elige entre MALLA ELECTROSOLDADA, VARILLAS EN JUNTAS o AMBOS. La macro `CadLinkMemoria.AplicarFormatoMemoria` (`tools/vba/CadLinkMemoria.bas`) corre sola al cambiar E69 o E14. Muestra el bloque que toca en las hojas CS, pone sus áreas de impresión y oculta en RESUMEN y ENTREPISO los niveles que no existen. El proyecto VBA se rehace con su código fuente (`vba_proyecto.rehacer`); Excel lo vuelve a compilar al abrir.
+
+**NO CONFINADO.** Ya estaba en la lista de SISTEMA; se revisó contra la norma:
+- NTC-Sismo 2023, tabla 4.3.3: Q = 1, distorsión 0.0015, y nota [6]: solo para revisar estructuras existentes. NTC-Mampostería 2023 Tipo I no trae diseño para muros nuevos así. DATOS E70/G70 cuenta los muros no confinados y avisa; RESUMEN renglón 20 los cuenta por nivel.
+- Cortante: FR = 0.4. Ahora f = 1, porque el factor de 6.5.2.4 es de la mampostería confinada. La cuantía de refuerzo horizontal dice «NO APLICA».
+- Se revisó y ya estaba bien: carga vertical 0.3·FE·f'm·AT, flexocompresión, sin castillos, y FR = 0.4 en el entrepiso.
+
+## Análisis sísmico dinámico (MDOC CFE 2015)
+
+El libro «1. ANALISIS SISMICO DINAMICO.xlsm» se revisó contra el MDOC 2015 y se corrigió con `tools/sismo_mdoc2015.py ORIGEN.xlsm DESTINO.xlsm`. El encabezado del script trae la lista completa con el inciso de cada corrección. El `vbaProject.bin` se copia tal cual: las macros no se tocan. Solo se corrigió a qué macro llaman dos botones:
+- «IRREGULARIDADES» de la hoja IRRE. llamaba a una macro que no existe.
+- «CENTRO DE MASAS Y RIGIDECES» llamaba a `Macro1`, que está repetida en dos módulos.
+
+**Hoja TIPOS DE ESTRUCTURA.** Trae las secciones 3.3 a 3.15 con sus Q, Ro y ζe recomendados y una nota del método de cada sección. Con «Aplicar» = SI, esos valores pasan a ESPECTRO (ER); donde la tabla deja vacío, se queda lo capturado. Para industriales, tanques, chimeneas, torres y aerogeneradores no se aplica α.
+
+**Espectros a ETABS y SAP2000.** En la pestaña Hojas de cálculo, con un libro que tenga los nombres SISMOX, SISMOY y ESPECTROSERVICIO, aparece el botón «Espectros a [ETABS y SAP2000 | ETABS | SAP2000]». El botón:
+1. Guarda lo escrito en CadLink y lee los espectros (con lo que Excel tenga en ese momento, si el libro está abierto en Excel).
+2. Escribe SX.txt, SY.txt y SERVICIO.txt en la carpeta «espectros» junto al libro.
+3. Los carga como funciones de espectro «MDOC2015 SX», «MDOC2015 SY» y «MDOC2015 SERVICIO»: en SAP2000 con `FuncRS.SetUser`; en ETABS, que no trae esa llamada, por la tabla «Functions - Response Spectrum - User Defined» (ver abajo). Las ordenadas van en g, así que el factor de escala del caso es g.
+4. Si el modelo está bloqueado (ya se corrió el análisis), ETABS y SAP2000 no dejan cambiar funciones: CadLink pregunta antes de desbloquearlo, porque así se borran los resultados.
+5. Al final dice en un cuadro qué se cargó en cada programa y qué no, con el motivo. Antes solo lo decía la barra de estado y no se notaba.
+
+En el mismo libro, la hoja DATOS trae además el botón «MANDAR ESPECTROS A ETABS Y SAP2000» (macro `Mandar_Espectros_ETABS_SAP`, módulo `CadLinkEspectros`, `tools/vba/CadLinkEspectros.bas`), abajo de «GENERAR TXT ESPECTROS». Hace lo mismo desde Excel: escribe los TXT en el Escritorio (como «GENERAR TXT ESPECTROS») y los carga en ETABS y en SAP2000, en los que estén abiertos. Se conecta como la macro de IRREGULARIDADES (objeto activo y después el Helper de la API), carga con `SetUser` (arreglos con base 0) o `SetFromFile` y, en ETABS, por la misma tabla de funciones; también pregunta antes de desbloquear el modelo. «GENERAR TXT ESPECTROS» queda igual.
+
+Código: `EspectrosDelLibro`, `CadLink.Etabs.EspectrosCsi`, `tools/sismo_vba_etabs.py`.
+
+**IRREGULARIDADES: «Error 13: No coinciden los tipos · Ocurrió en: Conectar con ETABS».** La conexión sí funcionaba: los intentos terminaban en «Helper ETABSv1.Helper → Helper(CSI.ETABS.API.ETABSObject).SapModel → CONECTADO». Entre la conexión y la lectura del modelo solo corre `AppRapido`, que lee `Application.Calculation`. Excel da justo ese error al leer o cambiar el modo de cálculo cuando la macro arranca sin un libro activo, como cuando la lanza otro programa (CadLink, con Excel dentro de su ventana). `tools/sismo_vba_etabs.py` corrige el módulo:
+- `AppRapido` activa ese libro y lee y cambia el modo de cálculo con protección; si Excel no lo deja, la macro sigue sin cambiarlo (y `AppNormal` no lo restaura);
+- el paso «Preparar Excel» queda marcado: si algo falla ahí, el mensaje lo dice;
+- la hoja IRREGULARIDADES se busca y se crea en ese libro, no en el que esté activo;
+- poner el cursor en la tabla al final ya no puede tirar la macro.
+
+El resto del módulo queda igual. Las copias de trabajo que ya existían traen el módulo anterior: para tener el nuevo, «Copia nueva» del libro de sismo.
+
+**Macros desde CadLink sin abrir Excel.** Los botones de macro de todos los libros corren con Excel escondido. Si la macro pregunta algo (MsgBox, InputBox, formulario o error de VBA), CadLink pone el cuadro al frente (`VentanasDeExcel`). Las pruebas revisan que cada botón de cada libro llame a una macro que existe, que sea pública y que no tenga el nombre repetido.
+
+## Excel dentro de CadLink
+
+En la pestaña Hojas de cálculo, «Calcular aquí (Excel)» mete la ventana de Excel dentro de CadLink (`ExcelIntegrado`, por SetParent). Es el mismo Excel de siempre, así que en esa ventana:
+- se calcula ahí mismo;
+- se ven las gráficas y los controles de opción;
+- los botones de las macros se pulsan y sus cuadros salen ahí.
+
+El Excel usado es el motor de CadLink, o el del usuario si ya tenía el libro abierto. Las demás ventanas de libros de ese Excel se esconden.
+
+«Vista para la memoria» guarda el libro y regresa a la vista. Al cambiar de pestaña o cerrar CadLink, el libro se guarda y Excel se saca de la ventana. Al regresar a la pestaña, Excel vuelve a entrar. Los botones de la vista también abren el Excel de dentro y corren ahí la macro. «Exportar a Excel» guarda antes de copiar.
+
+## Espectros: SetUser en SAP2000, la tabla de funciones en ETABS
+
+**ETABS no trae `FuncRS.SetUser` ni `FuncRS.SetFromFile`.** Su `cFunctionRS` solo tiene las funciones NTC 2008 y 2018 (italianas); SAP2000 sí trae las dos. Por eso, con ETABS abierto y conectado, CadLink decía «la OAPI no trae SetUser ni SetFromFile», y antes, al llamarla por su nombre, «Method 'ETABSv1.wFunctionRS.SetUser' not found».
+
+En ETABS las funciones entran por la tabla de la base de datos «Functions - Response Spectrum - User Defined» (campos Name, Period, Value, DampRatio y GUID), como en Edit > Interactive Database Editing (`EspectrosPorTabla`):
+1. Se lee la tabla completa (`GetTableForEditingArray`).
+2. Se quitan solo los renglones de las funciones que se cargan (si ya existían, se reemplazan) y se agregan las nuevas: un renglón por punto, el nombre en cada renglón y el amortiguamiento en el primero, como ETABS escribe las que ya tiene.
+3. Se manda con todas las demás funciones del modelo igual (`SetTableForEditingArray`) y se aplica (`ApplyEditedTables`). Si ETABS no la acepta, se cancela la edición y se dice por qué, con su registro. Si el modelo no tiene otras funciones de donde copiar la forma y ETABS no acepta el amortiguamiento en el primer renglón, se manda otra vez con el amortiguamiento en todos.
+4. Se lee cada función de vuelta (`Func.GetValues`) para comprobar cuántos puntos quedaron.
+
+Si la tabla se llama distinto en otra versión, se busca entre las del programa (`GetAllTables`) una de espectros «User», y los campos se ubican por su nombre. Con el modelo bloqueado (ya se corrió el análisis) ETABS no acepta la tabla: CadLink pregunta antes de desbloquearlo.
+
+Los argumentos se arman con la firma real de cada método, por reflexión sobre las interfaces del ensamblado de ETABS o SAP2000 (`Com.CallConNombres` da las entradas por el nombre del parámetro). Ningún error de ETABS tira CadLink.
+
+Prueba: `tools/prueba-espectros-etabs` (`dotnet run`, corre también en Linux). Usa un ETABS de prueba (`EtabsFalso`: una librería ETABSv1 con las mismas interfaces y nombres de parámetros, sin nada de CSI, cuyo `FuncRS` tampoco trae SetUser) y recorre el camino completo del botón: conectar, ver el bloqueo, desbloquear, cargar por la tabla sin borrar las demás funciones, reemplazar las que ya existían y leerlas de vuelta.
+
+## Sismo en Word como la memoria modelo
+
+El libro de sismo (clave `regularidad`) llena 2.3.1 a 2.3.7, cada hoja en su subsección:
+
+| Subsección | Hoja |
+|---|---|
+| 2.3.1 Condiciones de regularidad | IRREGULARIDADES (B a G, sin la trazabilidad) |
+| 2.3.2 Espectro de diseño sísmico | ESPECTRO (ER) o (EPR) y su primera gráfica |
+| 2.3.3 Modos de vibrar | la tabla de MODOS (libro MODOS DE VIBRACION) |
+| 2.3.4 Revisión cortante basal | CORTANTE BASAL X y Y |
+| 2.3.5 Momentos torsionantes | MOMENTOS TORSIONANTES DINAMICO, toda la hoja |
+| 2.3.6 Desplazamientos (ELS) | DESPLAZAMIENTOS HORIZONTALES B1:J35 |
+| 2.3.7 Desplazamientos (prevención colapso) | DESPLAZAMIENTOS HORIZONTALES B36:K69 |
+
+`Adicionales` acepta «HOJA|RANGO|CONDICIÓN». En lugar del rango, «#Gráfico 2» pide esa gráfica de la hoja, sola (`HojaIncluida.Grafico`). Si un lugar lo llenó otro libro con una hoja de más, el libro propio de ese lugar lo toma (MODOS DE VIBRACION toma 2.3.3).
+
+El libro trae áreas de impresión para esas hojas. Los renglones vacíos del final de un área no salen; un renglón con una gráfica o un cuadro de texto encima no cuenta como vacío.
+
+## Las hojas de cálculo abarcan toda la hoja de Word
+
+Cada imagen de Excel se pone al ancho útil de la hoja (504 pt): se agranda o se achica según haga falta. Lo que cabe a lo alto (590 pt) se calcula con esa escala. Si la hoja no cabe, se parte en páginas (`TablaDeHoja.Paginar`), para todas las hojas de la empresa:
+
+1. Si lo que queda cabe pasándose hasta 20 % (`TablaDeHoja.Holgura`), va entero y apenas más chico (al 83 % del ancho o más).
+2. Si no, se corta antes del último título de apartado que deje la página llena al menos al 60 %. Un título de apartado es un renglón con un solo texto después de un renglón vacío, como «EXCENTRICIDAD ACCIDENTAL NEGATIVA».
+3. Si no hay, en el último renglón que la deje llena al menos al 85 %: una tabla larga, renglón por renglón.
+4. Si tampoco, en el primer corte que se pase de la página sin pasar de la holgura. Así una gráfica que llega al pie de la hoja va con lo de arriba.
+5. Si nada de eso sirve, en el último título de apartado que llene un 30 %, en el último corte que quepa o en el primero que se pueda.
+
+Nunca se corta a media celda combinada ni a media gráfica, imagen o cuadro de texto (`HojaConFormato.Dibujos`, leído del dibujo de la hoja sin sus imágenes). Tampoco antes de los renglones de título ni en un pedazo sin datos. Los pedazos de después repiten los títulos («Imprimir títulos»).
+
+En Word ninguna imagen pasa de 590 pt de alto: así la primera cabe bajo el título de su sección.
+
+En el libro de sismo:
+
+- **2.3.1 Irregularidades:** de B a G, como en la memoria modelo, sin los «DATOS AUXILIARES» de H e I. La «TRAZABILIDAD DE LOS DATOS» se queda en el libro y no sale en la memoria (`CatalogoMemoria.FinesDeHoja`, por su texto, porque su renglón cambia con el número de niveles). Sale en dos páginas: condiciones 1 a 7, y 8 a 11 con la clasificación.
+- **2.3.2 Espectro:** sale la hoja ER o la EPR, según lo elegido en CORTANTE BASAL X!M8 (`HojaIncluida.SoloSi`). La tabla va hasta Te = 5 s (A1:T519), con el renglón 18 repetido en cada página. Después, solo la primera gráfica: «Gráfico 2» en ER y «Gráfico 1» en EPR, dibujada por Excel por su nombre (`ExcelMotor.ImagenesDeFormas`). No van «Gráfico 12» (ER contra EPR) ni la captura azul de PRODISIS de junto.
+- **2.3.3 Modos:** solo la tabla de MODOS (C25:N129), con los renglones 28 y 29 en cada página. `tools/modos_memoria.py ORIGEN.xlsm DESTINO.xlsm` cambia solo el área de impresión y los títulos del libro; las macros quedan igual.
+- **2.3.4 Cortante basal:** columnas A a I. Una página hasta donde acaba la gráfica (renglón 42) y lo demás en otra, como en la memoria modelo.
+- **2.3.5 Momentos torsionantes:** toda la hoja (A1:L89, con la fórmula de Mo). Sale en dos páginas, cortada antes de «EXCENTRICIDAD ACCIDENTAL NEGATIVA».
+- **2.3.6 y 2.3.7 Desplazamientos:** primero las capturas, cada una con la nota «NOTA: El programa ETABS exagera la imagen…». Después la tabla de derivas hasta «¿CUMPLE?», sin la tabla de distorsiones de M a O, que hacía la imagen el doble de ancha.
+
+**Memorias hechas antes.** Al abrir una memoria, `EditorMemoria.ActualizarDelCatalogo` agrega la gráfica del espectro después de su tabla y cambia los rangos viejos de desplazamientos (A1:O35 y A36:O97). Un libro copiado con una versión anterior trae las áreas de impresión viejas. En la memoria salen las de ahora (`CatalogoMemoria.AreasAnteriores`), sin tocar el archivo ni sus datos. Si el usuario cambió el área en Excel, se respeta la suya.
+
+**Mensajes de error de IRREGULARIDADES.** Los manejadores de error del módulo `Irregularidades` llamaban a AppNormal, que hace `Err.Clear`, antes del MsgBox. Por eso el mensaje salía siempre «Error 0: En:» y no decía qué falló. `tools/sismo_vba_errores.py` guarda el número y la descripción del error antes de AppNormal, y marca los pasos de Actualizar_Valores_ETABS (buscar la hoja, conectar con ETABS). El resto del código queda igual y Excel vuelve a compilar el proyecto al abrir el libro.
+
+## Sin trabarse al hacer las imágenes de Excel
+
+- **Por bloques:** cada imagen oculta en Excel lo que no sale por bloques de renglones o columnas seguidos (`PedidoDeImagen.BloquesDeFilas` y `BloquesDeColumnas`). Antes se ocultaba renglón por renglón, y en la hoja de muros eran cientos de llamadas.
+- **Vista previa por vueltas:** en cada vuelta se hacen las imágenes que caben en 0.4 s, al menos una. Mientras tanto se ve la imagen anterior del pedazo (o la tabla) y la siguiente vuelta sigue sola.
+- **Mientras se escribe:** si los valores de Excel cambiaron hace menos de 2 s, no se rehace ninguna imagen.
+- **Al exportar a Word:** se hacen todas, de a poco y con el avance en la barra de estado («faltan N»), sin congelar la ventana.
+
+## Cálculo en CadLink (sin Excel)
+
+Las hojas de cálculo se editan y se recalculan dentro de CadLink, como MDOC Viento. No hay nada escrito para un libro en particular: CadLink lee las fórmulas que Excel guardó en el libro y las calcula (`CadLink.Memorias/Calculo`). Así sirve para los libros de la empresa y para los que se agreguen después.
+
+- **Qué entiende.** Referencias (A1, $A$1:B5, A:A, 1:3, Hoja!A1, 'Hoja con espacios'!A1, libros externos [1]HOJA!A1), nombres definidos, fórmulas compartidas y de matriz, matrices constantes y 126 funciones: las que usan los libros de la empresa (IF, IFS, IFERROR, VLOOKUP, INDEX, MATCH, TEXT, FIXED, FLOOR, ROUNDUP, MROUND, SUMIFS, COUNTIF, SEARCH, SUBSTITUTE...) y las comunes en hojas de ingeniería. Sigue las reglas de Excel: precedencia (−2^2 = 4), comparación con 15 cifras (0.1+0.2=0.3), búsquedas exactas sin esa tolerancia, redondeo con los decimales que se ven (ROUND(2.675,2) = 2.68), comodines, implícita de un rango en una fórmula normal.
+- **Comprobado contra Excel.** Cada libro se recalcula desde cero y se compara con los resultados que guardó Excel (`dotnet run -- calculo` en `tools/prueba-memorias`). En los 11 libros originales de la empresa dan lo mismo las 1 066 506 fórmulas: sismo 60 128, cargas 2 292, cadenas 308, acero 4 840, losa de cimentación 285, escalera 229, losa maciza 920, muros 996 647 y zapata corrida 857. TRABES no trae resultados de Excel para comparar; usa las mismas funciones.
+- **Al guardar.** Solo cambian las celdas que cambiaron (los datos y los resultados nuevos), cada una con su estilo; las fórmulas quedan tal cual. Un texto nuevo va «en línea» y no toca la tabla de textos. El formato, las macros, los botones, las gráficas y las áreas de impresión se copian igual, así que «Exportar a Excel» entrega el libro con el formato con que lo subió la empresa. Se marca `fullCalcOnLoad` para que Excel recalcule al abrirlo. Si una celda deja de tener fórmula se quita `calcChain.xml` y Excel la rehace.
+- **Cuándo sigue Excel.** Cuando el libro está abierto en el Excel del usuario, con «Calcular aquí (Excel)», para las macros (ETABS y botones) y en libros con funciones que CadLink no conoce. Antes de que Excel tome el libro se guarda lo calculado en CadLink; si el Excel escondido de CadLink lo tenía abierto (por las imágenes de la memoria), se cierra primero para que no guarde encima una versión vieja.
+- **Rendimiento.** Cada fórmula se lee una vez por «forma» (las copiadas hacia abajo comparten el mismo árbol) y se calcula cuando se pide su valor (lo que se ve primero). La revisión de muros (un millón de fórmulas) se lee en 3 s y se recalcula completa en 6 s; los demás libros, en menos de un segundo.
+
+## El nombre del proyecto en el encabezado
+
+Como en la memoria modelo, el renglón «PROYECTO: NOMBRE» del encabezado va todo en negritas. En el Word el nombre es el resultado del campo REF NOM, con el formato del renglón. Antes CadLink juntaba todo el renglón fuera del campo y dejaba el campo vacío; al actualizar los campos, Word ponía el nombre dos veces. Si la memoria todavía no tiene nombre, la vista previa dice dónde escribirlo («Datos del proyecto»).
+
+## Hacer PDF
+
+El botón «Hacer PDF» (junto a «Word» en la pestaña de la memoria) guarda la memoria en PDF. El nombre que propone es `MEMORIA DE CÁLCULO NOMBRE DEL PROYECTO.pdf`, todo en mayúsculas, con el nombre de «Datos del proyecto» (sin nombre, el del archivo de la memoria). Se quitan los caracteres que Windows no deja en un nombre de archivo.
+
+- **Con Word** (lo normal): CadLink arma el mismo Word que «Word», Word lo abre escondido, actualiza los campos, el índice y el índice de figuras, y lo exporta a PDF (`WordPdf.cs`, `ExportAsFixedFormat`). El PDF queda idéntico al Word: mismas páginas, mismos números en el índice. Word se cierra al terminar si no tenías otro documento abierto.
+- **Sin Word**: el PDF sale de la vista previa (WebView2, `PrintToPdfAsync`) en hoja carta sin márgenes extra; los saltos de página son los de la vista previa y el índice puede no traer los números de página.
+
+## La hoja como app (como MDOC Viento)
+
+Cada hoja de cálculo se ve como una aplicación y no como la cuadrícula de Excel. Los cálculos los hace CadLink en código («Cálculo en CadLink»), con la lógica de las fórmulas del libro: dan lo mismo que Excel. El libro de Excel no se abre, y «Exportar a Excel» entrega tu libro con su formato, sus macros y los datos que escribiste en la app.
+
+**Cómo se ve.** A la izquierda, las hojas del libro (cada una es un módulo). En medio, los apartados de la hoja como tarjetas («1. DATOS GENERALES Y MATERIALES»). Cada renglón trae su nombre, el dato en una caja (o una lista, si la celda tiene lista en Excel), el resultado, la unidad, la revisión en verde (CUMPLE, OK) o rojo (NO CUMPLE, =>Replantear) y la referencia de la norma. Las tablas (espectros, muros por eje, castillos, desplazamientos) salen como tablas con su encabezado. Los botones de macro de la hoja salen arriba del apartado donde están en Excel; los corre CadLink (al pasar el ratón dice si lo hace CadLink o, si no, por qué lo hace Excel).
+
+**Las gráficas, en vivo.** Las gráficas de la hoja (los espectros ER y EPR, el del cortante basal, los de la NTC 2023...) salen en la app dibujadas por CadLink, con los valores que calcula al momento: al cambiar la zona, el suelo o Q, la gráfica cambia enseguida, como en Excel. CadLink lee cómo es cada gráfica en el libro (`xl/charts/chartN.xml`, `GraficasDeHoja`): tipo, título, de qué celdas sale cada serie, sus colores (con los del tema del libro), los ejes con sus títulos, mínimo y máximo, y la leyenda. No usa la imagen de Excel ni los valores que la gráfica guardó la última vez. Al pasar el ratón muestra el valor de cada serie en ese punto. Cada gráfica va en el apartado donde está en la hoja, antes de la tabla de donde sale.
+
+**Cómo se usa.** Escribe un dato y pulsa Enter o cambia de caja: CadLink calcula y cambian solo los valores, sin volver a cargar la página (los que cambiaron parpadean en amarillo). En una caja también se puede escribir una fórmula («=3.7+0.15»); se calcula y la caja la conserva. «Ver como hoja» cambia a la hoja de Excel tal como sale en la memoria, y «Ver como app» regresa.
+
+**Sirve para los libros que subas después.** Nada está escrito para un libro en particular: la app sale de la hoja misma (`AppDeHoja.cs`):
+- un **dato** es una celda sin fórmula que usan las fórmulas, que tiene lista, o un número con el color de los datos de la hoja (el relleno de casi todas las celdas que usan las fórmulas: «celdas verdes = datos»);
+- un **resultado** es una celda con fórmula; las fórmulas de puro texto («="t·m"», como pone TRABES sus unidades) son texto;
+- el **nombre** del renglón es el texto de la izquierda, la **unidad** un texto corto a la derecha (o el texto del formato de número, «0.0 "kg/m²"»), y lo que sigue es la nota;
+- un **título** de apartado es un renglón con un solo texto corto, en mayúsculas o en negritas;
+- una **fracción** escrita en dos renglones (el nombre arriba con una raya, el denominador abajo y el resultado combinado en los dos) se lee en uno: «V0/WT»;
+- un renglón con cuatro o más valores es de una **tabla**, y también los que le siguen pegados con menos (un castillo al que aún le faltan medidas). Su encabezado son los renglones de textos de arriba (hasta dos, como «LONGITUD DEL MURO» y «L (m)»); la tabla siguiente con las mismas columnas lo repite (EJE Y después de EJE X);
+- las hojas con **dos columnas de cálculo** lado a lado (TRABES) se leen como dos paneles: primero el izquierdo y luego el derecho.
+
+Si un libro nuevo usa una función que CadLink todavía no calcula, la app lo avisa y ese libro lo sigue calculando Excel. Si el libro está abierto en tu Excel, la app muestra los valores de Excel en vivo. Las tablas muy largas muestran 300 renglones; completas se ven con «Ver como hoja».
+
+Comprobado en `tools/prueba-memorias` (apartado 6): las 83 hojas visibles de los 11 libros se arman como app, y en la losa, el cortante basal, los momentos torsionantes, TRABES, cadenas y muros se revisan los datos, las listas, las unidades, las revisiones, las fracciones, los paneles, las tablas y los botones.
+
+## Las macros corren en CadLink (sin Excel)
+
+Los botones de las hojas ya no abren Excel. CadLink lee el código de las macros del libro (sus módulos de VBA, tal como están en el `.xlsm`) y lo corre con su propio intérprete, sobre el mismo cálculo de la app: lo que la macro escribe se ve al momento en la app, y lo que trae de ETABS o SAP2000 llega directo por su API, con la misma `ETABSv1.dll` que usaba Excel. Los `MsgBox` e `InputBox` de la macro salen como cuadros de CadLink. Las macros del libro no cambian: «Exportar a Excel» entrega el libro con sus macros y botones, y en Excel funcionan como siempre.
+
+**Qué hace igual que Excel.**
+- El VBA de los libros: `Sub`/`Function`, `ByRef`/`ByVal`, `Optional`, `Type`, arreglos con `ReDim Preserve`, `For`/`For Each`/`Do`/`While`/`Select Case`/`With`, `GoTo`, `On Error GoTo`, `On Error Resume Next`, `Resume Etiqueta`, `Err`, `Collection`, `Scripting.Dictionary`, `VBScript.RegExp`, archivos de texto (`Open`/`Print #`), y las funciones de VBA (`Format`, `Round` bancario, `Val`, `Split`, `InStr`...). Las variables de los módulos duran entre un botón y otro, como con el libro abierto en Excel: la conexión de «Conectar Etabs» la usa «Extraer Modos».
+- Lo de Excel que usan las macros: `Range`, `Cells`, `Offset`, `Resize`, `End(xlUp)`, `Rows`/`Columns`, `Value` con arreglos, `Formula` (ajustada en cada renglón), `Font`, `Interior`, `Borders`, `NumberFormat`, alineación, combinar celdas, anchos, altos, ocultar renglones, columnas y hojas, `ClearContents`, `Copy`/`PasteSpecial`, `Find`, `Sort`, `Validation` (listas), `Names`, `WorksheetFunction`, `Application.Calculation`, `StatusBar`, `Application.Run`. Todo eso se guarda en el libro (`styles.xml`, `<cols>`, `<row>`, `<mergeCells>`, `<dataValidations>`, nombres), así que el Excel exportado y la memoria quedan como los dejaría Excel.
+- ETABS y SAP2000: `New ETABSv1.Helper`, `CreateObject("ETABSv1.Helper")`, `GetObject(, "CSI.ETABS.API.ETABSObject")` y los mismos de SAP2000; cada objeto se trata por su interfaz (`cSapModel`, `cStory`...) y los resultados `ByRef` (`GetStories`, `GetTableForDisplayArray`) regresan a las variables de la macro.
+- `Worksheet_Change`: al escribir un dato en la app, corre la macro de la hoja si la tiene (en CARGAS filtra la tabla; en DATOS de muros acomoda lo que sale en la memoria).
+
+**Cómo se ve.** Mientras corre, la barra de la hoja dice «▶ Corriendo …» y aparece «Detener macro». Al terminar, el libro se guarda solo y la app se actualiza. Si la macro se detiene por un error que no atendió, sale el error como en Excel (número, texto y renglón); lo que alcanzó a hacer se queda, como en Excel. Si una macro se queda dando vueltas en su manejador de errores (pasa en Excel cuando ETABS no está instalado), CadLink la detiene y lo dice.
+
+**Lo que todavía corre Excel.** Antes de correr, CadLink revisa todo lo que la macro llama (`MacrosDelLibro.Revisar`). Si usa gráficas de Excel, formas, Word, formato condicional, o insertar o borrar renglones, ese botón se corre con Excel como antes, y la barra y el globo del botón dicen por qué. De los 60 botones distintos de los libros, 40 corren completos en CadLink: todos los de ETABS de cargas, acero, losas, trabes, zapata, modos (conectar y extraer), muros (pier labels, longitudes, elementos mecánicos, antepechos, distorsiones, mostrar niveles) y de sismo (espectros, TXT, masas modales, cortante basal, centros de masa y rigidez, joints de SAP2000). Los 5 de cadenas empiezan en CadLink y, cuando tienen que insertar o borrar renglones, pasan solos a Excel escondido, como antes. Siguen con Excel los otros 15: IRREGULARIDADES y las distorsiones de sismo (formato condicional), fuerza cortante y diagramas P-M (gráficas), dibujar, animar y girar los modos (gráficas y formas) y capturas a Word.
+
+**Cómo está hecho.** `CadLink.Memorias/Macros`: `ProyectoVba` lee `xl/vbaProject.bin` (archivo compuesto MS-CFB y la compresión de MS-OVBA); `Lexico` y `Analizador` leen cada módulo; `Interprete` lo corre; `ExcelVba` y `RangoVba` son Excel sobre `LibroCalculo` y `LibroConFormato`; `ObjetoExterno` habla con la API de CSI por reflexión; `FormatoDeMacro` y `EscritorLibro` guardan el formato. En `CadLink.Etabs`, `ObjetosCsi` da el Helper, el objeto abierto y los tipos de la librería; en la app, `MainWindow.Macros.cs` decide quién corre cada botón y muestra los cuadros.
+
+Comprobado en `tools/prueba-memorias` (apartado 7): los 199 módulos de los 10 libros (23,884 renglones) se leen; el código de cada módulo sale igual al que guardó Excel; las reglas de VBA dan lo que da Excel; una macro de prueba escribe valores, fórmulas, formato, combinadas, anchos, renglones ocultos, una lista y un nombre, y el libro guardado los trae y conserva sus macros. Con `dotnet run -- todos`, cada botón que corre CadLink se corre sin ETABS sobre una copia: los de muros (ACTUALIZAR FILAS, MOSTRAR NIVELES...) terminan como en Excel. En `tools/prueba-macros-etabs`, con un ETABS de prueba: «LLENAR NIVELES DESDE ETABS» de zapata y losa de cimentación llena la tabla con los niveles, pesos y alturas, y regresa las unidades; «MANDAR ESPECTROS A ETABS Y SAP2000» carga las tres funciones por la tabla, con el modelo bloqueado pregunta antes de desbloquear, y conserva las demás funciones.

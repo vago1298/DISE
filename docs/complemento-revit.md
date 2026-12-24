@@ -784,6 +784,120 @@ la anterior; no se encima.
   `Recortes.Detalles.cs`: `DirectShape`, `CreateBlendGeometry`, `CurveLoop.CreateViaOffset` y
   `BooleanOperationsUtils`.
 
+
+## Largueros: tornillos en ángulos y contraflambeo
+
+Dos botones en el panel **Largueros**. Ninguno pide archivo de CadLink: los ángulos y los
+largueros se miden de lo que Revit dibujó —sus caras planas—, no de los parámetros de la familia,
+que cada familia llama distinto y que una forma genérica no tiene.
+
+### Tornillos en ángulos
+
+1. Elige los ángulos: clips de larguero, ménsulas, ángulos de conexión. Pueden estar modelados como
+   viga, como placa o pieza de Steel Connections, o como modelo genérico.
+2. El cuadro pide el **diámetro** —de 3/8" a 1" en la lista, o escrito en mm— y propone el mayor
+   hasta 1/2" que cabe en el ala más angosta. Además: A307 o A325, en qué alas, cuántos por ala (o
+   los que quepan), la separación (7.5 cm) y el empotre de las anclas (lo usual del diámetro:
+   3 1/4" la de 1/2").
+
+Qué se modela:
+
+- En cada ala los tornillos van en el **gramil usual** (AISC 1-7A: 1 3/4" en un ala de 3"), a lo
+  largo del ángulo, con la **distancia mínima al borde** (AISC J3.4) en cada punta, centrados y
+  nunca a menos de tres diámetros. Si el diámetro no cabe en el ala, se pone igual y se avisa.
+- CadLink prueba una línea por el eje de cada tornillo, detrás del ala y, si ahí no toca nada, por
+  dentro. Lo que toca el ala —y lo que sigue pegado a eso— es lo que el tornillo aprieta:
+  - **acero o madera**: tornillo pasante, con la cabeza contra el ala, rondana y tuerca del otro
+    lado, y el **largo comercial** (al 1/4" de arriba) del agarre más lo de la tabla 7-15 del AISC;
+  - **concreto o mampostería**: **ancla**, con rondana y tuerca del lado del ángulo y la barra
+    metida en el concreto lo que pide su diámetro; en un muro delgado, lo que cabe dejando 2.5 cm,
+    y se avisa.
+- De qué es cada pieza sale de su material estructural, luego del nombre de sus materiales
+  («Concreto», «Masonry», «Steel», «Madera»…) y, si no dicen nada, de la categoría: muros, losas y
+  cimentación cuentan como concreto; vigas, columnas y conexiones, como acero.
+- **Dos ángulos espalda con espalda** llevan un solo tornillo que atraviesa los dos.
+- Cada tornillo es un DirectShape con su rótulo en *Comentarios*: «tornillo A307 Ø 1/2" × 1 1/4",
+  en el ala horizontal de 76 mm de un L 76×76×6.4 mm». La llave es
+  `CadLink|TornillosAngulo|<id>|tornillo|<n>` o `…|ancla|<n>`: volver a poner tornillos en el mismo
+  ángulo los cambia, y «solo anclas» cambia las anclas sin tocar los tornillos. Así se pueden poner
+  tornillos de 1/2" al larguero y anclas de 5/8" al muro.
+
+### Contraflambeo
+
+1. Elige los largueros: montenes, polines, IR o PTR. Conviene elegir toda la cubierta; en una a dos
+   aguas también se amarran los dos largueros de la cumbrera.
+2. El cuadro pide el **redondo** (1/2" por omisión), cuántas **líneas** por claro, la **altura** en
+   el alma y si va **uno por claro** o **corrido**.
+
+Qué se modela:
+
+- Los largueros **paralelos que se enciman** forman un grupo y se ordenan de un alero al otro; cada
+  dos seguidos son un claro.
+- **Líneas**: en automático, una a la mitad si el claro mide hasta 6 m, dos a los tercios hasta 9 m
+  y tres a los cuartos si es más largo. El claro es el largo común del grupo, así las líneas quedan
+  derechas de un larguero al otro.
+- Cada redondo **atraviesa las almas** con rondana y tuerca en las **dos caras** de cada alma y
+  sobresale lo de su rosca. Va a la mitad del peralte o a un cuarto desde arriba o desde abajo,
+  corrido lo necesario para que la rondana quepa entre los patines.
+- **Uno por claro**: de larguero a larguero, roscado en sus puntas. En un larguero de en medio, el
+  que llega y el que sale van en **dos barrenos**, uno arriba del otro a tres diámetros (4 cm con
+  1/2"), para que cada uno tenga sus tuercas; en planta se ven en línea.
+- **Corrido**: uno solo por línea, que atraviesa todos los largueros seguidos; se corta donde
+  cambia la pendiente (la cumbrera) y en un PTR.
+- **PTR o cajón**: por dentro no cabe una tuerca, así que el redondo va de cara a cara y se suelda.
+- Se avisa si dos largueros seguidos están a más de 3 m (no se les pone), si entre dos hay casi el
+  doble que entre los demás (¿falta elegir el de en medio?), si un larguero no llega a la línea, o
+  si su alma está acostada y el redondo no la atravesaría.
+- La llave es `CadLink|Contraflambeo|<id>,<id>…|<n>`, con los largueros que amarra. Al volver a
+  ponerlo se quita lo que CadLink tenía entre **dos o más** de los largueros elegidos; el claro de
+  al lado que no se eligió se queda.
+
+### Sin probar
+
+- La capa de Revit (`Detallador.Largueros.cs`) se compila contra los recortes. Lo primero que
+  conviene revisar está en `Recortes.Largueros.cs`: `Solid.IntersectWithCurve`,
+  `BoundingBoxIntersectsFilter` y `Element.GetMaterialIds`.
+- Los cuadros (`ComandoLargueros.cs`) y los croquis no se compilan aquí: piden WPF.
+- Las cuentas del núcleo —medir ángulos y largueros, la tornillería, qué aprieta cada tornillo y el
+  reparto de los redondos— se prueban en `tools/prueba-revit`, en las secciones «Largueros».
+
+
+## Contraventeo: tensores de varilla a columnas
+
+Botón **Contraventeo → Tensores a columnas**. Se eligen los tensores ya modelados —redondo liso o
+varilla roscada, de muro o de cubierta— y en cada punta se pone su conexión a la columna o la viga
+a la que llega. No pide archivo de CadLink.
+
+- **Cada tensor se mide de su geometría**: una varilla recta, redonda y llena, por lo menos 15 veces
+  más larga que gruesa. El diámetro se lee del dibujo y se toma el de catálogo si está a menos de
+  1 mm. Un ángulo o una solera de contraventeo se saltan.
+- **El apoyo**: en cada punta se sigue el eje del tensor hasta 60 cm más allá. La primera columna de
+  acero que atraviesa es su apoyo; si no hay, la primera viga. A una columna de concreto no se
+  conecta —ahí va un ancla— y se avisa.
+- **Placa soldada** (por omisión): placa de 3/8" con barreno, a escuadra con la columna, soldada a
+  su cara con filete por las dos caras de la placa. El barreno queda a la distancia justa para que la
+  tuerca y la punta no toquen la columna (5 mm libres, redondeado a 5 mm); el ancho y el largo de la
+  placa siguen la distancia al borde de la tabla J3.4. Si el tensor llega casi a escuadra con la
+  columna, la placa le quedaría de canto: esa punta va por el alma y se avisa.
+- **Por el alma**: el tensor atraviesa la placa de la columna que encuentra, que entre los patines
+  es el alma. Si detrás no cabe la tuerca, se avisa.
+- **Del otro lado de la placa**: rondana biselada asentada en la cara y a escuadra con el tensor (de
+  1/4" en su lado delgado; con menos de 3° de inclinación basta una rondana plana, y con más de 60°
+  se avisa), tuerca y contratuerca, y la punta roscada que sobresale. La rondana biselada se modela
+  de forma genérica, no de un catálogo.
+- **Ajustar el largo** (por omisión): se sueltan las puntas del tensor de Revit (sin unión) y se
+  alargan o acortan para que termine en su rosca. Si no se puede, la punta roscada va como pieza
+  aparte y se avisa.
+- La llave es `CadLink|Tensor|<id>|<punta>`, con `…|placa` y `…|soldadura`: volver a conectar una
+  punta la cambia entera.
+
+### Sin probar
+
+- `Detallador.Tensores.cs` se compila contra los recortes. Además de lo de Largueros, usa
+  `StructuralFramingUtils.DisallowJoinAtEnd` y el cambio de `LocationCurve.Curve`.
+- `ComandoTensores.cs` y sus croquis piden WPF y no se compilan aquí.
+- Las cuentas del núcleo se prueban en `tools/prueba-revit`, en la sección «Contraventeo».
+
 ---
 
 ## Piezas sueltas: sin uniones

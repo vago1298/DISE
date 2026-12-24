@@ -15800,7 +15800,8 @@ def v29_paquete_oficina() -> None:
 ICONOS_CINTA = ("importar-etabs", "armar-modelo", "columna-acero", "columna-corte",
                 "viga-acero", "viga-corte", "armar-tipo", "corte-seccion",
                 "placa-base", "cimentacion", "soldar-viga", "soldar-columna", "encamisar", "armar-muros", "armar-cimentacion",
-                "conexiones-libro", "soltar-piezas", "armar-losas", "malla-muro")
+                "conexiones-libro", "soltar-piezas", "armar-losas", "malla-muro",
+                "tornillos-angulo", "contraflambeo", "tensores")
 
 def v30_armado_por_tipo() -> None:
     print("\n[30] Revit: armar por tipo, todas las piezas de un jalon")
@@ -17061,9 +17062,11 @@ def v26_plugin_revit() -> None:
                 txt = leer(p)
 
                 # Microsoft.Win32.OpenFileDialog es de WPF -PresentationFramework-, igual que
-                # System.Windows: los comandos que piden un archivo tampoco compilan aqui.
+                # System.Windows: los comandos que piden un archivo tampoco compilan aqui. Y el
+                # que abre el cuadro de los detalles, aunque no importe nada de WPF: VentanaDetalle
+                # ES una ventana de WPF (los botones del panel Largueros no piden archivo).
                 if ("using System.Windows" in txt or "using Microsoft.Win32" in txt
-                        or "partial class VentanaMapeo" in txt):
+                        or "partial class VentanaMapeo" in txt or "new VentanaDetalle(" in txt):
                     conWpf.add(os.path.basename(p))
 
         deberian = sorted(delComplemento - conWpf)
@@ -17443,6 +17446,51 @@ def v31_detalles_revit() -> None:
 
     check("la capa de Revit de los detalles se compila contra los recortes",
           "CadLink.Revit\\Solidos.cs" in compila and "CadLink.Revit\\Detallador.cs" in compila)
+
+    # Se pidio: «una opcion que en Revit me permita colocar tornillos en angulos, que me pida el
+    # diametro, y otra de modelar contraflambeo entre los largueros», con su boton.
+    lar = leer(ruta("client/src/CadLink.Revit/Detallador.Largueros.cs"))
+    cml = leer(ruta("client/src/CadLink.Revit/ComandoLargueros.cs"))
+    pru = leer(ruta("tools/prueba-revit/Largueros.cs")) + leer(ruta("tools/prueba-revit/Program.cs"))
+    check("panel Largueros: «Tornillos en ángulos» y «Contraflambeo», cada uno con su comando",
+          '"Largueros"' in apl and "typeof(ComandoTornillosAngulos).FullName" in apl
+          and "typeof(ComandoContraflambeo).FullName" in apl
+          and "class ComandoTornillosAngulos : IExternalCommand" in cml
+          and "class ComandoContraflambeo : IExternalCommand" in cml)
+    check("tornillos en angulos: pide el diametro (lista o mm) y propone el que cabe en el ala mas angosta",
+          "Tornilleria.Sugerido(" in cml and "Tornilleria.ConMilimetros" in cml
+          and "escribe el diámetro en mm" in cml)
+    check("tornillos: una linea por el eje de cada uno dice si aprieta acero (tornillo) o concreto (ancla)",
+          "IntersectWithCurve(" in lar and "BoundingBoxIntersectsFilter(" in lar
+          and "TornillosEnAngulo.Apoyo(" in lar and "TornillosEnAngulo.Armar(" in lar)
+    check("tornillos: dos angulos espalda con espalda llevan un solo tornillo",
+          "Tornilleria.MismoEje(" in lar and "apoyo.YaHayTornillo" in lar)
+    check("tornillos y anclas con llave propia: «solo anclas» no borra los tornillos",
+          'llave + "|tornillo"' in lar and 'llave + "|ancla"' in lar)
+    check("contraflambeo: los largueros se miden de su geometria y se cambia lo de antes entre ellos",
+          "Contraflambeo.Medir(" in lar and "Contraflambeo.Armar(" in lar and "Contraflambeo.SeQuita(" in lar)
+    check("los dos se compilan contra los recortes y su nucleo tiene pruebas",
+          "CadLink.Revit\\Detallador.Largueros.cs" in compila
+          and "TornillosEnAngulos();" in pru and "ContraflambeoEntreLargueros();" in pru)
+
+    # Se pidio despues: «uno para conexiones de tensores de varilla a columnas».
+    ten = leer(ruta("client/src/CadLink.Revit/Detallador.Tensores.cs"))
+    cte = leer(ruta("client/src/CadLink.Revit/ComandoTensores.cs"))
+    nte = leer(ruta("client/src/CadLink.Revit.Nucleo/Tensores.cs"))
+    pte = leer(ruta("tools/prueba-revit/Tensores.cs")) + leer(ruta("tools/prueba-revit/Program.cs"))
+    check("panel Contraventeo: «Tensores a columnas», con su comando",
+          '"Contraventeo"' in apl and "typeof(ComandoTensores).FullName" in apl
+          and "class ComandoTensores : IExternalCommand" in cte)
+    check("tensores: cada punta sigue su eje hasta la columna y lleva placa soldada o paso por el alma",
+          "IntersectWithCurve(" in ten and "OST_StructuralColumns" in ten and "Tensores.Punta(" in ten
+          and "ConexionTensor.PlacaSoldada" in nte and "ConexionTensor.PorElAlma" in nte)
+    check("tensores: rondana biselada a escuadra con el tensor, tuerca y contratuerca",
+          "ParteDePerno.Biselada" in nte and "CortadoPorPlano(" in ten + leer(ruta("client/src/CadLink.Revit/Detallador.Largueros.cs"))
+          and "AltoContratuerca(" in nte)
+    check("tensores: el tensor de Revit se ajusta hasta su contratuerca, o su punta va aparte",
+          "DisallowJoinAtEnd(" in ten and "lc.Curve = Line.CreateBound(" in ten and "o.AjustarLargo" in ten)
+    check("tensores: se compilan contra los recortes y su nucleo tiene pruebas",
+          "CadLink.Revit\\Detallador.Tensores.cs" in compila and "TensoresAColumnas();" in pte)
 
 
 if __name__ == "__main__":

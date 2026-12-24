@@ -117,6 +117,10 @@ public partial class MainWindow : Window
 
         PrepararSolapa();
 
+        // Las pestañas «Memorias de cálculo» y «Viento (CFE 2020)». Ver MainWindow.Memorias.cs
+        // y MainWindow.Viento.cs.
+        IniciarMemoriasYViento();
+
         _listo = true;
     }
 

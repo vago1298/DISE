@@ -1,0 +1,502 @@
+using System.IO;
+using System.Windows;
+using CadLink.Memorias.Calculo;
+using CadLink.Memorias.Excel;
+using CadLink.Memorias.Salida;
+
+namespace CadLink.App;
+
+/// <summary>
+/// Las hojas de calculo se calculan dentro de CadLink, sin Excel, como MDOC Viento.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Antes, escribir un dato en la vista de la hoja lo mandaba a Excel (escondido) y Excel
+/// recalculaba. Ahora lo calcula CadLink con las formulas del libro (CadLink.Memorias.Calculo):
+/// el resultado sale al momento, sin abrir Excel, y unos segundos despues se guarda en el
+/// archivo cambiando solo esas celdas. El libro conserva su formato, sus macros y sus botones,
+/// asi que «Exportar a Excel» lo entrega como lo subio la empresa.
+/// </para>
+/// <para>
+/// Sigue haciendolo Excel cuando el libro esta abierto en el Excel del usuario (para no pisar lo
+/// que tenga sin guardar), cuando se usa «Calcular aquí (Excel)» y para las macros (las de ETABS
+/// y las de los botones). Antes de que Excel tome el libro, lo calculado en CadLink se guarda;
+/// y si el Excel escondido de CadLink lo tenia abierto (para las imagenes de la memoria), se
+/// cierra primero para que no guarde encima una version vieja.
+/// </para>
+/// <para>
+/// Si un libro usa una funcion que CadLink no calcula (uno nuevo, por ejemplo), ese libro se
+/// sigue calculando con Excel y se avisa cual funcion falta.
+/// </para>
+/// </remarks>
+public partial class MainWindow
+{
+    private sealed class MotorDeLibro
+    {
+        public MotorDeLibro(LibroCalculo libro, DateTime fecha, long tamano)
+        {
+            Libro = libro;
+            Fecha = fecha;
+            Tamano = tamano;
+        }
+
+        public LibroCalculo Libro { get; }
+
+        public DateTime Fecha { get; set; }
+
+        public long Tamano { get; set; }
+
+        /// <summary>Una cosa a la vez: escribir, leer valores o guardar (las dos ultimas en segundo plano).</summary>
+        public SemaphoreSlim Turno { get; } = new(1, 1);
+    }
+
+    private readonly Dictionary<string, MotorDeLibro> _motores = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Lo calcula CadLink si el libro no esta abierto en el Excel del usuario (ahi lo que se
+    /// escribe va a Excel, en vivo, como antes) ni a la vista en el Excel integrado.
+    /// </summary>
+    private bool CalculaCadLink(string ruta)
+    {
+        if (_excelIntegrado is not null)
+        {
+            return false;
+        }
+
+        if (ExcelMotor.LoTiene(ruta))
+        {
+            return true;
+        }
+
+        return ExcelEnVivo.LibroAbierto(ruta) is null;
+    }
+
+    private bool TieneCalculoSinGuardar(string ruta) => _motores.TryGetValue(ruta, out var m) && m.Libro.HayCambios;
+
+    /// <summary>Los libros que se estan leyendo: dos datos seguidos esperan la misma lectura (si no, el segundo borraria el primero).</summary>
+    private readonly Dictionary<string, Task<MotorDeLibro?>> _leyendoMotor = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>El calculo del libro, leido del archivo (otra vez si Excel lo cambio y no hay nada pendiente).</summary>
+    private Task<MotorDeLibro?> MotorAsync(string ruta)
+    {
+        var fi = new FileInfo(ruta);
+
+        if (_motores.TryGetValue(ruta, out var m) && (m.Libro.HayCambios || (m.Fecha == fi.LastWriteTimeUtc && m.Tamano == fi.Length)))
+        {
+            return Task.FromResult<MotorDeLibro?>(m);
+        }
+
+        if (_leyendoMotor.TryGetValue(ruta, out var enCurso))
+        {
+            return enCurso;
+        }
+
+        var tarea = LeerMotorAsync(ruta, fi.LastWriteTimeUtc, fi.Length);
+        _leyendoMotor[ruta] = tarea;
+        return tarea;
+    }
+
+    private async Task<MotorDeLibro?> LeerMotorAsync(string ruta, DateTime fecha, long tamano)
+    {
+        HojaEstadoText.Text = "Preparando el cálculo en CadLink…";
+
+        try
+        {
+            var libro = await Task.Run(() => LibroCalculo.Abrir(ruta));
+            var m = new MotorDeLibro(libro, fecha, tamano);
+            _motores[ruta] = m;
+            return m;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or System.Xml.XmlException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            HojaEstadoText.Text = "CadLink no pudo leer el libro para calcularlo (" + ex.Message + "); se calcula con Excel.";
+            return null;
+        }
+        finally
+        {
+            _leyendoMotor.Remove(ruta);
+        }
+    }
+
+    /// <summary>Un dato escrito en la vista de la hoja: lo calcula CadLink y se ve al momento.</summary>
+    private async Task EscribirEnCadLinkAsync(string ruta, string hoja, int fila, int columna, string valor)
+    {
+        // Si el Excel escondido de CadLink tenia el libro abierto (por las imagenes de la
+        // memoria), se cierra guardando: asi no guarda despues encima de lo calculado aqui.
+        if (ExcelMotor.LoTiene(ruta) && !TieneCalculoSinGuardar(ruta))
+        {
+            ExcelMotor.Soltar(ruta);
+        }
+
+        var m = await MotorAsync(ruta);
+
+        if (m is null)
+        {
+            EscribirConExcel(ruta, hoja, fila, columna, valor);
+            return;
+        }
+
+        if (!m.Libro.CalculaTodo)
+        {
+            // Un libro con funciones que CadLink no conoce: lo sigue calculando Excel.
+            EscribirConExcel(ruta, hoja, fila, columna, valor);
+            HojaEstadoText.Text += " · CadLink aún no calcula: " + string.Join(", ", m.Libro.NoSoportadas.Take(6)) + ".";
+            return;
+        }
+
+        string? error = null;
+        var ok = await Task.Run(() =>
+        {
+            m.Turno.Wait();
+
+            try
+            {
+                return m.Libro.Escribir(hoja, fila, columna, valor, out error);
+            }
+            finally
+            {
+                m.Turno.Release();
+            }
+        });
+
+        if (!ok)
+        {
+            HojaEstadoText.Text = error ?? "No se pudo escribir el dato.";
+            return;
+        }
+
+        HojaEstadoText.Text = $"● Calculado en CadLink · {LibroConFormato.NombreColumna(columna)}{fila} = {valor} · se guarda solo en unos segundos";
+
+        // Como en Excel, la macro de la hoja que se cambio (Worksheet_Change), si la tiene.
+        await EventoDeHojaAsync(ruta, hoja, fila, columna);
+        _hojasPorGuardar.Add(ruta);
+        _timerGuardarHoja?.Stop();
+        _timerGuardarHoja?.Start();
+
+        // La memoria espera a que se termine de escribir para rehacer sus imagenes.
+        _ultimoCambioVivos = DateTime.Now;
+        _hojaFirma = string.Empty;
+        _firmaVivos = string.Empty;
+        await PintarHojaAsync();
+    }
+
+    /// <summary>Los valores de un rango calculados por CadLink, o null si no hay calculo de ese libro.</summary>
+    private async Task<IReadOnlyDictionary<(int Fila, int Columna), object?>?> ValoresDeCadLinkAsync(string ruta, string hoja, RangoCeldas rango)
+    {
+        if (!_motores.TryGetValue(ruta, out var m))
+        {
+            return null;
+        }
+
+        try
+        {
+            return await Task.Run(() =>
+            {
+                m.Turno.Wait();
+
+                try
+                {
+                    return (IReadOnlyDictionary<(int Fila, int Columna), object?>)m.Libro.Valores(hoja, rango);
+                }
+                finally
+                {
+                    m.Turno.Release();
+                }
+            });
+        }
+        catch (InvalidOperationException ex)
+        {
+            HojaEstadoText.Text = ex.Message;
+            return null;
+        }
+    }
+
+    /// <summary>Guarda en el archivo lo calculado en CadLink (en segundo plano). False si no se pudo.</summary>
+    private async Task<bool> GuardarCalculoAsync(string ruta)
+    {
+        if (!_motores.TryGetValue(ruta, out var m) || !m.Libro.HayCambios)
+        {
+            _hojasPorGuardar.Remove(ruta);
+            return true;
+        }
+
+        HojaEstadoText.Text = "Guardando lo calculado en CadLink…";
+        string? error = null;
+
+        await Task.Run(() =>
+        {
+            m.Turno.Wait();
+
+            try
+            {
+                m.Libro.Guardar(ruta);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                error = ex.Message;
+            }
+            finally
+            {
+                m.Turno.Release();
+            }
+        });
+
+        return Guardado(ruta, m, error);
+    }
+
+    /// <summary>
+    /// Lo calculado en CadLink va al archivo ya (antes de que Excel tome el libro: macros,
+    /// «Calcular aquí», exportar).
+    /// </summary>
+    private void GuardarCalculoAhora(string ruta)
+    {
+        if (!_motores.TryGetValue(ruta, out var m) || !m.Libro.HayCambios)
+        {
+            return;
+        }
+
+        // Una macro corriendo tiene el libro (y puede estar esperando un cuadro en esta ventana):
+        // esperarla aqui trabaria CadLink. Ella guarda al terminar.
+        if (_macroCorriendo)
+        {
+            HojaEstadoText.Text = "La macro sigue corriendo: el libro se guarda cuando termine.";
+            return;
+        }
+
+        string? error = null;
+        Cursor = System.Windows.Input.Cursors.Wait;
+        m.Turno.Wait();
+
+        try
+        {
+            m.Libro.Guardar(ruta);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            m.Turno.Release();
+            Cursor = null;
+        }
+
+        Guardado(ruta, m, error);
+    }
+
+    // ---------------------------------------------------------------- la hoja como app
+
+    /// <summary>La hoja se ve como app (como MDOC Viento); si no, como la hoja de Excel (como sale en la memoria).</summary>
+    private bool _modoApp = true;
+
+    /// <summary>Lo que muestra la app ahora: con la misma estructura solo se cambian los valores.</summary>
+    private string _appFirma = string.Empty;
+
+    /// <summary>Libro, hoja y version del calculo de lo que ya se pinto: si no cambian, no se rehace nada.</summary>
+    private string _appClave = string.Empty;
+
+    private void OnHojaCambiarModo(object sender, RoutedEventArgs e)
+    {
+        if (_excelIntegrado is not null)
+        {
+            QuitarExcelIntegrado(recordar: false);
+        }
+
+        _modoApp = !_modoApp;
+        HojaModoButton.Content = _modoApp ? "Ver como hoja" : "Ver como app";
+        _appFirma = string.Empty;
+        _appClave = string.Empty;
+        _hojaFirma = string.Empty;
+        _ = PintarHojaAsync();
+    }
+
+    /// <summary>Lo que ya tiene la pagina de la app: solo se le mandan los valores que cambian.</summary>
+    private readonly Dictionary<string, string> _appValores = new();
+
+    /// <summary>Libro y hoja que muestra la app: al volver a pintarla se queda donde estaba.</summary>
+    private string _appMostrada = string.Empty;
+
+    /// <summary>Los botones de macro de cada libro, leidos una vez por cada version del archivo.</summary>
+    private readonly Dictionary<string, (DateTime Fecha, Dictionary<string, List<BotonMacro>> Botones)> _botonesApp = new(StringComparer.OrdinalIgnoreCase);
+
+    private List<BotonMacro>? BotonesDeApp(string ruta, string hoja, DateTime fecha)
+    {
+        if (!_botonesApp.TryGetValue(ruta, out var b) || b.Fecha != fecha)
+        {
+            try
+            {
+                b = (fecha, BotonesMacro.Leer(ruta));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                b = (fecha, new Dictionary<string, List<BotonMacro>>());
+            }
+
+            _botonesApp[ruta] = b;
+        }
+
+        return b.Botones.TryGetValue(hoja, out var lista) ? lista : null;
+    }
+
+    /// <summary>
+    /// Pinta la hoja como app: sus apartados, datos (cajas y listas), resultados, revisiones y
+    /// botones de macro, calculados por CadLink. Si ya se esta viendo la misma app, solo se
+    /// cambian los valores. False si este libro no se puede ver como app (CadLink no lo pudo
+    /// leer): entonces se ve como hoja.
+    /// </summary>
+    private async Task<bool> PintarAppAsync(string ruta, string nombreHoja)
+    {
+        var motor = await MotorAsync(ruta);
+        var libro = _armadorHojas.Libro(ruta, out _);
+        var hoja = libro?.Hoja(nombreHoja);
+
+        if (motor is null || libro is null || hoja is null || motor.Libro.Hoja(hoja.Nombre) is null)
+        {
+            return false;
+        }
+
+        var fi = new FileInfo(ruta);
+
+        // Con el libro abierto en el Excel del usuario calcula Excel (lo que escribe va ahi, en
+        // vivo): la app muestra los valores de Excel. Si no, los calcula CadLink.
+        IReadOnlyDictionary<(int Fila, int Columna), object?>? vivos = null;
+
+        if (_hojaRuta is not null && !CalculaCadLink(ruta) && TablaDeHoja.RangoDeVista(libro, hoja) is { } rango)
+        {
+            var leidos = ExcelEnVivo.Leer(new[] { new PedidoEnVivo(ruta, hoja.Nombre, rango) }, out _, out _);
+            leidos.TryGetValue(ArmadorMemoria.ClaveVivo(ruta, hoja.Nombre, rango), out vivos);
+        }
+
+        var clave = $"{ruta}|{nombreHoja}|{System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(motor.Libro)}|{motor.Libro.Version}|" +
+                    $"{fi.LastWriteTimeUtc.Ticks}|{Tema.Oscuro}|" +
+                    (vivos is null ? string.Empty : Firma(new Dictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>> { ["v"] = vivos }));
+
+        if (clave == _appClave)
+        {
+            return true;
+        }
+
+        var botones = BotonesDeApp(ruta, hoja.Nombre, fi.LastWriteTimeUtc);
+        AppDeHoja app;
+
+        try
+        {
+            app = await Task.Run(() =>
+            {
+                motor.Turno.Wait();
+
+                try
+                {
+                    return AppDeHoja.Armar(motor.Libro, libro, hoja.Nombre, Path.GetFileName(ruta), botones, vivos);
+                }
+                finally
+                {
+                    motor.Turno.Release();
+                }
+            });
+        }
+        catch (InvalidOperationException ex)
+        {
+            HojaEstadoText.Text = ex.Message;
+            return true;
+        }
+
+        if (!await AsegurarVistaHojaAsync() || _vistaHoja?.CoreWebView2 is not { } core)
+        {
+            return true;
+        }
+
+        _appClave = clave;
+        var firma = ruta + "|" + app.Firma + "|" + Tema.Oscuro;
+
+        if (firma == _appFirma)
+        {
+            // La misma app: solo los valores que cambiaron (no se pierde lo que se escribe ni el lugar).
+            try
+            {
+                var nuevos = GeneradorApp.Valores(app, _appValores);
+
+                if (nuevos != "{}")
+                {
+                    await core.ExecuteScriptAsync("window.cadlink && cadlink(" + nuevos + ")");
+                }
+            }
+            catch (InvalidOperationException)
+            {
+                _appFirma = string.Empty;
+            }
+
+            return true;
+        }
+
+        // Otra app (u otra hoja): se escribe la pagina. Si es la misma hoja, se queda donde estaba.
+        var mostrada = ruta + "|" + hoja.Nombre;
+
+        if (mostrada == _appMostrada)
+        {
+            try
+            {
+                var pos = (await core.ExecuteScriptAsync("window.scrollX + ',' + window.scrollY")).Trim('"');
+                _hojaScroll = System.Text.RegularExpressions.Regex.IsMatch(pos, @"^[0-9.]+,[0-9.]+$") ? pos : "0,0";
+            }
+            catch (InvalidOperationException)
+            {
+                _hojaScroll = "0,0";
+            }
+        }
+        else
+        {
+            _hojaScroll = "0,0";
+        }
+
+        _appMostrada = mostrada;
+        _appFirma = firma;
+        _appValores.Clear();
+        GeneradorApp.Valores(app, _appValores);
+        var titulo = _hojaEntrada?.Titulo ?? Path.GetFileNameWithoutExtension(ruta);
+        var hojas = libro.Hojas.Where(h => !h.Oculta).Select(h => h.Nombre).ToList();
+        var aviso = motor.Libro.CalculaTodo
+            ? null
+            : "Este libro usa funciones que CadLink todavía no calcula (" + string.Join(", ", motor.Libro.NoSoportadas.Take(5)) + "): sus datos se calculan con Excel.";
+        var destino = Path.Combine(Path.GetDirectoryName(RutaVista())!, "app.html");
+        await File.WriteAllTextAsync(destino, GeneradorApp.Html(app, titulo, hojas, Tema.Oscuro, aviso, m => MotivoExcel(ruta, m)), new System.Text.UTF8Encoding(false));
+        core.Navigate(new Uri(destino).AbsoluteUri + "?v=" + (++_vueltaVista).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        HojaEstadoText.Text = vivos is not null
+            ? $"● En vivo con Excel: {Path.GetFileName(ruta)} · «{hoja.Nombre}» (el libro está abierto en tu Excel: ahí se calcula)."
+            : $"{titulo} · «{hoja.Nombre}»: {app.Datos} datos y {app.Resultados} resultados. Escribe los datos y CadLink calcula al momento, sin Excel.";
+        return true;
+    }
+
+    /// <summary>Guarda lo calculado en CadLink y pone Excel en la pestaña.</summary>
+    private bool GuardarYMostrarExcel(string ruta)
+    {
+        GuardarCalculoAhora(ruta);
+        return MostrarExcelIntegrado();
+    }
+
+    private bool Guardado(string ruta, MotorDeLibro m, string? error)
+    {
+        if (error is not null)
+        {
+            // Lo tiene abierto otro programa (Excel del usuario): se reintenta en unos segundos.
+            HojaEstadoText.Text = "No se pudo guardar lo calculado (¿el libro está abierto en Excel?): " + error;
+            _hojasPorGuardar.Add(ruta);
+            _timerGuardarHoja?.Stop();
+            _timerGuardarHoja?.Start();
+            return false;
+        }
+
+        var fi = new FileInfo(ruta);
+        m.Fecha = fi.LastWriteTimeUtc;
+        m.Tamano = fi.Length;
+        _hojasPorGuardar.Remove(ruta);
+        _armador?.Olvidar(ruta);
+        _armadorHojas.Olvidar(ruta);
+        SincronizarSeccionesDeLibro(ruta);
+        HojaEstadoText.Text = $"Guardado {DateTime.Now:HH:mm:ss}: {Path.GetFileName(ruta)} · calculado en CadLink" +
+                              (_memoria is null ? string.Empty : " · la memoria ya tiene los cambios.");
+        _hojaFirma = string.Empty;
+        ProgramarVista();
+        return true;
+    }
+}

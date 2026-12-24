@@ -1,0 +1,1099 @@
+using System.Text.RegularExpressions;
+using CadLink.Memorias.Excel;
+
+namespace CadLink.Memorias.Calculo;
+
+// ============================================================================
+//  CADA HOJA DE CALCULO COMO UNA APP (COMO MDOC VIENTO)
+//
+//  En lugar de la cuadricula de Excel, la hoja se muestra como una aplicacion: sus apartados
+//  («1. DATOS GENERALES Y MATERIALES») como tarjetas; cada renglon con su nombre
+//  («Claro corto, a1»), el dato para escribir (o la lista para elegir), el resultado, su
+//  unidad, la revision («CUMPLE / NO CUMPLE» en verde o rojo) y la referencia de la norma; las
+//  tablas (espectro, muros por nivel) como tablas; y los botones de macro en el apartado donde
+//  estan en la hoja. Los calculos los hace CadLink en codigo (LibroCalculo), con la logica de
+//  las formulas del libro; el libro de Excel no se abre.
+//
+//  Todo sale de la hoja misma, sin nada escrito para un libro en particular, asi que sirve
+//  para los libros de la empresa y para los que se agreguen despues:
+//    - un DATO es una celda sin formula que usan las formulas, que tiene una lista, o un numero
+//      con el color de los datos de la hoja (el relleno de casi todas las que usan las formulas);
+//    - un RESULTADO es una celda con formula (las de puro numero, «=0.9», son un valor fijo);
+//      las formulas de puro texto («="t·m"», como pone TRABES sus unidades) son texto;
+//    - lo demas es texto: el nombre del renglon (lo que esta a la izquierda), la unidad (un
+//      texto corto a la derecha) y las notas (lo que sigue);
+//    - el titulo de un apartado es un renglon con un solo texto corto, en mayusculas o en
+//      negritas o con relleno (no «WT», que es el denominador de una fraccion);
+//    - una fraccion se escribe en Excel en dos renglones (el nombre arriba con una raya abajo,
+//      el denominador abajo, y el resultado combinado en los dos): se junta en «V0/WT»;
+//    - un renglon con cuatro o mas datos o resultados es parte de una tabla; los que le siguen
+//      pegados con menos valores (un muro al que aun le faltan datos) tambien; su encabezado
+//      son los renglones de textos de arriba (hasta dos, como «LONGITUD» y «L (m)»);
+//    - las hojas con dos columnas de calculo lado a lado (TRABES: el armado a la izquierda y
+//      las revisiones a la derecha, separadas por columnas vacias) se leen como dos paneles:
+//      primero todo el izquierdo y luego el derecho, como se leeria en papel.
+//  Al exportar a Excel sale el libro de la empresa con su formato y los datos de la app.
+// ============================================================================
+
+/// <summary>Un dato o un resultado de la app.</summary>
+public sealed record CampoApp(int Fila, int Columna, bool EsDato, string Texto, string Crudo, string Estado, IReadOnlyList<string>? Opciones);
+
+/// <summary>
+/// Un renglon de la app: nombre, sus datos o resultados, unidad y nota. «Entre»: los textos
+/// que van entre sus valores, por columna («B menor =» entre dos datos).
+/// </summary>
+public sealed record RenglonApp(int Fila, string Etiqueta, IReadOnlyList<CampoApp> Valores, string? Unidad, string? Nota,
+    IReadOnlyDictionary<int, string>? Entre = null);
+
+/// <summary>
+/// Una tabla de la hoja. Encabezados por columna (con «\n» si vienen de dos renglones); cada
+/// celda es un CampoApp, un texto (string: el nombre del muro, el nivel) o null.
+/// </summary>
+public sealed record TablaApp(IReadOnlyList<int> Columnas, IReadOnlyList<string> Encabezados, IReadOnlyList<IReadOnlyList<object?>> Filas, int Omitidas,
+    int Fila1 = 0, int Fila2 = 0);
+
+/// <summary>Una serie de una grafica con sus valores de ahora (X e Y en pares; en lineas y barras, X es el numero de categoria).</summary>
+public sealed record SerieApp(string Nombre, string Color, double AnchoPt, bool Marcadores, IReadOnlyList<double> X, IReadOnlyList<double> Y,
+    IReadOnlyList<string>? Categorias);
+
+/// <summary>
+/// Una grafica de la hoja, dibujada por CadLink con los valores que calcula al momento (como la
+/// dibuja Excel, pero en vivo: cambia al escribir un dato). «Indice»: su lugar en la hoja.
+/// </summary>
+public sealed record GraficaApp(int Indice, GraficaExcel Definicion, IReadOnlyList<SerieApp> Series);
+
+/// <summary>Un apartado de la app: su titulo y lo que lleva (renglones, notas y tablas, en orden).</summary>
+public sealed class BloqueApp
+{
+    public string? Titulo { get; init; }
+
+    /// <summary>El renglon de la hoja donde empieza (el del titulo, o el primero que lleva).</summary>
+    public int Fila { get; init; }
+
+    /// <summary>0, o 1 en el panel derecho de las hojas con dos columnas de calculo.</summary>
+    public int Panel { get; init; }
+
+    /// <summary>En orden: RenglonApp, TablaApp, GraficaApp o string (una nota).</summary>
+    public List<object> Partes { get; } = new();
+
+    /// <summary>Los botones de macro que estan en este apartado de la hoja (los corre Excel, como siempre).</summary>
+    public List<BotonMacro> Botones { get; } = new();
+}
+
+public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueApp> Bloques)
+{
+    public IEnumerable<CampoApp> Celdas => Bloques.SelectMany(b => b.Partes).SelectMany(p => p switch
+    {
+        RenglonApp r => r.Valores,
+        TablaApp t => t.Filas.SelectMany(f => f).OfType<CampoApp>(),
+        _ => Enumerable.Empty<CampoApp>(),
+    });
+
+    public IEnumerable<BotonMacro> Botones => Bloques.SelectMany(b => b.Botones);
+
+    public IEnumerable<GraficaApp> Graficas => Bloques.SelectMany(b => b.Partes).OfType<GraficaApp>();
+
+    public int Datos => Celdas.Count(c => c.EsDato);
+
+    public int Resultados => Celdas.Count(c => !c.EsDato);
+
+    /// <summary>Cambia si cambia lo que se ve (no los valores): con la misma firma solo se actualizan los valores.</summary>
+    public string Firma => Libro + "|" + Hoja + "|" + string.Join(",", Celdas.Select(c => $"{c.Fila}.{c.Columna}{(c.EsDato ? "d" : "r")}"))
+                           + "|" + string.Join(",", Botones.Select(b => b.Macro))
+                           + "|" + string.Join(",", Graficas.Select(g => g.Indice + ":" + g.Series.Count));
+
+    private static readonly Regex NoCumple = new(@"\bNO\s+CUMPLE\b|^NO\s+PASA|\bINSUFICIENTE\b|^NO\s+APLICA\b(?!.)|\bFALLA\b|^\s*=>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex Cumple = new(@"\bCUMPLE\b|\bOK\b|\bSI\s+PASA\b|^PASA\b|\bSUFICIENTE\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>«CUMPLE», «72.0% No cumple», «<=OK», «=>Replantear aceros»...: verde, rojo o nada.</summary>
+    public static string EstadoDe(string texto) =>
+        NoCumple.IsMatch(texto) ? "no-cumple" : Cumple.IsMatch(texto) ? "cumple" : string.Empty;
+
+    public const int MaximoFilasDeTabla = 300;
+
+    /// <summary>
+    /// Arma la app de una hoja con los valores que tiene ahora el calculo. «botones»: los de
+    /// macro de la hoja (BotonesMacro.Leer). «vivos»: los valores de Excel cuando el libro
+    /// esta abierto en el Excel del usuario (ahi calcula Excel); si no, los calcula CadLink.
+    /// </summary>
+    public static AppDeHoja Armar(LibroCalculo calc, LibroConFormato formato, string hoja, string libro,
+        IReadOnlyList<BotonMacro>? botones = null, IReadOnlyDictionary<(int Fila, int Columna), object?>? vivos = null)
+    {
+        var hf = formato.Hoja(hoja);
+
+        if (hf is null)
+        {
+            return new AppDeHoja(libro, hoja, Array.Empty<BloqueApp>());
+        }
+
+        var area = TablaDeHoja.RangoDeVista(formato, hf) ?? new RangoCeldas(1, 1, 1, 1);
+        IReadOnlyDictionary<(int Fila, int Columna), object?> valores = vivos ?? calc.Valores(hf.Nombre, area);
+        var columnas = Enumerable.Range(area.Columna1, area.Columnas)
+            .Where(c => !hf.ColumnasOcultas.Contains(c) && hf.AnchoColumna(c) > 0.01).ToList();
+        var filas = Enumerable.Range(area.Fila1, area.Filas)
+            .Where(f => !hf.FilasOcultas.Contains(f) && hf.AltoFila(f) >= 0.5).ToList();
+
+        string TextoDe(int f, int c, object? v) =>
+            Limpio(TablaDeHoja.Texto(v, formato.Estilos.Estilo(hf.EstiloEn(f, c)), formato.Fecha1904).Texto);
+
+        string? Relleno(int f, int c) => formato.Estilos.Estilo(hf.EstiloEn(f, c)).Relleno;
+
+        // El color de los datos de la hoja («celdas verdes = datos», dice la losa): el relleno
+        // de casi todas las celdas que usan las formulas. Un numero con ese relleno tambien es
+        // dato aunque ninguna formula lo use todavia (la carga viva media de la losa), como lo ve
+        // quien llena la hoja en Excel.
+        string? colorDeDatos = null;
+        var colores = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var conReferencia = 0;
+
+        foreach (var f in filas)
+        {
+            foreach (var c in columnas)
+            {
+                if (calc.Clase(hf.Nombre, f, c) != ClaseDeCelda.Valor || !calc.EsDato(hf.Nombre, f, c))
+                {
+                    continue;
+                }
+
+                conReferencia++;
+
+                if (Relleno(f, c) is { } r)
+                {
+                    colores[r] = colores.GetValueOrDefault(r) + 1;
+                }
+            }
+        }
+
+        if (colores.Count > 0 && colores.MaxBy(kv => kv.Value) is var (color, veces)
+            && veces >= 3 && veces >= 0.6 * conReferencia && !color.Equals("FFFFFF", StringComparison.OrdinalIgnoreCase))
+        {
+            colorDeDatos = color;
+        }
+
+        // Lo que es cada celda para la app: un CampoApp (dato o resultado), un texto o nada.
+        object? Celda(int f, int c)
+        {
+            valores.TryGetValue((f, c), out var v);
+            var clase = calc.Clase(hf.Nombre, f, c);
+            IReadOnlyList<string>? opciones = null;
+            var dato = false;
+
+            if (clase is ClaseDeCelda.Valor or ClaseDeCelda.Escrita)
+            {
+                opciones = calc.Opciones(hf.Nombre, f, c);
+                dato = opciones is not null || clase == ClaseDeCelda.Escrita || calc.EsDato(hf.Nombre, f, c)
+                       || (v is double && colorDeDatos is not null && string.Equals(Relleno(f, c), colorDeDatos, StringComparison.OrdinalIgnoreCase));
+            }
+
+            var texto = v is null ? string.Empty : TextoDe(f, c, v);
+
+            // Una formula de puro numero («=0.9», el FR de la losa) es un valor fijo: se muestra
+            // como resultado. Una de puro texto («="t·m"») es texto.
+            var resultado = clase == ClaseDeCelda.Resultado || (clase == ClaseDeCelda.Constante && v is double or bool);
+
+            if (!resultado && !dato)
+            {
+                return texto.Length > 0 ? texto : null;
+            }
+
+            // Un resultado vacio («» de un renglon sin datos) no se muestra; un dato vacio si (se escribe).
+            if (!dato && texto.Length == 0)
+            {
+                return null;
+            }
+
+            var crudo = calc.FormulaEscrita(hf.Nombre, f, c) ?? v switch
+            {
+                double d => ConvExcel.NumeroATexto(d),
+                null => string.Empty,
+                _ => ConvExcel.Texto(v),
+            };
+            return new CampoApp(f, c, dato, texto, crudo, dato ? string.Empty : EstadoDe(texto), opciones);
+        }
+
+        var contenido = new Dictionary<int, SortedDictionary<int, object>>();
+
+        foreach (var f in filas)
+        {
+            SortedDictionary<int, object>? fila = null;
+
+            foreach (var c in columnas)
+            {
+                if (Celda(f, c) is { } x)
+                {
+                    (fila ??= new SortedDictionary<int, object>())[c] = x;
+                }
+            }
+
+            if (fila is not null)
+            {
+                contenido[f] = fila;
+            }
+        }
+
+        var combinadas = new Dictionary<(int Fila, int Columna), RangoCeldas>();
+
+        foreach (var r in hf.Combinadas)
+        {
+            combinadas.TryAdd((r.Fila1, r.Columna1), r);
+        }
+
+        var lector = new Lector(hf, formato, contenido, combinadas, filas.Count > 0 ? filas[0] : area.Fila1);
+
+        (int Desde, int Hasta)? hueco = null;
+
+        if (columnas.Count > 0)
+        {
+            hueco = Hueco(columnas, contenido, combinadas);
+
+            foreach (var (f, desde, hasta, panel) in Piezas(filas, columnas, contenido, combinadas, hueco))
+            {
+                lector.Leer(f, desde, hasta, panel);
+            }
+
+            lector.Terminar();
+        }
+
+        lector.Bloques.RemoveAll(b => b.Partes.Count == 0 && b.Titulo is null);
+        PonerBotones(lector.Bloques, botones, hueco, area.Fila1);
+        PonerGraficas(lector.Bloques, GraficasEnVivo(calc, hf, vivos), hueco, area.Fila1);
+        return new AppDeHoja(libro, hf.Nombre, lector.Bloques);
+    }
+
+    // ---------------------------------------------------------------- graficas en vivo
+
+    /// <summary>
+    /// Las graficas de la hoja con los valores de ahora de cada serie, leidos de las celdas de
+    /// donde salen (los calcula CadLink; con el libro abierto en Excel, los de Excel para esta
+    /// hoja). Asi la grafica cambia al momento al escribir un dato, como en Excel. Una serie sin
+    /// ningun par de numeros no se dibuja.
+    /// </summary>
+    private static List<GraficaApp> GraficasEnVivo(LibroCalculo calc, HojaConFormato hf, IReadOnlyDictionary<(int Fila, int Columna), object?>? vivos)
+    {
+        var res = new List<GraficaApp>();
+        var leidos = new Dictionary<(string Hoja, RangoCeldas Rango), Dictionary<(int Fila, int Columna), object?>>();
+
+        // Los valores de un rango de una serie, en orden (una columna o un renglon).
+        List<object?> Celdas(string? formula)
+        {
+            if (GraficasDeHoja.Referencia(formula, hf.Nombre) is not { } r)
+            {
+                return new List<object?>();
+            }
+
+            if (!leidos.TryGetValue(r, out var v))
+            {
+                v = calc.Valores(r.Hoja, r.Rango);
+                leidos[r] = v;
+            }
+
+            var lista = new List<object?>();
+            var enColumna = r.Rango.Columnas == 1 || r.Rango.Filas > 1;
+            var n = enColumna ? r.Rango.Filas : r.Rango.Columnas;
+
+            for (var k = 0; k < n; k++)
+            {
+                var (f, c) = enColumna ? (r.Rango.Fila1 + k, r.Rango.Columna1) : (r.Rango.Fila1, r.Rango.Columna1 + k);
+                object? x;
+
+                if (vivos is not null && r.Hoja == hf.Nombre && vivos.TryGetValue((f, c), out var vv))
+                {
+                    x = vv;
+                }
+                else
+                {
+                    v.TryGetValue((f, c), out x);
+                }
+
+                lista.Add(x);
+            }
+
+            return lista;
+        }
+
+        static double? Numero(object? x) => x switch
+        {
+            double d when !double.IsNaN(d) && !double.IsInfinity(d) => d,
+            bool b => b ? 1 : 0,
+            _ => null,
+        };
+
+        for (var i = 0; i < hf.Graficas.Count; i++)
+        {
+            var g = hf.Graficas[i];
+            var series = new List<SerieApp>();
+
+            foreach (var s in g.Series)
+            {
+                var ys = Celdas(s.RefY);
+                var xs = s.RefX is null ? null : Celdas(s.RefX);
+                var conCategorias = g.Tipo != "dispersion";
+                var x = new List<double>();
+                var y = new List<double>();
+                var cat = conCategorias ? new List<string>() : null;
+
+                for (var k = 0; k < ys.Count; k++)
+                {
+                    if (Numero(ys[k]) is not { } yk)
+                    {
+                        continue;
+                    }
+
+                    if (conCategorias)
+                    {
+                        x.Add(k + 1);
+                        cat!.Add(xs is not null && k < xs.Count && xs[k] is { } c0
+                            ? ConvExcel.Texto(c0)
+                            : (k + 1).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    }
+                    else if (xs is null)
+                    {
+                        x.Add(k + 1);
+                    }
+                    else if (k < xs.Count && Numero(xs[k]) is { } xk)
+                    {
+                        x.Add(xk);
+                    }
+                    else
+                    {
+                        continue;
+                    }
+
+                    y.Add(yk);
+                }
+
+                if (y.Count == 0)
+                {
+                    continue;
+                }
+
+                // El nombre de la serie, de su celda si sale de una (cambia con los datos).
+                var nombre = s.Nombre;
+
+                if (s.RefNombre is not null && Celdas(s.RefNombre).FirstOrDefault(v => v is not null) is { } nv
+                    && ConvExcel.Texto(nv) is { Length: > 0 } tn)
+                {
+                    nombre = tn;
+                }
+
+                series.Add(new SerieApp(nombre, s.Color, s.AnchoPt, s.Marcadores, x, y, cat));
+            }
+
+            if (series.Count > 0)
+            {
+                res.Add(new GraficaApp(i, g, series));
+            }
+        }
+
+        return res;
+    }
+
+    /// <summary>
+    /// Cada grafica va en el apartado donde esta en la hoja (como los botones) y, dentro de el,
+    /// antes de la tabla junto a la que esta (la del espectro: asi se ve sin bajar los 300
+    /// renglones de la tabla) o en su lugar por renglon.
+    /// </summary>
+    private static void PonerGraficas(List<BloqueApp> bloques, List<GraficaApp> graficas, (int Desde, int Hasta)? hueco, int primeraFila)
+    {
+        if (graficas.Count == 0)
+        {
+            return;
+        }
+
+        if (bloques.Count == 0)
+        {
+            bloques.Add(new BloqueApp { Fila = primeraFila });
+        }
+
+        static int Desde(object p) => p switch
+        {
+            RenglonApp r => r.Fila,
+            TablaApp t => t.Fila1,
+            _ => 0,
+        };
+
+        foreach (var g in graficas.OrderBy(g => g.Definicion.Celdas.Fila1))
+        {
+            var (f1, f2) = (g.Definicion.Celdas.Fila1, g.Definicion.Celdas.Fila2);
+            var panel = hueco is { } h && g.Definicion.Celdas.Columna1 > (h.Desde + h.Hasta) / 2 ? 1 : 0;
+            var destino = bloques.LastOrDefault(x => x.Panel == panel && x.Fila <= f1)
+                          ?? bloques.LastOrDefault(x => x.Fila <= f1)
+                          ?? bloques[0];
+            var i = destino.Partes.FindIndex(p => p is TablaApp t && t.Fila1 <= f2 && t.Fila2 >= f1);
+
+            if (i < 0)
+            {
+                i = destino.Partes.FindIndex(p => Desde(p) > f1);
+            }
+
+            destino.Partes.Insert(i < 0 ? destino.Partes.Count : i, g);
+        }
+    }
+
+    /// <summary>El texto como se lee: sin saltos de renglon ni espacios de mas.</summary>
+    private static string Limpio(string t) => Regex.Replace(t, @"\s+", " ").Trim();
+
+    // ---------------------------------------------------------------- dos paneles lado a lado
+
+    /// <summary>Hasta donde llega una celda: su columna, o la ultima de su celda combinada.</summary>
+    private static int HastaColumna(Dictionary<(int Fila, int Columna), RangoCeldas> combinadas, int f, int c) =>
+        combinadas.TryGetValue((f, c), out var r) ? r.Columna2 : c;
+
+    /// <summary>
+    /// Las columnas vacias que separan dos paneles de calculo, o null si la hoja es de un solo
+    /// panel (casi todas). Para que sean dos paneles, cada lado tiene que ser un calculo por si
+    /// mismo (renglones con su nombre y su valor) y los dos tienen que ir lado a lado en
+    /// varios renglones: asi no se parte una hoja por una columna angosta que solo separa el
+    /// valor de su unidad, ni una tabla ancha (sus renglones empiezan con numeros).
+    /// </summary>
+    private static (int Desde, int Hasta)? Hueco(List<int> columnas, Dictionary<int, SortedDictionary<int, object>> contenido,
+        Dictionary<(int Fila, int Columna), RangoCeldas> combinadas)
+    {
+        if (columnas.Count < 8 || contenido.Count < 8)
+        {
+            return null;
+        }
+
+        // Lo que usa cada columna; los renglones de una sola cosa (un titulo combinado a lo
+        // ancho de la hoja) pueden cruzar el hueco.
+        var usadas = new HashSet<int>();
+
+        foreach (var (f, fila) in contenido)
+        {
+            if (fila.Count == 1)
+            {
+                continue;
+            }
+
+            foreach (var c in fila.Keys)
+            {
+                for (var k = c; k <= HastaColumna(combinadas, f, c); k++)
+                {
+                    usadas.Add(k);
+                }
+            }
+        }
+
+        if (usadas.Count == 0)
+        {
+            return null;
+        }
+
+        var primera = usadas.Min();
+        var ultima = usadas.Max();
+        (int Desde, int Hasta)? mejor = null;
+        var mejorJuntos = 0;
+
+        for (var i = 0; i < columnas.Count; i++)
+        {
+            if (columnas[i] <= primera || columnas[i] >= ultima || usadas.Contains(columnas[i]))
+            {
+                continue;
+            }
+
+            // Un hueco: columnas seguidas sin nada.
+            var j = i;
+
+            while (j + 1 < columnas.Count && columnas[j + 1] < ultima && !usadas.Contains(columnas[j + 1]))
+            {
+                j++;
+            }
+
+            var (g1, g2) = (columnas[i], columnas[j]);
+            i = j;
+            var juntos = 0;
+            var lados = new int[2, 2];
+
+            foreach (var (f, fila) in contenido)
+            {
+                if (fila.Count == 1)
+                {
+                    continue;
+                }
+
+                var izq = fila.Where(x => x.Key < g1).ToList();
+                var der = fila.Where(x => x.Key > g2).ToList();
+
+                if (izq.Count > 0 && der.Count > 0)
+                {
+                    juntos++;
+                }
+
+                Contar(izq, 0);
+                Contar(der, 1);
+            }
+
+            void Contar(List<KeyValuePair<int, object>> xs, int lado)
+            {
+                var k = xs.FindIndex(x => x.Value is CampoApp);
+
+                if (k < 0)
+                {
+                    return;
+                }
+
+                lados[lado, 0]++;
+
+                if (k > 0 && xs[0].Value is string)
+                {
+                    lados[lado, 1]++;
+                }
+            }
+
+            var valido = juntos >= 4 && lados[0, 0] >= 4 && lados[1, 0] >= 4
+                         && lados[0, 1] * 2 >= lados[0, 0] && lados[1, 1] * 2 >= lados[1, 0];
+
+            if (valido && juntos > mejorJuntos)
+            {
+                mejor = (g1, g2);
+                mejorJuntos = juntos;
+            }
+        }
+
+        return mejor;
+    }
+
+    /// <summary>
+    /// El orden en que se leen los renglones: (renglon, columnas desde-hasta, panel). Con dos
+    /// paneles, los renglones seguidos que no cruzan el hueco se leen primero a la izquierda y
+    /// luego a la derecha; los que lo cruzan (el titulo de la hoja) van completos en su lugar.
+    /// Van tambien los renglones vacios: separan las tablas de lo que sigue.
+    /// </summary>
+    private static List<(int Fila, int Desde, int Hasta, int Panel)> Piezas(List<int> filas, List<int> columnas,
+        Dictionary<int, SortedDictionary<int, object>> contenido, Dictionary<(int Fila, int Columna), RangoCeldas> combinadas,
+        (int Desde, int Hasta)? hueco)
+    {
+        var (c1, c2) = (columnas[0], columnas[^1]);
+        var res = new List<(int Fila, int Desde, int Hasta, int Panel)>();
+
+        if (hueco is not { } h)
+        {
+            res.AddRange(filas.Select(f => (f, c1, c2, 0)));
+            return res;
+        }
+
+        var banda = new List<int>();
+
+        void Vaciar()
+        {
+            res.AddRange(banda.Select(f => (f, c1, h.Desde - 1, 0)));
+            res.AddRange(banda.Select(f => (f, h.Hasta + 1, c2, 1)));
+            banda.Clear();
+        }
+
+        foreach (var f in filas)
+        {
+            var cruza = contenido.TryGetValue(f, out var fila)
+                        && fila.Keys.Any(c => c <= h.Hasta && HastaColumna(combinadas, f, c) >= h.Desde);
+
+            if (!cruza)
+            {
+                banda.Add(f);
+                continue;
+            }
+
+            Vaciar();
+            res.Add((f, c1, c2, 0));
+        }
+
+        Vaciar();
+        return res;
+    }
+
+    // ---------------------------------------------------------------- botones de macro
+
+    /// <summary>
+    /// Cada boton va en el apartado donde esta en la hoja (el ultimo que empieza en su renglon
+    /// o antes, en su panel): «Leer deflexiones de ETABS» queda en las deflexiones.
+    /// </summary>
+    private static void PonerBotones(List<BloqueApp> bloques, IReadOnlyList<BotonMacro>? botones, (int Desde, int Hasta)? hueco, int primeraFila)
+    {
+        if (botones is not { Count: > 0 })
+        {
+            return;
+        }
+
+        if (bloques.Count == 0)
+        {
+            bloques.Add(new BloqueApp { Fila = primeraFila });
+        }
+
+        foreach (var b in botones.OrderBy(b => b.Fila1).ThenBy(b => b.Columna1))
+        {
+            // En su panel; si esta arriba de todo lo del panel (un boton junto al titulo de la
+            // hoja), en el apartado de arriba que le toca.
+            var panel = hueco is { } h && b.Columna1 > (h.Desde + h.Hasta) / 2 ? 1 : 0;
+            var destino = bloques.LastOrDefault(x => x.Panel == panel && x.Fila <= b.Fila1)
+                          ?? bloques.LastOrDefault(x => x.Panel == 0 && x.Fila <= b.Fila1)
+                          ?? bloques[0];
+            destino.Botones.Add(b);
+        }
+    }
+
+    // ---------------------------------------------------------------- de renglones a apartados
+
+    private enum Previo
+    {
+        Nada,
+        Renglon,
+        Tabla,
+        Texto,
+    }
+
+    /// <summary>Lee los renglones en orden y arma los apartados.</summary>
+    private sealed class Lector
+    {
+        private readonly HojaConFormato _hf;
+        private readonly LibroConFormato _formato;
+        private readonly Dictionary<int, SortedDictionary<int, object>> _contenido;
+        private readonly Dictionary<(int Fila, int Columna), RangoCeldas> _combinadas;
+
+        private BloqueApp _actual;
+        private int _panel;
+
+        // Que fue el renglon anterior; si fue vacio, que hubo antes y cuantos vacios van.
+        private Previo _previo = Previo.Nada;
+        private Previo _antesDelVacio = Previo.Nada;
+        private int _vacios;
+
+        // La tabla que se esta juntando, sus columnas y su encabezado.
+        private readonly List<(int Fila, SortedDictionary<int, object> Celdas)> _tabla = new();
+        private readonly HashSet<int> _columnasTabla = new();
+        private List<SortedDictionary<int, string>>? _encabezadoTabla;
+
+        // Los renglones de puros textos que pueden ser el encabezado de la tabla que sigue; si
+        // no lo son, quedan como notas en su lugar (bloque e indice donde iban).
+        private readonly List<(BloqueApp Bloque, int Indice, int Fila, SortedDictionary<int, string> Textos)> _pendientes = new();
+
+        // El ultimo encabezado usado y las columnas de esa tabla: la siguiente tabla con las
+        // mismas columnas (EJE Y despues de EJE X) lo repite.
+        private List<SortedDictionary<int, string>>? _ultimoEncabezado;
+        private HashSet<int>? _ultimasColumnas;
+
+        // El ultimo renglon y los textos de su nombre por columna (para una fraccion).
+        private RenglonApp? _ultimo;
+        private SortedDictionary<int, string>? _ultimoNombre;
+
+        public Lector(HojaConFormato hf, LibroConFormato formato, Dictionary<int, SortedDictionary<int, object>> contenido,
+            Dictionary<(int Fila, int Columna), RangoCeldas> combinadas, int primeraFila)
+        {
+            _hf = hf;
+            _formato = formato;
+            _contenido = contenido;
+            _combinadas = combinadas;
+            _actual = new BloqueApp { Fila = primeraFila };
+            Bloques.Add(_actual);
+        }
+
+        public List<BloqueApp> Bloques { get; } = new();
+
+        private EstiloCelda Estilo(int f, int c) => _formato.Estilos.Estilo(_hf.EstiloEn(f, c));
+
+        public void Leer(int f, int desde, int hasta, int panel)
+        {
+            if (panel != _panel)
+            {
+                // Empieza el otro panel: lo de antes se cierra y se abre un apartado nuevo.
+                Terminar();
+                _panel = panel;
+                _actual = new BloqueApp { Fila = f, Panel = panel };
+                Bloques.Add(_actual);
+                _ultimoEncabezado = null;
+                _ultimasColumnas = null;
+                _previo = Previo.Nada;
+                _antesDelVacio = Previo.Nada;
+                _vacios = 0;
+            }
+
+            SortedDictionary<int, object>? celdas = null;
+
+            if (_contenido.TryGetValue(f, out var fila))
+            {
+                foreach (var (c, x) in fila)
+                {
+                    if (c >= desde && c <= hasta)
+                    {
+                        (celdas ??= new SortedDictionary<int, object>())[c] = x;
+                    }
+                }
+            }
+
+            if (celdas is null)
+            {
+                // Un renglon vacio: lo que sigue ya no se pega a la tabla ni es el denominador.
+                if (_previo != Previo.Nada)
+                {
+                    _antesDelVacio = _previo;
+                    _vacios = 0;
+                }
+
+                _vacios++;
+                _previo = Previo.Nada;
+                return;
+            }
+
+            var campos = celdas.Values.OfType<CampoApp>().ToList();
+            var textos = new SortedDictionary<int, string>();
+
+            foreach (var (c, x) in celdas)
+            {
+                if (x is string s)
+                {
+                    textos[c] = s;
+                }
+            }
+
+            // Un renglon de encabezados en el que uno es una celda que usan las formulas
+            // («Te (s)», que el espectro busca por su nombre): es encabezado, no dato.
+            if (textos.Count >= 3 && campos is [{ EsDato: true } unico] && unico.Crudo.Length > 0 && LibroCalculo.NumeroEscrito(unico.Crudo) is null)
+            {
+                textos[unico.Columna] = unico.Texto;
+                campos.Clear();
+            }
+
+            if (EsDeTabla(celdas, textos, campos))
+            {
+                if (_tabla.Count == 0)
+                {
+                    EmpezarTabla(celdas.Keys);
+                }
+
+                _tabla.Add((f, celdas));
+                _columnasTabla.UnionWith(celdas.Keys);
+                _previo = Previo.Tabla;
+                return;
+            }
+
+            CerrarTabla();
+
+            if (campos.Count == 0)
+            {
+                Textos(f, textos);
+            }
+            else
+            {
+                Renglon(f, textos, campos);
+            }
+        }
+
+        /// <summary>
+        /// Si el renglon va en una tabla: cuatro o mas valores; o pegado a la tabla con algunos de
+        /// sus valores (un muro o un castillo al que le faltan datos); o justo abajo de un
+        /// renglon de encabezados que tiene titulo para cada una de sus celdas («Story | Bx |
+        /// By»). No son de tabla los renglones con un texto largo (una condicion con su revision,
+        /// IRREGULARIDADES) ni los de formulario, con varios nombres y sus valores en el mismo
+        /// renglon («Tipo de suelo: [I]  QY: 2  Vs: [500]»).
+        /// </summary>
+        private bool EsDeTabla(SortedDictionary<int, object> celdas, SortedDictionary<int, string> textos, List<CampoApp> campos)
+        {
+            if (campos.Count == 0 || textos.Values.Any(t => t.Length > 80) || textos.Values.Count(t => Regex.IsMatch(t, @"[:=]\s*$")) >= 2)
+            {
+                return false;
+            }
+
+            if (campos.Count >= 4)
+            {
+                return true;
+            }
+
+            if (_previo == Previo.Tabla)
+            {
+                // Sus celdas caen en las columnas de la tabla (alguna suelta a un lado, tambien) y
+                // son mas valores que textos (un concepto y su referencia, y sus valores).
+                return textos.Count <= campos.Count + 1 && celdas.Keys.Count(_columnasTabla.Contains) >= Math.Ceiling(celdas.Count * 0.75);
+            }
+
+            // Abajo de un renglon de encabezados (puede haber un renglon vacio en medio, como en
+            // MOMENTOS TORSIONANTES): cada valor tiene su titulo; el nombre del renglon («Story5»,
+            // «en5=») puede no tenerlo.
+            var trasEncabezado = _previo == Previo.Texto || (_previo == Previo.Nada && _antesDelVacio == Previo.Texto && _vacios <= 1);
+
+            if (!trasEncabezado || _pendientes.Count == 0 || _pendientes[^1].Textos.Count < 2
+                || !ReferenceEquals(_pendientes[^1].Bloque, _actual) || _pendientes[^1].Indice != _actual.Partes.Count)
+            {
+                return false;
+            }
+
+            // Un encabezado son titulos cortos de columna, no un nombre con su valor («Carga viva
+            // media, W = | 80 | NTC-Criterios...»); y un renglon de tabla tiene dos o mas valores.
+            var encabezado = _pendientes[^1].Textos;
+
+            if (campos.Count < 2 || encabezado.Values.Any(t => t.Length > 30 || Regex.IsMatch(t, @"[:=]\s*$")))
+            {
+                return false;
+            }
+
+            var valores = celdas.Keys.Skip(celdas.Values.First() is string ? 1 : 0).ToList();
+            return valores.Count > 0 && valores.All(encabezado.ContainsKey);
+        }
+
+        /// <summary>Cierra lo pendiente (al cambiar de panel y al final).</summary>
+        public void Terminar()
+        {
+            CerrarTabla();
+            NotasPendientes();
+        }
+
+        private void Textos(int f, SortedDictionary<int, string> textos)
+        {
+            // Los encabezados que se quedaron lejos ya no son de ninguna tabla.
+            if (_pendientes.Count > 0 && f - _pendientes[^1].Fila > 8)
+            {
+                NotasPendientes();
+            }
+
+            if (textos.Count > 1)
+            {
+                // Varios textos: el encabezado de una tabla que sigue, o una nota.
+                _pendientes.Add((_actual, _actual.Partes.Count, f, textos));
+                _previo = Previo.Texto;
+                return;
+            }
+
+            var (c, t) = textos.First();
+
+            if (_previo == Previo.Renglon && Abajo(f, c, t))
+            {
+                _previo = Previo.Texto;
+                return;
+            }
+
+            if (EsTitulo(t, Estilo(f, c)))
+            {
+                _actual = new BloqueApp { Titulo = t, Fila = f, Panel = _panel };
+                Bloques.Add(_actual);
+            }
+            else
+            {
+                _actual.Partes.Add(t);
+            }
+
+            _previo = Previo.Texto;
+        }
+
+        /// <summary>
+        /// El texto bajo el nombre del renglon anterior, cuyo resultado esta combinado hasta
+        /// aqui: el denominador de una fraccion (con la raya entre los dos: «V0/WT») o la
+        /// segunda linea del nombre. Se junta al nombre.
+        /// </summary>
+        private bool Abajo(int f, int c, string t)
+        {
+            if (_ultimo is null || _ultimoNombre is not { Count: > 0 } nombre || c >= _ultimo.Valores[0].Columna)
+            {
+                return false;
+            }
+
+            var combinado = _ultimo.Valores.Any(x => _combinadas.TryGetValue((x.Fila, x.Columna), out var r) && r.Fila2 >= f);
+
+            if (!combinado)
+            {
+                return false;
+            }
+
+            var arriba = nombre.Keys.LastOrDefault(k => k <= c, nombre.Keys.First());
+            var raya = Estilo(f, c).Arriba.Hay || Estilo(_ultimo.Fila, arriba).Abajo.Hay;
+            nombre[arriba] = raya ? Parentesis(nombre[arriba]) + "/" + Parentesis(t) : nombre[arriba] + " " + t;
+            var nuevo = _ultimo with { Etiqueta = Etiqueta(nombre) };
+            var i = _actual.Partes.FindLastIndex(p => ReferenceEquals(p, _ultimo));
+
+            if (i < 0)
+            {
+                return false;
+            }
+
+            _actual.Partes[i] = nuevo;
+            _ultimo = nuevo;
+            return true;
+        }
+
+        /// <summary>El texto fijo al final del formato de numero («#,##0.0 "kg/m²"» → «kg/m²»), o null.</summary>
+        private static string? UnidadDeFormato(string formato)
+        {
+            var m = Regex.Match(formato.Split(';')[0], "\"\\s*([^\"]{1,12})\"\\s*$");
+            var u = m.Success ? m.Groups[1].Value.Trim() : string.Empty;
+            return u.Length > 0 && !u.Any(char.IsDigit) ? u : null;
+        }
+
+        private static string Parentesis(string s) => Regex.IsMatch(s, @"^[\p{L}\p{N}'’_.]+$") ? s : "(" + s + ")";
+
+        private static string Etiqueta(SortedDictionary<int, string> nombre) =>
+            Regex.Replace(string.Join(" ", nombre.Values), @"\s*[=:]\s*$", string.Empty).Trim();
+
+        /// <summary>
+        /// Un titulo: corto, con alguna palabra (3 letras o mas: «EJE X») y en mayusculas, en
+        /// negritas o con relleno. «WT», «Ln = L - (c1 + c2)/2» o una aclaracion en minusculas
+        /// son notas.
+        /// </summary>
+        private static bool EsTitulo(string t, EstiloCelda e)
+        {
+            if (t.Length > 90 || !Regex.IsMatch(t, @"\p{L}{3,}"))
+            {
+                return false;
+            }
+
+            var letras = t.Count(char.IsLetter);
+            var mayusculas = t.Count(char.IsUpper);
+            return mayusculas >= 0.8 * letras || e.Negrita || e.Relleno is not null;
+        }
+
+        private void Renglon(int f, SortedDictionary<int, string> textos, List<CampoApp> campos)
+        {
+            NotasPendientes();
+            var primera = campos[0].Columna;
+            var ultima = campos[^1].Columna;
+            var nombre = new SortedDictionary<int, string>();
+            var entre = new SortedDictionary<int, string>();
+            var derecha = new List<string>();
+
+            foreach (var (c, t) in textos)
+            {
+                if (t == "=")
+                {
+                    continue;
+                }
+
+                if (c < primera)
+                {
+                    nombre[c] = t;
+                }
+                else if (c < ultima)
+                {
+                    entre[c] = Regex.Replace(t, @"\s*=\s*$", " =");
+                }
+                else
+                {
+                    derecha.Add(t);
+                }
+            }
+
+            string? unidad = null;
+
+            // La unidad: un texto corto a la derecha que no es numero, ni articulo de la norma, ni
+            // el nombre de otro valor («cm», «kg/m²», «t»; no «3.4.2.1» ni «Tr:»).
+            if (derecha.Count > 0 && derecha[0].Length <= 12 && !derecha[0].Contains(' ')
+                && !char.IsDigit(derecha[0][0]) && !Regex.IsMatch(derecha[0], @"\d\.\d|[:=]$"))
+            {
+                unidad = derecha[0];
+                derecha.RemoveAt(0);
+            }
+
+            // La caja de un dato muestra el numero sin su formato: si la unidad viene en el formato
+            // de la celda («0.0 "kg/m²"»), va a un lado.
+            if (unidad is null && campos[^1].EsDato)
+            {
+                unidad = UnidadDeFormato(Estilo(f, campos[^1].Columna).FormatoNumero);
+            }
+
+            var nota = string.Join(" · ", derecha);
+            var r = new RenglonApp(f, Etiqueta(nombre), campos, unidad, nota.Length > 0 ? nota : null, entre.Count > 0 ? entre : null);
+            _actual.Partes.Add(r);
+            _ultimo = r;
+            _ultimoNombre = nombre;
+            _previo = Previo.Renglon;
+        }
+
+        /// <summary>
+        /// El encabezado de la tabla que empieza: los renglones de textos de arriba que caen en
+        /// sus columnas (hasta dos), o el de la tabla anterior si tiene las mismas columnas.
+        /// </summary>
+        private void EmpezarTabla(IEnumerable<int> columnasPrimera)
+        {
+            var cols = columnasPrimera.ToHashSet();
+
+            bool Cabe(IEnumerable<SortedDictionary<int, string>> renglones) =>
+                cols.Count(c => renglones.Any(r => r.ContainsKey(c))) * 2 >= cols.Count;
+
+            // Un renglon es de encabezado si tiene texto en buena parte de las columnas de la
+            // tabla (no la linea de las ecuaciones que va arriba de algunas columnas).
+            _encabezadoTabla = null;
+            var minimo = Math.Max(2, (int)Math.Ceiling(cols.Count * 0.4));
+            var usados = _pendientes.Skip(Math.Max(0, _pendientes.Count - 2)).Where(p => p.Textos.Keys.Count(cols.Contains) >= minimo).ToList();
+
+            if (usados.Count > 0 && Cabe(usados.Select(p => p.Textos)))
+            {
+                _encabezadoTabla = usados.Select(p => p.Textos).ToList();
+
+                foreach (var u in usados)
+                {
+                    _pendientes.Remove(u);
+                }
+            }
+            else if (_ultimoEncabezado is not null && _ultimasColumnas is { } antes
+                     && cols.Count(antes.Contains) >= 0.8 * cols.Count && cols.Count >= 0.6 * antes.Count)
+            {
+                // Las mismas columnas que la tabla anterior (EJE Y despues de EJE X).
+                _encabezadoTabla = _ultimoEncabezado;
+            }
+
+            NotasPendientes();
+            _ultimoEncabezado = _encabezadoTabla ?? _ultimoEncabezado;
+        }
+
+        private void CerrarTabla()
+        {
+            if (_tabla.Count == 0)
+            {
+                return;
+            }
+
+            // Un solo renglon sin encabezado no es tabla: es un renglon con varios valores.
+            if (_tabla.Count == 1 && _encabezadoTabla is null)
+            {
+                var (f, celdas) = _tabla[0];
+                _tabla.Clear();
+                _columnasTabla.Clear();
+                var textos = new SortedDictionary<int, string>();
+
+                foreach (var (c, x) in celdas)
+                {
+                    if (x is string s)
+                    {
+                        textos[c] = s;
+                    }
+                }
+
+                Renglon(f, textos, celdas.Values.OfType<CampoApp>().ToList());
+                return;
+            }
+
+            var cols = _columnasTabla.OrderBy(c => c).ToList();
+            var enc = cols.Select(c => string.Join("\n", (_encabezadoTabla ?? new List<SortedDictionary<int, string>>())
+                .Select(r => r.TryGetValue(c, out var t) ? t : null).Where(t => t is not null))).ToList();
+            // Los nombres de los renglones sin su «=» («Mot5=» → «Mot5»).
+            var filas = _tabla.Take(MaximoFilasDeTabla)
+                .Select(t => (IReadOnlyList<object?>)cols.Select(c => t.Celdas.TryGetValue(c, out var x)
+                    ? x is string s ? Regex.Replace(s, @"\s*=\s*$", string.Empty) : x
+                    : null).ToList())
+                .ToList();
+            _actual.Partes.Add(new TablaApp(cols, enc.Any(e => e.Length > 0) ? enc : Array.Empty<string>(), filas,
+                Math.Max(0, _tabla.Count - MaximoFilasDeTabla), _tabla[0].Fila, _tabla[^1].Fila));
+            _ultimasColumnas = cols.ToHashSet();
+            _tabla.Clear();
+            _columnasTabla.Clear();
+            _encabezadoTabla = null;
+        }
+
+        /// <summary>
+        /// Los renglones de textos que no fueron encabezado quedan donde estaban: como renglon si
+        /// el primero es un nombre («Comb. =» y la combinacion que escribio la macro de ETABS;
+        /// «Archivo del modelo» y su ruta), y si no, como nota.
+        /// </summary>
+        private void NotasPendientes()
+        {
+            for (var i = _pendientes.Count - 1; i >= 0; i--)
+            {
+                var (bloque, indice, f, textos) = _pendientes[i];
+                var primero = textos.Values.First();
+                var pegados = textos.Count == 2 && primero.Length is >= 6 and <= 50
+                              && textos.Keys.Last() <= HastaColumna(_combinadas, f, textos.Keys.First()) + 1;
+                object parte = Regex.IsMatch(primero, @"[=:]\s*$") || pegados
+                    ? new RenglonApp(f, Etiqueta(new SortedDictionary<int, string> { [0] = primero }), Array.Empty<CampoApp>(), null,
+                        string.Join(" · ", textos.Values.Skip(1)))
+                    : string.Join(" · ", textos.Values);
+                bloque.Partes.Insert(Math.Min(indice, bloque.Partes.Count), parte);
+            }
+
+            _pendientes.Clear();
+        }
+    }
+}

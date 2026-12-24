@@ -12,6 +12,12 @@ public sealed class ResultadoDetalles
     /// <summary>De esas, las que ya tenian uno de CadLink y se les cambio.</summary>
     public int Reemplazadas { get; set; }
 
+    /// <summary>
+    /// Lo que se puso, contado en una frase para el informe: «12 tornillo(s) y 4 ancla(s)». Las
+    /// piezas del modelo son los angulos o los largueros; esto son las piezas sueltas que llevan.
+    /// </summary>
+    public string Detalle { get; set; } = string.Empty;
+
     public List<string> Avisos { get; } = new();
 
     public List<string> Errores { get; } = new();
@@ -2318,6 +2324,7 @@ internal static partial class Detallador
             t.RollBack();
             r.Hechas = 0;
             r.Reemplazadas = 0;
+            r.Detalle = string.Empty;
             r.Errores.Add("Se deshizo todo lo de este boton: " + e.Message);
         }
 

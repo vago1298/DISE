@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Prueba EJECUTABLE de las macros de los libros corridas por CadLink (sin Excel) contra un
+       ETABS de prueba (el mismo EtabsFalso de tools/prueba-espectros-etabs: una libreria ETABSv1
+       con las firmas de la API de ETABS, sin nada de CSI). Corre tambien en Linux:
+
+           cd tools/prueba-macros-etabs
+           dotnet run
+
+       Devuelve 0 si todo pasa. Corre macros DE VERDAD de los libros de la empresa (sobre una copia):
+       el interprete de CadLink (CadLink.Memorias/Macros) habla con «ETABS» por la misma via que en
+       la app (CadLink.Etabs/ObjetosCsi: New ETABSv1.Helper, GetObject, las interfaces de la
+       libreria, los ByRef de vuelta en las variables) y escribe en el libro lo que trajo. -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>CadLink.Pruebas</RootNamespace>
+    <AssemblyName>prueba-macros-etabs</AssemblyName>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\client\src\CadLink.Memorias\CadLink.Memorias.csproj" />
+    <ProjectReference Include="..\..\client\src\CadLink.Etabs\CadLink.Etabs.csproj" />
+    <ProjectReference Include="..\prueba-espectros-etabs\EtabsFalso\ETABSv1.csproj" />
+  </ItemGroup>
+
+</Project>

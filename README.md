@@ -73,6 +73,8 @@ Antes de invertir tiempo, ten claro qué está listo y qué no:
 | **Exportar a Revit por IFC** | ✅ Completo, sin probar en Revit real — ver [`docs/exportar-a-revit.md`](docs/exportar-a-revit.md) |
 | **Complemento propio para Revit**, con cuadro de mapeo sección → familia | ✅ Núcleo completo y probado; la capa de la Revit API sin ejecutar — ver [`docs/complemento-revit.md`](docs/complemento-revit.md) |
 | **Conexiones de acero desde el libro de Excel** (NTC-Acero 2023): se leen sus hojas y se dibujan en AutoCAD y se modelan en Revit | ✅ Lector y piezas probados con un libro real; el dibujo en AutoCAD y la capa de la Revit API sin ejecutar — ver [`docs/conexiones-del-libro.md`](docs/conexiones-del-libro.md) |
+| **Memorias de cálculo**: las 9 hojas de cálculo de la empresa como capítulos que se agregan y numeran solos, vista previa en vivo con Excel, exportar a Word editable y a Excel | ✅ Núcleo probado en Linux con los libros reales (`tools/prueba-memorias`); la pestaña WPF sin ejecutar — ver [`docs/memorias-de-calculo.md`](docs/memorias-de-calculo.md) |
+| **MDOC Viento 2020 dentro de CadLink** (pestaña «Viento (CFE 2020)»), con su reporte entrando solo a la memoria | ✅ Modo embebido probado (`mdoc-viento/tests`, 108 pruebas); el WebView2 sin ejecutar |
 
 Los pendientes están marcados en el código con el comentario
 `PENDIENTE DE IMPLEMENTAR`.

@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Prueba EJECUTABLE de los espectros a ETABS (CadLink.Etabs: EtabsConnection, EspectrosCsi y
+       EspectrosPorTabla) contra un ETABS de prueba (EtabsFalso: una libreria ETABSv1 con las
+       mismas firmas que la de ETABS, sin nada de CSI). Corre tambien en Linux:
+
+           cd tools/prueba-espectros-etabs
+           dotnet run
+
+       Devuelve 0 si todo pasa y 1 si algo falla. Comprueba el camino completo, por la misma
+       reflexion que usa CadLink con el ETABS de verdad: conectar, ver si el modelo esta
+       bloqueado, desbloquearlo, cargar las funciones por la tabla
+       «Functions - Response Spectrum - User Defined» sin borrar las demas, y leerlas de vuelta. -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>CadLink.Pruebas</RootNamespace>
+    <AssemblyName>prueba-espectros-etabs</AssemblyName>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- La libreria de prueba se compila aparte (EtabsFalso) y no se mete en esta. -->
+    <Compile Remove="EtabsFalso\**" />
+    <ProjectReference Include="..\..\client\src\CadLink.Etabs\CadLink.Etabs.csproj" />
+    <ProjectReference Include="EtabsFalso\ETABSv1.csproj" />
+  </ItemGroup>
+
+</Project>

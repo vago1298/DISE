@@ -143,6 +143,16 @@ def main():
           f'{len(metodos)} metodos en el code-behind.')
     print()
 
+    # Un texto que empieza con «{» WPF lo toma como extension de marcado ({Binding}...): un
+    # «{PROYECTO}» literal da el error MC3074 al compilar. Se escribe con «{}» delante.
+    extensiones = ('StaticResource', 'DynamicResource', 'Binding', 'x:Static', 'x:Null', 'x:Type',
+                   'TemplateBinding', 'RelativeSource', '}')
+    for n, linea in enumerate(xaml.splitlines(), 1):
+        for m in re.finditer(r'(\w+)="\{([^"]*)"', linea):
+            if not m.group(2).startswith(extensiones):
+                fallos.append(f'linea {n}: {m.group(1)}="{{{m.group(2)[:30]}..." se lee como extension de marcado; '
+                              'escribe {} al principio para que sea texto (MC3074)')
+
     if not fallos:
         print('OK  el XAML y el code-behind coinciden.')
         return 0

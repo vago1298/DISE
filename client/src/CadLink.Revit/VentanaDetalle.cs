@@ -254,6 +254,19 @@ internal sealed class Croquis
         Poner(new Ellipse { Width = 2 * r, Height = 2 * r, Fill = relleno, Stroke = Brushes.DimGray, StrokeThickness = 0.6 },
             cx - r, cy - r);
 
+    /// <summary>Un poligono relleno: la rondana biselada de un tensor, que no es un rectangulo.</summary>
+    public void Poligono(IEnumerable<(double X, double Y)> puntos, Brush relleno)
+    {
+        var p = new Polygon { Fill = relleno, Stroke = Brushes.DimGray, StrokeThickness = 0.6 };
+
+        foreach (var (x, y) in puntos)
+        {
+            p.Points.Add(new Point(x, y));
+        }
+
+        _c.Children.Add(p);
+    }
+
     /// <summary>El filete: un triangulo con el angulo recto en (x, y).</summary>
     public void Filete(double x, double y, double dx, double dy) =>
         _c.Children.Add(new Polygon

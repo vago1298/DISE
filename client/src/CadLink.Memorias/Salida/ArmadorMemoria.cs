@@ -1,0 +1,684 @@
+using CadLink.Memorias.Excel;
+using CadLink.Memorias.Proyecto;
+
+namespace CadLink.Memorias.Salida;
+
+// ============================================================================
+//  DEL PROYECTO AL DOCUMENTO
+//
+//  Recorre las secciones que salen, numera, sustituye los campos y, donde la seccion tiene
+//  un libro de Excel, lee sus hojas y las convierte en tablas. El resultado (MemoriaArmada)
+//  es lo mismo para la vista previa y para el Word: los dos generadores solo lo pintan, asi
+//  que lo que se ve en pantalla es lo que sale en el archivo.
+//
+//  Los libros se guardan en memoria mientras no cambie su fecha ni su tamaño: con la vista
+//  previa al dia se arma el documento cada vez que se teclea algo, y releer la revision de
+//  muros (20 MB) en cada tecla no es opcion.
+// ============================================================================
+
+public abstract record Bloque;
+
+/// <summary>
+/// Un titulo numerado, con lo que hace falta para paginarlo como la memoria modelo:
+/// <list type="bullet">
+/// <item>«Rotulo»: el renglon que va arriba de la pagina de una seccion (el capitulo para
+/// una 1.2, la seccion para una 2.3.4);</item>
+/// <item>«Contenido»: en un capitulo, la lista de sus secciones que aparecen (su portada);</item>
+/// <item>«PegadoAlPadre»: va en la misma pagina que el titulo de arriba, porque este no
+/// trae nada (2.1 DATOS DE ENTRADA seguido de 2.1.1).</item>
+/// </list>
+/// «Id» es el de la seccion, para saltar a ella desde la lista.
+/// </summary>
+public sealed record BloqueTitulo(int Nivel, string Numero, string Texto, string Id) : Bloque
+{
+    public string Rotulo { get; init; } = string.Empty;
+
+    public IReadOnlyList<(int Nivel, string Texto, string? Clave)> Contenido { get; init; } = Array.Empty<(int, string, string?)>();
+
+    /// <summary>La clave de su lugar en la memoria modelo («introduccion», «datos-salida»...), o null.</summary>
+    public string? Clave { get; init; }
+
+    public bool PegadoAlPadre { get; init; }
+
+    public string Completo => Numero + (Nivel == 1 ? ". " : " ") + Texto;
+}
+
+public enum TipoParrafo
+{
+    Normal,
+    Subtitulo,
+    Vineta,
+    Centrado,
+    Sangria,
+    Derecha,
+    Vacio,
+    SaltoDePagina,
+}
+
+public sealed record BloqueParrafo(string Texto, TipoParrafo Tipo) : Bloque;
+
+/// <summary>Los calculos de una hoja. «SaltoAntes»: empieza en pagina nueva.</summary>
+public sealed record BloqueTabla(TablaMemoria Tabla, string Libro, bool SaltoAntes) : Bloque;
+
+/// <summary>Una figura con su numero («1.3») y su pie.</summary>
+public sealed record BloqueImagen(string Ruta, string Numero, string Pie) : Bloque;
+
+/// <summary>Los calculos de una hoja como imagen de Excel, sin numero ni pie; «AnchoPt» = el ancho del rango.</summary>
+public sealed record BloqueImagenCalculo(string Ruta, double AnchoPt, string Libro, string Hoja, string Rango, bool SaltoAntes) : Bloque;
+
+/// <summary>Un aviso para quien edita (falta el libro, la hoja no existe...). No sale en el Word.</summary>
+public sealed record BloqueAviso(string Texto) : Bloque;
+
+public sealed class MemoriaArmada
+{
+    public DatosMemoria Datos { get; init; } = new();
+
+    /// <summary>Ruta absoluta de la imagen de la portada, o null.</summary>
+    public string? ImagenPortada { get; init; }
+    public List<BloqueTitulo> Indice { get; } = new();
+    public List<BloqueImagen> Figuras { get; } = new();
+    public List<Bloque> Cuerpo { get; } = new();
+    public List<string> Avisos { get; } = new();
+}
+
+/// <summary>Un rango que conviene leer de Excel en vivo, si el libro esta abierto.</summary>
+public readonly record struct PedidoEnVivo(string Ruta, string Hoja, RangoCeldas Rango);
+
+/// <summary>Un pedazo de una hoja que va como imagen de Excel: se copia «Pieza.Rango» con lo de «Pieza» oculto.</summary>
+public sealed record PedidoDeImagen(string Ruta, string Hoja, PiezaDeHoja Pieza)
+{
+    /// <summary>El nombre de la grafica, si el pedido es una grafica sola (y no un rango).</summary>
+    public string? Grafico { get; init; }
+
+    /// <summary>
+    /// Lo que hay que ocultar al copiar, en bloques seguidos («10-40»): sin lo que el libro ya
+    /// tiene oculto (asi se vuelve a mostrar solo lo que se oculto). Ocultar por bloques es una
+    /// llamada a Excel por bloque y no una por renglon: con los muros eran cientos.
+    /// </summary>
+    public IReadOnlyList<(int Desde, int Hasta)> BloquesDeFilas { get; init; } = Array.Empty<(int, int)>();
+
+    public IReadOnlyList<(int Desde, int Hasta)> BloquesDeColumnas { get; init; } = Array.Empty<(int, int)>();
+
+    public static List<(int Desde, int Hasta)> Bloques(IEnumerable<int> numeros)
+    {
+        var res = new List<(int, int)>();
+
+        foreach (var n in numeros.Distinct().OrderBy(x => x))
+        {
+            if (res.Count > 0 && res[^1].Item2 == n - 1)
+            {
+                res[^1] = (res[^1].Item1, n);
+            }
+            else
+            {
+                res.Add((n, n));
+            }
+        }
+
+        return res;
+    }
+
+    public string Clave => Grafico is { } g ? ArmadorMemoria.ClaveGrafico(Ruta, Hoja, g) : ArmadorMemoria.ClaveImagen(Ruta, Hoja, Pieza);
+
+    /// <summary>La de los valores en vivo (los de la caja del pedazo).</summary>
+    public string ClaveValores => ArmadorMemoria.ClaveVivo(Ruta, Hoja, Pieza.Caja);
+}
+
+public sealed class ArmadorMemoria
+{
+    private readonly object _candado = new();
+    private readonly Dictionary<string, (DateTime Fecha, long Tamano, LibroConFormato Libro)> _cache =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    public ArmadorMemoria(string carpeta) => Carpeta = carpeta;
+
+    /// <summary>La carpeta de la memoria: contra ella se resuelven las rutas relativas.</summary>
+    public string Carpeta { get; set; }
+
+    /// <summary>Normaliza una ruta para usarla de clave (los pedidos en vivo y la cache).</summary>
+    public static string Clave(string ruta) => Path.GetFullPath(ruta).ToLowerInvariant();
+
+    /// <summary>El libro leido (de la cache si no ha cambiado), o null con el motivo.</summary>
+    public LibroConFormato? Libro(string ruta, out string? error)
+    {
+        error = null;
+
+        if (!File.Exists(ruta))
+        {
+            error = $"No se encontró el libro «{Path.GetFileName(ruta)}» en la carpeta de la memoria.";
+            return null;
+        }
+
+        var fi = new FileInfo(ruta);
+
+        lock (_candado)
+        {
+            if (_cache.TryGetValue(ruta, out var c) && c.Fecha == fi.LastWriteTimeUtc && c.Tamano == fi.Length)
+            {
+                return c.Libro;
+            }
+        }
+
+        try
+        {
+            var libro = LibroConFormato.Abrir(ruta);
+
+            // Un libro de la empresa copiado con una version anterior trae las areas de
+            // impresion viejas: en la memoria salen las de ahora (el archivo no se toca).
+            CatalogoMemoria.PonerAreasNuevas(libro, Path.GetFileName(ruta));
+
+            // Un libro que pide recalcular al abrir (lo guardo un programa, no Excel) puede no
+            // traer resultados: los calcula CadLink, asi la memoria sale completa sin Excel.
+            ResultadosDeCadLink(libro, ruta, fi.Length);
+
+            lock (_candado)
+            {
+                _cache[ruta] = (fi.LastWriteTimeUtc, fi.Length, libro);
+            }
+
+            return libro;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or System.Xml.XmlException)
+        {
+            // Excel escribe el archivo en varios pasos al guardar: si se lee justo a la mitad,
+            // falla. Se usa la version anterior si la hay; el vigilante volvera a pedirlo.
+            lock (_candado)
+            {
+                if (_cache.TryGetValue(ruta, out var c))
+                {
+                    return c.Libro;
+                }
+            }
+
+            error = $"No se pudo leer «{Path.GetFileName(ruta)}»: {ex.Message}";
+            return null;
+        }
+    }
+
+    /// <summary>Olvida un libro de la cache (cuando el vigilante ve que cambio).</summary>
+    public void Olvidar(string ruta)
+    {
+        lock (_candado)
+        {
+            _cache.Remove(ruta);
+        }
+    }
+
+    /// <summary>
+    /// Los resultados que calcula CadLink para un libro que pide recalcular al abrir. Solo en
+    /// libros de hasta 8 MB: la revision de muros (un millon de formulas) trae los de Excel y
+    /// recalcularla tarda varios segundos.
+    /// </summary>
+    private static void ResultadosDeCadLink(LibroConFormato libro, string ruta, long tamano)
+    {
+        if (!libro.RecalcularAlAbrir || tamano > 8_000_000)
+        {
+            return;
+        }
+
+        try
+        {
+            var calculo = Calculo.LibroCalculo.Abrir(ruta);
+            calculo.Recalcular();
+            libro.Calculados = calculo.ValoresDeFormulas;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or System.Xml.XmlException or InvalidOperationException)
+        {
+            // Sin calculo: la memoria usa lo que guardo el libro.
+        }
+    }
+
+    /// <summary>Los rangos de las hojas que salen en la memoria, para pedirlos a Excel en vivo.</summary>
+    public List<PedidoEnVivo> Pedidos(ProyectoMemoria p)
+    {
+        var lista = new List<PedidoEnVivo>();
+
+        foreach (var s in EditorMemoria.Visibles(p))
+        {
+            if (s.Fuente is not { } f || f.Hojas.Count == 0 || string.IsNullOrWhiteSpace(f.Archivo))
+            {
+                continue;
+            }
+
+            var ruta = ArchivoMemoria.Absoluta(Carpeta, f.Archivo);
+            var libro = Libro(ruta, out _);
+
+            if (libro is null)
+            {
+                continue;
+            }
+
+            foreach (var h in f.Hojas)
+            {
+                var hoja = libro.Hoja(h.Nombre);
+
+                if (hoja is null || !Cumple(libro, h.SoloSi) || h.Grafico is not null)
+                {
+                    continue;
+                }
+
+                // Cada area con sus titulos (lo que se repite en cada pedazo).
+                foreach (var r in TablaDeHoja.Cajas(libro, hoja, h.Rango))
+                {
+                    lista.Add(new PedidoEnVivo(ruta, hoja.Nombre, r));
+                }
+            }
+        }
+
+        return lista;
+    }
+
+    /// <summary>
+    /// Arma el documento. «vivos» trae, por pedido, los valores que Excel tiene ahora mismo
+    /// (clave = Clave(ruta) | hoja | rango); puede ser null.
+    /// </summary>
+    /// <summary>
+    /// «'HOJA'!M8=ER»: el valor guardado de esa celda es ese (sin distinguir mayusculas). Sin
+    /// condicion, o con una que no se entiende, la hoja sale.
+    /// </summary>
+    public static bool Cumple(LibroConFormato libro, string? condicion)
+    {
+        if (string.IsNullOrWhiteSpace(condicion) || condicion.IndexOf('=') is var igual && igual <= 0)
+        {
+            return true;
+        }
+
+        var izq = condicion[..igual].Trim();
+        var valor = condicion[(igual + 1)..].Trim().Trim('"');
+        var excl = izq.LastIndexOf('!');
+
+        if (excl <= 0)
+        {
+            return true;
+        }
+
+        var nombre = izq[..excl].Trim().Trim('\'');
+
+        if (libro.Hoja(nombre) is not { } hoja || !LibroConFormato.Referencia(izq[(excl + 1)..].Replace("$", string.Empty), out var f, out var c))
+        {
+            return true;
+        }
+
+        var actual = hoja.Celdas.TryGetValue((f, c), out var cel)
+            ? Convert.ToString(cel.Valor, System.Globalization.CultureInfo.InvariantCulture)?.Trim() ?? string.Empty
+            : string.Empty;
+        return string.Equals(actual, valor, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>La nota que va bajo cada captura de desplazamientos en la memoria modelo.</summary>
+    public const string NotaDesplazamientos = "NOTA: El programa ETABS exagera la imagen para observar mejor los desplazamientos.";
+
+    /// <summary>Lo que cabe a lo alto de la hoja del cuerpo (pt), para partir las tablas largas.</summary>
+    public const double AltoUtilPt = 590;
+
+    /// <summary>
+    /// Los pedazos que van como imagen de Excel (secciones con «ComoImagen»), cada uno con lo que
+    /// se oculta al copiarlo. «vivos»: lo que Excel tiene ahora (para saber que renglones no
+    /// salen); puede ser null.
+    /// </summary>
+    public List<PedidoDeImagen> PedidosDeImagen(ProyectoMemoria p,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>? vivos = null)
+    {
+        var lista = new List<PedidoDeImagen>();
+
+        foreach (var s in EditorMemoria.Visibles(p))
+        {
+            if (s.Fuente is not { ComoImagen: true } f || f.Hojas.Count == 0 || string.IsNullOrWhiteSpace(f.Archivo))
+            {
+                continue;
+            }
+
+            var ruta = ArchivoMemoria.Absoluta(Carpeta, f.Archivo);
+
+            if (Libro(ruta, out _) is not { } libro)
+            {
+                continue;
+            }
+
+            foreach (var h in f.Hojas)
+            {
+                if (libro.Hoja(h.Nombre) is not { } hoja || !Cumple(libro, h.SoloSi))
+                {
+                    continue;
+                }
+
+                // Una grafica sola: la dibuja Excel por su nombre (ExcelMotor.ImagenesDeFormas).
+                if (h.Grafico is { Length: > 0 } g)
+                {
+                    if (TieneGrafica(hoja, g))
+                    {
+                        lista.Add(new PedidoDeImagen(ruta, hoja.Nombre, new PiezaDeHoja(new RangoCeldas(1, 1, 1, 1), new RangoCeldas(1, 1, 1, 1),
+                            new SortedSet<int>(), new SortedSet<int>())) { Grafico = g });
+                    }
+
+                    continue;
+                }
+
+                foreach (var pz in Piezas(libro, hoja, ruta, h.Rango, vivos, GraficasAparte(f, h)))
+                {
+                    lista.Add(new PedidoDeImagen(ruta, hoja.Nombre, pz)
+                    {
+                        BloquesDeFilas = PedidoDeImagen.Bloques(pz.FilasFuera.Where(f => !hoja.FilasOcultas.Contains(f))),
+                        BloquesDeColumnas = PedidoDeImagen.Bloques(pz.ColumnasFuera.Where(c => !hoja.ColumnasOcultas.Contains(c))),
+                    });
+                }
+            }
+        }
+
+        return lista;
+    }
+
+    private static List<PiezaDeHoja> Piezas(LibroConFormato libro, HojaConFormato hoja, string ruta, string? rango,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>? vivos, bool graficasAparte) =>
+        TablaDeHoja.Piezas(libro, hoja, rango,
+            caja => vivos is not null && vivos.TryGetValue(ClaveVivo(ruta, hoja.Nombre, caja), out var v) ? v : null,
+            EscalaTabla.AnchoUtilCartaPt, AltoUtilPt, graficasAparte, CatalogoMemoria.FinDeHoja(Path.GetFileName(ruta), hoja.Nombre));
+
+    /// <summary>
+    /// Las graficas de esta hoja van aparte, cada una por su nombre (el espectro: solo la
+    /// primera): las areas de impresion que solo tienen dibujos no salen con la tabla. Asi un
+    /// libro copiado antes, con el area de las graficas que traia tambien la captura de
+    /// PRODISIS, ya no la pone.
+    /// </summary>
+    private static bool GraficasAparte(FuenteExcel f, HojaIncluida h) =>
+        h.Grafico is null && f.Hojas.Any(x => x.Grafico is not null && string.Equals(x.Nombre, h.Nombre, StringComparison.Ordinal));
+
+    /// <summary>
+    /// Arma el documento. «vivos»: los valores que Excel tiene ahora mismo (clave = ClaveVivo);
+    /// «imagenes»: la imagen PNG de cada rango que va como imagen (misma clave). Lo que no
+    /// tenga imagen sale como tabla.
+    /// </summary>
+    public MemoriaArmada Armar(ProyectoMemoria p,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>? vivos = null,
+        IReadOnlyDictionary<string, string>? imagenes = null)
+    {
+        _imagenes = imagenes;
+        var portada = string.IsNullOrWhiteSpace(p.Datos.ImagenPortada) ? null : ArchivoMemoria.Absoluta(Carpeta, p.Datos.ImagenPortada);
+        var doc = new MemoriaArmada { Datos = p.Datos, ImagenPortada = portada is not null && File.Exists(portada) ? portada : null };
+
+        if (portada is not null && doc.ImagenPortada is null)
+        {
+            Avisar(doc, $"No se encontró la imagen de la portada «{p.Datos.ImagenPortada}».");
+        }
+        var visibles = EditorMemoria.Visibles(p);
+        var numeros = EditorMemoria.Numerar(new ProyectoMemoria { Secciones = visibles });
+        var capitulo = "1";
+        var figura = 0;
+
+        string Completo(SeccionMemoria x) =>
+            (numeros.TryGetValue(x, out var nx) ? nx : string.Empty) + (x.Nivel <= 1 ? ". " : " ") + Campos.Sustituir(x.Titulo, p.Datos).Trim();
+
+        for (var i = 0; i < visibles.Count; i++)
+        {
+            var s = visibles[i];
+            var nivel = Math.Clamp(s.Nivel, 1, 3);
+            var numero = numeros.TryGetValue(s, out var n) ? n : string.Empty;
+            var titulo = Campos.Sustituir(s.Titulo, p.Datos).Trim();
+
+            // El padre que aparece (el capitulo de una seccion, la seccion de una subseccion).
+            SeccionMemoria? padre = null;
+
+            for (var j = i - 1; j >= 0; j--)
+            {
+                if (Math.Clamp(visibles[j].Nivel, 1, 3) < nivel)
+                {
+                    padre = visibles[j];
+                    break;
+                }
+            }
+
+            // La portada del capitulo lista sus secciones y subsecciones que aparecen.
+            var contenido = new List<(int, string, string?)>();
+
+            if (nivel == 1)
+            {
+                for (var j = i + 1; j < visibles.Count && Math.Clamp(visibles[j].Nivel, 1, 3) > 1; j++)
+                {
+                    contenido.Add((Math.Clamp(visibles[j].Nivel, 1, 3), Completo(visibles[j]), visibles[j].Plantilla));
+                }
+            }
+
+            // Una subseccion que sigue directo al titulo de su padre, sin nada en medio, va en
+            // la misma pagina (asi esta en la memoria modelo: 2.1 y 2.1.1 juntos).
+            var pegado = nivel == 3 && i > 0 && ReferenceEquals(visibles[i - 1], padre) && !EditorMemoria.TieneContenidoPropio(padre!);
+
+            var rotulo = padre is null
+                ? string.Empty
+                : nivel == 2
+                    ? (numeros.TryGetValue(padre, out var np) ? np + "." : string.Empty) + Campos.Sustituir(padre.Titulo, p.Datos).Trim()
+                    : Completo(padre);
+
+            var bt = new BloqueTitulo(nivel, numero, titulo, s.Id)
+            {
+                Rotulo = rotulo,
+                Contenido = contenido,
+                PegadoAlPadre = pegado,
+                Clave = s.Plantilla,
+            };
+
+            doc.Cuerpo.Add(bt);
+            doc.Indice.Add(bt);
+
+            if (s.Nivel <= 1)
+            {
+                capitulo = numero;
+                figura = 0;
+            }
+
+            foreach (var par in Parrafos(Campos.Sustituir(s.Texto, p.Datos)))
+            {
+                doc.Cuerpo.Add(par);
+            }
+
+            foreach (var img in s.Imagenes)
+            {
+                var ruta = ArchivoMemoria.Absoluta(Carpeta, img.Archivo);
+
+                if (!File.Exists(ruta))
+                {
+                    Avisar(doc, $"{numero} {titulo}: no se encontró la imagen «{img.Archivo}».");
+                    continue;
+                }
+
+                figura++;
+                var bi = new BloqueImagen(ruta, $"{capitulo}.{figura}", Campos.Sustituir(img.Pie, p.Datos).Trim());
+                doc.Cuerpo.Add(bi);
+                doc.Figuras.Add(bi);
+
+                // Desplazamientos, como en la memoria modelo: cada captura de ETABS con su nota;
+                // la tabla del libro va despues de las capturas.
+                if (s.Plantilla is "desplazamientos-els" or "desplazamientos-colapso")
+                {
+                    foreach (var par in Parrafos(NotaDesplazamientos))
+                    {
+                        doc.Cuerpo.Add(par);
+                    }
+                }
+            }
+
+            if (s.Fuente is { } f && f.Hojas.Count > 0)
+            {
+                AgregarCalculos(doc, s, f, numero, titulo, vivos);
+            }
+        }
+
+        return doc;
+    }
+
+    private void AgregarCalculos(MemoriaArmada doc, SeccionMemoria s, FuenteExcel f, string numero, string titulo,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>? vivos)
+    {
+        if (string.IsNullOrWhiteSpace(f.Archivo))
+        {
+            Avisar(doc, $"{numero} {titulo}: la sección no tiene libro de Excel.");
+            return;
+        }
+
+        var ruta = ArchivoMemoria.Absoluta(Carpeta, f.Archivo);
+        var libro = Libro(ruta, out var error);
+
+        if (libro is null)
+        {
+            Avisar(doc, $"{numero} {titulo}: {error}");
+            return;
+        }
+
+        var primera = true;
+
+        foreach (var h in f.Hojas.Where(x => Cumple(libro, x.SoloSi)))
+        {
+            var hoja = libro.Hoja(h.Nombre);
+
+            if (hoja is null)
+            {
+                Avisar(doc, $"{numero} {titulo}: el libro «{Path.GetFileName(ruta)}» no tiene la hoja «{h.Nombre}».");
+                continue;
+            }
+
+            if (h.Grafico is { Length: > 0 } grafico)
+            {
+                if (!TieneGrafica(hoja, grafico))
+                {
+                    Avisar(doc, $"{numero} {titulo}: la hoja «{h.Nombre}» ya no tiene la gráfica «{grafico}» (¿se le cambió el nombre?).");
+                    continue;
+                }
+
+                // La grafica sale como imagen de Excel; sin Excel no hay como dibujarla.
+                if (_imagenes is not null && _imagenes.TryGetValue(ClaveGrafico(ruta, hoja.Nombre, grafico), out var pngG) && File.Exists(pngG))
+                {
+                    doc.Cuerpo.Add(new BloqueImagenCalculo(pngG, 0, Path.GetFileName(ruta), hoja.Nombre, grafico, f.HojaPorPagina && !primera));
+                    primera = false;
+                }
+                else if (_imagenes is null)
+                {
+                    Avisar(doc, $"{numero} {titulo}: la gráfica «{grafico}» sale en la memoria cuando CadLink tenga Excel.");
+                }
+
+                continue;
+            }
+
+            // Cada area de impresion en pedazos que caben en la hoja (con sus titulos).
+            var piezas = Piezas(libro, hoja, ruta, h.Rango, vivos, GraficasAparte(f, h));
+
+            if (piezas.Count == 0)
+            {
+                Avisar(doc, $"{numero} {titulo}: la hoja «{h.Nombre}» está vacía.");
+                continue;
+            }
+
+            foreach (var pz in piezas)
+            {
+                var r = pz.Rango;
+
+                if (f.ComoImagen && _imagenes is not null && _imagenes.TryGetValue(ClaveImagen(ruta, hoja.Nombre, pz), out var png) && File.Exists(png))
+                {
+                    var ancho = Enumerable.Range(r.Columna1, r.Columnas)
+                        .Where(c => !hoja.ColumnasOcultas.Contains(c) && !pz.ColumnasFuera.Contains(c))
+                        .Sum(c => TablaDeHoja.AnchoEnPuntos(hoja.AnchoColumna(c)));
+                    doc.Cuerpo.Add(new BloqueImagenCalculo(png, ancho, Path.GetFileName(ruta), hoja.Nombre, r.ToString(), f.HojaPorPagina && !primera));
+                    primera = false;
+                    continue;
+                }
+
+                IReadOnlyDictionary<(int Fila, int Columna), object?>? enVivo = null;
+                vivos?.TryGetValue(ClaveVivo(ruta, hoja.Nombre, pz.Caja), out enVivo);
+
+                // Sin los renglones que no son dato (castillos sin medidas, muros que no existen).
+                var tabla = TablaDeHoja.Extraer(libro, hoja, r, enVivo, pz.FilasFuera.ToList(), pz.ColumnasFuera.ToList());
+
+                // La primera hoja de la seccion va pegada a su titulo; las demas, con
+                // «una hoja por pagina», empiezan en pagina nueva como al imprimir.
+                doc.Cuerpo.Add(new BloqueTabla(tabla, Path.GetFileName(ruta), f.HojaPorPagina && !primera));
+                primera = false;
+
+                if (tabla.FormulasSinValor > 0 && enVivo is null)
+                {
+                    Avisar(doc, $"{numero} {titulo}: la hoja «{h.Nombre}» tiene {tabla.FormulasSinValor} fórmulas sin resultado guardado. " +
+                                "Ábrela en Excel (botón «Abrir en Excel») y guárdala: los resultados aparecen en cuanto Excel calcula.");
+                }
+
+                if (tabla.Recortada)
+                {
+                    Avisar(doc, $"{numero} {titulo}: la hoja «{h.Nombre}» tiene más de {TablaDeHoja.MaximoFilas} renglones visibles; " +
+                                "se copiaron los primeros. Indica un rango para elegir cuáles.");
+                }
+            }
+        }
+    }
+
+    private IReadOnlyDictionary<string, string>? _imagenes;
+
+    public static string ClaveVivo(string ruta, string hoja, RangoCeldas r) => $"{Clave(ruta)}|{hoja}|{r}";
+
+    /// <summary>La de la imagen de una grafica de la hoja.</summary>
+    public static string ClaveGrafico(string ruta, string hoja, string grafico) => $"{Clave(ruta)}|{hoja}|grafico:{grafico}";
+
+    /// <summary>La hoja tiene un dibujo con ese nombre (la grafica «Gráfico 2»).</summary>
+    private static bool TieneGrafica(HojaConFormato hoja, string nombre) =>
+        hoja.Dibujos.Any(d => string.Equals(d.Nombre.Trim(), nombre.Trim(), StringComparison.Ordinal));
+
+    /// <summary>La de la imagen de un pedazo: su rango y lo que se oculta.</summary>
+    public static string ClaveImagen(string ruta, string hoja, PiezaDeHoja pz) => $"{Clave(ruta)}|{hoja}|{pz.Firma}";
+
+    private static void Avisar(MemoriaArmada doc, string texto)
+    {
+        doc.Avisos.Add(texto);
+        doc.Cuerpo.Add(new BloqueAviso(texto));
+    }
+
+    /// <summary>
+    /// Convierte el texto editado en parrafos. Marcas, al principio del renglon:
+    /// «# » subtitulo en negritas · «- » viñeta · «* » renglon con sangria (sin viñeta, como
+    /// «4.1. Estructura del Grupo B») · «> » centrado · «>> » a la derecha en negritas (la
+    /// firma) · «---» salto de pagina. Un renglon vacio deja un renglon en blanco.
+    /// </summary>
+    public static IEnumerable<BloqueParrafo> Parrafos(string texto)
+    {
+        var lineas = (texto ?? string.Empty).Replace("\r\n", "\n").Split('\n').Select(l => l.TrimEnd()).ToList();
+
+        // Los renglones vacios del principio SI cuentan (bajan el texto en la hoja, como en la
+        // presentacion de la introduccion); los del final no.
+        while (lineas.Count > 0 && lineas[^1].Trim().Length == 0)
+        {
+            lineas.RemoveAt(lineas.Count - 1);
+        }
+
+        foreach (var linea in lineas)
+        {
+            var t = linea.TrimStart();
+
+            if (t.Length == 0)
+            {
+                yield return new BloqueParrafo(string.Empty, TipoParrafo.Vacio);
+            }
+            else if (t == "---")
+            {
+                yield return new BloqueParrafo(string.Empty, TipoParrafo.SaltoDePagina);
+            }
+            else if (t.StartsWith("# ", StringComparison.Ordinal))
+            {
+                yield return new BloqueParrafo(t[2..].Trim(), TipoParrafo.Subtitulo);
+            }
+            else if (t.StartsWith("- ", StringComparison.Ordinal) || t.StartsWith("• ", StringComparison.Ordinal))
+            {
+                yield return new BloqueParrafo(t[2..].Trim(), TipoParrafo.Vineta);
+            }
+            else if (t.StartsWith("* ", StringComparison.Ordinal))
+            {
+                yield return new BloqueParrafo(t[2..].Trim(), TipoParrafo.Sangria);
+            }
+            else if (t.StartsWith(">> ", StringComparison.Ordinal))
+            {
+                yield return new BloqueParrafo(t[3..].Trim(), TipoParrafo.Derecha);
+            }
+            else if (t.StartsWith("> ", StringComparison.Ordinal))
+            {
+                yield return new BloqueParrafo(t[2..].Trim(), TipoParrafo.Centrado);
+            }
+            else
+            {
+                yield return new BloqueParrafo(t, TipoParrafo.Normal);
+            }
+        }
+    }
+}
