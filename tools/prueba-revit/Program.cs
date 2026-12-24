@@ -224,6 +224,7 @@ internal static partial class Programa
         DespieceEnRevit();
         TornillosEnAngulos();
         ContraflambeoEntreLargueros();
+        TensoresAColumnas();
 
         Console.WriteLine();
         Console.WriteLine("============================================================");

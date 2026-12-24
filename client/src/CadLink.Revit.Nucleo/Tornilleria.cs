@@ -65,7 +65,12 @@ public sealed record MedidasTornillo(
 }
 
 /// <summary>Las partes de un tornillo, un ancla o un redondo.</summary>
-public enum ParteDePerno { Vastago, Cabeza, Rondana, Tuerca }
+/// <remarks>
+/// <c>Biselada</c> es la rondana de un tensor que llega inclinado: un cilindro a lo largo del eje que
+/// se corta con el plano de la cara donde se asienta, asi su cara de arriba queda a escuadra con el
+/// tensor y la tuerca aprieta derecha.
+/// </remarks>
+public enum ParteDePerno { Vastago, Cabeza, Rondana, Tuerca, Biselada }
 
 /// <summary>
 /// Una pieza de un tornillo, de un ancla o de un redondo a lo largo de su eje: se apoya en

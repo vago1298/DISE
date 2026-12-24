@@ -270,6 +270,19 @@ public sealed class Aplicacion : IExternalApplication
             + "Uno por claro o corrido de larguero a larguero. Elegida la cubierta completa, también se amarran los "
             + "dos largueros de la cumbrera. Volver a ponerlo entre los mismos largueros lo cambia.",
             "contraflambeo");
+
+        // ---- Contraventeo: los tensores de varilla y su conexion a las columnas ----
+        var contraventeo = app.CreateRibbonPanel(Pestana, "Contraventeo");
+
+        Boton(contraventeo, dll, "CadLinkTensores", "Tensores\na columnas", typeof(ComandoTensores).FullName,
+            "Conecta los tensores de varilla elegidos a la columna a la que llega cada punta.",
+            "En cada punta se sigue el eje del tensor hasta la columna de acero (o la viga) que atraviesa. Ahí va "
+            + "una placa con barreno soldada a la cara de la columna, a la distancia justa para que la tuerca no "
+            + "choque, o el paso por el alma de la columna; del otro lado, rondana biselada a escuadra con el "
+            + "tensor, tuerca y contratuerca.\n\n"
+            + "Los tensores y las columnas se miden de su geometría. Si se pide, cada tensor se alarga o se acorta "
+            + "para que termine en su contratuerca. Volver a conectarlo cambia su conexión.",
+            "tensores");
     }
 
     private static string TextoAcero(string elemento) =>
@@ -340,6 +353,7 @@ public sealed class Aplicacion : IExternalApplication
         "conexiones-libro" => (Imagen("CadLink.Revit.conexiones-libro-32.png"), Imagen("CadLink.Revit.conexiones-libro-16.png")),
         "tornillos-angulo" => (Imagen("CadLink.Revit.tornillos-angulo-32.png"), Imagen("CadLink.Revit.tornillos-angulo-16.png")),
         "contraflambeo" => (Imagen("CadLink.Revit.contraflambeo-32.png"), Imagen("CadLink.Revit.contraflambeo-16.png")),
+        "tensores" => (Imagen("CadLink.Revit.tensores-32.png"), Imagen("CadLink.Revit.tensores-16.png")),
         _ => (null, null)
     };
 

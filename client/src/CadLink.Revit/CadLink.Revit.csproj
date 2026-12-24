@@ -173,6 +173,12 @@
     <EmbeddedResource Include="Assets\contraflambeo-16.png">
       <LogicalName>CadLink.Revit.contraflambeo-16.png</LogicalName>
     </EmbeddedResource>
+    <EmbeddedResource Include="Assets\tensores-32.png">
+      <LogicalName>CadLink.Revit.tensores-32.png</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Assets\tensores-16.png">
+      <LogicalName>CadLink.Revit.tensores-16.png</LogicalName>
+    </EmbeddedResource>
     <EmbeddedResource Include="Assets\soldar-viga-32.png">
       <LogicalName>CadLink.Revit.soldar-viga-32.png</LogicalName>
     </EmbeddedResource>

@@ -861,6 +861,43 @@ Qué se modela:
 - Las cuentas del núcleo —medir ángulos y largueros, la tornillería, qué aprieta cada tornillo y el
   reparto de los redondos— se prueban en `tools/prueba-revit`, en las secciones «Largueros».
 
+
+## Contraventeo: tensores de varilla a columnas
+
+Botón **Contraventeo → Tensores a columnas**. Se eligen los tensores ya modelados —redondo liso o
+varilla roscada, de muro o de cubierta— y en cada punta se pone su conexión a la columna o la viga
+a la que llega. No pide archivo de CadLink.
+
+- **Cada tensor se mide de su geometría**: una varilla recta, redonda y llena, por lo menos 15 veces
+  más larga que gruesa. El diámetro se lee del dibujo y se toma el de catálogo si está a menos de
+  1 mm. Un ángulo o una solera de contraventeo se saltan.
+- **El apoyo**: en cada punta se sigue el eje del tensor hasta 60 cm más allá. La primera columna de
+  acero que atraviesa es su apoyo; si no hay, la primera viga. A una columna de concreto no se
+  conecta —ahí va un ancla— y se avisa.
+- **Placa soldada** (por omisión): placa de 3/8" con barreno, a escuadra con la columna, soldada a
+  su cara con filete por las dos caras de la placa. El barreno queda a la distancia justa para que la
+  tuerca y la punta no toquen la columna (5 mm libres, redondeado a 5 mm); el ancho y el largo de la
+  placa siguen la distancia al borde de la tabla J3.4. Si el tensor llega casi a escuadra con la
+  columna, la placa le quedaría de canto: esa punta va por el alma y se avisa.
+- **Por el alma**: el tensor atraviesa la placa de la columna que encuentra, que entre los patines
+  es el alma. Si detrás no cabe la tuerca, se avisa.
+- **Del otro lado de la placa**: rondana biselada asentada en la cara y a escuadra con el tensor (de
+  1/4" en su lado delgado; con menos de 3° de inclinación basta una rondana plana, y con más de 60°
+  se avisa), tuerca y contratuerca, y la punta roscada que sobresale. La rondana biselada se modela
+  de forma genérica, no de un catálogo.
+- **Ajustar el largo** (por omisión): se sueltan las puntas del tensor de Revit (sin unión) y se
+  alargan o acortan para que termine en su rosca. Si no se puede, la punta roscada va como pieza
+  aparte y se avisa.
+- La llave es `CadLink|Tensor|<id>|<punta>`, con `…|placa` y `…|soldadura`: volver a conectar una
+  punta la cambia entera.
+
+### Sin probar
+
+- `Detallador.Tensores.cs` se compila contra los recortes. Además de lo de Largueros, usa
+  `StructuralFramingUtils.DisallowJoinAtEnd` y el cambio de `LocationCurve.Curve`.
+- `ComandoTensores.cs` y sus croquis piden WPF y no se compilan aquí.
+- Las cuentas del núcleo se prueban en `tools/prueba-revit`, en la sección «Contraventeo».
+
 ---
 
 ## Piezas sueltas: sin uniones

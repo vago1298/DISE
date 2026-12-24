@@ -64,6 +64,7 @@
     <Compile Include="..\..\client\src\CadLink.Revit\AceroDeRevit.cs" />
     <Compile Include="..\..\client\src\CadLink.Revit\Detallador.Conexiones.cs" />
     <Compile Include="..\..\client\src\CadLink.Revit\Detallador.Largueros.cs" />
+    <Compile Include="..\..\client\src\CadLink.Revit\Detallador.Tensores.cs" />
     <Compile Include="..\..\client\src\CadLink.Revit\ArmadorDeMuros.cs" />
     <Compile Include="..\..\client\src\CadLink.Revit\ArmadorDeZapatas.cs" />
     <Compile Include="..\..\client\src\CadLink.Revit\ArmadorDeLosas.cs" />

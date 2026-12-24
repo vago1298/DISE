@@ -429,4 +429,59 @@ internal static class CroquisDeGuia
         c.Cota(30, 115, 30, 70, "C");
         c.Texto(64, 122, "Corte: el redondo atraviesa las almas", 9);
     }
+
+    // ------------------------------------------------------------------ Tensores a columnas
+
+    /// <summary>Una tuerca vista de canto: un trazo grueso a escuadra con el tensor.</summary>
+    /// <param name="px">La direccion a escuadra con el tensor, unitaria.</param>
+    private static void TuercaDeCanto(Croquis c, double cx, double cy, double px, double py, double medio, double alto) =>
+        c.Linea(cx - (px * medio), cy - (py * medio), cx + (px * medio), cy + (py * medio), Croquis.AceroOscuro, alto);
+
+    /// <summary>
+    /// La punta del tensor en su placa soldada, de lado: el tensor sube hacia la columna, atraviesa
+    /// la placa y arriba lleva la rondana biselada, la tuerca y la contratuerca.
+    /// </summary>
+    public static void TensorPlaca(Croquis c)
+    {
+        c.Texto(5, 5, "Placa soldada", 9);
+        c.Texto(60, 22, "Rondana biselada,", 9);
+        c.Texto(60, 33, "tuerca y contratuerca", 9);
+
+        c.Linea(30, 165, 164.6, 53.0, Croquis.ColorVarilla, 3);
+        c.Rect(170, 5, 30, 160, Croquis.Acero);
+        c.Texto(173, 148, "Col.", 9);
+        c.Rect(118, 70, 52, 7, Croquis.Placa);
+        c.Filete(170, 70, -6, -6);
+        c.Filete(170, 77, -6, 6);
+
+        c.Poligono(new[] { (131.7, 70.0), (156.7, 70.0), (159.3, 67.8), (149.1, 55.5) }, Croquis.AceroOscuro);
+        TuercaDeCanto(c, 156.9, 59.4, 0.6394, 0.7687, 9, 7);
+        TuercaDeCanto(c, 161.5, 55.6, 0.6394, 0.7687, 9, 4);
+
+        c.Texto(30, 118, "Tensor", 9);
+        c.Llamada(124, 73, 95, 48, "A");
+        c.Llamada(166, 80, 135, 110, "B");
+    }
+
+    /// <summary>
+    /// La punta del tensor que atraviesa el alma de la columna, vista de frente al patin: del otro
+    /// lado del alma, la rondana biselada, la tuerca y la contratuerca.
+    /// </summary>
+    public static void TensorAlma(Croquis c)
+    {
+        c.Texto(5, 5, "Por el alma", 9);
+        c.Texto(5, 18, "Del otro lado del alma: rondana", 9);
+        c.Texto(5, 29, "biselada, tuerca y contratuerca", 9);
+
+        c.Rect(200, 5, 44, 130, Croquis.Acero);
+        c.Linea(20, 128, 241.1, 27.7, Croquis.ColorVarilla, 3);
+        c.Rect(220, 5, 4, 130, Croquis.AceroOscuro);
+        c.Texto(203, 120, "Col.", 9);
+
+        c.Poligono(new[] { (224.0, 27.8), (226.0, 26.9), (231.8, 39.6), (224.0, 43.2) }, Croquis.AceroOscuro);
+        TuercaDeCanto(c, 232.1, 31.8, 0.4129, 0.9108, 9, 7);
+        TuercaDeCanto(c, 237.1, 29.5, 0.4129, 0.9108, 9, 4);
+
+        c.Texto(60, 84, "Tensor", 9);
+    }
 }

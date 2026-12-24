@@ -301,8 +301,12 @@ internal static partial class Detallador
     /// <param name="cero">Donde esta el cero de las piezas, en metros.</param>
     /// <param name="hacia">Unitario: hacia donde crecen.</param>
     /// <param name="ex">Una direccion perpendicular al eje: hacia ahi apunta una esquina de cada tuerca.</param>
+    /// <param name="asiento">
+    /// La normal de la cara donde se asienta la rondana biselada, en el cero: por ese plano se corta
+    /// su cilindro. Sin ella, la biselada sale como cilindro entero.
+    /// </param>
     private static List<GeometryObject> SolidosDelPerno(
-        IReadOnlyList<PiezaDePerno> piezas, V3 cero, V3 hacia, V3 ex, ElementId material)
+        IReadOnlyList<PiezaDePerno> piezas, V3 cero, V3 hacia, V3 ex, ElementId material, V3? asiento = null)
     {
         var res = new List<GeometryObject>();
         var o = Xyz(cero);
@@ -317,6 +321,11 @@ internal static partial class Detallador
             if (p.Parte is ParteDePerno.Vastago or ParteDePerno.Rondana)
             {
                 res.Add(Solidos.Cilindro(o + (d * Unidades.AInternas(p.Desde)), d, alto, ancho / 2, material));
+            }
+            else if (p.Parte == ParteDePerno.Biselada)
+            {
+                var cilindro = Solidos.Cilindro(o + (d * Unidades.AInternas(p.Desde)), d, alto, ancho / 2, material);
+                res.Add(asiento is { } n ? CortadoPorPlano(cilindro, o, Dir(n), ancho + alto, material) : cilindro);
             }
             else
             {

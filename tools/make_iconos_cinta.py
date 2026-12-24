@@ -312,6 +312,17 @@ def contraflambeo():
             f.append(circulo(px, py, 1.15, OSCURO))
     return f
 
+def tensores():
+    # La columna azul, la placa soldada a su cara y el tensor rojo que llega en diagonal y la
+    # atraviesa, con su tuerca oscura encima: la conexion de un contraventeo de varilla.
+    cx, cy, s = 13.0, 16.0, 0.85
+    f = caja(10, 0, 0, 4, 4, 20, cx=cx, cy=cy, s=s)
+    f.append(linea(iso(12, 18, 0, cx, cy, s), iso(12, 6.5, 14, cx, cy, s), 1.6, ROJO))
+    f += caja(10.8, 4, 12, 2.4, 6, 1.2, cx=cx, cy=cy, s=s, colores=(GRIS, (150, 158, 168, 255), (110, 118, 130, 255)))
+    tx, ty = iso(12, 6.9, 13.9, cx, cy, s)
+    f.append(circulo(tx, ty, 1.7, OSCURO))
+    return f
+
 
 ICONOS = {
     "importar-etabs": importar_etabs,
@@ -335,6 +346,7 @@ ICONOS = {
     "soltar-piezas": soltar_piezas,
     "tornillos-angulo": tornillos_angulo,
     "contraflambeo": contraflambeo,
+    "tensores": tensores,
 }
 
 

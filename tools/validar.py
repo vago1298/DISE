@@ -15801,7 +15801,7 @@ ICONOS_CINTA = ("importar-etabs", "armar-modelo", "columna-acero", "columna-cort
                 "viga-acero", "viga-corte", "armar-tipo", "corte-seccion",
                 "placa-base", "cimentacion", "soldar-viga", "soldar-columna", "encamisar", "armar-muros", "armar-cimentacion",
                 "conexiones-libro", "soltar-piezas", "armar-losas", "malla-muro",
-                "tornillos-angulo", "contraflambeo")
+                "tornillos-angulo", "contraflambeo", "tensores")
 
 def v30_armado_por_tipo() -> None:
     print("\n[30] Revit: armar por tipo, todas las piezas de un jalon")
@@ -17472,6 +17472,25 @@ def v31_detalles_revit() -> None:
     check("los dos se compilan contra los recortes y su nucleo tiene pruebas",
           "CadLink.Revit\\Detallador.Largueros.cs" in compila
           and "TornillosEnAngulos();" in pru and "ContraflambeoEntreLargueros();" in pru)
+
+    # Se pidio despues: «uno para conexiones de tensores de varilla a columnas».
+    ten = leer(ruta("client/src/CadLink.Revit/Detallador.Tensores.cs"))
+    cte = leer(ruta("client/src/CadLink.Revit/ComandoTensores.cs"))
+    nte = leer(ruta("client/src/CadLink.Revit.Nucleo/Tensores.cs"))
+    pte = leer(ruta("tools/prueba-revit/Tensores.cs")) + leer(ruta("tools/prueba-revit/Program.cs"))
+    check("panel Contraventeo: «Tensores a columnas», con su comando",
+          '"Contraventeo"' in apl and "typeof(ComandoTensores).FullName" in apl
+          and "class ComandoTensores : IExternalCommand" in cte)
+    check("tensores: cada punta sigue su eje hasta la columna y lleva placa soldada o paso por el alma",
+          "IntersectWithCurve(" in ten and "OST_StructuralColumns" in ten and "Tensores.Punta(" in ten
+          and "ConexionTensor.PlacaSoldada" in nte and "ConexionTensor.PorElAlma" in nte)
+    check("tensores: rondana biselada a escuadra con el tensor, tuerca y contratuerca",
+          "ParteDePerno.Biselada" in nte and "CortadoPorPlano(" in ten + leer(ruta("client/src/CadLink.Revit/Detallador.Largueros.cs"))
+          and "AltoContratuerca(" in nte)
+    check("tensores: el tensor de Revit se ajusta hasta su contratuerca, o su punta va aparte",
+          "DisallowJoinAtEnd(" in ten and "lc.Curve = Line.CreateBound(" in ten and "o.AjustarLargo" in ten)
+    check("tensores: se compilan contra los recortes y su nucleo tiene pruebas",
+          "CadLink.Revit\\Detallador.Tensores.cs" in compila and "TensoresAColumnas();" in pte)
 
 
 if __name__ == "__main__":
