@@ -30,6 +30,12 @@ public sealed class FuentesDelLibro
     /// <summary>Nombre de codigo («Hoja1», «HojaCAR») → nombre de la hoja («DATOS»).</summary>
     public Dictionary<string, string> HojaPorCodigo { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Todas las hojas del libro, en su orden (tambien las que no tienen nombre de codigo): con los
+    /// modulos, es lo que dice que libro es (MacrosDeCadLink.EsLibroDeTrabes).
+    /// </summary>
+    public List<string> Hojas { get; } = new();
+
     /// <summary>El nombre de codigo del libro («ThisWorkbook»; en un Excel en español puede ser «EsteLibro»).</summary>
     public string CodigoDelLibro { get; set; } = "ThisWorkbook";
 }
@@ -54,8 +60,14 @@ public static class ProyectoVba
 
     public static FuentesDelLibro Leer(Stream libro)
     {
-        var res = new FuentesDelLibro();
         using var zip = new ZipArchive(libro, ZipArchiveMode.Read, leaveOpen: true);
+        return Leer(zip);
+    }
+
+    /// <summary>Las macros de un libro ya abierto (BotonesMacro lo usa con el zip que ya leyo).</summary>
+    internal static FuentesDelLibro Leer(ZipArchive zip)
+    {
+        var res = new FuentesDelLibro();
 
         string? Texto(string parte)
         {
@@ -92,6 +104,7 @@ public static class ProyectoVba
         {
             var nombre = System.Net.WebUtility.HtmlDecode(Regex.Match(m.Value, "\\bname=\"([^\"]*)\"").Groups[1].Value);
             var rid = Regex.Match(m.Value, "\\br:id=\"([^\"]+)\"").Groups[1].Value;
+            res.Hojas.Add(nombre);
 
             if (!destinos.TryGetValue(rid, out var parte) || zip.GetEntry(parte) is not { } e)
             {

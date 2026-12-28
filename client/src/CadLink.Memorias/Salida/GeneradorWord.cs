@@ -592,11 +592,18 @@ public static class GeneradorWord
                 return null;
             }
 
+            var rid = RegistrarDatos(datos, ext);
+            _imagenPorRuta[ruta] = rid;
+            return rid;
+        }
+
+        /// <summary>Mete en el paquete una imagen hecha aqui (el EMF de un diagrama) y devuelve su relacion.</summary>
+        private string RegistrarDatos(byte[] datos, string ext)
+        {
             var rid = "rIdClk" + (_imagenes.Count + 1).ToString(Inv);
             var destino = $"media/clk{_imagenes.Count + 1}.{ext}";
             _partes["word/" + destino] = datos;
             _imagenes.Add((rid, destino));
-            _imagenPorRuta[ruta] = rid;
             return rid;
         }
 
@@ -709,6 +716,10 @@ public static class GeneradorWord
                         break;
                     case BloqueImagen im:
                         Imagen(sb, im, pie, anchoUtilTwips);
+                        _hojaNueva = false;
+                        break;
+                    case BloqueDiagrama dg:
+                        Diagrama(sb, dg, pie, anchoUtilTwips);
                         _hojaNueva = false;
                         break;
                     case BloqueTabla bt:
@@ -1047,24 +1058,53 @@ public static class GeneradorWord
             var k = Math.Min(1, Math.Min(maxX / cx, maxY / cy));
             var ex = (long)(cx * k);
             var ey = (long)(cy * k);
+            FiguraEnLinea(sb, rid, ex, ey, im.Numero, Path.GetFileName(im.Ruta));
+            PieDeFigura(sb, im.Numero, im.Pie, estiloPie);
+        }
+
+        /// <summary>
+        /// El diagrama de interaccion 3D de una hoja: el EMF de DiagramaEnLaMemoria (las mismas escenas y la
+        /// misma disposicion que la vista previa), al tamaño que le toca en el ancho util, con su pie.
+        /// </summary>
+        private void Diagrama(StringBuilder sb, BloqueDiagrama dg, string? estiloPie, double anchoUtilTwips)
+        {
+            if (dg.Figura.Diagrama is null)
+            {
+                return;
+            }
+
+            var d = DiagramaEnLaMemoria.Disposicion(anchoUtilTwips / 20.0);
+            var rid = RegistrarDatos(DiagramaEnLaMemoria.Emf(dg, d), "emf");
+            FiguraEnLinea(sb, rid, (long)Math.Round(d.AnchoPt * 12700), (long)Math.Round(d.AltoPt * 12700), dg.Numero, $"diagrama {dg.Numero}.emf");
+            PieDeFigura(sb, dg.Numero, dg.Pie, estiloPie);
+        }
+
+        /// <summary>El parrafo centrado de una figura con su dibujo en linea (se queda con su pie: keepNext). «ex», «ey»: EMU.</summary>
+        private void FiguraEnLinea(StringBuilder sb, string rid, long ex, long ey, string numero, string archivo)
+        {
             var dib = _dibujo++;
 
             sb.Append("<w:p><w:pPr><w:keepNext/><w:spacing w:before=\"240\" w:after=\"60\"/><w:jc w:val=\"center\"/></w:pPr><w:r><w:drawing>")
               .Append("<wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\">")
               .Append("<wp:extent cx=\"").Append(ex.ToString(Inv)).Append("\" cy=\"").Append(ey.ToString(Inv)).Append("\"/>")
               .Append("<wp:effectExtent l=\"0\" t=\"0\" r=\"0\" b=\"0\"/>")
-              .Append("<wp:docPr id=\"").Append(dib.ToString(Inv)).Append("\" name=\"Figura ").Append(A(im.Numero)).Append("\"/>")
+              .Append("<wp:docPr id=\"").Append(dib.ToString(Inv)).Append("\" name=\"Figura ").Append(A(numero)).Append("\"/>")
               .Append("<wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect=\"1\"/></wp:cNvGraphicFramePr>")
               .Append("<a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic>")
-              .Append("<pic:nvPicPr><pic:cNvPr id=\"").Append(dib.ToString(Inv)).Append("\" name=\"").Append(A(Path.GetFileName(im.Ruta))).Append("\"/><pic:cNvPicPr/></pic:nvPicPr>")
+              .Append("<pic:nvPicPr><pic:cNvPr id=\"").Append(dib.ToString(Inv)).Append("\" name=\"").Append(A(archivo)).Append("\"/><pic:cNvPicPr/></pic:nvPicPr>")
               .Append("<pic:blipFill><a:blip r:embed=\"").Append(rid).Append("\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>")
               .Append("<pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"").Append(ex.ToString(Inv)).Append("\" cy=\"").Append(ey.ToString(Inv)).Append("\"/></a:xfrm>")
               .Append("<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr>")
               .Append("</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>");
+        }
 
-            // El pie: «Fig. 2.» + el campo SEQ Fig, que reinicia en cada Titulo 1. El indice de
-            // figuras (TOC \c "Fig") junta los parrafos que traen ese campo.
-            var partes = im.Numero.Split('.');
+        /// <summary>
+        /// El pie: «Fig. 2.» + el campo SEQ Fig, que reinicia en cada Titulo 1. El indice de figuras
+        /// (TOC \c "Fig") junta los parrafos que traen ese campo.
+        /// </summary>
+        private static void PieDeFigura(StringBuilder sb, string numero, string pie, string? estiloPie)
+        {
+            var partes = numero.Split('.');
             var cap = partes.Length > 1 ? string.Join(".", partes[..^1]) : "1";
             var n = partes[^1];
 
@@ -1072,7 +1112,7 @@ public static class GeneradorWord
               .Append("<w:spacing w:after=\"240\"/><w:jc w:val=\"center\"/></w:pPr>")
               .Append(Run($"Fig. {cap}.", cursiva: estiloPie is null))
               .Append("<w:fldSimple w:instr=\" SEQ Fig \\* ARABIC \\s 1 \">").Append(Run(n, cursiva: estiloPie is null)).Append("</w:fldSimple>")
-              .Append(Run(" " + im.Pie, cursiva: estiloPie is null)).Append("</w:p>");
+              .Append(Run(" " + pie, cursiva: estiloPie is null)).Append("</w:p>");
         }
 
         // ---- tablas de Excel

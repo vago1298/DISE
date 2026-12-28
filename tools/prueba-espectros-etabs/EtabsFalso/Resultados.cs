@@ -4,10 +4,15 @@ namespace ETABSv1;
 //  LO QUE USA LA LECTURA DE FUERZAS (CadLink.Etabs/FuerzasEtabs.cs), EN EL ETABS DE PRUEBA
 //
 //  Las firmas son las de la API de ETABS (cAnalysisResults, cAnalysisResultsSetup, cAnalyze, cCombo,
-//  cLoadCases, cLoadPatterns, cFrameObj, cPropFrame, cPierLabel, cPointObj, cGroup y cGridSys, con
-//  los nombres y el orden de sus parámetros, y las enumeraciones con sus números), tomadas de los
-//  metadatos de la librería de interop de ETABS. Como en ETABS, las clases «w…» las implementan de
-//  forma EXPLÍCITA: solo se pueden llamar por la interfaz.
+//  cLoadCases, cLoadPatterns, cFrameObj, cPropFrame, cPierLabel, cPointObj, cGroup, cGridSys y
+//  cSelect, con los nombres y el orden de sus parámetros, y las enumeraciones con sus números),
+//  tomadas de los metadatos de la librería de interop de ETABS. Como en ETABS, las clases «w…» las
+//  implementan de forma EXPLÍCITA: solo se pueden llamar por la interfaz.
+//
+//  Las secciones traen sus notas («property notes»: lo que escribe el ingeniero en Define → Section
+//  Properties → Frame Sections → Notes) en GetRectangle, GetCircle y GetI, como en ETABS. Las de los
+//  demás tipos no tienen aquí con qué leerse: son las «notas que no se pueden leer» de la prueba del
+//  libro de trabes.
 //
 //  ModeloFalsoDeFuerzas guarda el modelo en kgf y cm y lo ENTREGA EN LAS UNIDADES ACTUALES
 //  (Simulador.Unidades): así la prueba comprueba que CadLink pide kgf-cm y no recibe kN-m por
@@ -59,6 +64,7 @@ public enum eFramePropType
     T = 3,
     Rectangular = 8,
     Circle = 9,
+    General = 10,
     SD = 13,
     Concrete_L = 28,
     ConcreteTee = 35
@@ -128,6 +134,13 @@ public interface cFrameObj
         ref int[] CardinalPoint, string csys = "Global");
 
     int GetLabelNameList(ref int NumberNames, ref string[] MyName, ref string[] MyLabel, ref string[] MyStory);
+
+    // Lo que usa LeerFrame del libro de trabes, frame por frame.
+    int GetLabelFromName(string Name, ref string Label, ref string Story);
+
+    int GetSection(string Name, ref string PropName, ref string SAuto);
+
+    int GetPoints(string Name, ref string Point1, ref string Point2);
 }
 
 public interface cPropFrame
@@ -137,6 +150,15 @@ public interface cPropFrame
     int GetRectangle(string Name, ref string FileName, ref string MatProp, ref double T3, ref double T2, ref int Color, ref string Notes, ref string GUID);
 
     int GetCircle(string Name, ref string FileName, ref string MatProp, ref double T3, ref int Color, ref string Notes, ref string GUID);
+
+    int GetI(string Name, ref string FileName, ref string MatProp, ref double T3, ref double T2, ref double Tf, ref double Tw, ref double T2b, ref double Tfb,
+        ref int Color, ref string Notes, ref string GUID);
+}
+
+/// <summary>Lo seleccionado en ETABS: ObjectType 1 punto, 2 frame, 3 cable, 4 tendon, 5 area, 6 solido, 7 liga.</summary>
+public interface cSelect
+{
+    int GetSelected(ref int NumberItems, ref int[] ObjectType, ref string[] ObjectName);
 }
 
 public interface cPierLabel
@@ -174,7 +196,8 @@ public static class ModeloFalsoDeFuerzas
         string Nombre, string Etiqueta, string Piso, string Seccion, string NudoI, string NudoJ, double X1, double Y1, double Z1, double X2, double Y2, double Z2,
         double Angulo = 0, int Cardinal = 10, double OffsetX = 0, double OffsetY = 0);
 
-    public sealed record SeccionFalsa(string Nombre, eFramePropType Tipo, double T3, double T2, string Material);
+    /// <summary>Una sección de frame. «Notas»: sus property notes (lo que dice que es: TRABE DE CONCRETO, COLUMNA…).</summary>
+    public sealed record SeccionFalsa(string Nombre, eFramePropType Tipo, double T3, double T2, string Material, string Notas = "");
 
     public sealed record Pier(string Nombre, string Piso, double Angulo, double Largo, double Espesor, double X, double Y, double ZBase, double ZTope);
 
@@ -212,6 +235,12 @@ public static class ModeloFalsoDeFuerzas
 
     public static List<string> Grupos { get; } = new() { "All" };
 
+    /// <summary>Los frames seleccionados en la ventana de ETABS (SelectObj.GetSelected), por su nombre.</summary>
+    public static List<string> Seleccion { get; } = new();
+
+    /// <summary>Para probar que quien lee deja las unidades como estaban aunque ETABS falle: GetAllFrames regresa 1.</summary>
+    public static bool FallarGetAllFrames { get; set; }
+
     /// <summary>Lo seleccionado para la salida (Results.Setup), casos y combinaciones.</summary>
     public static HashSet<string> Seleccionados { get; } = new(StringComparer.Ordinal);
 
@@ -239,6 +268,8 @@ public static class ModeloFalsoDeFuerzas
         Puntos.Clear();
         Grupos.Clear();
         Grupos.Add("All");
+        Seleccion.Clear();
+        FallarGetAllFrames = false;
         Seleccionados.Clear();
         FrameForcePorGrupo = 0;
         FrameForcePorObjeto = 0;
@@ -277,6 +308,7 @@ public static class ModeloFalsoDeFuerzas
     internal static readonly wPointObj PointObj = new();
     internal static readonly wGroup GroupDef = new();
     internal static readonly wGridSys GridSys = new();
+    internal static readonly wSelect SelectObj = new();
 }
 
 /// <summary>Los objetos del modelo de prueba, para cSapModel (Api.cs).</summary>
@@ -293,6 +325,7 @@ internal static class ObjetosDeResultados
     internal static cPointObj PointObj => ModeloFalsoDeFuerzas.PointObj;
     internal static cGroup GroupDef => ModeloFalsoDeFuerzas.GroupDef;
     internal static cGridSys GridSys => ModeloFalsoDeFuerzas.GridSys;
+    internal static cSelect SelectObj => ModeloFalsoDeFuerzas.SelectObj;
 
     /// <summary>GetStories_2 del modelo de prueba: la base aparte y los pisos, en las unidades actuales.</summary>
     internal static int Pisos(ref double BaseElevation, ref int NumberStories, ref string[] StoryNames, ref double[] StoryElevations, ref double[] StoryHeights,
@@ -575,6 +608,11 @@ public class wFrameObj : cFrameObj
         ref double[] Point2Z, ref double[] Angle, ref double[] Offset1X, ref double[] Offset2X, ref double[] Offset1Y, ref double[] Offset2Y,
         ref double[] Offset1Z, ref double[] Offset2Z, ref int[] CardinalPoint, string csys)
     {
+        if (ModeloFalsoDeFuerzas.FallarGetAllFrames)
+        {
+            return 1;
+        }
+
         var b = ModeloFalsoDeFuerzas.Barras;
         var l = ModeloFalsoDeFuerzas.L;
         NumberNames = b.Count;
@@ -609,6 +647,56 @@ public class wFrameObj : cFrameObj
         MyStory = b.Select(x => x.Piso).ToArray();
         return 0;
     }
+
+    int cFrameObj.GetLabelFromName(string Name, ref string Label, ref string Story)
+    {
+        var b = ModeloFalsoDeFuerzas.Barras.FirstOrDefault(x => x.Nombre == Name);
+
+        if (b is null)
+        {
+            return 1;
+        }
+
+        (Label, Story) = (b.Etiqueta, b.Piso);
+        return 0;
+    }
+
+    int cFrameObj.GetSection(string Name, ref string PropName, ref string SAuto)
+    {
+        var b = ModeloFalsoDeFuerzas.Barras.FirstOrDefault(x => x.Nombre == Name);
+
+        if (b is null)
+        {
+            return 1;
+        }
+
+        (PropName, SAuto) = (b.Seccion, string.Empty);
+        return 0;
+    }
+
+    int cFrameObj.GetPoints(string Name, ref string Point1, ref string Point2)
+    {
+        var b = ModeloFalsoDeFuerzas.Barras.FirstOrDefault(x => x.Nombre == Name);
+
+        if (b is null)
+        {
+            return 1;
+        }
+
+        (Point1, Point2) = (b.NudoI, b.NudoJ);
+        return 0;
+    }
+}
+
+public class wSelect : cSelect
+{
+    int cSelect.GetSelected(ref int NumberItems, ref int[] ObjectType, ref string[] ObjectName)
+    {
+        ObjectName = ModeloFalsoDeFuerzas.Seleccion.ToArray();
+        ObjectType = ObjectName.Select(_ => 2).ToArray();
+        NumberItems = ObjectName.Length;
+        return 0;
+    }
 }
 
 public class wPropFrame : cPropFrame
@@ -638,6 +726,7 @@ public class wPropFrame : cPropFrame
         MatProp = s.Material;
         T3 = s.T3 * ModeloFalsoDeFuerzas.L;
         T2 = s.T2 * ModeloFalsoDeFuerzas.L;
+        Notes = s.Notas;
         return 0;
     }
 
@@ -652,6 +741,25 @@ public class wPropFrame : cPropFrame
 
         MatProp = s.Material;
         T3 = s.T3 * ModeloFalsoDeFuerzas.L;
+        Notes = s.Notas;
+        return 0;
+    }
+
+    int cPropFrame.GetI(string Name, ref string FileName, ref string MatProp, ref double T3, ref double T2, ref double Tf, ref double Tw, ref double T2b,
+        ref double Tfb, ref int Color, ref string Notes, ref string GUID)
+    {
+        var s = ModeloFalsoDeFuerzas.Secciones.FirstOrDefault(x => x.Nombre == Name && x.Tipo == eFramePropType.I);
+
+        if (s is null)
+        {
+            return 1;
+        }
+
+        var l = ModeloFalsoDeFuerzas.L;
+        MatProp = s.Material;
+        (T3, T2, T2b) = (s.T3 * l, s.T2 * l, s.T2 * l);
+        (Tf, Tw, Tfb) = (1.1 * l, 0.6 * l, 1.1 * l);
+        Notes = s.Notas;
         return 0;
     }
 }
@@ -701,9 +809,18 @@ public class wPointObj : cPointObj
 {
     int cPointObj.GetCoordCartesian(string Name, ref double X, ref double Y, ref double Z, string CSys)
     {
+        // Como en ETABS, los extremos de cada barra son nudos del modelo: si no se dio el punto
+        // aparte, tiene las coordenadas del extremo de la barra que llega a el.
         if (!ModeloFalsoDeFuerzas.Puntos.TryGetValue(Name, out var p))
         {
-            return 1;
+            var b = ModeloFalsoDeFuerzas.Barras.FirstOrDefault(x => x.NudoI == Name || x.NudoJ == Name);
+
+            if (b is null)
+            {
+                return 1;
+            }
+
+            p = b.NudoI == Name ? (b.X1, b.Y1, b.Z1) : (b.X2, b.Y2, b.Z2);
         }
 
         var l = ModeloFalsoDeFuerzas.L;

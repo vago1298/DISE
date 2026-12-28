@@ -103,6 +103,13 @@ public sealed class FuenteExcel
 
     /// <summary>Cada hoja empieza en pagina nueva, como cuando se imprime.</summary>
     public bool HojaPorPagina { get; set; } = true;
+
+    /// <summary>
+    /// El diagrama de interaccion 3D de la hoja que lo trae (columnas y muros de concreto armado, bloque
+    /// CadLink_3D) sale como figura numerada despues de los calculos de esa hoja. False = la seccion
+    /// sale solo con sus hojas, como antes. Las memorias hechas antes no lo traen: sale.
+    /// </summary>
+    public bool Diagramas { get; set; } = true;
 }
 
 public sealed class ImagenMemoria

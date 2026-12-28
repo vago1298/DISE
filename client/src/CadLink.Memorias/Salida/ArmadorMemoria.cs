@@ -60,8 +60,20 @@ public sealed record BloqueParrafo(string Texto, TipoParrafo Tipo) : Bloque;
 /// <summary>Los calculos de una hoja. «SaltoAntes»: empieza en pagina nueva.</summary>
 public sealed record BloqueTabla(TablaMemoria Tabla, string Libro, bool SaltoAntes) : Bloque;
 
+/// <summary>Una figura numerada: va en el indice de figuras con su numero («1.3») y su pie.</summary>
+public abstract record BloqueFigura(string Numero, string Pie) : Bloque;
+
 /// <summary>Una figura con su numero («1.3») y su pie.</summary>
-public sealed record BloqueImagen(string Ruta, string Numero, string Pie) : Bloque;
+public sealed record BloqueImagen(string Ruta, string Numero, string Pie) : BloqueFigura(Numero, Pie);
+
+/// <summary>
+/// El diagrama de interaccion 3D de una hoja con el bloque CadLink_3D (columnas y muros de concreto
+/// armado), como figura numerada despues de los calculos de esa hoja: la superficie con las demandas y el
+/// contorno Mx–My a la Pu de la resaltada, con la vista y las D/C de la hoja. Lo dibuja
+/// DiagramaEnLaMemoria: SVG en la vista previa y EMF en el Word.
+/// </summary>
+public sealed record BloqueDiagrama(Calculo.FiguraInteraccionApp Figura, string Numero, string Pie, string Libro, string Hoja)
+    : BloqueFigura(Numero, Pie);
 
 /// <summary>Los calculos de una hoja como imagen de Excel, sin numero ni pie; «AnchoPt» = el ancho del rango.</summary>
 public sealed record BloqueImagenCalculo(string Ruta, double AnchoPt, string Libro, string Hoja, string Rango, bool SaltoAntes) : Bloque;
@@ -76,7 +88,9 @@ public sealed class MemoriaArmada
     /// <summary>Ruta absoluta de la imagen de la portada, o null.</summary>
     public string? ImagenPortada { get; init; }
     public List<BloqueTitulo> Indice { get; } = new();
-    public List<BloqueImagen> Figuras { get; } = new();
+
+    /// <summary>Las figuras numeradas, en orden: las imagenes de las secciones y los diagramas de interaccion de las hojas.</summary>
+    public List<BloqueFigura> Figuras { get; } = new();
     public List<Bloque> Cuerpo { get; } = new();
     public List<string> Avisos { get; } = new();
 }
@@ -498,7 +512,8 @@ public sealed class ArmadorMemoria
 
             if (s.Fuente is { } f && f.Hojas.Count > 0)
             {
-                AgregarCalculos(doc, s, f, numero, titulo, vivos);
+                // Los diagramas de interaccion de las hojas siguen la numeracion de las figuras del capitulo.
+                AgregarCalculos(doc, s, f, numero, titulo, vivos, () => $"{capitulo}.{++figura}");
             }
         }
 
@@ -506,7 +521,7 @@ public sealed class ArmadorMemoria
     }
 
     private void AgregarCalculos(MemoriaArmada doc, SeccionMemoria s, FuenteExcel f, string numero, string titulo,
-        IReadOnlyDictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>? vivos)
+        IReadOnlyDictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>? vivos, Func<string> siguienteFigura)
     {
         if (string.IsNullOrWhiteSpace(f.Archivo))
         {
@@ -524,9 +539,28 @@ public sealed class ArmadorMemoria
         }
 
         var primera = true;
+        var hojas = f.Hojas.Where(x => Cumple(libro, x.SoloSi)).ToList();
 
-        foreach (var h in f.Hojas.Where(x => Cumple(libro, x.SoloSi)))
+        // El diagrama de interaccion 3D de la hoja que trae el bloque CadLink_3D (columnas y muros de
+        // concreto armado) va despues de los calculos de esa hoja: de su ultima entrada, si sale en
+        // varios rangos. Con «Diagramas» apagado, o sin la hoja del ancla, la seccion sale como antes.
+        var hojaDelDiagrama = f.Diagramas ? HojaDelDiagrama(libro) : null;
+        var conDiagrama = hojaDelDiagrama is null
+            ? -1
+            : hojas.FindLastIndex(x => x.Grafico is null && ReferenceEquals(libro.Hoja(x.Nombre), hojaDelDiagrama));
+        var indice = -1;
+
+        void DiagramaDespues(int i)
         {
+            if (i == conDiagrama)
+            {
+                AgregarDiagrama(doc, ruta, libro, hojaDelDiagrama!, vivos, numero, titulo, siguienteFigura);
+            }
+        }
+
+        foreach (var h in hojas)
+        {
+            indice++;
             var hoja = libro.Hoja(h.Nombre);
 
             if (hoja is null)
@@ -563,6 +597,7 @@ public sealed class ArmadorMemoria
             if (piezas.Count == 0)
             {
                 Avisar(doc, $"{numero} {titulo}: la hoja «{h.Nombre}» está vacía.");
+                DiagramaDespues(indice);
                 continue;
             }
 
@@ -603,8 +638,245 @@ public sealed class ArmadorMemoria
                                 "se copiaron los primeros. Indica un rango para elegir cuáles.");
                 }
             }
+
+            DiagramaDespues(indice);
         }
     }
+
+    // ---------------------------------------------------------------- el diagrama de interaccion 3D
+
+    /// <summary>¿El libro trae el diagrama de interaccion 3D (el ancla CadLink_3D en una de sus hojas)?</summary>
+    public static bool TieneDiagrama(LibroConFormato libro) => HojaDelDiagrama(libro) is not null;
+
+    /// <summary>La hoja donde esta el ancla CadLink_3D del libro, o null si no la trae.</summary>
+    private static HojaConFormato? HojaDelDiagrama(LibroConFormato libro) =>
+        libro.Nombres.TryGetValue(Calculo.FiguraDeHoja.NombreAncla, out var ancla) ? libro.Hoja(ancla.Hoja) : null;
+
+    /// <summary>
+    /// La figura del diagrama de la hoja, numerada, despues de sus calculos. Si el bloque esta mal, no va y
+    /// queda el aviso de lo que le falta; lo que no impide dibujar (una D/C de la hoja que no es numero)
+    /// tambien se avisa.
+    /// </summary>
+    private void AgregarDiagrama(MemoriaArmada doc, string ruta, LibroConFormato libro, HojaConFormato hoja,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>? vivos, string numero, string titulo,
+        Func<string> siguienteFigura)
+    {
+        var figura = Diagrama(ruta, libro, hoja, vivos, out var error);
+
+        if (figura is null)
+        {
+            Avisar(doc, $"{numero} {titulo}: el diagrama de interacción 3D de la hoja «{hoja.Nombre}» no sale: {error}");
+            return;
+        }
+
+        if (figura.Diagrama is null)
+        {
+            Avisar(doc, $"{numero} {titulo}: {figura.Aviso ?? "No se puede dibujar el diagrama de interacción 3D."} La sección sale sin el diagrama.");
+            return;
+        }
+
+        foreach (var nota in figura.Notas)
+        {
+            Avisar(doc, $"{numero} {titulo}: diagrama de interacción 3D: {nota}");
+        }
+
+        var bloque = new BloqueDiagrama(figura, siguienteFigura(), PieDelDiagrama(figura), Path.GetFileName(ruta), hoja.Nombre);
+        doc.Cuerpo.Add(bloque);
+        doc.Figuras.Add(bloque);
+    }
+
+    /// <summary>
+    /// «Diagrama de interacción de diseño de la columna de 40 × 50 cm, 4#8 + 6#6»: el tipo de la
+    /// superficie y el titulo del bloque (con su articulo si empieza con «Columna» o «Muro»; si no,
+    /// despues de dos puntos).
+    /// </summary>
+    public static string PieDelDiagrama(Calculo.FiguraInteraccionApp f)
+    {
+        ArgumentNullException.ThrowIfNull(f);
+        var tipo = f.Diagrama?.Tipo switch
+        {
+            Diseno.Concreto.Columnas.TipoDeResistencia.Nominal => "nominal",
+            Diseno.Concreto.Columnas.TipoDeResistencia.Probable => "probable",
+            _ => "de diseño",
+        };
+        var t = (f.Titulo ?? string.Empty).Trim();
+
+        if (t.Length == 0 || t == Calculo.FiguraDeHoja.TituloPorOmision)
+        {
+            return "Diagrama de interacción " + tipo;
+        }
+
+        var palabra = new string(t.TakeWhile(char.IsLetter).ToArray()).ToLowerInvariant();
+        var articulo = palabra switch
+        {
+            "columna" or "sección" or "seccion" or "pila" => "de la ",
+            "muro" or "elemento" or "pilar" => "del ",
+            _ => null,
+        };
+
+        return articulo is null
+            ? $"Diagrama de interacción {tipo}: {t}"
+            : $"Diagrama de interacción {tipo} {articulo}{char.ToLowerInvariant(t[0])}{t[1..]}";
+    }
+
+    /// <summary>Los diagramas ya armados, por libro y hoja: su firma (archivo y valores de Excel) y la figura.</summary>
+    private readonly Dictionary<string, (string Firma, Calculo.FiguraInteraccionApp Figura)> _diagramas = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// El diagrama de la hoja con lo que calcula CadLink ahora: el libro guardado y, si esta abierto en
+    /// Excel, los datos que Excel tiene en pantalla («vivos», los de las areas de impresion de sus
+    /// hojas). Los datos se escriben en un calculo propio del libro (el archivo no se toca) y CadLink
+    /// recalcula el bloque, que sale de formulas de una hoja oculta: asi la figura dice lo mismo que las
+    /// tablas aunque Excel no haya guardado. Se guarda mientras no cambien el archivo ni esos valores; la
+    /// superficie, ademas, la guarda FiguraDeHoja por su seccion.
+    /// </summary>
+    private Calculo.FiguraInteraccionApp? Diagrama(string ruta, LibroConFormato libro, HojaConFormato hoja,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>? vivos, out string? error)
+    {
+        error = null;
+        var cual = Clave(ruta) + "|" + hoja.Nombre;
+        var enVivo = DatosEnVivo(ruta, vivos);
+        string firma;
+
+        try
+        {
+            var fi = new FileInfo(ruta);
+            firma = fi.LastWriteTimeUtc.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|"
+                    + fi.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|" + Huella(enVivo);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            error = ex.Message;
+            return null;
+        }
+
+        lock (_candado)
+        {
+            if (_diagramas.TryGetValue(cual, out var ya) && ya.Firma == firma)
+            {
+                return ya.Figura;
+            }
+        }
+
+        Calculo.LibroCalculo calc;
+
+        try
+        {
+            calc = Calculo.LibroCalculo.Abrir(ruta);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or System.Xml.XmlException
+                                       or InvalidOperationException)
+        {
+            // Excel escribe el archivo en varios pasos: si se lee a la mitad, va el dibujo anterior.
+            lock (_candado)
+            {
+                if (_diagramas.TryGetValue(cual, out var anterior))
+                {
+                    return anterior.Figura;
+                }
+            }
+
+            error = $"no se pudo leer «{Path.GetFileName(ruta)}» ({ex.Message}).";
+            return null;
+        }
+
+        // Lo que Excel tiene en pantalla y no ha guardado: los datos (no las formulas, que recalcula CadLink).
+        foreach (var ((h, f, c), v) in enVivo)
+        {
+            if (v is ErrorExcel || calc.Hoja(h) is null || calc.EsFormula(h, f, c) || Calculo.LibroCalculo.Iguales(calc.Valor(h, f, c), v))
+            {
+                continue;
+            }
+
+            calc.Escribir(h, f, c, ComoSeEscribe(v), out _);
+        }
+
+        var figura = Calculo.FiguraDeHoja.Leer(calc, libro, hoja, vivos: null);
+
+        if (figura is null)
+        {
+            error = "el libro ya no trae el ancla CadLink_3D en esa hoja.";
+            return null;
+        }
+
+        lock (_candado)
+        {
+            _diagramas[cual] = (firma, figura);
+        }
+
+        return figura;
+    }
+
+    /// <summary>Los valores de Excel de todas las hojas del libro que vienen en «vivos», por hoja y celda.</summary>
+    private static SortedDictionary<(string Hoja, int Fila, int Columna), object?> DatosEnVivo(string ruta,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>? vivos)
+    {
+        var res = new SortedDictionary<(string Hoja, int Fila, int Columna), object?>(Comparer<(string Hoja, int Fila, int Columna)>.Create((a, b) =>
+        {
+            var c = string.CompareOrdinal(a.Hoja, b.Hoja);
+            return c != 0 ? c : a.Fila != b.Fila ? a.Fila.CompareTo(b.Fila) : a.Columna.CompareTo(b.Columna);
+        }));
+
+        if (vivos is null)
+        {
+            return res;
+        }
+
+        // La clave es «ruta|hoja|rango» (ClaveVivo): la hoja va entre la ruta y el ultimo «|».
+        var prefijo = Clave(ruta) + "|";
+
+        foreach (var (clave, valores) in vivos)
+        {
+            var corte = clave.LastIndexOf('|');
+
+            if (!clave.StartsWith(prefijo, StringComparison.Ordinal) || corte < prefijo.Length)
+            {
+                continue;
+            }
+
+            var hoja = clave[prefijo.Length..corte];
+
+            foreach (var ((f, c), v) in valores)
+            {
+                res[(hoja, f, c)] = v;
+            }
+        }
+
+        return res;
+    }
+
+    /// <summary>La huella de los valores en vivo (vacia sin ellos): si no cambia, el dibujo tampoco.</summary>
+    private static string Huella(SortedDictionary<(string Hoja, int Fila, int Columna), object?> enVivo)
+    {
+        if (enVivo.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        var sb = new System.Text.StringBuilder(enVivo.Count * 16);
+
+        foreach (var ((h, f, c), v) in enVivo)
+        {
+            sb.Append(h).Append('!').Append(f).Append(',').Append(c).Append('=').Append(v switch
+            {
+                double d => d.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+                null => string.Empty,
+                _ => Calculo.ConvExcel.Texto(v),
+            }).Append('\u0001');
+        }
+
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(sb.ToString())));
+    }
+
+    /// <summary>Un valor de Excel como se escribe en la celda: el numero exacto, el texto como texto, VERDADERO o FALSO, o vacio.</summary>
+    private static string ComoSeEscribe(object? v) => v switch
+    {
+        double d => d.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+        bool b => b ? "VERDADERO" : "FALSO",
+        string s => "'" + s,
+        null => string.Empty,
+        _ => "'" + Calculo.ConvExcel.Texto(v),
+    };
 
     private IReadOnlyDictionary<string, string>? _imagenes;
 

@@ -544,6 +544,10 @@
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>
+                                        <!-- Solo con un libro que trae el diagrama de interaccion 3D (columnas y muros de concreto armado). -->
+                                        <CheckBox x:Name="MemDiagramasCheck" Content="Con su diagrama de interacción 3D (figura)" Margin="0,0,0,6" Visibility="Collapsed"
+                                                  Checked="OnMemoriaSeccionCambiada" Unchecked="OnMemoriaSeccionCambiada"
+                                                  ToolTip="La superficie de interacción con las demandas y el contorno Mx–My, como figura numerada después de los cálculos de su hoja. Sin marcar, la sección sale solo con sus hojas." />
                                         <Expander Header="Cómo se pega" FontSize="11.5">
                                             <StackPanel Margin="4,4,0,0">
                                                 <CheckBox x:Name="MemComoImagenCheck" Content="Como imagen de Excel (como en tu memoria)" Margin="0,0,0,4"

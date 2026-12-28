@@ -33,6 +33,11 @@ namespace CadLink.App;
 /// libro abierto: lo que un boton deja en una variable del modulo (la conexion de «Conectar
 /// Etabs») lo encuentra el siguiente.
 /// </para>
+/// <para>
+/// Los botones de CadLink (CadLink.Memorias/Macros/MacrosDeCadLink: «LEER DE ETABS TODAS LAS
+/// TRABES DE CONCRETO» y «CALCULAR TODAS LAS TRABES» en TRABES) llegan aqui como los del libro y
+/// los corre CadLink igual; Excel no los tiene, asi que nunca se le mandan (AvisarSiEsBotonDeCadLink).
+/// </para>
 /// </remarks>
 public partial class MainWindow
 {
@@ -247,6 +252,32 @@ public partial class MainWindow
     {
         _detenerMacro?.Cancel();
         HojaEstadoText.Text = "Deteniendo la macro…";
+    }
+
+    /// <summary>
+    /// Los botones de CadLink (MacrosDeCadLink: los de la hoja ETABS de TRABES) no estan en las
+    /// macros del libro, asi que Excel no los tiene. Si un camino los iba a mandar a Excel (el libro
+    /// abierto en Excel, o CadLink no pudo empezar), se dice que el boton es de CadLink y por que no
+    /// corrio, en vez de pedirle a Excel una macro que no existe. True si era uno de esos.
+    /// </summary>
+    private bool AvisarSiEsBotonDeCadLink(string macro, string texto, string? motivo)
+    {
+        if (!MacrosDeCadLink.EsDeCadLink(macro))
+        {
+            return false;
+        }
+
+        var leyenda = string.IsNullOrWhiteSpace(texto) ? macro : texto.Replace('\n', ' ').Trim();
+        var porque = motivo ?? "CadLink no pudo empezarlo";
+        HojaEstadoText.Text = $"«{leyenda}» es un botón de CadLink (no está en las macros del libro y Excel no lo tiene): ahora no se pudo correr porque {porque}.";
+        MessageBox.Show(this,
+            $"«{leyenda}» es un botón de CadLink: no está en las macros del libro, así que Excel no lo tiene y solo lo corre CadLink.\n\n" +
+            $"Ahora no se pudo correr porque {porque}." +
+            (motivo is not null && motivo.Contains("abierto en Excel", StringComparison.Ordinal)
+                ? "\n\nCierra el libro en Excel (o sal de la vista de Excel) y vuelve a pulsarlo."
+                : string.Empty),
+            "Botón de CadLink", MessageBoxButton.OK, MessageBoxImage.Information);
+        return true;
     }
 
     /// <summary>La ultima celda que el usuario toco en la app (para ActiveCell, como «ENVIAR FILA ACTIVA»).</summary>

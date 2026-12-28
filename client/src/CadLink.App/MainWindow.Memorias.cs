@@ -653,6 +653,8 @@ public partial class MainWindow
             MemFuentePanel.Visibility = fuente is null ? Visibility.Collapsed : Visibility.Visible;
             MemHojaPorPaginaCheck.IsChecked = fuente?.HojaPorPagina ?? true;
             MemComoImagenCheck.IsChecked = fuente?.ComoImagen ?? true;
+            MemDiagramasCheck.IsChecked = fuente?.Diagramas ?? true;
+            MemDiagramasCheck.Visibility = Visibility.Collapsed;
 
             if (fuente is null || _armador is null)
             {
@@ -674,6 +676,9 @@ public partial class MainWindow
             {
                 return;
             }
+
+            // La casilla del diagrama de interaccion 3D, solo si el libro lo trae (columnas y muros de concreto armado).
+            MemDiagramasCheck.Visibility = ArmadorMemoria.TieneDiagrama(libro) ? Visibility.Visible : Visibility.Collapsed;
 
             foreach (var h in libro.Hojas)
             {
@@ -714,6 +719,7 @@ public partial class MainWindow
         {
             s.Fuente.HojaPorPagina = MemHojaPorPaginaCheck.IsChecked == true;
             s.Fuente.ComoImagen = MemComoImagenCheck.IsChecked == true;
+            s.Fuente.Diagramas = MemDiagramasCheck.IsChecked == true;
         }
 
         // La lista solo se rehace si cambio algo que se ve en ella (y el texto, que puede

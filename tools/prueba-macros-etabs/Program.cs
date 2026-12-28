@@ -124,6 +124,11 @@ foreach (var bloqueado in new[] { false, true })
     }
 }
 
+// ---------------------------------------------------------------- trabes
+// Los botones que CadLink le agrega al libro de trabes: leer del modelo todas las trabes de
+// concreto y calcularlas todas con la hoja TRABE (Trabes.cs).
+PruebaTrabes.Todo(hojas, salida, Check);
+
 Console.WriteLine();
 Console.WriteLine(new string('=', 60));
 Console.WriteLine(fallas.Count == 0 ? $" RESULTADO: todo bien ({bien})" : $" FALLARON {fallas.Count}:\n" + string.Join("\n", fallas.Select(f => "  - " + f)));

@@ -247,6 +247,12 @@ public partial class MainWindow
     /// <summary>La macro con Excel, como antes (dentro de CadLink, a la vista).</summary>
     private void CorrerConExcel(string ruta, string hoja, string macro, string texto, string? motivo)
     {
+        // Un boton de CadLink no esta en el libro: Excel no lo tiene (MainWindow.Macros.cs).
+        if (AvisarSiEsBotonDeCadLink(macro, texto, motivo))
+        {
+            return;
+        }
+
         _hojaRuta = ruta;
 
         // Lo que se calculo en CadLink va al archivo antes de que Excel abra el libro.

@@ -1583,8 +1583,9 @@ def muro_3d(lb, h):
     h.apartado("16. DIAGRAMA DE INTERACCIÓN 3D")
     h.nota("CadLink dibuja aquí, en la vista de la hoja, la superficie de interacción de diseño P–Mx–My del muro con sus varillas (malla y "
                   "elementos de borde) y las demandas de «COMBINACIONES» en verde o en rojo según su D/C de esta hoja; se gira con sus botones. "
-                  "Mux es el momento fuera del plano (comprime la cara +y) y Muy el momento en el plano (comprime el extremo +x). En Excel y en "
-                  "la memoria van las gráficas P–M de la hoja «DIAGRAMA».", alto=52)
+                  "Mux es el momento fuera del plano (comprime la cara +y) y Muy el momento en el plano (comprime el extremo +x). En la "
+                  "memoria de CadLink va como figura, con el contorno Mx–My a la Pu de la demanda resaltada; en Excel van las gráficas P–M "
+                  "de la hoja «DIAGRAMA».", alto=60)
     ancla = h.fila
     h.espacio(1)
     for _ in range(14):           # el lugar del dibujo

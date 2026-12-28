@@ -1524,7 +1524,8 @@ def columna_3d(lb, h, arm):
     h.apartado("15. DIAGRAMA DE INTERACCIÓN 3D")
     h.nota("CadLink dibuja aquí, en la vista de la hoja, la superficie de interacción de diseño P–Mx–My de la columna con sus varillas y las demandas de "
            "«COMBINACIONES» (la que gobierna en cada una, con sus momentos de diseño) en verde o en rojo según su D/C de esta hoja; se gira con sus "
-           "botones. Mux comprime la cara +y y Muy la cara +x. En Excel y en la memoria van las gráficas P–Mx y P–My de la hoja «DIAGRAMA».", alto=40)
+           "botones. Mux comprime la cara +y y Muy la cara +x. En la memoria de CadLink va como figura, con el contorno Mx–My a la Pu de la "
+           "demanda resaltada; en Excel van las gráficas P–Mx y P–My de la hoja «DIAGRAMA».", alto=48)
     ancla = h.fila
     h.espacio(1)
     for _ in range(16):           # el lugar del dibujo

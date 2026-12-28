@@ -15,6 +15,8 @@ namespace CadLink.Memorias.Excel;
 //      con el atributo macro="[0]!Nombre" y su lugar en <xdr:from>/<xdr:to> (EMU).
 //  La pestaña «Hojas de cálculo» los dibuja donde estan, y al pulsarlos CadLink corre la macro
 //  en Excel (ExcelMotor.EjecutarMacro).
+//  A los del libro se suman los botones de CadLink que le tocan (Macros/MacrosDeCadLink), que no
+//  estan en el archivo: su macro es de un modulo que CadLink agrega en memoria.
 // ============================================================================
 
 /// <summary>Un boton de macro de una hoja. Filas y columnas desde 1; desplazamientos en puntos.</summary>
@@ -130,12 +132,54 @@ public static class BotonesMacro
                     res[nombre] = lista;
                 }
             }
+
+            BotonesDeCadLink(zip, wb, m, res);
         }
         catch (InvalidDataException)
         {
         }
 
         return res;
+    }
+
+    /// <summary>
+    /// Los botones de CadLink de este libro, si los tiene (Macros/MacrosDeCadLink: los de la hoja ETABS
+    /// de TRABES), junto a los del libro. No estan en el archivo: salen en la app de la hoja y en la
+    /// vista como hoja como los demas, y al pulsarlos CadLink corre su modulo, que agrega en memoria.
+    /// Solo se lee el proyecto de VBA si el libro tiene las hojas de ese libro: en los demas, leer
+    /// sus botones cuesta lo mismo que antes.
+    /// </summary>
+    private static void BotonesDeCadLink(ZipArchive zip, XDocument wb, XNamespace m, Dictionary<string, List<BotonMacro>> res)
+    {
+        var hojas = wb.Root!.Descendants(m + "sheet").Select(h => ((string?)h.Attribute("name") ?? string.Empty).Trim()).ToList();
+        var hoja = Macros.MacrosDeCadLink.HojaDeLosBotones;
+
+        if (!hojas.Contains(hoja, StringComparer.OrdinalIgnoreCase) || !hojas.Contains("TRABE", StringComparer.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        Macros.FuentesDelLibro fuentes;
+
+        try
+        {
+            fuentes = Macros.ProyectoVba.Leer(zip);
+        }
+        catch (InvalidDataException)
+        {
+            // Un proyecto de VBA que no se entiende: los botones del libro se quedan, los de CadLink no van.
+            return;
+        }
+
+        var nombre = hojas.First(h => string.Equals(h, hoja, StringComparison.OrdinalIgnoreCase));
+        var clave = res.Keys.FirstOrDefault(k => string.Equals(k.Trim(), nombre, StringComparison.OrdinalIgnoreCase)) ?? nombre;
+        res.TryGetValue(clave, out var ya);
+        var nuevos = Macros.MacrosDeCadLink.Botones(fuentes, ya);
+
+        if (nuevos.Count > 0)
+        {
+            res[clave] = (ya ?? new List<BotonMacro>()).Concat(nuevos).ToList();
+        }
     }
 
     // ---------------------------------------------------------------- formas con macro

@@ -15,6 +15,10 @@ namespace CadLink.Memorias.Macros;
 //  El interprete se queda vivo entre un boton y otro, como Excel con el libro abierto: lo que
 //  una macro deja en una variable del modulo (la conexion con ETABS de «Conectar Etabs») lo
 //  encuentra la siguiente.
+//
+//  A algunos libros CadLink les suma, solo en memoria, un modulo suyo con botones que el libro no
+//  trae (MacrosDeCadLink: «LEER DE ETABS TODAS LAS TRABES DE CONCRETO» en TRABES). Se lee, se
+//  revisa y se corre igual que los del libro; en el archivo no se escribe nunca.
 // ============================================================================
 
 public enum EstadoMacro
@@ -99,7 +103,10 @@ public sealed class MacrosDelLibro
     {
         Fuentes = fuentes;
 
-        foreach (var m in fuentes.Modulos)
+        // Los del libro y, despues, los que CadLink le agrega a ese libro solo aqui, en memoria
+        // (MacrosDeCadLink: los botones de CadLink de la hoja ETABS de TRABES). Fuentes sigue siendo
+        // lo que hay en el archivo.
+        foreach (var m in fuentes.Modulos.Concat(MacrosDeCadLink.Modulos(fuentes)))
         {
             try
             {

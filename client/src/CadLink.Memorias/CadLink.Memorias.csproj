@@ -29,6 +29,11 @@
          Thania Ramos sin su contenido (tools/prueba-memorias lo regenera). CadLink arma cada
          Word completo con el; no depende de ningun archivo suelto. -->
     <EmbeddedResource Include="Formato\formato-memoria.docx" LogicalName="CadLink.Memorias.Formato.formato-memoria.docx" />
+
+    <!-- El modulo de VBA de los botones de CadLink en la hoja ETABS de TRABES DE CONCRETO
+         (Macros/MacrosDeCadLink.cs): se agrega en memoria a las macros de ese libro y nunca se
+         escribe en el. -->
+    <EmbeddedResource Include="Macros\CadLinkTrabes.bas" LogicalName="CadLink.Memorias.Macros.CadLinkTrabes.bas" />
   </ItemGroup>
 
   <PropertyGroup>

@@ -75,6 +75,9 @@ public interface cSapModel
 
     cGridSys GridSys { get; }
 
+    // Lo seleccionado en la ventana de ETABS (la macro «Leer trabes seleccionadas» del libro de trabes).
+    cSelect SelectObj { get; }
+
     string GetModelFilename(bool IncludePath = true);
 
     bool GetModelIsLocked();
@@ -145,6 +148,12 @@ public static class Simulador
 
     public static bool Bloqueado { get; set; }
 
+    /// <summary>
+    /// ETABS cerrado: el Helper se crea (la libreria esta instalada) pero GetObject no encuentra un
+    /// ETABS abierto y falla, como en Windows sin ETABS corriendo.
+    /// </summary>
+    public static bool Cerrado { get; set; }
+
     /// <summary>Para probar la segunda vuelta: el programa pide el amortiguamiento en todos los renglones.</summary>
     public static bool ExigirAmortiguamientoEnCadaRenglon { get; set; }
 
@@ -169,6 +178,7 @@ public static class Simulador
     public static void Reiniciar()
     {
         Bloqueado = false;
+        Cerrado = false;
         ExigirAmortiguamientoEnCadaRenglon = false;
         NombreDeLaTabla = Tabla;
         Funciones.Clear();
@@ -183,7 +193,7 @@ public static class Simulador
 public class Helper : cHelper
 {
     cOAPI cHelper.GetObject(string typeName) =>
-        typeName == "CSI.ETABS.API.ETABSObject" ? new wOAPI() : throw new InvalidOperationException("No hay " + typeName);
+        typeName == "CSI.ETABS.API.ETABSObject" && !Simulador.Cerrado ? new wOAPI() : throw new InvalidOperationException("No hay " + typeName);
 }
 
 public class wOAPI : cOAPI
@@ -226,6 +236,8 @@ public class wSapModel : cSapModel
     cGroup cSapModel.GroupDef => ObjetosDeResultados.GroupDef;
 
     cGridSys cSapModel.GridSys => ObjetosDeResultados.GridSys;
+
+    cSelect cSapModel.SelectObj => ObjetosDeResultados.SelectObj;
 
     string cSapModel.GetModelFilename(bool IncludePath) => IncludePath ? @"C:\Modelos\Prueba espectros.EDB" : "Prueba espectros.EDB";
 

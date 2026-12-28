@@ -148,6 +148,15 @@ internal static class Program
             return Fallos.Count == 0 ? 0 : 1;
         }
 
+        // «dotnet run -- diagrama»: solo la prueba del diagrama 3D en la memoria (seccion 11).
+        if (args.Length >= 1 && args[0] == "diagrama")
+        {
+            Console.WriteLine("[11] El diagrama de interacción 3D en la memoria (vista previa y Word)");
+            PruebaFiguraEnLaMemoria.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(Path.GetTempPath(), "prueba-memorias-diagrama"), Check);
+            Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
+            return Fallos.Count == 0 ? 0 : 1;
+        }
+
         // «dotnet run -- dibujos [libro [hoja]]»: los dibujos de cada hoja como los dibuja CadLink (sin
         // Excel): cuantas formas hay y cuantas salen, cuanto tarda la primera vez y cuanto pesa el SVG;
         // escribe cada figura como .svg en la salida (prueba-memorias/dibujos) para verla.
@@ -320,6 +329,10 @@ internal static class Program
         Console.WriteLine();
         Console.WriteLine("[10] Los dibujos de las hojas, dibujados por CadLink (sin Excel)");
         PruebaDibujos.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(raiz, "tools", "prueba-memorias", "js", "pagina.js"), Check);
+
+        Console.WriteLine();
+        Console.WriteLine("[11] El diagrama de interacción 3D en la memoria (vista previa y Word)");
+        PruebaFiguraEnLaMemoria.Todo(Path.Combine(plantillas, "Hojas"), salida, Check);
 
         Console.WriteLine();
         Console.WriteLine(new string('=', 60));

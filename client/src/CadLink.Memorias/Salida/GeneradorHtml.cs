@@ -252,6 +252,11 @@ public static class GeneradorHtml
                       .Append("<figcaption>Fig. ").Append(H(im.Numero)).Append(' ').Append(H(im.Pie)).Append("</figcaption></figure>");
                     hojaNueva = false;
                     break;
+                case BloqueDiagrama dg:
+                    // El diagrama de interaccion 3D de la hoja: los dos SVG del motor, como en el Word.
+                    sb.Append(DiagramaEnLaMemoria.Html(dg, anchoUtilPt));
+                    hojaNueva = false;
+                    break;
                 case BloqueTabla bt:
                     if (bt.SaltoAntes && !hojaNueva)
                     {

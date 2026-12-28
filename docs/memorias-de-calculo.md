@@ -458,3 +458,125 @@ STRUCTURAL DESIGN. En la memoria y en Excel van siempre los colores del tema cla
 Comprobado en `tools/prueba-memorias`: en el apartado 3, los ocho en una memoria, cada uno en su capítulo, con sus
 tablas, sin errores de Excel y sin las celdas de la vista 3D, y el Word; en el 5, CadLink da en cada uno lo mismo que
 quedó guardado; en el 6, la paleta de los dos temas; en el 9, el diagrama 3D dentro de la hoja.
+
+## Trabes de concreto: todas las trabes del modelo de ETABS
+
+En la hoja ETABS del libro de trabes («TRABES DE CONCRETO - NTC 2023», y sus copias con otro nombre, como «TRABES (2).xlsm») hay dos botones más, junto a «Leer trabes seleccionadas» y «Enviar renglón activo a TRABE»: **LEER DE ETABS TODAS LAS TRABES DE CONCRETO** y **CALCULAR TODAS LAS TRABES**. Son de CadLink: salen en la app de la hoja y en la vista como hoja como los demás botones, y los corre CadLink, sin Excel. Sirven para revisar de un jalón todas las trabes del modelo en lugar de mandarlas una por una a la hoja TRABE.
+
+**Cómo se marcan las trabes en ETABS.** En Define → Section Properties → Frame Sections, elige la sección y en sus notas (Notes) escribe «TRABE DE CONCRETO». No importan las mayúsculas, los acentos ni los espacios de más, y puede llevar algo después: «trabe de concreto (eje B)» también cuenta. Se busca como palabras completas: «CONTRATRABE DE CONCRETO» no entra. Basta con marcar la sección: entran todos los frames que la usan.
+
+**Qué lee.** Con ETABS abierto y el modelo analizado, LEER DE ETABS TODAS LAS TRABES DE CONCRETO:
+- toma todos los frames del modelo cuya sección diga «TRABE DE CONCRETO» en sus notas, sin tener que seleccionarlos en ETABS;
+- escribe por cada uno el mismo renglón que «Leer trabes seleccionadas», porque lo arma la misma macro del libro (LeerFrame): etiqueta, piso, nombre, sección, b, h, L, Mu(−) izq, Mu(+) y Mu(−) der con su combinación, Vu izq y Vu der, y las envolventes M− y M+ a cada décimo del claro. Usa las combinaciones de D7 (las del grupo de TRABE!F5) y lee en kgf-cm; al terminar, ETABS se queda con las unidades que tenía, también si algo falla a media lectura;
+- ordena los renglones por piso, del más alto al más bajo como los lista ETABS, y en cada piso por etiqueta (B2 antes que B10);
+- antes de escribir, borra lo leído antes y los resultados de CALCULAR TODAS LAS TRABES (los encabezados se quedan).
+
+Al terminar, un cuadro dice cuántas trabes leyó y cuántas de cada sección («T25X50: 12 · T30X60: 8»), y lo que no leyó, contado y con nombre: las trabes de sección no rectangular (la hoja TRABE calcula secciones rectangulares), las secciones cuyas notas no se pudieron leer y las trabes sin resultados en las combinaciones; también las combinaciones de D7 que no existen en el modelo. Si ETABS está cerrado o el modelo no tiene resultados, da los mismos avisos que las macros del libro y la hoja no cambia. Si ninguna sección está marcada, dice dónde se marcan y tampoco borra nada.
+
+**Qué calcula.** CALCULAR TODAS LAS TRABES manda cada renglón de la hoja ETABS a la hoja TRABE (los mismos renglones y celdas que «Enviar renglón activo a TRABE»), la hoja calcula, y a la derecha de la tabla, de AQ a BD (AP queda vacía), escribe el resumen de esa trabe, con encabezados en el renglón 10 con el estilo de la tabla:
+
+| Columna | Qué dice | De dónde sale en TRABE |
+|---|---|---|
+| AQ Resultado | CUMPLE si pasan todas las revisiones de la hoja; si no, NO CUMPLE | las fórmulas que dan «<=…» o «=>…» (las que CadLink pinta en verde o rojo) |
+| AR No cumple | las que no pasan, con el nombre de su renglón: «MR (-) izq: Replantear aceros · VR: No cumple»; si el nombre se repite, con su celda: «s libre (L92)» | el texto de la revisión |
+| AS Corridas sup. | «4 Ø#6» | AN20 |
+| AT Bastón sup. izq. / AU Bastón sup. der. | «2 Ø#5 · L = 150 cm» (vacío si no lleva) | AN22 y AN25 / AN24 y AN26 |
+| AV Corridas inf. / AW Bastón inf. | | AN21 / AN23 y AN27 |
+| AX Estribos | «E Ø#3 @ 15.0 cm (39 pzas)» | AN29 |
+| AY Piel | «Sin piel» o «1 Ø#4 por cara (piel)» | AN30 |
+| AZ D/C flexión | la mayor de Mu/MR en los dos apoyos y al centro | F37/X43, F39/X46, F41/X49 |
+| BA D/C cortante | Vu/VR | X87/X100 |
+| BB Δ total, BC Δ adm (cm) | la flecha y la admisible | F154, F156 |
+| BD D/C flecha | Δ total/Δ adm | F157 |
+
+Cada trabe parte de la hoja TRABE como estaba: un dato que el renglón no trae (una sección sin b, un Mu vacío) se queda con el de la hoja TRABE, no con el de la trabe anterior. Al final la hoja TRABE queda como estaba antes de calcular, y un cuadro dice cuántas cumplen y cuáles no. Las revisiones se buscan en la hoja y no en una lista fija, así que una revisión que se le agregue al libro también cuenta. Si «Detener macro» la para a medias, los resúmenes que alcanzó a escribir se quedan y la hoja TRABE queda con la última trabe que recibió, como si se hubiera pulsado «Enviar renglón activo a TRABE». La tabla con su resumen se ve completa con «Ver como hoja»; en la hoja como app, cada renglón de la hoja ETABS sale como un renglón de texto, como antes.
+
+**Cuánto tarda.** Con 100 trabes en el ETABS de prueba: leer, entre 0.3 y 0.5 s; calcular las 100, 0.15 s; guardar el libro, 0.1 s. Con ETABS de verdad, leer tarda además lo que ETABS tarde en dar las fuerzas de cada trabe: las pide una por una, como «Leer trabes seleccionadas».
+
+**El libro y sus macros no cambian.** El código de los dos botones es un módulo de VBA de CadLink (`CadLink.Memorias/Macros/CadLinkTrabes.bas`, dentro del ensamblado) que CadLink agrega a las macros del libro solo en memoria, al leerlas (`MacrosDeCadLink`); nunca se escribe en el archivo. El libro se reconoce por sus macros (el módulo ModTrabesETABS con las hojas TRABE y ETABS), no por el nombre del archivo. El libro guardado, y el que entrega «Exportar a Excel» como siempre, llevan en la hoja ETABS lo leído y lo calculado, y sus macros tal cual (el mismo `xl/vbaProject.bin`, byte por byte): en Excel salen sus botones de siempre y no estos dos, que solo existen en CadLink. Si el libro está abierto en Excel, CadLink no corre estos botones y dice que son de CadLink, porque Excel no los tiene. No hace falta otro botón para exportar.
+
+Comprobado en `tools/prueba-macros-etabs` (`Trabes.cs`), con un modelo de prueba de tres pisos: trabes de dos secciones (una con las notas «  trabe  de concreto (eje B) ») y lo que no debe salir (una columna con notas «COLUMNA», un frame sin notas, una viga de acero, una contratrabe); los renglones, comparados con los números calculados aparte de las fuerzas del modelo y con lo que da «Leer trabes seleccionadas» del libro; el orden; lo que se omite y se dice; el resumen de cada trabe, igual al que da la hoja TRABE con esa trabe escrita a mano y al que da después de «Enviar renglón activo a TRABE»; la hoja TRABE como estaba; el `xl/vbaProject.bin` idéntico al de la plantilla; los botones solo en este libro (también en su copia con otro nombre); y el tiempo con 100 trabes.
+
+## El diagrama de interacción en la memoria
+
+Las hojas que traen el diagrama de interacción 3D (el bloque `CadLink_3D`: hoy COLUMNAS DE CONCRETO y MUROS DE
+CONCRETO ARMADO) lo llevan también en la memoria, en la vista previa y en el Word, no solo en la vista de la hoja.
+
+**Qué sale y dónde.** En la sección del libro, después de los cálculos de la hoja donde está el ancla (COLUMNA o
+MURO; si esa hoja sale en varios rangos, después del último), va una figura numerada como las demás, con su pie y su
+lugar en el índice de figuras: «Fig. 4.1 Diagrama de interacción de diseño de la columna de 40 × 50 cm, 4#8 + 6#6».
+El pie sale del título del bloque. La figura lleva los dos dibujos de la ventana del diagrama:
+
+- a la izquierda, la superficie de diseño ϕPn–ϕMnx–ϕMny con las demandas en verde (D/C ≤ 1) o en rojo;
+- a la derecha, el contorno Mx–My a la Pu de la demanda resaltada, con su Pu y su D/C en el título.
+
+Van con la vista que guarda la hoja en `CadLink_3D_Vista` (azimut, elevación y demanda resaltada, las que dejan los
+botones de la vista de la hoja), con las D/C de la hoja y con los colores del tema claro, que son los del papel,
+también con la app en oscuro. Los dibuja el mismo motor que la ventana (`VistaDelDiagrama3D` y
+`ContornoDelDiagrama`).
+
+**Con qué valores.** Con los que calcula CadLink del libro guardado. Si el libro está abierto en Excel, los datos que
+Excel tiene en pantalla (los mismos valores en vivo de las tablas) se escriben en un cálculo aparte del libro y
+CadLink recalcula el bloque, que sale de fórmulas de una hoja oculta. Así la figura dice lo mismo que las tablas
+aunque Excel no haya guardado. El archivo no se toca. El dibujo se guarda mientras no cambien el archivo ni esos
+valores: rehacer la vista previa no lo vuelve a calcular.
+
+**Cómo se quita.** Debajo de «Hojas que salen en la memoria» está la casilla «Con su diagrama de interacción 3D
+(figura)». Solo aparece con un libro que trae el bloque. Sin marcar, la sección sale solo con sus hojas, como antes
+(`FuenteExcel.Diagramas` en el `.memoria.json`). Las memorias hechas antes no la traen y la figura sale. Si no sale
+la hoja del ancla, tampoco sale la figura.
+
+**Si el bloque está mal** (una forma que no existe, sin varillas, una medida que no es número), la sección sale como
+antes y la vista previa muestra el aviso con lo que le falta, el mismo de la vista de la hoja. Lo que no impide
+dibujar (una D/C de la hoja que no es número) también se avisa.
+
+**Cómo se acomoda.** Los dos dibujos van lado a lado en el ancho útil de la hoja: en los 504 pt de la hoja carta, la
+3D de 288 pt y el contorno de 207 pt, 240 pt de alto, a 0.75 pt por píxel del motor. La letra más chica, la de los
+números de los ejes, queda de 7.5 pt. En una hoja tan angosta que esa letra quedaría de menos de 6.5 pt, van uno
+bajo el otro. Con su pie, la figura nunca pasa de lo alto útil de la hoja (590 pt). La vista previa y el Word usan la
+misma disposición (`DiagramaEnLaMemoria`).
+
+**En la vista previa** van los SVG del motor (`SvgDeEscena`), los mismos de la vista de la hoja.
+
+**En el Word** va un EMF que CadLink escribe desde cero (`EmfDeEscena`). Word lo abre sin complementos y lo dibuja
+como vector, como las imágenes de Excel: nítido con cualquier zoom, al imprimir y en el PDF. No es un SVG con su PNG
+de respaldo porque Word pide el PNG y aquí no hay con qué hacerlo sin paquetes. El EMF usa solo registros de GDI que
+cualquier lector conoce:
+
+- el encabezado con su marco en centésimas de milímetro y un aparato de referencia de 100 puntos por milímetro, así
+  que cada unidad del dibujo es 0.01 mm;
+- brochas, plumas y letras (Arial) en dos casillas cada una: cada objeto se crea, se selecciona y se borra cuando
+  ya no está seleccionado;
+- `POLYGON16`, `POLYLINE16`, `ELLIPSE` y `EXTTEXTOUTW` con el avance de cada letra. Cada texto va por su línea base
+  y alineado a la izquierda, al centro o a la derecha de su punto, como en el SVG.
+
+GDI no tiene transparencia, y la superficie de la pantalla es translúcida. En el EMF:
+
+- cada cara va opaca con el color que da la pantalla en su centro: el blanco y, encima, las caras de atrás que lo
+  cubren y la cara misma, cada una con su opacidad;
+- la arista de cada cara va mezclada sobre su cara;
+- las demandas que quedan dentro de la superficie se pintan tenues, encima de la cara que las tapa, como se ven a
+  través de ella;
+- el relleno tenue del contorno Mx–My va debajo de la rejilla.
+
+Lo único que no se ve igual que en la pantalla son las aristas de las caras de atrás, que en la pantalla se
+transparentan. Cada EMF mide unos 160 KB.
+
+**Cómo se probó.** `tools/prueba-memorias`, apartado 11 (`FiguraEnLaMemoria.cs`; solo, con `dotnet run --
+diagrama`). Una memoria con columnas y muros lleva sus dos figuras en su lugar. El Word se abre y lleva cada EMF de
+su tamaño. Un lector de EMF hecho para la prueba (`LectorEmf.cs`) lee cada uno completo y revisa:
+
+- el encabezado: firma, bytes, registros, casillas y marco;
+- los tamaños de cada registro, múltiplos de 4;
+- que cada objeto se seleccione y se borre;
+- los polígonos, líneas, círculos y textos de las escenas del motor: cuántos y dónde, a una centésima de milímetro;
+- los colores mezclados.
+
+El lector vuelve a dibujar cada EMF en SVG para mirarlo junto al de la vista previa (`diagramas-vista-y-emf.html` en
+la salida de la prueba). Más acero, más carga, otra vista de la hoja o los valores de Excel en vivo cambian la figura
+y su D/C. Un bloque roto, la casilla apagada, un libro sin el ancla y los 11 libros de la empresa dan la memoria de
+antes.
+
+**Lo que no se probó.** No hay Word ni Windows en la máquina de las pruebas: cómo pinta Word el EMF (el suavizado de
+las orillas, la letra si falta Arial) se revisó con el lector, no en Word. Son registros básicos de GDI; tampoco se
+abrieron en Word para Mac ni en LibreOffice.
