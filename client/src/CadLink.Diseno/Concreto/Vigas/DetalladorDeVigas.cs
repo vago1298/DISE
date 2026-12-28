@@ -55,8 +55,8 @@ namespace CadLink.Diseno.Concreto.Vigas;
 //    - los bastones en dos escalones y en dos diámetros: CadLink guarda un grupo por lecho y por
 //      ubicación (BastonSeccion);
 //    - el lápiz mágico (barras fijadas por el usuario), la unión de barras cercanas, el anidado de
-//      ganchos, las placas interiores donde se ancla el acero y los cambios de peralte entre tramos:
-//      son del editor y del dibujo del programa original, no de la norma;
+//      ganchos, los muros de concreto armado interiores donde se ancla el acero y los cambios de
+//      peralte entre tramos: son del editor y del dibujo del programa original, no de la norma;
 //    - las vigas chatas y sus estribos de montaje: la NTC pide estribos en toda viga;
 //    - las constantes de la E.060 (ρmáx = 0.75ρb para todo, k1 = 1/3 en muros, Ld con 8.2 y 6.6,
 //      empalmes de 9 m de la varilla peruana).

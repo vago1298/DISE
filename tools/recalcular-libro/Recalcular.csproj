@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- RECALCULA UN LIBRO DE EXCEL CON EL MOTOR DE CADLINK Y GUARDA SUS RESULTADOS
+
+       Para cuando se corrige una fórmula de un libro de client/src/CadLink.App/Plantillas/Hojas
+       editando su XML (como tools/corregir_cadenas_castillos.py o tools/ntc2023_libros.py): el
+       XML queda con la fórmula nueva y el resultado VIEJO guardado al lado. CadLink compara sus
+       cuentas contra esos resultados (tools/prueba-memorias, sección 5), así que hay que
+       ponerlos al día. Esto los pone con el mismo motor que usa la aplicación (LibroCalculo y
+       EscritorLibro): solo cambian las celdas cuyo valor cambió, el resto del archivo (formato,
+       macros, botones, gráficas) se copia igual, y el libro pide a Excel recalcular al abrirse.
+
+           cd tools/recalcular-libro
+           dotnet build
+           dotnet bin/Debug/net8.0/recalcular-libro.dll LIBRO.xlsm
+
+       Las opciones (revisar sin guardar, imprimir celdas) están en Program.cs.
+
+       Devuelve 0 si el motor calcula todas las fórmulas y las macros (xl/vbaProject.bin) quedan
+       idénticas; 1 si no. -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>CadLink.Herramientas.Recalcular</RootNamespace>
+    <AssemblyName>recalcular-libro</AssemblyName>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\client\src\CadLink.Memorias\CadLink.Memorias.csproj" />
+  </ItemGroup>
+
+</Project>

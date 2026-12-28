@@ -375,6 +375,10 @@ AJENOS = {
     # texto de las cotas) y de la Revit API (BooleanOperationsType.Intersect). Se parecen a
     # Horizontal, HorizontalesConGancho e Interseccion de CadLink.Diseno, pero son de fuera.
     "HorizontalTextPosition", "HorizontalAlignmentProperty", "Intersect",
+    # El espacio de nombres System.Windows.Controls.Primitives de WPF (ToggleButton, Popup), que
+    # se escribe completo en ComandoCorte.cs. Se parece a Primitiva y Primitivas de la escena del
+    # diagrama de interaccion (CadLink.Diseno.Graficos), pero es de WPF.
+    "Primitives",
     "BackgroundScaleFactor", "UseBackgroundColor", "BackgroundColor", "BackgroundFill",
     "AttachmentPoint", "InsertionPoint", "ParagraphAlignment", "TextAlignmentPoint",
     "HorizontalAlignment", "VerticalAlignment", "VerticalContentAlignment",

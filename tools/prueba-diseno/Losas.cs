@@ -228,16 +228,17 @@ internal static partial class Programa
         CasiRel("M+ largo = 333.082 kg-m/m (C113)", m.PositivoLargo, 33_308.154, 1e-6);
         Casi("M− en el borde discontinuo del caso II = 0 (C101)", m.NegativoLargoInferior, 0, 1e-12);
 
-        // Diferencias con el libro: el libro usa d = h − r = 10 en las dos direcciones (C37); aquí el lecho largo
-        // va por dentro, un diámetro más arriba. El cortante del libro (C175) es la expresión de la edición 2004,
-        // (a1/2 − d)(0.95 − 0.5m)wu·1.15 = 889.1 kg/m; aquí, sin expresión en la NTC 2023, el área tributaria da casi
-        // el doble. Recubrimiento libre 1.525 = r − db/2 del libro.
+        // Lo que el libro hacía distinto antes de corregirlo con las NTC 2023 (tools/ntc2023_losas.py): usaba
+        // d = h − r = 10 en las dos direcciones (C37), cuando el lecho largo va por dentro, un diámetro más arriba; y
+        // su cortante (C175) era la expresión de la edición 2004, (a1/2 − d)(0.95 − 0.5m)wu·1.15 = 889.1 kg/m. Ahora
+        // el libro usa d − db en el lecho largo y, como aquí (la NTC 2023 no trae expresión), el área tributaria a d
+        // del paño, que da casi el doble. Recubrimiento libre 1.525 = r − db/2 del libro.
         var r = DisenoDeLosaPerimetral.Revisar(t, new ArmadoDeLosaPerimetral
         {
             InferiorCorto = LosMalla(3, 24), InferiorLargo = LosMalla(3, 24),
             BordeLargoSuperior = LosMalla(3, 24), BordeCortoIzquierdo = LosMalla(3, 24), BordeCortoDerecho = LosMalla(3, 24)
         });
-        Casi("d del lecho inferior largo = 12 − 1.525 − 0.9525 − 0.476 = 9.046 cm (el libro usa 10)", r.DLargoInferior, 9.04625, 1e-9);
+        Casi("d del lecho inferior largo = 12 − 1.525 − 0.9525 − 0.476 = 9.046 cm (el libro corregido, 9.05; antes usaba 10)", r.DLargoInferior, 9.04625, 1e-9);
         CasiRel("Vu = 1.15·8.583·(177.5 − 9.999) = 1 653.3 kg/m (el libro: 889.1 con la expresión de 2004)", r.Vu, 1_653.3127, 1e-6);
         Check("el recubrimiento libre de 1.525 cm NO cumple (como marca el libro en C41: mínimo 1.875 con A1)",
             !DisenoDeLosaPerimetral.Revisar(t with { Exposicion = ExposicionDeLosa.A1 }, r.Armado).Revisiones.First(x => x.Concepto == "Recubrimiento libre").Cumple);

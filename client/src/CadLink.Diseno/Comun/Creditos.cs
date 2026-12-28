@@ -28,8 +28,8 @@ public static class Creditos
 
     /// <summary>Lo que se dice en «Acerca de»: una línea.</summary>
     public const string Resumen =
-        "El diseño con las NTC 2023 adapta los algoritmos de STRUCTURAL DESIGN, de Luis Maldonado de la Torre " +
-        "(licencia MIT). Ver Ayuda → Agradecimientos.";
+        "El diseño con las NTC 2023 y el diagrama de interacción 3D adaptan los algoritmos de STRUCTURAL DESIGN, " +
+        "de Luis Maldonado de la Torre (licencia MIT). Ver Ayuda → Agradecimientos.";
 
     /// <summary>
     /// La licencia MIT del programa original, tal cual: así lo pide la propia licencia.
@@ -61,10 +61,11 @@ public static class Creditos
     public static string TextoCompleto =>
         "Agradecimientos\n" +
         "\n" +
-        "El diseño de vigas, columnas, muros, mampostería confinada, cimentación, losas y escaleras con las " +
-        "NTC 2023 de la Ciudad de México adapta los algoritmos del programa STRUCTURAL DESIGN, de Luis " +
-        "Maldonado de la Torre (Universidad Nacional de Ingeniería, Perú), escrito para las normas peruanas " +
-        "E.030, E.060 y E.070:\n" +
+        "El diseño de vigas, columnas, muros de concreto armado, mampostería confinada, cimentación, losas y " +
+        "escaleras con las NTC 2023 de la Ciudad de México, y el diagrama de interacción 3D de columnas y muros " +
+        "de concreto armado, adaptan los algoritmos del programa STRUCTURAL DESIGN, de Luis Maldonado de la " +
+        "Torre (Universidad Nacional de Ingeniería, Perú), escrito para las normas peruanas E.030, E.060 y " +
+        "E.070:\n" +
         RepositorioOriginal + "\n" +
         "\n" +
         "Las fórmulas, factores y límites son los de las NTC-Concreto, NTC-Mampostería, NTC-Sismo y " +

@@ -58,6 +58,7 @@ Todo en `client/src/CadLink.Diseno` (net8.0, sin paquetes ni Windows), en kg y c
 | `Cimentacion/` | Zapata aislada (centrada, de lindero, columna girada o circular), corrida, combinada, trabes de liga y contratrabes; capacidad de carga con parámetros del suelo o del informe geotécnico | Concreto 5.6, 5.9, 6.10.3, 9; Cimentaciones 3 |
 | `Mamposteria/` | Piezas y materiales, muro confinado (FE, PR, MR, VmR con refuerzo horizontal), castillos y dalas, entrepiso, método simplificado con FAE, cimiento de piedra | Mampostería 2, 3, 4, 6, 9, 12 |
 | `Integracion/` | Modelo neutro de fuerzas, combinaciones elegidas, ensamble de vigas continuas, columnas y zapatas desde el análisis, y los renglones de las tablas de CadLink agrupados por tipo | — |
+| `Graficos/` | El diagrama de interacción 3D de columnas y muros de concreto armado: la malla de la superficie, las demandas con su D/C, la vista 3D con su cámara y su orden de pintado, el contorno Mx–My a la Pu de cada demanda y la escena en SVG (ver abajo) | Concreto 3.8.2, 5.3, 5.4 |
 
 La lectura de ETABS está en `client/src/CadLink.Etabs/FuerzasEtabs.cs`: casos y combinaciones con su
 estado, fuerzas de las barras en lote (`Results.FrameForce` del grupo «All»), piers, reacciones y
@@ -106,8 +107,10 @@ línea en **Ayuda → Acerca de**.
 ## Pruebas
 
 ```
-cd tools/prueba-diseno && dotnet run                   # 1 237 comprobaciones, todas a mano
+cd tools/prueba-diseno && dotnet run                   # 1 390 comprobaciones, todas a mano
 cd tools/prueba-fuerzas-etabs && dotnet run            # la lectura de ETABS contra el ETABS de prueba
+cd tools/prueba-app-compila && dotnet build            # la ventana del diagrama 3D contra los recortes de WPF
+cd tools/prueba-memorias && dotnet run                 # los libros de Excel, con su sección 8 de las NTC 2023
 ```
 
 `tools/prueba-diseno` corre en cualquier máquina. Cada valor esperado está calculado a mano en el
@@ -123,6 +126,7 @@ comentario, con su inciso, e incluye casos que no cumplen. Cada módulo tiene su
 | Cimentación | 120 |
 | Losas y escaleras | 84 |
 | Integración | 172 |
+| Diagrama de interacción 3D | 153 |
 
 ## Lo que se encontró al leer las normas
 
@@ -148,22 +152,79 @@ Textos que se tuvieron que interpretar. Cada uno está comentado en el código, 
   como vienen impresos y conviene cotejarlos con la Gaceta. La NTC 2023 ya no trae la expresión del
   cortante de losas perimetrales: se usa el área tributaria a 45°, como criterio propio, y se dice.
 - **Es** se lee «2×10 MPa» porque el exponente se pierde; es 2×10⁵ MPa (2×10⁶ kg/cm²).
+- **c/d de la sección controlada por tensión:** con εt ≥ εty + 0.003 y εty = fy/Es sale 0.370 con
+  fy = 4 200, pero 3.8.2.4 acepta εty = 0.002 en barras Grado 42, y con eso sale 0.375. Los libros de
+  TRABES y LOSA MACIZA usan 0.375 y está bien (antes se dijo aquí que era un error); con otro fy lo
+  calculan con fy/Es.
 
 **H/6 de los castillos (6.2.3.2), la pregunta pendiente:** «La separación del refuerzo transversal, s,
 no será mayor que hc/2 dentro de una longitud H0 en cada extremo de los castillos. La longitud H0 se
 tomará como la mayor de H/6 y 400 mm.» H es la altura libre del muro: con 2.5 m, H0 = 42 cm en cada
 extremo. La NTC 2023 ya no incluye 2hc. No aplica a estructuras Tipo II (tabla 12.1.3).
 
-## Lo que se encontró en los libros de Excel de las memorias
+## Los libros de Excel, con las NTC 2023
 
-Se compararon, sin modificarlos, con la norma y con el motor. Ninguno se cambió.
+Los libros de `client/src/CadLink.App/Plantillas/Hojas` que calculaban algo con otra edición o sin base en la
+norma se corrigieron para que todo salga de las NTC 2023. Los originales de MEMORIAS-DE-CALCULO no se
+tocaron. En cada libro:
 
-| Libro | Diferencia con la NTC 2023 |
+- se cambiaron fórmulas y rótulos en su lugar, sin mover celdas, renglones ni columnas, porque las macros,
+  la memoria y la app de la hoja leen por posición;
+- las macros quedaron byte por byte iguales (`xl/vbaProject.bin`), y también los botones y los dibujos;
+- los resultados guardados se pusieron al día con el motor de CadLink (`tools/recalcular-libro`) y el libro
+  pide a Excel recalcular al abrirse;
+- un script reproducible hace la corrección y comprueba que la fórmula vieja sea la que espera:
+  `tools/ntc2023_trabes.py`, `ntc2023_losas.py`, `ntc2023_escalera.py`, `ntc2023_zapata_corrida.py`,
+  `ntc2023_castillos.py` y `ntc2023_muros_mampo.py`.
+
+`tools/prueba-memorias`, sección 8, fija cada corrección con el ejemplo del libro.
+
+| Libro | Qué cambió |
 |---|---|
-| TRABES DE CONCRETO - NTC 2023 | F55 usa el As mínimo de las NTC 2017; F115 calcula el momento de agrietamiento con 2√f'c; F145 usa el claro entre ejes; X56 aplica un factor 1.6 a los ganchos que la tabla 14.4.3.2 no tiene |
-| ZAPATA_CORRIDA_NTC2023 | C51 multiplica también el peso del relleno por 1.3 (NTC-Cimentaciones 3.3.1 pide 1 para el peso del suelo) |
-| LOSA MACIZA - NTC 2023 | C37 usa d = 10 cm también en el lecho largo (9.05 cm); c/d ≤ 0.375 cuando con fy = 4 200 es 0.370; C175 usa el cortante de la edición 2004; no revisa las esquinas (6.7.7.3) |
-| LOSA DE ESCALERA NTC2023 | C56 toma los escalones como 150 kg/m² (en concreto son γ·cp/2 = 216); C73 pone M⁻ = M0/3 y multiplica por 0.99 sin base en la norma; C128 calcula la flecha con la longitud horizontal |
-| LOSA DE CIMENTACION NTC2023 | Usa el cortante de la edición 2004 |
-| Cadenas y Castillos | La zona extrema con máx(2hc, 40 cm) en lugar de máx(H/6, 40 cm); no revisa db ≤ dimensión/6; el área del #2 como 0.32 cm² (nominal 0.3167), con lo que un E#2 a 20 cm pasa cuando debe ir a 19.95 o menos |
-| Rev. Muros.Mampo | La P de VmR sale sin el sismo (6.5.2.3 pide la acción accidental que dé el menor valor); combina P, V2 y M3 máximos de combinaciones distintas y su valor absoluto convierte tensión en compresión (del lado inseguro en flexocompresión); las distorsiones van sin factor de carga (NTC-Sismo 1.7) |
+| TRABES DE CONCRETO - NTC 2023 | As mín = máx(0.8√f'c, 14)/fy·b·d (6.3.5.1.2; era el 0.7√f'c de 2017): 3.00 → 3.80 cm² en el ejemplo. Agrietamiento con ff = 1.4√f'c (13.2.1, 2.2.7.3). Deflexiones con el claro libre (6.3.2.1). Ganchos sin el 1.6 que la tabla 14.4.3.2 no tiene. VcR con las dos ecuaciones de 5.5.3.1.1. Separación libre de 1.5 veces el agregado (14.2.1), piel con h > 90 cm (6.3.7.2.3), corridas inferiores de al menos ¼ del acero colocado (6.3.7.3.10.2), Es = 2×10⁶, c/d con εty y ψg para otros aceros |
+| LOSA MACIZA | d − db en el lecho largo (9.05 cm). Cortante a d del paño por área tributaria (la NTC 2023 no trae expresión; la de 2004 daba la mitad). Claros libres. Refuerzo de las esquinas exteriores (6.7.7.3, celdas nuevas) |
+| LOSA DE CIMENTACION | El mismo cortante. Presión y tercio medio también con la carga vertical por 0.9 (NTC-Cimentaciones 3.3.2 b). Separación libre mínima. Revisión nueva de sección controlada por tensión, que el armado del ejemplo **no cumple** |
+| LOSA DE ESCALERA | Escalones con γ·P/2 según su material (0.216 t/m² de concreto; eran 150 kg/m² fijos). Flecha con la losa a lo largo de su eje (13.4.3.1). Recubrimiento, β1, cuantía del lecho en tensión, Clase 1B y Ld de la tabla 14.4.2.4. Los coeficientes de momento quedan rotulados como criterio del proyectista, sin el ×0.99: con eso los bastones #4 @ 12 del ejemplo **no cumplen** |
+| ZAPATA_CORRIDA | El relleno con factor de carga 1 (NTC-Cimentaciones 3.3.1): 15.31 → 14.96 t/m, igual que el motor. β1. Revisión nueva del anclaje con gancho (9.4.3 d) |
+| 6. Cadenas y Castillos | H0 = máx(H/6, 40 cm) con la altura libre H como dato nuevo en L7 (6.2.3.2; ya no 2hc), y sin zona extrema en las dalas. Revisión nueva db ≤ mín(t, h)/6 (4.2.2.1.2). La tabla de varillas con el catálogo de CadLink (#2 = 0.3167 cm²) |
+| Rev. Muros.Mampo | La P de VmR es la menor con sismo y sin factor (6.5.2.3), la Pu de flexocompresión la que da el menor MR (6.4.2.2), la distorsión lleva el factor de carga (NTC-Sismo 1.7) y el peso W de σi es la suma de las P de servicio (4.1.12.1). Con eso 12 muros de PB y 14 de 1N del ejemplo quedan a tensión y **no pasan** por cortante |
+
+Lo que no se cambió y queda para decidir (el detalle está en los comentarios de cada script):
+
+- TRABES revisa solo ductilidad baja (Q = 2): para Q = 3 o 4 le faltan las revisiones de 7.3 y 8.3. Los
+  momentos de servicio por omisión (Mu/1.4) no tienen base en la norma.
+- Rev. Muros.Mampo: P, V y M de una misma combinación no se pueden usar sin cambiar la macro, que solo escribe
+  los máximos de cada uno; la P de VmR es exacta cuando la Pu máxima sale de una envolvente sísmica y cota
+  inferior en otro caso. Se quitó un ×0.905 escrito a mano en CS-2N!N20.
+- LOSA DE ESCALERA: para sacar los momentos de los apoyos reales (como el motor) hay que decir qué extremo está
+  empotrado; el libro no lo tiene.
+- Los pesos volumétricos y los factores de carga no se pudieron cotejar: la NTC-Criterios y Acciones no está en
+  el repositorio.
+- Los libros de sismo (MDOC CFE 2015), de cargas y de conexiones de acero siguen otras normas y no se tocaron.
+
+## El diagrama de interacción 3D
+
+El de STRUCTURAL DESIGN (`InteraccionBiaxial`, con Three.js), dentro de CadLink. Lo que el original llama
+«placas», en CadLink son muros de concreto armado.
+
+- **Dónde.** «Secciones Concreto» → «Rectangulares y circulares» y «Formas especiales», botón «Diagrama de
+  interacción 3D…» con la fila elegida; y la subpestaña nueva «Muros de concreto armado», donde el muro
+  (rectangular, T, L o C, con su malla y sus elementos de borde) se captura en la misma ventana.
+- **Qué muestra.** La superficie de diseño ϕPn–ϕMnx–ϕMny (FR de la tabla 3.8.2.2 y el tope de compresión de
+  5.3.2), o la nominal; los puntos de demanda en verde si D/C ≤ 1 y en rojo si no; el contorno Mx–My a la Pu de
+  la demanda elegida, en la 3D y en el cuadro de al lado, con su D/C. Se gira con el ratón, se acerca con la
+  rueda y se guarda como PNG o SVG.
+- **Las varillas** salen de las mismas cuentas que el dibujo (`PosicionesDeLecho`, `PosicionesLaterales`, la
+  circular de la vista previa y `GeometriaEspecial.Varillas`), y el f'c de la fila; fy se escribe en la
+  ventana (4 200 si no).
+- **Las demandas** se pegan de Excel (nombre, P en t positiva en compresión, Mx y My en t·m) o se leen de ETABS:
+  las combinaciones elegidas y las columnas elegidas, en sus dos extremos (se proponen las de la misma sección y
+  orientación), o los piers del muro, arriba y abajo. Con la convención del diseño: Pu = −P, Mx = −M2, My = M3,
+  x de la sección sobre el eje local 2; en una combinación de varios valores, las ocho esquinas G ± S.
+- **La D/C** es la radial de `SuperficieDeInteraccion` con las fuerzas de primer orden: la esbeltez (3.3.5)
+  la revisa el diseño de columnas, no este diagrama.
+- **Cómo está hecho.** Todo lo que no es pintar vive en `CadLink.Diseno/Graficos` y se prueba aquí
+  (`tools/prueba-diseno`, sección 90): la malla, la cámara ortográfica, el orden de pintado, los colores, el
+  contorno y el SVG. La ventana (`client/src/CadLink.App/VentanaDiagramaInteraccion.cs`) solo pinta la escena
+  que le da el motor, y se compila contra recortes de WPF (`tools/prueba-app-compila`), porque la App no
+  compila en Linux.

@@ -1033,6 +1033,11 @@
                                 <Button Margin="0,2,8,2" Content="Armado para Revit…"
                                         Style="{StaticResource SecondaryButtonStyle}" Click="OnArmadoParaRevit"
                                         ToolTip="Guarda las secciones de esta hoja en un .cadlink-armado.json.&#10;En Revit, pestaña CadLink → «Armar por tipo»: eliges la seccion de cada tipo de columna y trabe del proyecto&#10;y se arman TODAS sus piezas de un jalon, con corridas, laterales, bastones y estribos por zonas." />
+                                <!-- EL DIAGRAMA DE INTERACCION 3D de la fila elegida, con las NTC 2023
+                                     (MainWindow.Interaccion3D.cs y VentanaDiagramaInteraccion.cs). -->
+                                <Button Margin="0,2,8,2" Content="Diagrama de interacción 3D…"
+                                        Style="{StaticResource SecondaryButtonStyle}" Click="OnDiagramaInteraccion"
+                                        ToolTip="La superficie de interaccion P-Mx-My de la seccion seleccionada con la NTC-Concreto 2023 (FR de la tabla 3.8.2.2 y el tope de 5.3.2),&#10;con las demandas que pegues o leas de ETABS y su relacion D/C, y el contorno Mx-My a la Pu de cada una." />
                                 <Button Margin="0,2,8,2" x:Name="AlzadosButton" Content="Generar alzados"
                                         Style="{StaticResource SecondaryButtonStyle}" Click="OnExportAlzados" />
                                 <Button Margin="0,2,8,2" x:Name="ExportButton" Content="Generar dibujo"
@@ -1684,6 +1689,9 @@
                                         Click="OnQuitarEspecial" Margin="8,0,0,0" />
                                 <Button Content="Revisar formas" Style="{StaticResource SecondaryButtonStyle}"
                                         Click="OnRevisarEspeciales" Margin="8,0,0,0" />
+                                <Button Content="Diagrama de interacción 3D…" Style="{StaticResource SecondaryButtonStyle}"
+                                        Click="OnDiagramaInteraccionEspecial" Margin="8,0,0,0"
+                                        ToolTip="La superficie de interaccion P-Mx-My de la forma elegida con la NTC-Concreto 2023, con las varillas donde las pone su dibujo,&#10;las demandas que pegues o leas de ETABS y su relacion D/C." />
                                 <CheckBox x:Name="RedibujarEspecialesChk" VerticalAlignment="Center" Margin="16,0,8,0"
                                           Content="Redibujar las que ya existen" />
                                 <Button x:Name="DibujarEspecialesButton" Content="Dibujar en AutoCAD"
@@ -1747,6 +1755,20 @@
                             </Border>
                         </Grid>
                     </Grid>
+                </TabItem>
+
+                <!-- MUROS DE CONCRETO ARMADO (los que STRUCTURAL DESIGN llama «placas»). Por ahora,
+                     su diagrama de interaccion 3D con las NTC 2023: el muro se captura en la misma
+                     ventana del diagrama (VentanaDiagramaInteraccion) y sus fuerzas se pegan o se
+                     leen de los piers de ETABS. -->
+                <TabItem Header="Muros de concreto armado">
+                    <StackPanel Margin="14">
+                        <TextBlock Text="Muros de concreto armado" Style="{StaticResource ModuleTitleStyle}" />
+                        <TextBlock TextWrapping="Wrap" MaxWidth="780" HorizontalAlignment="Left" Margin="0,4,0,12"
+                                   Text="El diagrama de interacción 3D de un muro de concreto armado rectangular, en T, en L o en C, con su malla y sus elementos de borde, con la NTC-Concreto 2023: la superficie P-Mx-My de diseño (FR de la tabla 3.8.2.2 y el tope de compresión de 5.3.2), las demandas de cada combinación con su relación D/C y el contorno Mx-My a la Pu de la que elijas. Las demandas se pegan de Excel o se leen de los piers de ETABS, arriba y abajo de cada nivel." />
+                        <Button Content="Abrir el diagrama de interacción 3D…" HorizontalAlignment="Left"
+                                Style="{StaticResource PrimaryButtonStyle}" Click="OnDiagramaMuroConcreto" />
+                    </StackPanel>
                 </TabItem>
               </TabControl>
             </TabItem>

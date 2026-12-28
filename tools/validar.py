@@ -17611,7 +17611,8 @@ def v33_diseno_ntc() -> None:
     def aviso(f: str) -> str:
         return re.sub(r"\s*\n\s*//\s*", " ", leer(f))
 
-    sin_aviso = [rel(f) for f in fuentes + [ruta("client/src/CadLink.Etabs/FuerzasEtabs.cs")]
+    sin_aviso = [rel(f) for f in fuentes + [ruta("client/src/CadLink.Etabs/FuerzasEtabs.cs"),
+                                           ruta("client/src/CadLink.App/VentanaDiagramaInteraccion.cs")]
                  if "Adaptado de " in leer(f)
                  and not ("AGRADECIMIENTOS.md" in aviso(f) and "licencia MIT" in aviso(f))]
     check("cada archivo adaptado del original lo dice, con su licencia y AGRADECIMIENTOS.md",
@@ -17632,6 +17633,46 @@ def v33_diseno_ntc() -> None:
           and os.path.exists(ruta("tools/prueba-fuerzas-etabs/Program.cs")))
     check("y su documentación", os.path.exists(ruta("docs/diseno-ntc.md"))
           and os.path.exists(ruta("docs/diseno-ntc-integracion-app.md")))
+
+    # EL DIAGRAMA DE INTERACCIÓN 3D de columnas y muros de concreto armado, adaptado del original
+    # (graficosComunes.tsx). Todo lo que no es pintar está en el motor, que se prueba aquí; la
+    # ventana WPF solo pinta la escena, y se compila contra recortes de WPF (tools/prueba-app-compila)
+    # porque la App no compila en este entorno.
+    graficos = ruta("client/src/CadLink.Diseno/Graficos")
+    ventana = ruta("client/src/CadLink.App/VentanaDiagramaInteraccion.cs")
+    entrada = ruta("client/src/CadLink.App/MainWindow.Interaccion3D.cs")
+    archivos_graficos = ("DiagramaDeInteraccion3D.cs", "VistaDelDiagrama3D.cs", "ContornoDelDiagrama.cs", "Escena2D.cs",
+                         "SvgDeEscena.cs", "SeccionesDelDiagrama.cs", "DemandasDelDiagrama.cs")
+    prueba_graficos = os.path.join(pruebas, "Graficos.cs")
+    check("el diagrama de interacción 3D: su motor en CadLink.Diseno/Graficos, con sus pruebas",
+          all(os.path.exists(os.path.join(graficos, f)) for f in archivos_graficos)
+          and os.path.exists(prueba_graficos) and '[Seccion(90, "Diagrama de interacción 3D")]' in leer(prueba_graficos))
+
+    codigo_entrada = leer(entrada) if os.path.exists(entrada) else ""
+    manejadores = ("OnDiagramaInteraccion", "OnDiagramaInteraccionEspecial", "OnDiagramaMuroConcreto")
+    check("la App lo abre desde «Rectangulares y circulares», «Formas especiales» y «Muros de concreto armado»",
+          all(f'Click="{m}"' in xaml and f"private void {m}(object sender, RoutedEventArgs e)" in codigo_entrada for m in manejadores)
+          and 'TabItem Header="Muros de concreto armado"' in xaml
+          and "new VentanaDiagramaInteraccion(" in codigo_entrada)
+
+    compila = ruta("tools/prueba-app-compila/Prueba.csproj")
+    check("la ventana se compila contra los recortes de WPF (tools/prueba-app-compila)",
+          os.path.exists(compila) and "VentanaDiagramaInteraccion.cs" in leer(compila)
+          and os.path.exists(ruta("tools/prueba-app-compila/RecortesWpf.cs")))
+
+    # «Placas» no: el usuario pidió que donde el original dice placas, CadLink diga muros de concreto
+    # armado. Se revisan los textos que ve el usuario (las cadenas del código y el XAML de la
+    # subpestaña), no los comentarios, que sí pueden explicar de dónde viene la palabra.
+    def cadenas(t: str) -> list[str]:
+        sin = re.sub(r"//[^\n]*", "", t)
+        return re.findall(r'"(?:[^"\\\n]|\\.)*"', sin)
+
+    con_placa = [f"{os.path.basename(f)}: {c}" for f in [os.path.join(graficos, x) for x in archivos_graficos] + [ventana, entrada]
+                 if os.path.exists(f) for c in cadenas(leer(f)) if re.search(r"placa", c, re.I)]
+    pestana = re.search(r'<TabItem Header="Muros de concreto armado">.*?</TabItem>', xaml, re.S)
+    if pestana:
+        con_placa += [f"MainWindow.xaml: {t}" for t in re.findall(r'(?:Text|Content|ToolTip)="([^"]*)"', pestana.group(0)) if re.search(r"placa", t, re.I)]
+    check("ningún texto del diagrama ni de los muros dice «placa»: dice muro de concreto armado", not con_placa, "; ".join(con_placa[:4]))
 
 
 if __name__ == "__main__":

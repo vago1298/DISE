@@ -46,9 +46,9 @@ public static class ReglasDeVigas
     /// de bf y 2bw.
     /// </summary>
     /// <remarks>
-    /// En la tabla de Excel de trabes del usuario (TRABES DE CONCRETO - NTC 2023) la celda F55 usa
-    /// 0.7√f'c/fy·b·d, que es la de las NTC 2017; la 2023 pide 0.8√f'c/fy y además 14/fy, que
-    /// gobierna con f'c ≤ 306 kg/cm².
+    /// La 2023 pide 0.8√f'c/fy y además 14/fy, que gobierna con f'c ≤ 306 kg/cm². El libro de trabes
+    /// del usuario (TRABES DE CONCRETO - NTC 2023) usaba en F55 el 0.7√f'c/fy·b·d de las NTC 2017; ya
+    /// usa este (tools/ntc2023_trabes.py).
     /// </remarks>
     public static double AceroMinimo(VigaDeConcreto viga, double d, Lecho enTension)
     {

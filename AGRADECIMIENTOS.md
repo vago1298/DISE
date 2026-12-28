@@ -2,10 +2,12 @@
 
 ## STRUCTURAL DESIGN, de Luis Maldonado de la Torre
 
-El motor de diseño estructural de CadLink con las normas mexicanas (`client/src/CadLink.Diseno`) y la
-lectura de fuerzas de ETABS que lo alimenta (`client/src/CadLink.Etabs/FuerzasEtabs.cs`) adaptan los
-algoritmos de **STRUCTURAL DESIGN**, el programa de **Luis Maldonado de la Torre** (Universidad
-Nacional de Ingeniería, Perú; [structural-tech.pe](https://structural-tech.pe/)):
+El motor de diseño estructural de CadLink con las normas mexicanas (`client/src/CadLink.Diseno`), la
+lectura de fuerzas de ETABS que lo alimenta (`client/src/CadLink.Etabs/FuerzasEtabs.cs`) y el
+diagrama de interacción 3D de columnas y muros de concreto armado (`client/src/CadLink.Diseno/Graficos`
+y la ventana `client/src/CadLink.App/VentanaDiagramaInteraccion.cs`) adaptan los algoritmos de
+**STRUCTURAL DESIGN**, el programa de **Luis Maldonado de la Torre** (Universidad Nacional de
+Ingeniería, Perú; [structural-tech.pe](https://structural-tech.pe/)):
 
 <https://github.com/LuisMaldonado-py/structural-design>
 
@@ -14,8 +16,11 @@ y E.070. De él se tomaron la organización del diseño y varios algoritmos: el 
 continuas (corridos, bastones y puntos de corte), el análisis de secciones de cualquier forma para los
 diagramas de interacción biaxial, el diseño de muros por paños, la revisión de muros de albañilería
 por entrepiso, la revisión de zapatas por el método rígido, el diseño de losas por franjas y de
-escaleras, y la forma de leer de ETABS las fuerzas de todo el modelo en una sola llamada y de armar
-las vigas continuas a partir de las barras.
+escaleras, la forma de leer de ETABS las fuerzas de todo el modelo en una sola llamada y de armar
+las vigas continuas a partir de las barras, y el diagrama de interacción en 3D (la superficie de
+diseño coloreada por la carga axial, los puntos de demanda de cada combinación y, al lado, el
+contorno Mx–My a la Pu de la combinación elegida). Lo que el original llama «placas», en CadLink son
+muros de concreto armado.
 
 **Las cuentas son las de las normas mexicanas.** Todas las fórmulas, factores, límites y tablas
 salen de las NTC 2023 de la Ciudad de México (NTC-Concreto, NTC-Mampostería, NTC-Sismo y
@@ -28,6 +33,8 @@ Cada archivo que adapta código del programa original lo dice en su encabezado:
 //  Adaptado de motor/<archivo>.py de STRUCTURAL DESIGN (© 2026 Luis Maldonado de la Torre,
 //  licencia MIT; ver AGRADECIMIENTOS.md).
 ```
+
+(los del diagrama de interacción 3D citan `desktop_app/src/components/views/graficosComunes.tsx`).
 
 Gracias a su autor por publicar su trabajo con licencia libre.
 

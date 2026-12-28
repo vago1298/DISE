@@ -412,3 +412,18 @@ Los botones de las hojas ya no abren Excel. CadLink lee el código de las macros
 **Cómo está hecho.** `CadLink.Memorias/Macros`: `ProyectoVba` lee `xl/vbaProject.bin` (archivo compuesto MS-CFB y la compresión de MS-OVBA); `Lexico` y `Analizador` leen cada módulo; `Interprete` lo corre; `ExcelVba` y `RangoVba` son Excel sobre `LibroCalculo` y `LibroConFormato`; `ObjetoExterno` habla con la API de CSI por reflexión; `FormatoDeMacro` y `EscritorLibro` guardan el formato. En `CadLink.Etabs`, `ObjetosCsi` da el Helper, el objeto abierto y los tipos de la librería; en la app, `MainWindow.Macros.cs` decide quién corre cada botón y muestra los cuadros.
 
 Comprobado en `tools/prueba-memorias` (apartado 7): los 199 módulos de los 10 libros (23,884 renglones) se leen; el código de cada módulo sale igual al que guardó Excel; las reglas de VBA dan lo que da Excel; una macro de prueba escribe valores, fórmulas, formato, combinadas, anchos, renglones ocultos, una lista y un nombre, y el libro guardado los trae y conserva sus macros. Con `dotnet run -- todos`, cada botón que corre CadLink se corre sin ETABS sobre una copia: los de muros (ACTUALIZAR FILAS, MOSTRAR NIVELES...) terminan como en Excel. En `tools/prueba-macros-etabs`, con un ETABS de prueba: «LLENAR NIVELES DESDE ETABS» de zapata y losa de cimentación llena la tabla con los niveles, pesos y alturas, y regresa las unidades; «MANDAR ESPECTROS A ETABS Y SAP2000» carga las tres funciones por la tabla, con el modelo bloqueado pregunta antes de desbloquear, y conserva las demás funciones.
+
+## Los libros con las NTC 2023
+
+TRABES, LOSA MACIZA, LOSA DE CIMENTACION, LOSA DE ESCALERA, ZAPATA_CORRIDA, «6. Cadenas y Castillos» y
+«Rev. Muros.Mampo» se corrigieron para que todo lo que calculan salga de las NTC 2023 (el As mínimo de
+TRABES, por ejemplo, era el de 2017). Qué cambió en cada uno, y lo que quedó para decidir, está en
+[`diseno-ntc.md`](diseno-ntc.md#los-libros-de-excel-con-las-ntc-2023).
+
+Cómo se hizo, para la próxima corrección de un libro:
+
+1. Un script `tools/ntc2023_*.py` edita el XML de la hoja: solo las fórmulas y los rótulos, en su lugar, sin
+   mover celdas. Las macros (`xl/vbaProject.bin`), los botones y los dibujos no se tocan.
+2. `tools/recalcular-libro` pone al día los resultados guardados con el motor de CadLink y comprueba que las
+   macros queden idénticas y que, vuelto a abrir, CadLink dé lo mismo que quedó guardado.
+3. `tools/prueba-memorias` (sección 8) fija cada corrección con el ejemplo del libro.

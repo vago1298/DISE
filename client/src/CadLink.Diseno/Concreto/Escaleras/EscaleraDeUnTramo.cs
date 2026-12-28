@@ -45,7 +45,7 @@ namespace CadLink.Diseno.Concreto.Escaleras;
 /// Criterio del proyectista para los momentos de la escalera, que NO es de la NTC: M⁺ = α·Mmáx de la
 /// viga simplemente apoyada y M⁻ = FraccionNegativa·M⁺ en los apoyos no articulados (práctica de la
 /// E.060: α = 1.0, 0.9 u 0.8; M⁻ = M⁺/3 en losas, vigas chatas, muros y cimientos, o M⁺/2 en vigas
-/// peraltadas y placas).
+/// peraltadas y muros de concreto armado).
 /// </summary>
 /// <param name="Alfa">α, entre 0.8 y 1.0 en esa práctica.</param>
 /// <param name="FraccionNegativa">M⁻/M⁺.</param>

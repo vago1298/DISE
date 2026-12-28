@@ -270,6 +270,10 @@ internal static class Program
         PruebaMacros.Todo(Path.Combine(plantillas, "Hojas"), Check);
 
         Console.WriteLine();
+        Console.WriteLine("[8] Los libros con las NTC 2023");
+        PruebaNtc2023.Todo(Path.Combine(plantillas, "Hojas"), Check);
+
+        Console.WriteLine();
         Console.WriteLine(new string('=', 60));
 
         if (Fallos.Count == 0)
@@ -302,7 +306,11 @@ internal static class Program
             var reloj = System.Diagnostics.Stopwatch.StartNew();
             var lc = CadLink.Memorias.Calculo.LibroCalculo.Abrir(ruta);
             var cmp = lc.CompararConExcel(5);
-            var comparable = !LibroConFormato.Abrir(ruta).RecalcularAlAbrir || nombre.Contains("Muros") || nombre.Contains("ZAPATA") || nombre.Contains("Cadenas");
+            // Los que se corrigieron con las NTC 2023 (tools/ntc2023_*.py) piden recalcular al abrir, pero
+            // sus resultados quedaron guardados con el motor de CadLink (tools/recalcular-libro): los que
+            // no cambiaron siguen siendo los de Excel, así que la comparación sigue diciendo algo.
+            var comparable = !LibroConFormato.Abrir(ruta).RecalcularAlAbrir || nombre.Contains("Muros") || nombre.Contains("ZAPATA") || nombre.Contains("Cadenas")
+                             || nombre.StartsWith("LOSA", StringComparison.Ordinal);
             Console.WriteLine($"        {nombre}: {cmp.Formulas} fórmulas · {cmp.Porcentaje:0.###} % iguales a Excel · {reloj.Elapsed.TotalSeconds:0.0} s"
                               + (comparable ? string.Empty : " (pide recalcular al abrir: no se compara)"));
             Check($"CadLink calcula todas las fórmulas de «{nombre}» (no le falta ninguna función)", lc.CalculaTodo,

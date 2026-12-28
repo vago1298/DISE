@@ -198,11 +198,12 @@ internal static partial class Programa
         var p = r.Presiones[0];
 
         // Zapata 0.0024·25·150·100 = 900 kg/m (×1.3) y relleno 0.0016·55·130·100 = 1 144 kg/m (×1, NTC-Cim 3.3.1):
-        // ΣQFc = 12 650 + 1 170 + 1 144 = 14 964 kg/m. El libro (C51) multiplica también el relleno por 1.3: 15 307.2.
+        // ΣQFc = 12 650 + 1 170 + 1 144 = 14 964 kg/m, lo mismo que el libro (C51) desde que se corrigió con las NTC 2023
+        // (tools/ntc2023_zapata_corrida.py): antes multiplicaba también el relleno por 1.3 y daba 15 307.2.
         Casi("ΣQFc = 12 650 + 1.3·900 + 1 144 = 14 964 kg/m (relleno con FC = 1)", p.CargaTotal, 14_964, 1e-6);
         // e = 50 000/14 964 = 3.3414 cm, B' = 143.3173, q = 14 964/(143.3173·100) = 1.04412 kg/cm² < 1.2.
         CasiRel("e = M/ΣQ = 3.3414 cm", p.Ex, 3.3413526, 1e-6);
-        CasiRel("ΣQFc/B' = 1.04412 kg/cm² (el libro, con 1.3 en el relleno: 1.06695)", p.PresionEfectiva, 1.0441168, 1e-6);
+        CasiRel("ΣQFc/B' = 1.04412 kg/cm² (lo mismo que el libro corregido; con 1.3 en el relleno daba 1.06695)", p.PresionEfectiva, 1.0441168, 1e-6);
         Check("capacidad de carga cumple", CimRev(r, "Capacidad de carga").Cumple);
 
         // Sección crítica a c/4 = 5 cm del eje (tabla 9.4.7.4, mampostería): volado de 70 cm, como el libro (C84).
