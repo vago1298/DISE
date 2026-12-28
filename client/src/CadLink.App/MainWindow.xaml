@@ -116,6 +116,7 @@
                 <MenuItem Header="_Revalidar la licencia" Click="OnRevalidate" />
                 <MenuItem Header="_Copiar la huella del equipo" Click="OnCopyFingerprint" />
                 <Separator />
+                <MenuItem Header="A_gradecimientos..." Click="OnAgradecimientos" />
                 <MenuItem Header="_Acerca de..." Click="OnAcercaDe" />
             </MenuItem>
         </Menu>

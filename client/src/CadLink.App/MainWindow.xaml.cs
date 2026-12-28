@@ -831,9 +831,25 @@ public partial class MainWindow : Window
             Environment.NewLine + Environment.NewLine +
             _license.StatusLine +
             Environment.NewLine + Environment.NewLine +
-            "Soporte: " + AppInfo.SupportEmail,
+            "Soporte: " + AppInfo.SupportEmail +
+            Environment.NewLine + Environment.NewLine +
+            CadLink.Diseno.Creditos.Resumen,
             AppInfo.ProductName, MessageBoxButton.OK, MessageBoxImage.Information);
     }
+
+    /// <summary>
+    /// Los créditos del programa del que se adaptaron los algoritmos del diseño con las NTC, con su
+    /// licencia MIT completa.
+    /// </summary>
+    /// <remarks>
+    /// No es solo cortesía: la licencia MIT pide que su aviso de copyright y su texto acompañen a
+    /// toda copia del programa. Además del archivo LICENCIA-STRUCTURAL-DESIGN.txt que se instala junto
+    /// al ejecutable, aquí se puede leer sin buscar nada. El texto vive en CadLink.Diseno.Creditos,
+    /// para que no haya dos versiones.
+    /// </remarks>
+    private void OnAgradecimientos(object sender, RoutedEventArgs e) =>
+        MessageBox.Show(CadLink.Diseno.Creditos.TextoCompleto, AppInfo.ProductName + " - Agradecimientos",
+            MessageBoxButton.OK, MessageBoxImage.Information);
 
     // ======================================================================
     // ETABS

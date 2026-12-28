@@ -1763,14 +1763,61 @@ def _lista_balanceada(t: str, i: int) -> tuple[str, int] | None:
     return None
 
 
+def _abre_generico(lista: str, k: int) -> bool:
+    """Dice si el '<' de 'lista[k]' abre argumentos de tipo, como en 'Func<double, double>'.
+
+    Si no, es un 'menor que' (x < 0, a <= b) y no abre nada. Antes se contaba todo '<' como
+    apertura, y como un 'menor que' no tiene '>' que lo cierre, la profundidad se quedaba arriba
+    y las comas siguientes ya no contaban: 'Comprobar(Math.Abs(e - r) <= tol, que)' salia con UN
+    argumento. Asi se juntaron mas de cien avisos falsos como 'recibe 1, declara 2', casi todos
+    en las pruebas, y con tantos falsos la comprobacion dejo de servir, porque uno de verdad se
+    habria perdido entre ellos (y la lista se corta en 10).
+
+    Un '<' de tipo va pegado al nombre ('List<int>', nunca 'List <int>'), lo primero que lleva
+    dentro es un nombre o el parentesis de una tupla, y hasta su '>' solo cabe lo que cabe en un
+    tipo: nombres, puntos, comas, espacios, '?', corchetes, parentesis de tuplas y otros '<>'
+    anidados. Un 'menor que' lleva casi siempre espacio antes, y si no, un numero, un signo, un
+    operador o los ':' de un ternario antes de cualquier '>'.
+    """
+    if k == 0 or not (lista[k - 1].isalnum() or lista[k - 1] == "_"):
+        return False
+
+    resto = lista[k + 1 :].lstrip()
+    if not resto or not (resto[0].isalpha() or resto[0] in "_("):
+        return False
+
+    prof = 0  # '<' anidados
+    par = 0  # parentesis de tuplas dentro del tipo
+    for j in range(k, len(lista)):
+        c = lista[j]
+        if c == "<":
+            prof += 1
+        elif c == ">":
+            prof -= 1
+            if prof == 0:
+                return par == 0
+        elif c == "(":
+            par += 1
+        elif c == ")":
+            par -= 1
+            if par < 0:
+                return False
+        elif not (c.isalnum() or c in "_.,?[] \t\r\n"):
+            return False
+    return False
+
+
 def _cuenta_argumentos(lista: str) -> int:
-    """Cuenta argumentos de primer nivel: ignora comas dentro de (), [], {}, <>."""
+    """Cuenta argumentos de primer nivel: ignora comas dentro de (), [], {}, <>.
+
+    Solo cuentan como '<>' los de tipo (ver _abre_generico): un 'menor que' no abre nada.
+    """
     if lista.strip() == "":
         return 0
 
     n = 1
     par = cor = lla = ang = 0
-    for c in lista:
+    for k, c in enumerate(lista):
         if c == "(":
             par += 1
         elif c == ")":
@@ -1784,7 +1831,8 @@ def _cuenta_argumentos(lista: str) -> int:
         elif c == "}":
             lla -= 1
         elif c == "<":
-            ang += 1
+            if ang > 0 or _abre_generico(lista, k):
+                ang += 1
         elif c == ">":
             ang = max(0, ang - 1)
         elif c == "," and par == cor == lla == 0 and ang == 0:
@@ -1868,7 +1916,10 @@ def v13_compilacion() -> None:
             opcionales = sum(1 for x in partes if "=" in x)
             tiene_params = "params " in lista
 
-            minimo = total - opcionales
+            # 'params' acepta CERO argumentos: con 'Llamar(object o, string m, params X[] e)' la
+            # llamada 'Llamar(o, "GetNameList")' es valida. Contarlo como obligatorio daba avisos
+            # falsos 'recibe 2, declara 3..99'.
+            minimo = total - opcionales - (1 if tiene_params else 0)
             maximo = 99 if tiene_params else total
 
             firmas.setdefault(nombre, []).append((minimo, maximo))
@@ -12202,7 +12253,7 @@ def main() -> int:
               v25_ifc,
               v26_plugin_revit, v27_muros_contencion, v28_estilo_dibujo,
               v29_paquete_oficina, v30_armado_por_tipo, v31_detalles_revit,
-              v32_conexiones_del_libro):
+              v32_conexiones_del_libro, v33_diseno_ntc):
         f()
 
     print("\n" + "=" * 66)
@@ -17491,6 +17542,96 @@ def v31_detalles_revit() -> None:
           "DisallowJoinAtEnd(" in ten and "lc.Curve = Line.CreateBound(" in ten and "o.AjustarLargo" in ten)
     check("tensores: se compilan contra los recortes y su nucleo tiene pruebas",
           "CadLink.Revit\\Detallador.Tensores.cs" in compila and "TensoresAColumnas();" in pte)
+
+
+def v33_diseno_ntc() -> None:
+    print("\n[33] Diseño con las NTC 2023 (CadLink.Diseno) y los créditos de STRUCTURAL DESIGN")
+
+    base = ruta("client/src/CadLink.Diseno")
+    csproj = leer(ruta("client/src/CadLink.Diseno/CadLink.Diseno.csproj"))
+    sin_comentarios = re.sub(r"<!--.*?-->", " ", csproj, flags=re.S)
+
+    check("el motor es net8.0 pelado, sin paquetes ni referencias",
+          "<TargetFramework>net8.0</TargetFramework>" in sin_comentarios
+          and "PackageReference" not in sin_comentarios and "ProjectReference" not in sin_comentarios)
+    check("está en la solución y lo referencian la App y CadLink.Etabs",
+          "CadLink.Diseno\\CadLink.Diseno.csproj" in leer(ruta("client/CadLink.sln"))
+          and "CadLink.Diseno\\CadLink.Diseno.csproj" in leer(ruta("client/src/CadLink.App/CadLink.App.csproj"))
+          and "CadLink.Diseno\\CadLink.Diseno.csproj" in leer(ruta("client/src/CadLink.Etabs/CadLink.Etabs.csproj")))
+
+    fuentes = [os.path.join(d, f) for d, _, fs in os.walk(base) if os.sep + "obj" not in d and os.sep + "bin" not in d
+               for f in fs if f.endswith(".cs")]
+    check("tiene sus módulos: común, sismo, concreto, cimentación, mampostería e integración",
+          all(os.path.isdir(os.path.join(base, c)) for c in ("Comun", "Sismo", "Concreto/Base", "Concreto/Vigas",
+              "Concreto/Columnas", "Concreto/Muros", "Concreto/Losas", "Concreto/Escaleras", "Cimentacion",
+              "Mamposteria", "Integracion")) and len(fuentes) >= 60, str(len(fuentes)))
+
+    # Ninguna revisión cita una norma peruana: las cuentas son las de las NTC.
+    citas = []
+    for f in fuentes:
+        for m in re.finditer(r'Revision\.(?:Resistencia|Minimo|Maximo)\(\s*[^,]+,\s*"([^"]*)"', leer(f)):
+            if re.search(r"E\.0[367]0", m.group(1)):
+                citas.append(f"{rel(f)}: {m.group(1)}")
+    check("ninguna revisión cita la E.030, E.060 o E.070", not citas, "; ".join(citas[:3]))
+
+    # LA LICENCIA MIT DEL ORIGINAL: la condición es que su aviso y su texto acompañen al programa.
+    licencia = leer(ruta("client/src/CadLink.Diseno/LICENCIA-STRUCTURAL-DESIGN.txt"))
+    agradecimientos = leer(ruta("AGRADECIMIENTOS.md"))
+    creditos = leer(ruta("client/src/CadLink.Diseno/Comun/Creditos.cs"))
+
+    def texto_mit(t: str) -> str:
+        i = t.find("MIT License")
+        j = t.find("SOFTWARE.", t.find("DEALINGS IN THE"))
+        return re.sub(r"\s+", " ", t[i:j + len("SOFTWARE.")]) if i >= 0 and j >= 0 else ""
+
+    m_c = re.search(r"LicenciaOriginal\s*=\s*(.*?);", creditos, re.S)
+    mit_cs = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', m_c.group(1))) if m_c else ""
+    mit_cs = mit_cs.replace("\\n", "\n").replace('\\"', '"')
+    original = texto_mit(licencia)
+
+    check("la licencia MIT de STRUCTURAL DESIGN va completa junto a la DLL",
+          "Copyright (c) 2026 Luis Maldonado de la Torre" in licencia and len(original) > 900
+          and "LICENCIA-STRUCTURAL-DESIGN.txt" in csproj and "PreserveNewest" in csproj)
+    check("y es la misma en AGRADECIMIENTOS.md y en CadLink.Diseno.Creditos",
+          original != "" and texto_mit(agradecimientos) == original and texto_mit(mit_cs) == original)
+    check("el instalador lleva todo lo publicado (y con ello la licencia)",
+          'Source: "{#Publicado}\\*"' in leer(ruta("installer/CadLink.iss"))
+          and "*.txt" not in re.search(r'Source: "\{#Publicado\}\\\*".*?Flags', leer(ruta("installer/CadLink.iss")), re.S).group(0))
+    check("AGRADECIMIENTOS.md nombra al autor y el repositorio original",
+          "Luis Maldonado de la Torre" in agradecimientos
+          and "https://github.com/LuisMaldonado-py/structural-design" in agradecimientos)
+
+    xaml = leer(ruta("client/src/CadLink.App/MainWindow.xaml"))
+    win = leer(ruta("client/src/CadLink.App/MainWindow.xaml.cs"))
+    check("la App muestra los créditos: Ayuda → Agradecimientos y una línea en Acerca de",
+          'Click="OnAgradecimientos"' in xaml and "private void OnAgradecimientos(" in win
+          and "Creditos.TextoCompleto" in win and "Creditos.Resumen" in win)
+
+    # El aviso puede partirse en dos renglones de comentario: se juntan antes de buscarlo.
+    def aviso(f: str) -> str:
+        return re.sub(r"\s*\n\s*//\s*", " ", leer(f))
+
+    sin_aviso = [rel(f) for f in fuentes + [ruta("client/src/CadLink.Etabs/FuerzasEtabs.cs")]
+                 if "Adaptado de " in leer(f)
+                 and not ("AGRADECIMIENTOS.md" in aviso(f) and "licencia MIT" in aviso(f))]
+    check("cada archivo adaptado del original lo dice, con su licencia y AGRADECIMIENTOS.md",
+          not sin_aviso, ", ".join(sin_aviso[:4]))
+
+    # Las varillas del motor son las mismas que las de la aplicación.
+    app = leer(ruta("client/src/CadLink.App/Models/StructuralRows.cs"))
+    numeros_app = re.findall(r'\["#([0-9.]+)"\]\s*=', app)
+    numeros_motor = re.findall(r"new VarillaCorrugada\(([0-9.]+)\)", leer(ruta("client/src/CadLink.Diseno/Comun/Varillas.cs")))
+    check("el catálogo de varillas del motor es el de la App (#2 a #12)",
+          [float(x) for x in numeros_app] == [float(x) for x in numeros_motor], f"{numeros_app} / {numeros_motor}")
+
+    pruebas = ruta("tools/prueba-diseno")
+    check("tiene sus pruebas, una por módulo, y la lectura de ETABS la suya",
+          all(os.path.exists(os.path.join(pruebas, f)) for f in ("Program.cs", "Comun.cs", "Vigas.cs", "Columnas.cs",
+              "Muros.cs", "Mamposteria.cs", "Cimentacion.cs", "Losas.cs", "Integracion.cs"))
+          and "[Seccion(" in leer(os.path.join(pruebas, "Vigas.cs"))
+          and os.path.exists(ruta("tools/prueba-fuerzas-etabs/Program.cs")))
+    check("y su documentación", os.path.exists(ruta("docs/diseno-ntc.md"))
+          and os.path.exists(ruta("docs/diseno-ntc-integracion-app.md")))
 
 
 if __name__ == "__main__":

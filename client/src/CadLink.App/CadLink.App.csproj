@@ -153,6 +153,13 @@
     <!-- Las memorias de calculo: lector de Excel con formato, armado, HTML y Word. net8.0
          pelado, como el de IFC, para probarlo en Linux (tools/prueba-memorias). -->
     <ProjectReference Include="..\CadLink.Memorias\CadLink.Memorias.csproj" />
+
+    <!-- El diseño con las NTC 2023 (vigas, columnas, muros, mampostería, cimentación, losas y
+         escaleras). net8.0 pelado, probado en Linux con tools/prueba-diseno. Ya llega por
+         CadLink.Etabs, que lo usa para leer las fuerzas de ETABS; se referencia aquí también porque
+         la aplicación lo usa directo (los créditos de Ayuda → Agradecimientos, y la pantalla de
+         diseño de docs/diseno-ntc.md). -->
+    <ProjectReference Include="..\CadLink.Diseno\CadLink.Diseno.csproj" />
   </ItemGroup>
 
   <PropertyGroup>

@@ -371,6 +371,10 @@ AJENOS = {
     # De la Revit API: UIApplication.MainWindowHandle, el dueno de los cuadros de los botones.
     # Se parece a la MainWindow de la aplicacion, pero no es un error de nombre.
     "MainWindowHandle",
+    # De WPF y de la API de AutoCAD (TextBlock.HorizontalAlignmentProperty, la posicion del
+    # texto de las cotas) y de la Revit API (BooleanOperationsType.Intersect). Se parecen a
+    # Horizontal, HorizontalesConGancho e Interseccion de CadLink.Diseno, pero son de fuera.
+    "HorizontalTextPosition", "HorizontalAlignmentProperty", "Intersect",
     "BackgroundScaleFactor", "UseBackgroundColor", "BackgroundColor", "BackgroundFill",
     "AttachmentPoint", "InsertionPoint", "ParagraphAlignment", "TextAlignmentPoint",
     "HorizontalAlignment", "VerticalAlignment", "VerticalContentAlignment",
@@ -473,7 +477,10 @@ def revisar_miembros_que_no_existen(rutas):
         # aviso falso que hace que un verificador se deje de leer.
         for m in re.finditer(r"\brecord\s+(?:struct\s+|class\s+)?\w+\s*\(([^)]*)\)", t):
             for parte in m.group(1).split(","):
-                ids = re.findall(r"[A-Za-z_]\w*", parte)
+                # Con valor por omisión -'bool Amplios = true'- el nombre es lo que va antes del
+                # '='. Sin esto se tomaba 'true' como nombre declarado y el parámetro quedaba
+                # «sin declarar»: falso positivo en CadLink.Diseno.
+                ids = re.findall(r"[A-Za-z_]\w*", parte.split("=")[0])
                 if ids:
                     declarados.add(ids[-1])
 
@@ -603,11 +610,37 @@ def revisar_miembros_de_estaticas(rutas):
 
     miembros = {c: _miembros_de(cuerpo) for c, cuerpo in cuerpos.items()}
 
+    # Los nombres que cada proyecto declara como propiedad, campo o parametro de record. Un
+    # 'x.Varilla.Nombre' -precedido de un punto- es la propiedad Varilla de x si el proyecto la
+    # declara, no la estatica Varilla de otro proyecto.
+    def _proyecto(r):
+        partes = os.path.normpath(r).split(os.sep)
+        return partes[partes.index("src") + 1] if "src" in partes and partes.index("src") + 1 < len(partes) else ""
+
+    declarados_por_proyecto = {}
+    for ruta_p, t_p in textos.items():
+        nombres = declarados_por_proyecto.setdefault(_proyecto(ruta_p), set())
+        nombres.update(re.findall(r"\b[A-Z]\w*\??\s+([A-Z]\w*)\s*(?:[,)=]|\{\s*get)", t_p))
+
     for ruta, t in textos.items():
+        # Un miembro del archivo que se llama igual que una estatica de otro proyecto -la
+        # propiedad 'VarillaCorrugada Varilla' de un record de CadLink.Diseno frente a la clase
+        # estatica 'Varilla' de la aplicacion- TAPA a la clase dentro de su tipo: C# busca un
+        # nombre simple primero entre los miembros. Ahi 'Varilla.Nombre' es la propiedad, no la
+        # estatica, y revisarlo contra la estatica daria un CS0117 falso.
+        tapadas = {
+            n for n in miembros
+            if re.search(r"\b(?!" + n + r"\b)[A-Z]\w*\??\s+" + n + r"\s*(?:[,)]|\{\s*get)", t)
+        }
+
         for m in re.finditer(r"\b([A-Z]\w+)\s*\.\s*([A-Za-z_]\w*)\b", t):
             clase, miembro = m.group(1), m.group(2)
 
-            if clase not in miembros:
+            if clase not in miembros or clase in tapadas:
+                continue
+
+            antes = t[:m.start()].rstrip()
+            if antes.endswith(".") and clase in declarados_por_proyecto.get(_proyecto(ruta), set()):
                 continue
 
             comprobaciones += 1

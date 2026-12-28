@@ -1,0 +1,71 @@
+# Agradecimientos
+
+## STRUCTURAL DESIGN, de Luis Maldonado de la Torre
+
+El motor de diseño estructural de CadLink con las normas mexicanas (`client/src/CadLink.Diseno`) y la
+lectura de fuerzas de ETABS que lo alimenta (`client/src/CadLink.Etabs/FuerzasEtabs.cs`) adaptan los
+algoritmos de **STRUCTURAL DESIGN**, el programa de **Luis Maldonado de la Torre** (Universidad
+Nacional de Ingeniería, Perú; [structural-tech.pe](https://structural-tech.pe/)):
+
+<https://github.com/LuisMaldonado-py/structural-design>
+
+STRUCTURAL DESIGN diseña concreto armado y albañilería confinada con las normas peruanas E.030, E.060
+y E.070. De él se tomaron la organización del diseño y varios algoritmos: el detallado de vigas
+continuas (corridos, bastones y puntos de corte), el análisis de secciones de cualquier forma para los
+diagramas de interacción biaxial, el diseño de muros por paños, la revisión de muros de albañilería
+por entrepiso, la revisión de zapatas por el método rígido, el diseño de losas por franjas y de
+escaleras, y la forma de leer de ETABS las fuerzas de todo el modelo en una sola llamada y de armar
+las vigas continuas a partir de las barras.
+
+**Las cuentas son las de las normas mexicanas.** Todas las fórmulas, factores, límites y tablas
+salen de las NTC 2023 de la Ciudad de México (NTC-Concreto, NTC-Mampostería, NTC-Sismo y
+NTC-Cimentaciones), con su inciso citado en el código. De las normas peruanas no se conservó
+ninguna constante, y los errores encontrados en la revisión del programa original no se portaron.
+
+Cada archivo que adapta código del programa original lo dice en su encabezado:
+
+```
+//  Adaptado de motor/<archivo>.py de STRUCTURAL DESIGN (© 2026 Luis Maldonado de la Torre,
+//  licencia MIT; ver AGRADECIMIENTOS.md).
+```
+
+Gracias a su autor por publicar su trabajo con licencia libre.
+
+### Su licencia
+
+STRUCTURAL DESIGN se publica con la licencia MIT. Permite usar, copiar, modificar, publicar,
+distribuir, sublicenciar y vender el programa con una condición: que el aviso de copyright y el
+texto de la licencia acompañen a todas las copias o partes sustanciales. CadLink la cumple así:
+
+- este archivo, en la raíz del repositorio;
+- `client/src/CadLink.Diseno/LICENCIA-STRUCTURAL-DESIGN.txt`, que se copia junto a la DLL y entra
+  en el instalador con todo lo publicado;
+- la aplicación lo muestra completo en **Ayuda → Agradecimientos**, y lo resume en **Ayuda → Acerca
+  de** (el texto vive en `CadLink.Diseno.Creditos`);
+- `tools/validar.py` comprueba que los tres textos de la licencia sean idénticos al original.
+
+El texto de la licencia, sin cambios:
+
+```
+MIT License
+
+Copyright (c) 2026 Luis Maldonado de la Torre
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

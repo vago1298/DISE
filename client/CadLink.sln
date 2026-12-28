@@ -16,6 +16,8 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "CadLink.Revit.Nucleo", "src
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "CadLink.Memorias", "src\CadLink.Memorias\CadLink.Memorias.csproj", "{5B8C2A61-3D4E-4F7A-9C1B-7E2D9A4F6C30}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "CadLink.Diseno", "src\CadLink.Diseno\CadLink.Diseno.csproj", "{9DDFEE32-8C59-5A5C-B585-5456BC7437C8}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -50,6 +52,10 @@ Global
 		{5B8C2A61-3D4E-4F7A-9C1B-7E2D9A4F6C30}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{5B8C2A61-3D4E-4F7A-9C1B-7E2D9A4F6C30}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{5B8C2A61-3D4E-4F7A-9C1B-7E2D9A4F6C30}.Release|Any CPU.Build.0 = Release|Any CPU
+		{9DDFEE32-8C59-5A5C-B585-5456BC7437C8}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{9DDFEE32-8C59-5A5C-B585-5456BC7437C8}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{9DDFEE32-8C59-5A5C-B585-5456BC7437C8}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{9DDFEE32-8C59-5A5C-B585-5456BC7437C8}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

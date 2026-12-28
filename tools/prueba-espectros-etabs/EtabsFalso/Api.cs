@@ -28,6 +28,10 @@ public enum eUnits
     N_m_C = 10,
     Ton_mm_C = 11,
     Ton_m_C = 12,
+    kN_cm_C = 13,
+    kgf_cm_C = 14,
+    N_cm_C = 15,
+    Ton_cm_C = 16,
 }
 
 public interface cHelper
@@ -48,6 +52,29 @@ public interface cSapModel
 
     cDatabaseTables DatabaseTables { get; }
 
+    // Lo que usa la lectura de fuerzas (CadLink.Etabs/FuerzasEtabs.cs): ver Resultados.cs.
+    cAnalysisResults Results { get; }
+
+    cAnalyze Analyze { get; }
+
+    cCombo RespCombo { get; }
+
+    cLoadCases LoadCases { get; }
+
+    cLoadPatterns LoadPatterns { get; }
+
+    cFrameObj FrameObj { get; }
+
+    cPropFrame PropFrame { get; }
+
+    cPierLabel PierLabel { get; }
+
+    cPointObj PointObj { get; }
+
+    cGroup GroupDef { get; }
+
+    cGridSys GridSys { get; }
+
     string GetModelFilename(bool IncludePath = true);
 
     bool GetModelIsLocked();
@@ -64,6 +91,10 @@ public interface cSapModel
 /// <summary>Los pisos (para las macros de los libros: LlenarNivelesETABS).</summary>
 public interface cStory
 {
+    /// <summary>La firma de ETABS 2016 en adelante; los datos salen de ModeloFalsoDeFuerzas (Resultados.cs), en las unidades actuales.</summary>
+    int GetStories_2(ref double BaseElevation, ref int NumberStories, ref string[] StoryNames, ref double[] StoryElevations, ref double[] StoryHeights,
+        ref bool[] IsMasterStory, ref string[] SimilarToStory, ref bool[] SpliceAbove, ref double[] SpliceHeight, ref int[] color);
+
     int GetStories(ref int NumberStories, ref string[] StoryNames, ref double[] StoryElevations, ref double[] StoryHeights, ref bool[] IsMasterStory,
         ref string[] SimilarToStory, ref bool[] SpliceAbove, ref double[] SpliceHeight);
 }
@@ -174,6 +205,28 @@ public class wSapModel : cSapModel
 
     cDatabaseTables cSapModel.DatabaseTables => _tablas;
 
+    cAnalysisResults cSapModel.Results => ObjetosDeResultados.Results;
+
+    cAnalyze cSapModel.Analyze => ObjetosDeResultados.Analyze;
+
+    cCombo cSapModel.RespCombo => ObjetosDeResultados.RespCombo;
+
+    cLoadCases cSapModel.LoadCases => ObjetosDeResultados.LoadCases;
+
+    cLoadPatterns cSapModel.LoadPatterns => ObjetosDeResultados.LoadPatterns;
+
+    cFrameObj cSapModel.FrameObj => ObjetosDeResultados.FrameObj;
+
+    cPropFrame cSapModel.PropFrame => ObjetosDeResultados.PropFrame;
+
+    cPierLabel cSapModel.PierLabel => ObjetosDeResultados.PierLabel;
+
+    cPointObj cSapModel.PointObj => ObjetosDeResultados.PointObj;
+
+    cGroup cSapModel.GroupDef => ObjetosDeResultados.GroupDef;
+
+    cGridSys cSapModel.GridSys => ObjetosDeResultados.GridSys;
+
     string cSapModel.GetModelFilename(bool IncludePath) => IncludePath ? @"C:\Modelos\Prueba espectros.EDB" : "Prueba espectros.EDB";
 
     bool cSapModel.GetModelIsLocked() => Simulador.Bloqueado;
@@ -203,6 +256,11 @@ public class wSapModel : cSapModel
 
 public class wStory : cStory
 {
+    int cStory.GetStories_2(ref double BaseElevation, ref int NumberStories, ref string[] StoryNames, ref double[] StoryElevations, ref double[] StoryHeights,
+        ref bool[] IsMasterStory, ref string[] SimilarToStory, ref bool[] SpliceAbove, ref double[] SpliceHeight, ref int[] color) =>
+        ObjetosDeResultados.Pisos(ref BaseElevation, ref NumberStories, ref StoryNames, ref StoryElevations, ref StoryHeights, ref IsMasterStory, ref SimilarToStory,
+            ref SpliceAbove, ref SpliceHeight, ref color);
+
     int cStory.GetStories(ref int NumberStories, ref string[] StoryNames, ref double[] StoryElevations, ref double[] StoryHeights, ref bool[] IsMasterStory,
         ref string[] SimilarToStory, ref bool[] SpliceAbove, ref double[] SpliceHeight)
     {

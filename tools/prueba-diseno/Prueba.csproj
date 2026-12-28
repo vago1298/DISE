@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Prueba EJECUTABLE del diseño con las NTC 2023 (client/src/CadLink.Diseno).
+
+       Corre en cualquier máquina: CadLink.Diseno es net8.0 pelado, sin Windows ni paquetes.
+
+           cd tools/prueba-diseno
+           dotnet run                  todas las secciones
+           dotnet run vigas columnas   solo las que contengan esas palabras
+
+       Cada archivo de pruebas declara sus secciones con [Seccion(orden, "título")]; Program.cs las
+       encuentra solas. Así cada módulo se puede probar compilando solo su archivo.
+
+       Las cuentas que se comprueban son a mano, con el inciso de la NTC al lado: si una prueba
+       falla, primero se revisa la cuenta contra el texto de la norma.
+
+       Devuelve 0 si todo pasa y 1 si algo falla. -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>CadLink.Pruebas.Diseno</RootNamespace>
+    <AssemblyName>prueba-diseno</AssemblyName>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\client\src\CadLink.Diseno\CadLink.Diseno.csproj" />
+  </ItemGroup>
+
+</Project>
