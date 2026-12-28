@@ -139,9 +139,20 @@ internal static class Program
             return Fallos.Count == 0 ? 0 : 1;
         }
 
-        // «dotnet run -- app [libro [hoja]]»: como sale cada hoja como app (para revisar a ojo).
+        // «dotnet run -- figura»: solo la prueba del diagrama 3D en la vista de la hoja (seccion 9).
+        if (args.Length >= 1 && args[0] == "figura")
+        {
+            Console.WriteLine("[9] El diagrama de interacción 3D en la vista de la hoja (CadLink_3D)");
+            PruebaFigura3D.Todo(Path.Combine(raiz, "tools", "prueba-memorias", "datos"), Path.Combine(plantillas, "Hojas"), Check);
+            Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
+            return Fallos.Count == 0 ? 0 : 1;
+        }
+
+        // «dotnet run -- app [libro [hoja [oscuro]]]»: como sale cada hoja como app (para revisar a ojo;
+        // con «oscuro», con el tema oscuro).
         if (args.Length >= 1 && args[0] == "app")
         {
+            var temaOscuro = args.Length > 3 && args[3] == "oscuro";
             var libros = args.Length > 1 ? new List<string> { args[1] } : Directory.GetFiles(Path.Combine(plantillas, "Hojas")).OrderBy(x => x).ToList();
             var dir = Path.Combine(Path.GetTempPath(), "prueba-memorias", "apps");
             Directory.CreateDirectory(dir);
@@ -162,13 +173,22 @@ internal static class Program
                     var tablas = app.Bloques.SelectMany(b => b.Partes).OfType<CadLink.Memorias.Calculo.TablaApp>().ToList();
                     Console.WriteLine($"   [{nombreHoja}] apartados {app.Bloques.Count} · renglones {renglones.Count} · tablas {tablas.Count} ({tablas.Sum(t => t.Filas.Count)} filas) · datos {app.Datos} · resultados {app.Resultados}");
                     File.WriteAllText(Path.Combine(dir, string.Concat((Path.GetFileNameWithoutExtension(ruta) + " - " + nombreHoja).Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch)) + ".html"),
-                        CadLink.Memorias.Salida.GeneradorApp.Html(app, Path.GetFileNameWithoutExtension(ruta), visibles, false), Encoding.UTF8);
+                        CadLink.Memorias.Salida.GeneradorApp.Html(app, Path.GetFileNameWithoutExtension(ruta), visibles, temaOscuro), Encoding.UTF8);
 
                     if (args.Length > 2)
                     {
                         foreach (var b in app.Bloques)
                         {
                             Console.WriteLine("     # " + b.Titulo + (b.Panel > 0 ? "  (panel derecho)" : "") + (b.Botones.Count > 0 ? "  [botones: " + string.Join(", ", b.Botones.Select(x => x.Texto)) + "]" : ""));
+
+                            // Del diagrama 3D, cada demanda con su D/C (la de la hoja, si la da) y la del motor.
+                            foreach (var f in b.Partes.OfType<CadLink.Memorias.Calculo.FiguraInteraccionApp>().Where(x => x.Diagrama is not null))
+                            {
+                                foreach (var x in f.Diagrama!.Demandas)
+                                {
+                                    Console.WriteLine($"       · {x.Etiqueta} · motor {f.Diagrama.Superficie.RelacionRadial(x.Demanda.Pu, x.Demanda.Mux, x.Demanda.Muy, f.Diagrama.Tipo):0.000}");
+                                }
+                            }
 
                             foreach (var p in b.Partes.Take(40))
                             {
@@ -185,6 +205,8 @@ internal static class Program
                                         })))),
                                     string s => "nota: " + s,
                                     CadLink.Memorias.Calculo.GraficaApp g => $"GRAFICA «{g.Definicion.Titulo}» ({g.Definicion.Tipo}) · " + string.Join(" | ", g.Series.Select(x => $"{x.Nombre} #{x.Color} {x.X.Count} pts")),
+                                    CadLink.Memorias.Calculo.FiguraInteraccionApp f => $"DIAGRAMA 3D «{f.Titulo}» (ancla fila {f.Fila}) · "
+                                        + (f.Diagrama is { } d ? $"{d.Demandas.Count} demandas · vista {f.Azimut}°/{f.Elevacion}° · D/C de la hoja {f.RelacionesDeLaHoja}" : "AVISO: " + f.Aviso),
                                     _ => "?",
                                 }).TrimEnd());
                             }
@@ -252,6 +274,7 @@ internal static class Program
         Console.WriteLine();
         Console.WriteLine("[3] Memoria completa");
         Memoria(Path.Combine(plantillas, "Hojas"), salida);
+        MemoriaConLibrosNuevos(Path.Combine(plantillas, "Hojas"), salida);
 
         Console.WriteLine();
         Console.WriteLine("[4] Proyecto");
@@ -272,6 +295,10 @@ internal static class Program
         Console.WriteLine();
         Console.WriteLine("[8] Los libros con las NTC 2023");
         PruebaNtc2023.Todo(Path.Combine(plantillas, "Hojas"), Check);
+
+        Console.WriteLine();
+        Console.WriteLine("[9] El diagrama de interacción 3D en la vista de la hoja (CadLink_3D)");
+        PruebaFigura3D.Todo(Path.Combine(raiz, "tools", "prueba-memorias", "datos"), Path.Combine(plantillas, "Hojas"), Check);
 
         Console.WriteLine();
         Console.WriteLine(new string('=', 60));
@@ -309,8 +336,9 @@ internal static class Program
             // Los que se corrigieron con las NTC 2023 (tools/ntc2023_*.py) piden recalcular al abrir, pero
             // sus resultados quedaron guardados con el motor de CadLink (tools/recalcular-libro): los que
             // no cambiaron siguen siendo los de Excel, así que la comparación sigue diciendo algo.
+            // Los nuevos («... - NTC 2023.xlsx», tools/hojas_ntc) se escriben sin resultados y los guarda tools/recalcular-libro.
             var comparable = !LibroConFormato.Abrir(ruta).RecalcularAlAbrir || nombre.Contains("Muros") || nombre.Contains("ZAPATA") || nombre.Contains("Cadenas")
-                             || nombre.StartsWith("LOSA", StringComparison.Ordinal);
+                             || nombre.StartsWith("LOSA", StringComparison.Ordinal) || nombre.EndsWith(" - NTC 2023.xlsx", StringComparison.Ordinal);
             Console.WriteLine($"        {nombre}: {cmp.Formulas} fórmulas · {cmp.Porcentaje:0.###} % iguales a Excel · {reloj.Elapsed.TotalSeconds:0.0} s"
                               + (comparable ? string.Empty : " (pide recalcular al abrir: no se compara)"));
             Check($"CadLink calcula todas las fórmulas de «{nombre}» (no le falta ninguna función)", lc.CalculaTodo,
@@ -562,6 +590,19 @@ internal static class Program
             && html.Contains("chrome.webview.postMessage") && html.Contains("class=\"macro\" data-m=\"LeerDeflexionesETABS\"")
             && html.Contains("window.cadlink="));
 
+        // Los colores de la pagina, los de STRUCTURAL DESIGN (index.css) en sus dos temas: barra de titulo,
+        // acento, fondo de la ventana, tarjetas y texto; CUMPLE y NO CUMPLE en el verde y el rojo de su diagrama 3D.
+        var htmlOscuro = CadLink.Memorias.Salida.GeneradorApp.Html(app, "LOSA", losa.Formato.Hojas.Select(h => h.Nombre).ToList(), oscuro: true);
+        static bool Lleva(string h, params string[] css) => css.All(x => h.Contains(x, StringComparison.Ordinal));
+        Check("LOSA como app, tema claro: la paleta clara de STRUCTURAL DESIGN (--sb-titlebar, --sb-brand, --sb-app, --sb-bg, --sb-text)",
+            Lleva(html, "header{background:#1c3557;", "nav .hoja.activa{background:#1c3557;", "html,body{margin:0;background:#f9f9f9;color:#1f2328;",
+                ".tarjeta{background:#ffffff;", ".tarjeta h2{font-size:13.5px;color:#1c3557;", ".cumple{color:#2e9d4a;}", ".no-cumple{color:#dc2626;}"));
+        Check("LOSA como app, tema oscuro: la paleta oscura de STRUCTURAL DESIGN (#142640, #5b86c4, #1b1f24, #15191e, #e3e7ec)",
+            Lleva(htmlOscuro, "header{background:#142640;", "nav .hoja.activa{background:#5b86c4;", "html,body{margin:0;background:#1b1f24;color:#e3e7ec;",
+                ".tarjeta{background:#15191e;", ".tarjeta h2{font-size:13.5px;color:#5b86c4;", ".cumple{color:#2e9d4a;}", ".no-cumple{color:#dc2626;}"));
+        Check("LOSA como app: ya no queda el azul de antes (#1f4e79) en ninguno de los dos temas",
+            !html.Contains("#1f4e79", StringComparison.OrdinalIgnoreCase) && !htmlOscuro.Contains("#1f4e79", StringComparison.OrdinalIgnoreCase));
+
         // Cortante basal: las fracciones de Excel (nombre arriba, denominador abajo) en un renglon.
         var sismo = Abrir("1. ANALISIS SISMICO DINAMICO.xlsm");
         var cortante = App(sismo, "CORTANTE BASAL X");
@@ -785,7 +826,10 @@ internal static class Program
     private static void Libros(string carpeta)
     {
         var archivos = Directory.GetFiles(carpeta).Where(f => f.EndsWith(".xlsx") || f.EndsWith(".xlsm")).OrderBy(f => f).ToList();
-        Check("hay los 11 libros de la empresa", archivos.Count == 11, archivos.Count.ToString());
+        // Los de la empresa y los nuevos adaptados de STRUCTURAL DESIGN («... - NTC 2023.xlsx», tools/hojas_ntc).
+        var nuevos = archivos.Count(f => Path.GetFileName(f).EndsWith(" - NTC 2023.xlsx", StringComparison.Ordinal));
+        Check("hay los 11 libros de la empresa", archivos.Count - nuevos == 11, (archivos.Count - nuevos).ToString());
+        Check("y los 7 nuevos de las NTC 2023 adaptados de STRUCTURAL DESIGN", nuevos == 7, nuevos.ToString());
 
         foreach (var entrada in CatalogoMemoria.Hojas.Where(h => h.Archivo.Length > 0))
         {
@@ -1196,7 +1240,9 @@ internal static class Program
             Solicitante = "la Arq. Amelia García López",
         });
 
-        foreach (var entrada in CatalogoMemoria.Hojas.Where(h => h.Archivo.Length > 0))
+        // La memoria modelo de la empresa con sus 11 libros (los nuevos de las NTC 2023 van aparte, en
+        // MemoriaConLibrosNuevos: aqui se revisa la numeracion de la memoria modelo, 4.4 viga de acero...).
+        foreach (var entrada in CatalogoMemoria.Hojas.Where(h => h.Archivo.Length > 0 && !EsLibroNuevo(h.Archivo)))
         {
             var rel = ExportadorExcel.CopiarPlantilla(Path.Combine(carpetaHojas, entrada.Archivo), carpeta);
             var libro = LibroConFormato.Abrir(ArchivoMemoria.Absoluta(carpeta, rel));
@@ -1504,6 +1550,108 @@ internal static class Program
         var original = new FileInfo(Path.Combine(carpetaHojas, "Rev. Muros.Mampo.xlsm")).Length;
         var copia = new FileInfo(copiados.First(c => c.Contains("Muros"))).Length;
         Check("la copia es idéntica (con macros)", original == copia);
+    }
+
+    /// <summary>Los libros nuevos adaptados de STRUCTURAL DESIGN con las NTC 2023 (tools/hojas_ntc).</summary>
+    private static bool EsLibroNuevo(string archivo) => Path.GetFileName(archivo).EndsWith(" - NTC 2023.xlsx", StringComparison.Ordinal);
+
+    /// <summary>
+    /// Los 7 libros nuevos en una memoria: cada uno va al final de su capitulo (sus claves no tienen
+    /// lugar en la memoria modelo), sus hojas por omision salen como tablas con lo que calcula CadLink
+    /// (el libro se escribe sin resultados y los guarda tools/recalcular-libro), sin errores de Excel,
+    /// sin las celdas de la vista 3D (van fuera del area de impresion) y el Word se escribe.
+    /// </summary>
+    private static void MemoriaConLibrosNuevos(string carpetaHojas, string salida)
+    {
+        var carpeta = Path.Combine(salida, "Casa con los libros nuevos");
+
+        if (Directory.Exists(carpeta))
+        {
+            Directory.Delete(carpeta, recursive: true);
+        }
+
+        Directory.CreateDirectory(carpeta);
+        var p = EditorMemoria.Nueva(new DatosMemoria { Proyecto = "EDIFICIO DE PRUEBA", Ubicacion = "OAXACA DE JUÁREZ, OAXACA" });
+        var nuevos = CatalogoMemoria.Hojas.Where(h => EsLibroNuevo(h.Archivo)).ToList();
+        Check("el catálogo tiene los 7 libros nuevos (losa en una dirección, muros de concreto armado, trabes dúctiles, columnas, zapata aislada, zapata combinada, cimiento de piedra)",
+            nuevos.Select(h => h.Clave).OrderBy(c => c, StringComparer.Ordinal).SequenceEqual(new[]
+            {
+                "cimiento-piedra", "columnas-concreto", "losa-una-direccion", "muros-concreto", "trabes-ductiles", "zapata-aislada", "zapata-combinada",
+            }), string.Join(", ", nuevos.Select(h => h.Clave)));
+        Check("sus claves no se repiten con las de la empresa (muros es el de mampostería)",
+            CatalogoMemoria.Hojas.Select(h => h.Clave).Distinct().Count() == CatalogoMemoria.Hojas.Count);
+        Check("ninguno dice «placa» por un muro", nuevos.All(h => !(h.Titulo + h.Descripcion + h.Texto).Contains("placa", StringComparison.OrdinalIgnoreCase)));
+
+        var secciones = new Dictionary<string, SeccionMemoria>();
+
+        foreach (var entrada in nuevos)
+        {
+            var rel = ExportadorExcel.CopiarPlantilla(Path.Combine(carpetaHojas, entrada.Archivo), carpeta);
+            var libro = LibroConFormato.Abrir(ArchivoMemoria.Absoluta(carpeta, rel));
+            var hojas = CatalogoMemoria.HojasPropuestas(entrada, libro.Hojas.Select(h => (h.Nombre, h.Oculta)).ToList());
+            Check($"{entrada.Archivo}: propone sus hojas por omisión ({string.Join(", ", hojas)})",
+                hojas.Count > 0 && (entrada.HojasPorOmision is null || hojas.SequenceEqual(entrada.HojasPorOmision)) && hojas.All(h => !CatalogoMemoria.EsAuxiliar(h)));
+            secciones[entrada.Clave] = EditorMemoria.AgregarHoja(p, entrada, rel, hojas);
+        }
+
+        Check("los 7 libros se copian a la carpeta «hojas»", Directory.GetFiles(Path.Combine(carpeta, ArchivoMemoria.CarpetaHojas)).Length == 7);
+
+        var numeros = EditorMemoria.NumerarVisibles(p);
+        string Num(string clave) => numeros.GetValueOrDefault(secciones[clave]) ?? "?";
+        var orden = string.Join(" ", new[] { "losa-una-direccion", "muros-concreto", "trabes-ductiles", "columnas-concreto", "zapata-aislada", "zapata-combinada", "cimiento-piedra" }.Select(Num));
+        Check("cada uno al final de su capítulo: losa 3.1; muros, trabes y columnas 4.1 a 4.3; zapatas y cimiento 5.1 a 5.3",
+            orden == "3.1 4.1 4.2 4.3 5.1 5.2 5.3", orden);
+
+        var doc = new ArmadorMemoria(carpeta).Armar(p);
+        var tablas = doc.Cuerpo.OfType<BloqueTabla>().ToList();
+
+        foreach (var entrada in nuevos)
+        {
+            var suyas = tablas.Where(t => t.Libro.Contains(Path.GetFileNameWithoutExtension(entrada.Archivo), StringComparison.Ordinal)).ToList();
+            var textos = suyas.SelectMany(t => t.Tabla.Filas).SelectMany(f => f.Celdas).Where(c => c is not null).Select(c => c!.Texto).ToList();
+            var errores = textos.Where(t => t.StartsWith('#') && t.EndsWith('!') || t is "#¡VALOR!" or "#¡DIV/0!" or "#¿NOMBRE?" or "#¡REF!" or "#¡NUM!" or "#VALUE!" or "#DIV/0!" or "#NAME?" or "#REF!" or "#NUM!").Distinct().ToList();
+            Check($"{entrada.Archivo}: sale en la memoria ({suyas.Count} tablas, {textos.Count(t => t.Length > 0)} celdas con texto) con lo que calcula CadLink",
+                suyas.Count >= (entrada.HojasPorOmision?.Count ?? 1) && textos.Any(t => t == "CUMPLE" || t == "NO CUMPLE"), $"{suyas.Count} tablas");
+            Check($"{entrada.Archivo}: sin errores de Excel en la memoria", errores.Count == 0, string.Join(", ", errores));
+            Check($"{entrada.Archivo}: sin las celdas de la vista 3D de CadLink (fuera del área de impresión)",
+                !textos.Any(t => t.StartsWith("Vista 3D (CadLink)", StringComparison.Ordinal)));
+        }
+
+        Check("los libros nuevos no piden abrirse en Excel (sus resultados van guardados)",
+            !doc.Avisos.Any(a => nuevos.Any(n => a.Contains(Path.GetFileNameWithoutExtension(n.Archivo), StringComparison.Ordinal))),
+            string.Join(" | ", doc.Avisos));
+
+        // El Word: se abre, cada parte XML se lee y lleva los títulos de las 7 secciones y sus tablas.
+        var docx = Path.Combine(salida, "memoria-libros-nuevos.docx");
+        GeneradorWord.Escribir(doc, docx);
+        using var zip = ZipFile.OpenRead(docx);
+        var malas = new List<string>();
+
+        foreach (var e in zip.Entries.Where(e => e.FullName.EndsWith(".xml") || e.FullName.EndsWith(".rels")))
+        {
+            try
+            {
+                using var s = e.Open();
+                _ = System.Xml.Linq.XDocument.Load(s);
+            }
+            catch (System.Xml.XmlException ex)
+            {
+                malas.Add($"{e.FullName}: {ex.Message}");
+            }
+        }
+
+        string documento;
+
+        using (var r = new StreamReader(zip.GetEntry("word/document.xml")!.Open()))
+        {
+            documento = r.ReadToEnd();
+        }
+
+        Check($"memoria-libros-nuevos.docx: se abre y su XML se lee ({new FileInfo(docx).Length / 1024} KB)", malas.Count == 0, string.Join(" | ", malas));
+        Check("memoria-libros-nuevos.docx: lleva los títulos de las 7 secciones y sus tablas",
+            nuevos.All(h => documento.Contains(System.Security.SecurityElement.Escape(h.Titulo), StringComparison.Ordinal))
+            && System.Text.RegularExpressions.Regex.Matches(documento, "<w:tbl>").Count >= tablas.Count,
+            $"{System.Text.RegularExpressions.Regex.Matches(documento, "<w:tbl>").Count} tablas en el Word, {tablas.Count} en la memoria");
     }
 
     private static void RevisarDocx(string ruta, MemoriaArmada doc, bool conPlantilla)

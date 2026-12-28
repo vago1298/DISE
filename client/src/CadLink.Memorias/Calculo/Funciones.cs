@@ -1553,9 +1553,16 @@ internal static class FuncionesExcel
         {
             Matriz? acc = null;
 
+            // Como en Excel, los argumentos de SUMPRODUCT se calculan como matrices aunque la
+            // formula no sea de matriz: SUMPRODUCT((A1:A9>1)*ABS(B1:B9-2)) opera elemento por
+            // elemento. Con el contexto de la celda, un rango dentro de una operacion se volvia la
+            // celda de su mismo renglon (o #¡VALOR!) y la formula daba otra cosa que en Excel. Un
+            // rango solo, como argumento, no cambia: llega como rango y se lee completo.
+            var matricial = new Contexto(c.Hoja, c.Fila, c.Columna, c.DF, c.DC, true);
+
             for (var i = 0; i < a.Length; i++)
             {
-                var v = Crudo(l, a, i, c);
+                var v = a[i].Evaluar(l, matricial);
 
                 if (v is ErrorExcel e)
                 {

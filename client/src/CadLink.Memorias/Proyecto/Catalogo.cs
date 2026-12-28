@@ -101,12 +101,31 @@ public static class CatalogoMemoria
         new HojaCatalogo("escalera", "LOSA DE ESCALERA NTC2023.xlsx", "piso", "DISEÑO DE LOSA DE ESCALERA",
             "Escalera de rampa y escalera dentada", null,
             "La losa de escalera se diseñó como losa en una dirección apoyada en sus extremos."),
+        // Los libros «... - NTC 2023.xlsx» (este y los que siguen a los de la empresa con que se
+        // parecen) son los adaptados de STRUCTURAL DESIGN (Luis Maldonado de la Torre, licencia MIT;
+        // ver AGRADECIMIENTOS.md) con las NTC 2023: los escribe tools/hojas_ntc y los revisa contra
+        // el motor de CadLink.Diseno tools/prueba-hojas-ntc. Sus claves no tienen lugar en la memoria
+        // modelo: cada uno va al final de su capitulo.
+        new HojaCatalogo("losa-una-direccion", "LOSA EN UNA DIRECCION - NTC 2023.xlsx", "piso", "DISEÑO DE LOSA MACIZA EN UNA DIRECCIÓN",
+            "Franjas continuas con alternancia de la carga viva (NTC-Concreto 2023)",
+            new[] { "LOSA EN UNA DIRECCION", "SECCIONES", "FLECHAS" },
+            "Las losas macizas que trabajan en una dirección se diseñaron como franjas de un metro de ancho, continuas sobre sus apoyos, con el análisis elástico y la alternancia de la carga viva de las Normas Técnicas Complementarias para Diseño y Construcción de Estructuras de Concreto (o con sus coeficientes, donde se cumplen sus condiciones), revisando flexión, cortante, acero mínimo y por temperatura, separaciones y flechas."),
         new HojaCatalogo("muros", "Rev. Muros.Mampo.xlsm", "elementos", "DISEÑO DE MUROS DE CARGA",
             "Revisión de muros de mampostería (NTC-Mampostería)", new[] { "RESUMEN" },
             "Los muros de carga se revisaron ante cargas verticales y laterales conforme a las Normas Técnicas Complementarias para Diseño y Construcción de Estructuras de Mampostería."),
+        new HojaCatalogo("muros-concreto", "MUROS DE CONCRETO ARMADO - NTC 2023.xlsx", "elementos", "DISEÑO DE MUROS DE CONCRETO ARMADO",
+            "Flexocompresión, cortante y elementos de borde (NTC-Concreto 2023)", new[] { "MURO", "COMBINACIONES", "DIAGRAMA" },
+            "Los muros de concreto armado se revisaron en su sección crítica con las combinaciones de diseño: la flexocompresión por compatibilidad de deformaciones contra la superficie de interacción de diseño, el cortante en el plano con la amplificación que corresponde a su grado de ductilidad, la fricción en la junta de colado de la base, los límites del refuerzo distribuido y los elementos de borde, conforme a las Normas Técnicas Complementarias para Diseño y Construcción de Estructuras de Concreto 2023."),
         new HojaCatalogo("trabes", "TRABES DE CONCRETO - NTC 2023 - CORREGIDO.xlsm", "elementos", "DISEÑO DE TRABES DE CONCRETO",
             "Flexión y cortante de trabes (NTC-Concreto 2023)", null,
             "Las trabes se diseñaron por flexión y cortante con los elementos mecánicos obtenidos del análisis."),
+        new HojaCatalogo("trabes-ductiles", "TRABES DUCTILES - NTC 2023.xlsx", "elementos", "DISEÑO DE TRABES DE DUCTILIDAD MEDIA Y ALTA",
+            "Trabes de marcos con Q = 3 y 4: geometría, refuerzo, Mpr y cortante por capacidad (NTC-Concreto 2023, capítulos 7 y 8)",
+            new[] { "TRABE DÚCTIL" },
+            "Las trabes de los marcos de ductilidad media (Q = 3) y alta (Q = 4) se revisaron con los capítulos 7 y 8 de las Normas Técnicas Complementarias para Diseño y Construcción de Estructuras de Concreto: requisitos geométricos, refuerzo longitudinal mínimo y máximo, momentos resistentes en los paños y a lo largo del claro, fuerza cortante de diseño por capacidad con los momentos probables de los extremos y refuerzo transversal de confinamiento."),
+        new HojaCatalogo("columnas-concreto", "COLUMNAS DE CONCRETO - NTC 2023.xlsx", "elementos", "DISEÑO DE COLUMNAS DE CONCRETO",
+            "Flexocompresión biaxial, esbeltez, cortante y confinamiento (NTC-Concreto 2023)", new[] { "COLUMNA", "COMBINACIONES", "DIAGRAMA" },
+            "Las columnas de concreto reforzado se revisaron con las combinaciones de diseño: la flexocompresión biaxial con la fórmula de Bresler sobre los diagramas de interacción obtenidos por compatibilidad de deformaciones, los efectos de esbeltez con el método de amplificación de momentos, la fuerza cortante en las dos direcciones (por capacidad en ductilidad media y alta) y el refuerzo transversal de confinamiento que corresponde a su grado de ductilidad, conforme a las Normas Técnicas Complementarias para Diseño y Construcción de Estructuras de Concreto 2023."),
         new HojaCatalogo("cadenas", "6. Cadenas y Castillos.xlsm", "elementos", "DISEÑO DE CADENAS Y CASTILLOS",
             "Castillos, dalas y cadenas (NTC-Mampostería 2023); sus secciones pasan solas a «Secciones Concreto»", null, string.Empty),
         new HojaCatalogo("acero", "Conexiones de Acero.xlsm", "elementos", "DISEÑO DE VIGA DE ACERO",
@@ -119,6 +138,17 @@ public static class CatalogoMemoria
         new HojaCatalogo("zapata-corrida", "ZAPATA_CORRIDA_NTC2023.xlsm", "cimentacion", "DISEÑO DE ZAPATA CORRIDA",
             "Zapata central y de lindero", null,
             "Las zapatas corridas se diseñaron con las descargas de los muros y la capacidad de carga del terreno."),
+        new HojaCatalogo("zapata-aislada", "ZAPATA AISLADA - NTC 2023.xlsx", "cimentacion", "DISEÑO DE ZAPATAS AISLADAS",
+            "Zapata central, de lindero o de esquina con todas sus combinaciones (NTC-Concreto y NTC-Cimentaciones 2023)",
+            new[] { "ZAPATA AISLADA", "COMBINACIONES" },
+            "Las zapatas aisladas se revisaron por capacidad de carga con el área efectiva y por presión de contacto conforme a las Normas Técnicas Complementarias para Diseño y Construcción de Cimentaciones, y su concreto por cortante en dos direcciones, cortante en una dirección, flexión y transferencia de carga en la base de la columna conforme a las Normas Técnicas Complementarias para Diseño y Construcción de Estructuras de Concreto."),
+        new HojaCatalogo("zapata-combinada", "ZAPATA COMBINADA - NTC 2023.xlsx", "cimentacion", "DISEÑO DE ZAPATAS COMBINADAS",
+            "Dos columnas en una zapata rígida: presiones, diagramas de cortante y momento, punzonamiento y armado (NTC-Concreto y NTC-Cimentaciones 2023)",
+            new[] { "ZAPATA COMBINADA", "DIAGRAMAS" },
+            "Las zapatas combinadas se diseñaron como vigas rígidas sobre el terreno con las descargas de las columnas: la capacidad de carga con el área efectiva (NTC-Cimentaciones, 3.4.2), los diagramas de cortante y momento a lo largo de la zapata, el cortante en dos direcciones de cada columna, el cortante en una dirección y la flexión longitudinal y transversal (NTC-Concreto 2023, capítulo 9)."),
+        new HojaCatalogo("cimiento-piedra", "CIMIENTO DE PIEDRA - NTC 2023.xlsx", "cimentacion", "DISEÑO DE CIMIENTO CORRIDO DE PIEDRA",
+            "Cimiento de piedra braza, central o de lindero (NTC-Mampostería 2023)", null,
+            "Los cimientos corridos de mampostería de piedra braza se revisaron por metro de longitud conforme a las Normas Técnicas Complementarias para Diseño y Construcción de Estructuras de Mampostería: pendiente del escarpio, compresión en la corona y presión en el terreno contra la resistencia de diseño de las Normas Técnicas Complementarias para Diseño y Construcción de Cimentaciones; en los de lindero, la separación de los cimientos perpendiculares."),
     };
 
     /// <summary>

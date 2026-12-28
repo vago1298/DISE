@@ -14,14 +14,37 @@ namespace CadLink.Memorias.Excel;
 //
 //  De cada grafica se lee lo que se necesita para dibujarla igual: el tipo (dispersion, lineas,
 //  barras o area), el titulo, cada serie (su nombre o la celda del nombre, el rango de X o de
-//  categorias, el de Y, su color, el grueso de la linea y si lleva marcadores) y los dos ejes
-//  (titulo, minimo, maximo, escala logaritmica, formato de numero). Los colores del tema
-//  («accent1», «tx2», con lumMod/lumOff) se pasan a RGB con el tema del libro.
+//  categorias, el de Y, su color, el grueso de la linea, si lleva linea y sus marcadores: figura,
+//  tamaño, relleno y borde) y los dos ejes (titulo, minimo, maximo, escala logaritmica, formato de
+//  numero). Los colores del tema («accent1», «tx2», con lumMod/lumOff) se pasan a RGB con el tema
+//  del libro. Las series de solo puntos de los libros nuevos (las demandas) no llevan linea
+//  («<a:ln><a:noFill/></a:ln>») y su color es el de su marcador (c:marker/c:spPr).
 // ============================================================================
 
 /// <summary>Una serie: de donde salen sus valores y como se dibuja.</summary>
+/// <remarks>
+/// «Color» es el de la linea (o el del marcador en una serie de solo puntos). Las series de solo
+/// puntos (las demandas de los libros nuevos, Grafica de tools/hojas_ntc/libro.py) llevan
+/// «&lt;a:ln&gt;&lt;a:noFill/&gt;&lt;/a:ln&gt;»: Linea es false y el color sale del marcador.
+/// </remarks>
 public sealed record SerieDeGrafica(
-    string Nombre, string? RefNombre, string? RefX, string RefY, string Color, double AnchoPt, bool Marcadores);
+    string Nombre, string? RefNombre, string? RefX, string RefY, string Color, double AnchoPt, bool Marcadores)
+{
+    /// <summary>Lleva linea; false si la serie dice «sin linea» (a:ln con a:noFill).</summary>
+    public bool Linea { get; init; } = true;
+
+    /// <summary>El relleno del marcador (c:marker/c:spPr), «RRGGBB», o null para el de la serie.</summary>
+    public string? ColorMarcador { get; init; }
+
+    /// <summary>El borde del marcador (c:marker/c:spPr/a:ln), «RRGGBB», o null sin borde.</summary>
+    public string? BordeMarcador { get; init; }
+
+    /// <summary>El tamaño del marcador (c:marker/c:size), puntos; 5 si no lo dice, como Excel.</summary>
+    public double TamanoMarcador { get; init; } = 5;
+
+    /// <summary>La figura del marcador (c:marker/c:symbol): circle, square, diamond, triangle...</summary>
+    public string Simbolo { get; init; } = "circle";
+}
 
 /// <summary>Un eje: titulo, escala y formato de sus numeros.</summary>
 public sealed record EjeDeGrafica(string Titulo, double? Minimo, double? Maximo, bool Logaritmico, string? Formato, bool Oculto)
@@ -91,19 +114,37 @@ public static class GraficasDeHoja
 
                 var spPr = s.Element(C + "spPr");
                 var linea = spPr?.Element(A + "ln");
+
+                // «<a:ln><a:noFill/></a:ln>»: sin linea (una serie de solo puntos). El color de sus
+                // puntos es el del marcador: c:marker/c:spPr, con su borde y su tamaño.
+                var sinLinea = linea?.Element(A + "noFill") is not null;
+                var marcador = s.Element(C + "marker");
+                var spMarcador = marcador?.Element(C + "spPr");
+                var colorMarcador = Color(spMarcador?.Element(A + "solidFill"), tema);
+                var bordeMarcador = Color(spMarcador?.Element(A + "ln")?.Element(A + "solidFill"), tema);
                 var color = Color(linea?.Element(A + "solidFill"), tema)
                             ?? Color(spPr?.Element(A + "solidFill"), tema)
+                            ?? (sinLinea ? colorMarcador : null)
                             ?? ColorAutomatico(idx, tema);
                 var ancho = double.TryParse((string?)linea?.Attribute("w"), NumberStyles.Float, Inv, out var w) ? w / 12700.0 : 2.25;
+                var tamano = double.TryParse((string?)marcador?.Element(C + "size")?.Attribute("val"), NumberStyles.Float, Inv, out var tm) ? tm : 5;
 
                 // Marcadores: los de la serie; si no dice, los del estilo de la grafica (dispersion
                 // «lineMarker» y «smoothMarker», y las de lineas, los llevan; «smooth»/«line» no).
-                var simbolo = (string?)s.Element(C + "marker")?.Element(C + "symbol")?.Attribute("val");
+                var simbolo = (string?)marcador?.Element(C + "symbol")?.Attribute("val");
                 var marcadores = simbolo is null
                     ? tipo == "lineas" || estilo is "lineMarker" or "smoothMarker" or "marker"
                     : simbolo != "none";
                 series.Add(new SerieDeGrafica(nombreSerie.Length > 0 ? nombreSerie : $"Serie {series.Count + 1}", refNombre, refX, refY,
-                    color, Math.Clamp(ancho, 0.5, 6), marcadores && tipo is "dispersion" or "lineas"));
+                    color, Math.Clamp(ancho, 0.5, 6), marcadores && tipo is "dispersion" or "lineas")
+                {
+                    // En barras y areas la «linea» es el borde: siempre se pinta su relleno.
+                    Linea = !sinLinea || tipo is "barras" or "area",
+                    ColorMarcador = colorMarcador,
+                    BordeMarcador = bordeMarcador,
+                    TamanoMarcador = Math.Clamp(tamano, 2, 72),
+                    Simbolo = simbolo is null or "none" or "auto" ? "circle" : simbolo,
+                });
             }
         }
 

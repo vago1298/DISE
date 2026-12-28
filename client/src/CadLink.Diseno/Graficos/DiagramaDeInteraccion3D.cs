@@ -95,9 +95,10 @@ public sealed class DiagramaDeInteraccion3D
     {
     }
 
+    // «evaluadas»: las demandas ya revisadas (ConRelaciones); si vienen, «demandas» no se usa.
     private DiagramaDeInteraccion3D(
         SeccionArmada seccion, SuperficieDeInteraccion superficie, TipoDeResistencia tipo, IReadOnlyList<IReadOnlyList<PuntoDeMalla>>? malla,
-        int puntosPorMeridiano, IEnumerable<DemandaDeInteraccion> demandas, string titulo)
+        int puntosPorMeridiano, IEnumerable<DemandaDeInteraccion> demandas, string titulo, IReadOnlyList<DemandaEvaluada>? evaluadas = null)
     {
         ArgumentNullException.ThrowIfNull(demandas);
 
@@ -114,9 +115,16 @@ public sealed class DiagramaDeInteraccion3D
 
         var lista = new List<DemandaEvaluada>();
 
-        foreach (var d in demandas)
+        if (evaluadas is not null)
         {
-            lista.Add(Evaluar(d));
+            lista.AddRange(evaluadas);
+        }
+        else
+        {
+            foreach (var d in demandas)
+            {
+                lista.Add(Evaluar(d));
+            }
         }
 
         Demandas = lista.AsReadOnly();
@@ -186,6 +194,46 @@ public sealed class DiagramaDeInteraccion3D
     /// <summary>Las mismas superficie y sección con otras demandas (sin volver a calcular la superficie ni la malla).</summary>
     public DiagramaDeInteraccion3D ConDemandas(IEnumerable<DemandaDeInteraccion> demandas) =>
         new(Seccion, Superficie, Tipo, Malla, Malla.Count > 0 ? Malla[0].Count : 4, demandas, Titulo);
+
+    /// <summary>
+    /// Las mismas demandas con las relaciones D/C dadas: las de una hoja de cálculo, para que el color
+    /// de cada punto, la gobernante y el resumen digan lo mismo que su tabla. La relación i es la de la
+    /// demanda i; las que vienen null (o que faltan al final de la lista) se quedan con la del motor
+    /// (RelacionRadial). La superficie, la malla y el contorno a cada Pu no se vuelven a calcular.
+    /// </summary>
+    /// <param name="relaciones">Una por demanda, en su orden: cero o más (∞ si la hoja la da así), o null.</param>
+    /// <exception cref="ArgumentException">Si hay más relaciones que demandas, o una es NaN o negativa.</exception>
+    public DiagramaDeInteraccion3D ConRelaciones(IReadOnlyList<double?> relaciones)
+    {
+        ArgumentNullException.ThrowIfNull(relaciones);
+
+        if (relaciones.Count > Demandas.Count)
+        {
+            throw new ArgumentException($"Vienen {relaciones.Count} relaciones D/C para {Demandas.Count} demandas.", nameof(relaciones));
+        }
+
+        var lista = new List<DemandaEvaluada>(Demandas.Count);
+
+        for (var i = 0; i < Demandas.Count; i++)
+        {
+            var x = Demandas[i];
+
+            if (i >= relaciones.Count || relaciones[i] is not double r)
+            {
+                lista.Add(x);
+                continue;
+            }
+
+            if (double.IsNaN(r) || r < 0)
+            {
+                throw new ArgumentException($"La relación D/C de «{x.Demanda.Nombre}» debe ser un número de cero o más.", nameof(relaciones));
+            }
+
+            lista.Add(x with { Relacion = r });
+        }
+
+        return new(Seccion, Superficie, Tipo, Malla, Malla.Count > 0 ? Malla[0].Count : 4, Array.Empty<DemandaDeInteraccion>(), Titulo, lista);
+    }
 
     private static SuperficieDeInteraccion ArmarSuperficie(SeccionArmada seccion, int meridianos)
     {

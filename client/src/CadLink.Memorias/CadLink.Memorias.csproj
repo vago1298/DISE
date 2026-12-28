@@ -12,7 +12,16 @@
          - armar el documento y escribirlo en HTML (vista previa) y en Word (.docx editable)
            sobre la plantilla de la empresa.
 
-       Lo que necesita Windows (Excel abierto por COM, WebView2) se queda en CadLink.App. -->
+       Lo que necesita Windows (Excel abierto por COM, WebView2) se queda en CadLink.App.
+
+       CadLink.Diseno es la UNICA referencia: el diagrama de interaccion 3D que las hojas nuevas
+       declaran con su bloque CadLink_3D (Calculo/FiguraDeHoja.cs) se arma con su motor. Tampoco
+       rompe lo de arriba: es otro proyecto del repositorio, net8.0 pelado y sin paquetes, asi que
+       esto sigue compilando y probandose en cualquier maquina sin bajar nada. -->
+
+  <ItemGroup>
+    <ProjectReference Include="..\CadLink.Diseno\CadLink.Diseno.csproj" />
+  </ItemGroup>
 
   <ItemGroup>
     <!-- El FORMATO de la memoria de la empresa, dentro del ensamblado: estilos, tema,

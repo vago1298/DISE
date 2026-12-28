@@ -54,7 +54,35 @@ public sealed record TablaApp(IReadOnlyList<int> Columnas, IReadOnlyList<string>
 
 /// <summary>Una serie de una grafica con sus valores de ahora (X e Y en pares; en lineas y barras, X es el numero de categoria).</summary>
 public sealed record SerieApp(string Nombre, string Color, double AnchoPt, bool Marcadores, IReadOnlyList<double> X, IReadOnlyList<double> Y,
-    IReadOnlyList<string>? Categorias);
+    IReadOnlyList<string>? Categorias)
+{
+    /// <summary>Lleva linea; false en las de solo puntos (las demandas de los libros nuevos).</summary>
+    public bool Linea { get; init; } = true;
+
+    /// <summary>
+    /// Donde empieza cada tramo de la linea despues del primero (indices de X e Y): los puntos que no
+    /// son numero (#N/A, vacios) no se dibujan y cortan la linea ahi. Vacia si la serie va seguida.
+    /// </summary>
+    public IReadOnlyList<int> Cortes { get; init; } = Array.Empty<int>();
+
+    /// <summary>El relleno del marcador, «RRGGBB» (el de la serie si el libro no da otro).</summary>
+    public string? ColorMarcador { get; init; }
+
+    /// <summary>El borde del marcador, «RRGGBB», o null sin borde.</summary>
+    public string? BordeMarcador { get; init; }
+
+    /// <summary>El tamaño del marcador, puntos (c:marker/c:size).</summary>
+    public double TamanoMarcador { get; init; } = 5;
+
+    /// <summary>La figura del marcador: circle, square, diamond, triangle...</summary>
+    public string Simbolo { get; init; } = "circle";
+
+    /// <summary>El color de la serie en el tema oscuro de la app (CadLink_Colores del libro), o null si es el mismo.</summary>
+    public string? ColorOscuro { get; init; }
+
+    /// <summary>El del marcador en el tema oscuro, o null si es el mismo.</summary>
+    public string? ColorMarcadorOscuro { get; init; }
+}
 
 /// <summary>
 /// Una grafica de la hoja, dibujada por CadLink con los valores que calcula al momento (como la
@@ -73,7 +101,7 @@ public sealed class BloqueApp
     /// <summary>0, o 1 en el panel derecho de las hojas con dos columnas de calculo.</summary>
     public int Panel { get; init; }
 
-    /// <summary>En orden: RenglonApp, TablaApp, GraficaApp o string (una nota).</summary>
+    /// <summary>En orden: RenglonApp, TablaApp, GraficaApp, FiguraInteraccionApp o string (una nota).</summary>
     public List<object> Partes { get; } = new();
 
     /// <summary>Los botones de macro que estan en este apartado de la hoja (los corre Excel, como siempre).</summary>
@@ -93,14 +121,22 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
 
     public IEnumerable<GraficaApp> Graficas => Bloques.SelectMany(b => b.Partes).OfType<GraficaApp>();
 
+    /// <summary>El diagrama de interaccion 3D de la hoja (su bloque CadLink_3D), o null si no lo trae.</summary>
+    public FiguraInteraccionApp? Figura => Bloques.SelectMany(b => b.Partes).OfType<FiguraInteraccionApp>().FirstOrDefault();
+
     public int Datos => Celdas.Count(c => c.EsDato);
 
     public int Resultados => Celdas.Count(c => !c.EsDato);
 
-    /// <summary>Cambia si cambia lo que se ve (no los valores): con la misma firma solo se actualizan los valores.</summary>
+    /// <summary>
+    /// Cambia si cambia lo que se ve (no los valores): con la misma firma solo se actualizan los
+    /// valores. El diagrama 3D solo dice que esta (lo demas suyo va con los valores, como las
+    /// graficas): en una hoja sin el bloque la firma es la de siempre.
+    /// </summary>
     public string Firma => Libro + "|" + Hoja + "|" + string.Join(",", Celdas.Select(c => $"{c.Fila}.{c.Columna}{(c.EsDato ? "d" : "r")}"))
                            + "|" + string.Join(",", Botones.Select(b => b.Macro))
-                           + "|" + string.Join(",", Graficas.Select(g => g.Indice + ":" + g.Series.Count));
+                           + "|" + string.Join(",", Graficas.Select(g => g.Indice + ":" + g.Series.Count))
+                           + (Figura is { } f ? "|3d:" + f.Fila.ToString(System.Globalization.CultureInfo.InvariantCulture) : string.Empty);
 
     private static readonly Regex NoCumple = new(@"\bNO\s+CUMPLE\b|^NO\s+PASA|\bINSUFICIENTE\b|^NO\s+APLICA\b(?!.)|\bFALLA\b|^\s*=>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex Cumple = new(@"\bCUMPLE\b|\bOK\b|\bSI\s+PASA\b|^PASA\b|\bSUFICIENTE\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -256,8 +292,42 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
 
         lector.Bloques.RemoveAll(b => b.Partes.Count == 0 && b.Titulo is null);
         PonerBotones(lector.Bloques, botones, hueco, area.Fila1);
-        PonerGraficas(lector.Bloques, GraficasEnVivo(calc, hf, vivos), hueco, area.Fila1);
+        PonerGraficas(lector.Bloques, GraficasEnVivo(calc, formato, hf, vivos), hueco, area.Fila1);
+        PonerFigura(lector.Bloques, FiguraDeHoja.Leer(calc, formato, hf, vivos), hueco, area.Fila1);
         return new AppDeHoja(libro, hf.Nombre, lector.Bloques);
+    }
+
+    // ---------------------------------------------------------------- el diagrama de interaccion 3D
+
+    /// <summary>
+    /// El diagrama va en el apartado donde la hoja pone su ancla (CadLink_3D), como una grafica: el
+    /// ultimo que empieza en su renglon o antes, en su panel, y dentro de el antes de lo que sigue
+    /// abajo del ancla.
+    /// </summary>
+    private static void PonerFigura(List<BloqueApp> bloques, FiguraInteraccionApp? figura, (int Desde, int Hasta)? hueco, int primeraFila)
+    {
+        if (figura is null)
+        {
+            return;
+        }
+
+        if (bloques.Count == 0)
+        {
+            bloques.Add(new BloqueApp { Fila = primeraFila });
+        }
+
+        var panel = hueco is { } h && figura.Columna > (h.Desde + h.Hasta) / 2 ? 1 : 0;
+        var destino = bloques.LastOrDefault(x => x.Panel == panel && x.Fila <= figura.Fila)
+                      ?? bloques.LastOrDefault(x => x.Fila <= figura.Fila)
+                      ?? bloques[0];
+        var i = destino.Partes.FindIndex(p => p switch
+        {
+            RenglonApp r => r.Fila > figura.Fila,
+            TablaApp t => t.Fila1 > figura.Fila,
+            GraficaApp g => g.Definicion.Celdas.Fila1 > figura.Fila,
+            _ => false,
+        });
+        destino.Partes.Insert(i < 0 ? destino.Partes.Count : i, figura);
     }
 
     // ---------------------------------------------------------------- graficas en vivo
@@ -266,12 +336,22 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
     /// Las graficas de la hoja con los valores de ahora de cada serie, leidos de las celdas de
     /// donde salen (los calcula CadLink; con el libro abierto en Excel, los de Excel para esta
     /// hoja). Asi la grafica cambia al momento al escribir un dato, como en Excel. Una serie sin
-    /// ningun par de numeros no se dibuja.
+    /// ningun par de numeros no se dibuja; los puntos que no son numero (#N/A, vacios) no se
+    /// dibujan y cortan la linea, como pide dispBlanksAs="gap" en los libros nuevos (las demandas
+    /// que no van en una serie de puntos se dejan fuera con NA()).
     /// </summary>
-    private static List<GraficaApp> GraficasEnVivo(LibroCalculo calc, HojaConFormato hf, IReadOnlyDictionary<(int Fila, int Columna), object?>? vivos)
+    private static List<GraficaApp> GraficasEnVivo(LibroCalculo calc, LibroConFormato formato, HojaConFormato hf,
+        IReadOnlyDictionary<(int Fila, int Columna), object?>? vivos)
     {
         var res = new List<GraficaApp>();
+
+        if (hf.Graficas.Count == 0)
+        {
+            return res;
+        }
+
         var leidos = new Dictionary<(string Hoja, RangoCeldas Rango), Dictionary<(int Fila, int Columna), object?>>();
+        var oscuros = ColoresOscuros(calc, formato);
 
         // Los valores de un rango de una serie, en orden (una columna o un renglon).
         List<object?> Celdas(string? formula)
@@ -331,11 +411,14 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
                 var x = new List<double>();
                 var y = new List<double>();
                 var cat = conCategorias ? new List<string>() : null;
+                var cortes = new List<int>();
+                var hueco = false;
 
                 for (var k = 0; k < ys.Count; k++)
                 {
                     if (Numero(ys[k]) is not { } yk)
                     {
+                        hueco = true;
                         continue;
                     }
 
@@ -356,9 +439,18 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
                     }
                     else
                     {
+                        hueco = true;
                         continue;
                     }
 
+                    // Un punto despues de uno que no era numero empieza otro tramo (los huecos del
+                    // principio y del final no cortan nada).
+                    if (hueco && y.Count > 0)
+                    {
+                        cortes.Add(y.Count);
+                    }
+
+                    hueco = false;
                     y.Add(yk);
                 }
 
@@ -376,7 +468,18 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
                     nombre = tn;
                 }
 
-                series.Add(new SerieApp(nombre, s.Color, s.AnchoPt, s.Marcadores, x, y, cat));
+                var marcador = s.ColorMarcador ?? s.Color;
+                series.Add(new SerieApp(nombre, s.Color, s.AnchoPt, s.Marcadores, x, y, cat)
+                {
+                    Linea = s.Linea,
+                    Cortes = cortes,
+                    ColorMarcador = marcador,
+                    BordeMarcador = s.BordeMarcador,
+                    TamanoMarcador = s.TamanoMarcador,
+                    Simbolo = s.Simbolo,
+                    ColorOscuro = oscuros.TryGetValue(s.Color, out var co) && !co.Equals(s.Color, StringComparison.OrdinalIgnoreCase) ? co : null,
+                    ColorMarcadorOscuro = oscuros.TryGetValue(marcador, out var cm) && !cm.Equals(marcador, StringComparison.OrdinalIgnoreCase) ? cm : null,
+                });
             }
 
             if (series.Count > 0)
@@ -386,6 +489,45 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
         }
 
         return res;
+    }
+
+    /// <summary>
+    /// Los colores de las graficas en el tema oscuro de la app, del libro: el nombre definido
+    /// CadLink_Colores de los libros nuevos, dos columnas con el color del tema claro (el que lleva
+    /// la serie en el libro: el de Excel y la memoria, papel blanco) y el del oscuro, «RRGGBB»; si el
+    /// rango tiene mas columnas, cuentan las dos ultimas. Son los pares de STRUCTURAL DESIGN
+    /// (desktop_app/src/index.css), que los libros copian. Un libro sin el nombre se ve igual en los
+    /// dos temas.
+    /// </summary>
+    private static Dictionary<string, string> ColoresOscuros(LibroCalculo calc, LibroConFormato formato)
+    {
+        var pares = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        if (!formato.Nombres.TryGetValue("CadLink_Colores", out var r) || r.Rango.Columnas < 2 || r.Rango.Filas > 200)
+        {
+            return pares;
+        }
+
+        var v = calc.Valores(r.Hoja, r.Rango);
+
+        static string? Color(object? x) => x switch
+        {
+            string s when Regex.IsMatch(s.Trim().TrimStart('#'), "^[0-9A-Fa-f]{6}$") => s.Trim().TrimStart('#').ToUpperInvariant(),
+
+            // «334155» escrito como numero.
+            double d when d >= 0 && d <= 999999 && d == Math.Floor(d) => d.ToString("000000", System.Globalization.CultureInfo.InvariantCulture),
+            _ => null,
+        };
+
+        for (var f = r.Rango.Fila1; f <= r.Rango.Fila2; f++)
+        {
+            if (Color(v.GetValueOrDefault((f, r.Rango.Columna2 - 1))) is { } claro && Color(v.GetValueOrDefault((f, r.Rango.Columna2))) is { } oscuro)
+            {
+                pares.TryAdd(claro, oscuro);
+            }
+        }
+
+        return pares;
     }
 
     /// <summary>

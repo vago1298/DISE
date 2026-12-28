@@ -22,6 +22,22 @@ diseño coloreada por la carga axial, los puntos de demanda de cada combinación
 contorno Mx–My a la Pu de la combinación elegida). Lo que el original llama «placas», en CadLink son
 muros de concreto armado.
 
+**Las hojas de cálculo.** Lo que el usuario diseña a mano con ese motor también está en las hojas de
+cálculo de CadLink, como libros de Excel con fórmulas y el aspecto de las hojas de la empresa
+(`client/src/CadLink.App/Plantillas/Hojas`, los libros «... - NTC 2023.xlsx»): COLUMNAS DE CONCRETO,
+MUROS DE CONCRETO ARMADO, TRABES DUCTILES, LOSA EN UNA DIRECCION, ZAPATA AISLADA, ZAPATA COMBINADA y
+CIMIENTO DE PIEDRA. Los escriben los scripts de `tools/hojas_ntc` y cada libro dice en su segundo
+renglón, que sale en la memoria: «Algoritmos adaptados de STRUCTURAL DESIGN (Luis Maldonado de la
+Torre, licencia MIT; ver AGRADECIMIENTOS.md)». Los de columnas y muros llevan dentro el diagrama de
+interacción 3D.
+
+**Los colores.** Las gráficas de esas hojas y la vista de las hojas de cálculo en CadLink usan la
+paleta de STRUCTURAL DESIGN (`desktop_app/src/index.css`) en el tema claro y en el oscuro: la
+resistencia de diseño en gris pizarra (`--sb-phi`), los momentos en azul y rojo (`--sb-mpos-stroke`,
+`--sb-mneg-stroke`), la piedra y el terreno (`--sb-piedra`, `--sb-terreno`), y el fondo, los bordes,
+el texto y el azul marino de la barra de título. Como en STRUCTURAL DESIGN, el papel (Excel y la
+memoria) lleva siempre los colores del tema claro.
+
 **Las cuentas son las de las normas mexicanas.** Todas las fórmulas, factores, límites y tablas
 salen de las NTC 2023 de la Ciudad de México (NTC-Concreto, NTC-Mampostería, NTC-Sismo y
 NTC-Cimentaciones), con su inciso citado en el código. De las normas peruanas no se conservó
@@ -34,7 +50,8 @@ Cada archivo que adapta código del programa original lo dice en su encabezado:
 //  licencia MIT; ver AGRADECIMIENTOS.md).
 ```
 
-(los del diagrama de interacción 3D citan `desktop_app/src/components/views/graficosComunes.tsx`).
+(los del diagrama de interacción 3D citan `desktop_app/src/components/views/graficosComunes.tsx`;
+los scripts de `tools/hojas_ntc` lo dicen en su encabezado y en la hoja).
 
 Gracias a su autor por publicar su trabajo con licencia libre.
 

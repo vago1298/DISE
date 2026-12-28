@@ -28,8 +28,8 @@ public static class Creditos
 
     /// <summary>Lo que se dice en «Acerca de»: una línea.</summary>
     public const string Resumen =
-        "El diseño con las NTC 2023 y el diagrama de interacción 3D adaptan los algoritmos de STRUCTURAL DESIGN, " +
-        "de Luis Maldonado de la Torre (licencia MIT). Ver Ayuda → Agradecimientos.";
+        "El diseño con las NTC 2023, sus hojas de cálculo y el diagrama de interacción 3D adaptan los algoritmos " +
+        "y los colores de STRUCTURAL DESIGN, de Luis Maldonado de la Torre (licencia MIT). Ver Ayuda → Agradecimientos.";
 
     /// <summary>
     /// La licencia MIT del programa original, tal cual: así lo pide la propia licencia.
@@ -62,15 +62,17 @@ public static class Creditos
         "Agradecimientos\n" +
         "\n" +
         "El diseño de vigas, columnas, muros de concreto armado, mampostería confinada, cimentación, losas y " +
-        "escaleras con las NTC 2023 de la Ciudad de México, y el diagrama de interacción 3D de columnas y muros " +
-        "de concreto armado, adaptan los algoritmos del programa STRUCTURAL DESIGN, de Luis Maldonado de la " +
-        "Torre (Universidad Nacional de Ingeniería, Perú), escrito para las normas peruanas E.030, E.060 y " +
-        "E.070:\n" +
+        "escaleras con las NTC 2023 de la Ciudad de México, el diagrama de interacción 3D de columnas y muros " +
+        "de concreto armado, y las hojas de cálculo «... - NTC 2023» (columnas, muros de concreto armado, " +
+        "trabes dúctiles, losa en una dirección, zapata aislada, zapata combinada y cimiento de piedra) adaptan " +
+        "los algoritmos del programa STRUCTURAL DESIGN, de Luis Maldonado de la Torre (Universidad Nacional " +
+        "de Ingeniería, Perú), escrito para las normas peruanas E.030, E.060 y E.070:\n" +
         RepositorioOriginal + "\n" +
         "\n" +
         "Las fórmulas, factores y límites son los de las NTC-Concreto, NTC-Mampostería, NTC-Sismo y " +
-        "NTC-Cimentaciones 2023; de las normas peruanas no se conservó ninguna constante. Gracias a su autor " +
-        "por publicar su trabajo con licencia libre.\n" +
+        "NTC-Cimentaciones 2023; de las normas peruanas no se conservó ninguna constante. Los colores de las " +
+        "gráficas y de la vista de las hojas, en el tema claro y en el oscuro, son los de STRUCTURAL DESIGN. " +
+        "Gracias a su autor por publicar su trabajo con licencia libre.\n" +
         "\n" +
         "Su licencia, que se reproduce sin cambios como ella misma lo pide:\n" +
         "\n" +

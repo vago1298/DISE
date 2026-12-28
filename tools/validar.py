@@ -12253,7 +12253,7 @@ def main() -> int:
               v25_ifc,
               v26_plugin_revit, v27_muros_contencion, v28_estilo_dibujo,
               v29_paquete_oficina, v30_armado_por_tipo, v31_detalles_revit,
-              v32_conexiones_del_libro, v33_diseno_ntc):
+              v32_conexiones_del_libro, v33_diseno_ntc, v34_hojas_ntc):
         f()
 
     print("\n" + "=" * 66)
@@ -17673,6 +17673,126 @@ def v33_diseno_ntc() -> None:
     if pestana:
         con_placa += [f"MainWindow.xaml: {t}" for t in re.findall(r'(?:Text|Content|ToolTip)="([^"]*)"', pestana.group(0)) if re.search(r"placa", t, re.I)]
     check("ningún texto del diagrama ni de los muros dice «placa»: dice muro de concreto armado", not con_placa, "; ".join(con_placa[:4]))
+
+
+# ======================================================================
+# 34. LAS HOJAS DE CÁLCULO ADAPTADAS DE STRUCTURAL DESIGN
+#
+#     «Todo lo que adaptaste de structural design debe de ir en las hojas de
+#     calculo»: cada parte del motor (CadLink.Diseno) que el usuario usa a
+#     mano es un libro de Excel con fórmulas en Plantillas/Hojas, con el
+#     aspecto de las hojas de la empresa. Los escribe tools/hojas_ntc (sin
+#     Excel), y tools/prueba-hojas-ntc los calcula con el motor de fórmulas
+#     de CadLink y los compara con el motor de diseño. Aquí se vigila que
+#     sigan siendo un sistema: el libro, su script, su prueba, su lugar en el
+#     catálogo, el crédito al autor original y los colores de los dos temas.
+# ======================================================================
+LIBROS_NTC = {
+    # libro: (script de tools/hojas_ntc, prueba de tools/prueba-hojas-ntc, clave del catálogo)
+    "COLUMNAS DE CONCRETO - NTC 2023.xlsx": ("columnas.py", "Columnas.cs", "columnas-concreto"),
+    "MUROS DE CONCRETO ARMADO - NTC 2023.xlsx": ("muros_concreto.py", "MurosDeConcreto.cs", "muros-concreto"),
+    "TRABES DUCTILES - NTC 2023.xlsx": ("trabes_ductiles.py", "TrabesDuctiles.cs", "trabes-ductiles"),
+    "LOSA EN UNA DIRECCION - NTC 2023.xlsx": ("losa_una_direccion.py", "LosaUnaDireccion.cs", "losa-una-direccion"),
+    "ZAPATA AISLADA - NTC 2023.xlsx": ("zapata_aislada.py", "ZapataAislada.cs", "zapata-aislada"),
+    "ZAPATA COMBINADA - NTC 2023.xlsx": ("zapata_combinada.py", "ZapataCombinada.cs", "zapata-combinada"),
+    "CIMIENTO DE PIEDRA - NTC 2023.xlsx": ("cimiento_piedra.py", "CimientoDePiedra.cs", "cimiento-piedra"),
+}
+
+
+def v34_hojas_ntc() -> None:
+    import html as html_
+    import zipfile
+
+    print("\n[34] Las hojas de cálculo adaptadas de STRUCTURAL DESIGN (los libros «... - NTC 2023.xlsx»)")
+
+    hojas = ruta("client/src/CadLink.App/Plantillas/Hojas")
+    scripts = ruta("tools/hojas_ntc")
+    pruebas = ruta("tools/prueba-hojas-ntc")
+    catalogo = leer(ruta("client/src/CadLink.Memorias/Proyecto/Catalogo.cs"))
+
+    en_disco = sorted(f for f in os.listdir(hojas) if f.endswith(" - NTC 2023.xlsx"))
+    check("están los 7 libros en Plantillas/Hojas, y ninguno más con ese nombre",
+          en_disco == sorted(LIBROS_NTC), ", ".join(en_disco))
+
+    libro_py = leer(os.path.join(scripts, "libro.py"))
+    check("los escribe tools/hojas_ntc/libro.py solo con la biblioteca de Python (sin Excel ni openpyxl)",
+          "import zipfile" in libro_py and not re.search(r"^\s*(?:import|from)\s+(?:openpyxl|xlsxwriter|win32com)", libro_py, re.M))
+
+    csproj = leer(os.path.join(pruebas, "Prueba.csproj")) if os.path.exists(os.path.join(pruebas, "Prueba.csproj")) else ""
+    check("su prueba usa el motor de fórmulas y el de diseño de verdad (CadLink.Memorias y CadLink.Diseno)",
+          "CadLink.Memorias.csproj" in csproj and "CadLink.Diseno.csproj" in csproj)
+
+    def credito(t: str) -> bool:
+        # El aviso puede partirse en renglones de comentario («//» o «#»): se juntan antes de buscarlo.
+        t = re.sub(r"\s+", " ", re.sub(r"\s*\n\s*(?://|#)?\s*", " ", t))
+        return "STRUCTURAL DESIGN" in t and "Luis Maldonado de la Torre" in t and "licencia MIT" in t and "AGRADECIMIENTOS.md" in t
+
+    for libro, (script, prueba, clave) in LIBROS_NTC.items():
+        p = os.path.join(hojas, libro)
+
+        if not os.path.exists(p):
+            continue
+
+        corto = libro.replace(" - NTC 2023.xlsx", "")
+        codigo = leer(os.path.join(scripts, script)) if os.path.exists(os.path.join(scripts, script)) else ""
+        check(f"{corto}: su script tools/hojas_ntc/{script} lo escribe y da el crédito al autor original",
+              libro in codigo and credito(codigo))
+        texto_prueba = leer(os.path.join(pruebas, prueba)) if os.path.exists(os.path.join(pruebas, prueba)) else ""
+        check(f"{corto}: su prueba tools/prueba-hojas-ntc/{prueba} lo revisa contra el motor",
+              libro in texto_prueba and "RevisarLibroNuevo(" in texto_prueba and "[Seccion(" in texto_prueba)
+        check(f"{corto}: está en el catálogo con la clave «{clave}»",
+              re.search(r'new HojaCatalogo\("' + re.escape(clave) + r'",\s*"' + re.escape(libro) + '"', catalogo) is not None)
+
+        with zipfile.ZipFile(p) as z:
+            nombres = z.namelist()
+            wb = z.read("xl/workbook.xml").decode("utf-8")
+            textos = []
+            for n in nombres:
+                if n.startswith("xl/worksheets/sheet") or n.startswith("xl/sharedStrings"):
+                    textos += [html_.unescape(x) for x in re.findall(r"<t[^>]*>([^<]*)</t>", z.read(n).decode("utf-8"))]
+
+        check(f"{corto}: es .xlsx sin macros y pide recalcular al abrir (fullCalcOnLoad)",
+              not any("vbaProject" in n for n in nombres) and 'fullCalcOnLoad="1"' in wb)
+        check(f"{corto}: lleva el crédito a STRUCTURAL DESIGN en la hoja (sale en la memoria)", any(credito(t) for t in textos))
+        check(f"{corto}: lleva los colores del tema oscuro (CadLink_Colores, hoja oculta _COLORES)",
+              re.search(r'<definedName name="CadLink_Colores"[^>]*>[^<]*_COLORES', wb) is not None
+              and re.search(r'<sheet name="_COLORES"[^>]*state="hidden"', wb) is not None)
+        check(f"{corto}: ningún texto dice «placa» (son muros de concreto armado)",
+              not any(re.search(r"placa", t, re.I) for t in textos))
+
+    # El diagrama de interacción 3D dentro de las hojas de columnas y de muros.
+    for libro in ("COLUMNAS DE CONCRETO - NTC 2023.xlsx", "MUROS DE CONCRETO ARMADO - NTC 2023.xlsx"):
+        p = os.path.join(hojas, libro)
+        if not os.path.exists(p):
+            continue
+        with zipfile.ZipFile(p) as z:
+            wb = z.read("xl/workbook.xml").decode("utf-8")
+        faltan = [n for n in ("CadLink_3D", "CadLink_3D_Seccion", "CadLink_3D_Barras", "CadLink_3D_Demandas", "CadLink_3D_Vista")
+                  if f'<definedName name="{n}"' not in wb]
+        check(f"{libro.replace(' - NTC 2023.xlsx', '')}: declara el diagrama de interacción 3D (CadLink_3D)", not faltan, ", ".join(faltan))
+
+    memorias = ruta("client/src/CadLink.Memorias")
+    figura = leer(os.path.join(memorias, "Calculo/FiguraDeHoja.cs"))
+    app = leer(os.path.join(memorias, "Calculo/AppDeHoja.cs"))
+    gen = leer(os.path.join(memorias, "Salida/GeneradorApp.cs"))
+    check("la vista de la hoja dibuja el diagrama 3D del bloque CadLink_3D",
+          '"CadLink_3D_Seccion"' in figura and "FiguraInteraccionApp" in app and "FiguraInteraccionHtml" in gen)
+    check("y cambia cada serie a su color del tema oscuro con CadLink_Colores",
+          '"CadLink_Colores"' in app and "ColorOscuro" in app and "s.c2" in gen)
+    # La página de la hoja con los colores de STRUCTURAL DESIGN (index.css) en sus dos temas.
+    paleta = ('"#1b1f24" : "#f9f9f9"', '"#15191e" : "#ffffff"', '"#e3e7ec" : "#1f2328"', '"#98a2ae" : "#6b7280"',
+              '"#343b45" : "#dcdfe3"', '"#5b86c4" : "#1c3557"', '"#142640" : "#1c3557"')
+    check("la página de la hoja usa la paleta de STRUCTURAL DESIGN en los temas claro y oscuro",
+          all(x in gen for x in paleta) and "#1f4e79" not in gen.lower(), ", ".join(x for x in paleta if x not in gen))
+
+    # Lo adaptado en CadLink.Memorias y en los scripts también da el crédito (como §33 en el motor).
+    adaptados = [os.path.join(d, f) for d, _, fs in os.walk(memorias) if os.sep + "obj" not in d and os.sep + "bin" not in d
+                 for f in fs if f.endswith(".cs")]
+    adaptados += [os.path.join(scripts, f) for f in os.listdir(scripts) if f.endswith(".py")]
+    sin_credito = [rel(f) for f in adaptados
+                   if re.search(r"[Aa]daptad[oa]s? de (?:desktop_app|STRUCTURAL DESIGN)", leer(f)) and not credito(leer(f))]
+    check("cada archivo de CadLink.Memorias y de tools/hojas_ntc adaptado del original da su crédito y su licencia",
+          not sin_credito, ", ".join(sin_credito[:4]))
 
 
 if __name__ == "__main__":

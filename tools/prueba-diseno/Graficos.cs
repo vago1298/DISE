@@ -193,6 +193,51 @@ internal static partial class Programa
         Check("con las demandas nuevas", otra.Demandas.Count == 1 && otra.Gobernante?.Demanda.Nombre == "SOLA" && otra.Demandas[0].Cumple);
         var vacio = d.ConDemandas(Array.Empty<DemandaDeInteraccion>());
         Check("sin demandas no hay gobernante", vacio.Gobernante is null && vacio.IndiceDelGobernante is null && vacio.Resumen[^1] == "Sin demandas");
+
+        // Las D/C de una hoja de cálculo (la vista de la hoja de CadLink las toma de su tabla): AXIAL
+        // con 0.70 en vez de 0.50, EXCESO sin la suya (se queda con 1.30 del motor) y DENTRO con 1.05,
+        // que ya no cumple. Gobierna EXCESO (1.30 > 1.05) y no cumplen dos de tres.
+        var conHoja = d.ConRelaciones(new double?[] { 0.7, null, 1.05 });
+        Check("ConRelaciones reusa la superficie, la malla y el contorno de cada demanda",
+            ReferenceEquals(conHoja.Superficie, d.Superficie) && ReferenceEquals(conHoja.Malla, d.Malla)
+            && conHoja.Demandas.Zip(d.Demandas).All(z => ReferenceEquals(z.First.Contorno, z.Second.Contorno) && z.First.Demanda == z.Second.Demanda));
+        Casi("la D/C de la hoja reemplaza a la del motor (AXIAL: 0.50 → 0.70)", conHoja.Demandas[0].Relacion, 0.7, 0);
+        Casi("sin la de la hoja (null) se queda la del motor (EXCESO: 1.30)", conHoja.Demandas[1].Relacion, 1.3, 1e-12);
+        Check("con 1.05 de la hoja, DENTRO ya no cumple (el motor daba 0.80)", !conHoja.Demandas[2].Cumple && d.Demandas[2].Cumple);
+        Igual("gobierna la de mayor D/C con las de la hoja (EXCESO 1.30 > DENTRO 1.05)", conHoja.Gobernante?.Demanda.Nombre, "EXCESO");
+        Check("el resumen cuenta con ellas: «3 demandas · 2 no cumplen»", string.Join(" | ", conHoja.Resumen).Contains("3 demandas · 2 no cumplen", StringComparison.Ordinal),
+            string.Join(" | ", conHoja.Resumen));
+        Check("el diagrama de origen no cambia", d.Demandas[0].Relacion == 0.5 && d.Demandas[2].Cumple && d.Resumen.Contains("3 demandas · 1 no cumple"));
+
+        // Una lista más corta que las demandas: las que faltan, con la del motor.
+        var gobiernaHoja = d.ConRelaciones(new double?[] { 2.0 });
+        Igual("con una sola D/C de la hoja (AXIAL 2.00), las demás con la del motor y AXIAL gobierna", gobiernaHoja.IndiceDelGobernante, 0);
+        Check("su etiqueta y la gobernante del resumen dicen la de la hoja: «… D/C 2.00»",
+            gobiernaHoja.Gobernante!.Etiqueta.EndsWith("D/C 2.00", StringComparison.Ordinal) && gobiernaHoja.Resumen[^1] == "Gobierna: " + gobiernaHoja.Gobernante.Etiqueta,
+            gobiernaHoja.Resumen[^1]);
+        Check("una D/C infinita de la hoja se acepta y no cumple («D/C ∞»)",
+            d.ConRelaciones(new double?[] { double.PositiveInfinity }).Demandas[0] is { Cumple: false } inf && inf.Etiqueta.EndsWith("D/C ∞", StringComparison.Ordinal));
+
+        // Lo que no es una D/C se rechaza (la hoja de CadLink lo avisa antes de llegar aquí).
+        static bool Rechaza(Action a)
+        {
+            try
+            {
+                a();
+                return false;
+            }
+            catch (ArgumentException)
+            {
+                return true;
+            }
+        }
+
+        Check("ConRelaciones rechaza más relaciones que demandas, NaN y negativas",
+            Rechaza(() => d.ConRelaciones(new double?[] { 1, 1, 1, 1 })) && Rechaza(() => d.ConRelaciones(new double?[] { double.NaN }))
+            && Rechaza(() => d.ConRelaciones(new double?[] { 0.5, -0.1 })));
+        var vista = new VistaDelDiagrama3D().Dibujar(conHoja, 600, 450);
+        Igual("en la vista 3D el punto de DENTRO va rojo con la D/C de la hoja: dos rojos y uno verde",
+            vista.Primitivas.OfType<Circulo>().Count(c => c.Capa == "demandas" && c.Relleno.Hex == "#DC2626"), 2);
     }
 
     /// <summary>La vista 3D: proyección, giro, zoom, desplazamiento, encuadre, colores y DemandaEn.</summary>

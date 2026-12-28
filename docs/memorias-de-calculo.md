@@ -427,3 +427,20 @@ Cómo se hizo, para la próxima corrección de un libro:
 2. `tools/recalcular-libro` pone al día los resultados guardados con el motor de CadLink y comprueba que las
    macros queden idénticas y que, vuelto a abrir, CadLink dé lo mismo que quedó guardado.
 3. `tools/prueba-memorias` (sección 8) fija cada corrección con el ejemplo del libro.
+
+## Las hojas de cálculo adaptadas de STRUCTURAL DESIGN
+
+Siete libros nuevos («COLUMNAS DE CONCRETO - NTC 2023.xlsx», «MUROS DE CONCRETO ARMADO», «TRABES DUCTILES», «LOSA
+EN UNA DIRECCION», «ZAPATA AISLADA», «ZAPATA COMBINADA» y «CIMIENTO DE PIEDRA») están en el catálogo junto a los de
+la empresa, con sus hojas por omisión. Sus claves no tienen lugar en la memoria modelo: al agregarlos van al final de
+su capítulo (la losa en el 3, columnas, muros y trabes en el 4, zapatas y cimiento en el 5). Qué revisa cada uno, cómo
+se escriben y cómo se prueban está en [`diseno-ntc.md`](diseno-ntc.md#las-hojas-de-cálculo-del-diseño-libros-ntc-2023).
+
+En la vista de la hoja, los de columnas y muros de concreto armado dibujan el diagrama de interacción 3D en su
+apartado (bloque `CadLink_3D`), con botones para girarlo y para pasar de una demanda a otra. Las gráficas de los siete
+cambian de color con el tema de la app (`CadLink_Colores`), y la página de la vista usa en los dos temas la paleta de
+STRUCTURAL DESIGN. En la memoria y en Excel van siempre los colores del tema claro.
+
+Comprobado en `tools/prueba-memorias`: en el apartado 3, los siete en una memoria, cada uno en su capítulo, con sus
+tablas, sin errores de Excel y sin las celdas de la vista 3D, y el Word; en el 5, CadLink da en cada uno lo mismo que
+quedó guardado; en el 6, la paleta de los dos temas; en el 9, el diagrama 3D dentro de la hoja.

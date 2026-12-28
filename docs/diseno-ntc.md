@@ -228,3 +228,77 @@ El de STRUCTURAL DESIGN (`InteraccionBiaxial`, con Three.js), dentro de CadLink.
   contorno y el SVG. La ventana (`client/src/CadLink.App/VentanaDiagramaInteraccion.cs`) solo pinta la escena
   que le da el motor, y se compila contra recortes de WPF (`tools/prueba-app-compila`), porque la App no
   compila en Linux.
+
+## Las hojas de cálculo del diseño (libros NTC 2023)
+
+Lo que se adaptó de STRUCTURAL DESIGN también está en las hojas de cálculo: siete libros de Excel con fórmulas
+(«... - NTC 2023.xlsx»), en
+`client/src/CadLink.App/Plantillas/Hojas`, con el aspecto de «ZAPATA CENTRAL» de ZAPATA_CORRIDA_NTC2023 (datos en
+verde, resultados en negro, revisiones con su D/C y CUMPLE / NO CUMPLE, la nota con el inciso). Salen en la pestaña
+«Hojas de cálculo», se ven como app, se agregan a la memoria (cada uno al final de su capítulo) y se exportan a Excel
+como cualquier libro de la empresa. Son `.xlsx`: no llevan macros.
+
+| Libro | Hojas visibles | Capítulo | Lo que revisa |
+|---|---|---|---|
+| COLUMNAS DE CONCRETO | COLUMNA, COMBINACIONES, DIAGRAMA, NUDO | 4 | Sección rectangular: diagramas P–M nominal y de diseño, flexocompresión biaxial (Bresler), esbeltez (3.3.5), cortante (por capacidad en media y alta), confinamiento, traslapes y el nudo con columna fuerte–viga débil. Diagrama de interacción 3D dentro de la hoja |
+| MUROS DE CONCRETO ARMADO | MURO, COMBINACIONES, DIAGRAMA, VIGA DE ACOPLAMIENTO | 4 | Muro rectangular con elementos de borde iguales en los dos extremos: flexocompresión contra la superficie de diseño (con momento fuera del plano), cortante amplificado, fricción en la junta, refuerzo distribuido, elementos de borde y la viga de acoplamiento. Diagrama 3D dentro de la hoja |
+| TRABES DUCTILES | TRABE DÚCTIL, TABLAS | 4 | Trabes de marcos Q = 3 y 4 (capítulos 7 y 8): geometría, refuerzo mínimo y máximo, MR en paños y claro, Mpr y cortante por capacidad, estribos por zona y torsión |
+| LOSA EN UNA DIRECCION | principal, SECCIONES, FLECHAS, ANALISIS | 3 | Franja continua de hasta cinco claros y dos volados, con la alternancia de la carga viva (ecuación de los tres momentos, 15 casos) o los coeficientes de la tabla 3.3.3.2, flexión, cortante, mínimos, separaciones y flechas |
+| ZAPATA AISLADA | ZAPATA AISLADA, COMBINACIONES | 5 | Central, de lindero o de esquina, con hasta 12 combinaciones de diseño y 6 de servicio: capacidad de carga con el área efectiva, método rígido con levantamiento, punzonamiento, cortante, flexión, anclaje y aplastamiento |
+| ZAPATA COMBINADA | ZAPATA COMBINADA, DIAGRAMAS | 5 | Dos columnas sobre el eje: presiones, diagramas de cortante y momento, punzonamiento de cada columna, cortante y flexión longitudinal y transversal |
+| CIMIENTO DE PIEDRA | una | 5 | Cimiento corrido de piedra braza, central o de lindero: escarpio, compresión en la corona (9.3.2.1), presión en el terreno y la tabla 9.4.3 |
+
+**Cómo se hacen.** Los escribe un script de `tools/hojas_ntc` por libro (`columnas.py`, `muros_concreto.py`...), con
+`libro.py`, que arma el `.xlsx` sin Excel y solo con la biblioteca de Python. El libro se escribe sin resultados y
+pide a Excel recalcular al abrir; `tools/recalcular-libro` guarda los que calcula el motor de CadLink, para que la
+memoria y la vista los tengan sin abrir Excel. Para cambiar un libro se cambia su script y se vuelve a escribir:
+
+    python3 tools/hojas_ntc/columnas.py
+    dotnet tools/recalcular-libro/bin/Debug/net8.0/recalcular-libro.dll "client/src/CadLink.App/Plantillas/Hojas/COLUMNAS DE CONCRETO - NTC 2023.xlsx"
+
+**Cómo se prueban.** `tools/prueba-hojas-ntc` calcula cada libro con el motor de fórmulas de CadLink (el de la vista
+de la hoja) y compara sus resultados con el de diseño (`CadLink.Diseno`) para los mismos datos: el ejemplo del libro,
+casos que no cumplen, casos raros y barridos. 13 368 comprobaciones; las diferencias van de la millonésima a 0.5 %
+donde la hoja usa menos puntos que el motor (el detalle, en el comentario de cada archivo de prueba). Además, cada
+libro debe calcularse completo en CadLink, no dar errores en sus hojas visibles, verse como app, tener área de
+impresión y los colores de los dos temas. `tools/prueba-memorias` los agrega a una memoria y escribe el Word, y
+`tools/validar.py` §34 vigila que cada libro tenga su script, su prueba, su lugar en el catálogo y el crédito al autor
+original en la hoja.
+
+**El diagrama 3D dentro de la hoja (CadLink_3D).** Una hoja declara con nombres definidos su sección armada y sus
+demandas, y la vista de la hoja de CadLink dibuja con ellas la superficie de interacción en el apartado del nombre
+`CadLink_3D`, con sus botones (girar, subir o bajar la vista, la demanda anterior o la siguiente) y el contorno
+Mx–My a la Pu de la demanda resaltada. Los nombres son `CadLink_3D_Seccion` (Forma, B, H, D, Fc, Fy, Zunchos,
+Titulo, Tipo), `CadLink_3D_Barras` (X, Y y diámetro en cm), `CadLink_3D_Contorno` (la poligonal),
+`CadLink_3D_Demandas` (nombre, Pu, Mux, Muy, D/C) y `CadLink_3D_Vista` (azimut, elevación y la demanda resaltada).
+Las celdas de la vista van en la hoja visible, a la derecha del área de impresión: los botones las escriben como
+cualquier dato y no salen en la memoria. Excel no dibuja nada con esto; la hoja lleva sus gráficas P–M. La
+convención completa está en `bloque_cadlink_3d` de `libro.py` y en `CadLink.Memorias/Calculo/FiguraDeHoja.cs`.
+
+**Los colores de los dos temas (CadLink_Colores).** Las gráficas llevan los colores del tema claro de STRUCTURAL
+DESIGN (`desktop_app/src/index.css`), que son los del papel: Excel y la memoria. La hoja oculta `_COLORES` da, con
+el nombre `CadLink_Colores`, dos columnas: el color del tema claro y el del oscuro, «RRGGBB» (si el rango tiene más
+columnas, cuentan las dos últimas). Con la app en oscuro, la vista de la hoja cambia cada serie a su par
+(`AppDeHoja.ColoresOscuros`). La página de la vista (`GeneradorApp`) usa la paleta de STRUCTURAL DESIGN en los dos
+temas: barra de título `--sb-titlebar`, acento `--sb-brand`, fondo `--sb-app`, tarjetas `--sb-bg`, bordes y texto;
+CUMPLE y NO CUMPLE siguen en verde y rojo, como en las hojas de la empresa (2E9D4A y `--sb-fail`).
+
+**Lo que las hojas no hacen** (el motor sí; está en el reporte de cada libro, en su script):
+
+- columnas circulares, T y L; muros T, L y C, con varios tramos en altura o con bordes distintos en cada extremo;
+- más de 6 varillas intermedias por cara en columnas; corridas de dos diámetros en trabes dúctiles;
+- cargas o anchos de apoyo distintos en cada claro de la losa; varias combinaciones a la vez en la zapata combinada
+  (se revisa una de diseño y una de servicio) y su método rígido con la resultante fuera del núcleo en las dos
+  direcciones;
+- el diseño automático (proponer armados o dimensiones): las hojas revisan lo que se escribe.
+
+**Lo que se encontró en el motor al compararlo con las hojas** (no se cambió):
+
+- `PresionDeContacto.Lineal` (zapata aislada, método rígido) no converge cuando la resultante queda a menos de
+  ~15 % del borde: su tolerancia de 1e-13 es relativa a la presión media, y con excentricidades grandes el
+  redondeo no baja de ahí. Dice «sin equilibrio» en 15 de 90 casos de la prueba, entre ellos el triángulo de
+  presiones de toda la vida (ex/B = 0.45); la hoja sí da la presión.
+- `DisenoDeZapataAislada.Proponer` sube el peralte de 60 a 115 cm en el ejemplo porque falla la franja central
+  (9.4.7.8), que se arregla con una varilla más y no con espesor.
+- Zapata combinada: `w` resta el relleno también sobre las columnas, pero ΣQ·FC no; el diagrama no cierra en el
+  extremo (−0.29 t y −0.74 t·m en el ejemplo). La hoja lo copia para dar lo mismo que el motor y lo dice.

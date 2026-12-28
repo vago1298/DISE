@@ -19,11 +19,27 @@ namespace CadLink.Memorias.Salida;
 //  CadLink calcula y llama a cadlink({...}) con los textos nuevos, sin volver a cargar la
 //  pagina (no se pierde lo que se esta escribiendo ni el lugar). Elegir otra hoja manda
 //  {hoja}; pulsar un boton de macro manda {macro, texto}, como en la vista de hoja.
+//
+//  EL DIAGRAMA DE INTERACCION 3D (las hojas con el bloque CadLink_3D, FiguraDeHoja) va en su
+//  apartado con sus botones (FiguraInteraccionHtml): cada boton manda {f, c, v} a una celda de la
+//  vista de la hoja, como cualquier dato, y el dibujo nuevo llega en cadlink({f3d: {h}}).
+//
+//  EL TEMA. Los dibujos del diagrama salen del motor ya pintados con la paleta del tema (la de
+//  STRUCTURAL DESIGN, clara u oscura), y la ventana le dice el tema a Html pero no a Valores. Html
+//  lo recuerda: es el de la pagina que esta a la vista, y Valores pinta con el. La huella del
+//  dibujo lleva el tema; al cambiar el tema la ventana vuelve a escribir la pagina (su firma lleva
+//  el tema), y el primer Valores, que corre antes que Html, todavia recuerda el anterior: el dibujo
+//  se manda una vez de mas con el dato siguiente, igual al que ya tiene la pagina. Las graficas
+//  llevan sus dos colores (el claro y, si el libro lo da en CadLink_Colores, el oscuro) y la pagina
+//  elige con el tema que sabe.
 // ============================================================================
 
 public static class GeneradorApp
 {
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+    // El tema de la ultima pagina escrita: el de la que esta a la vista (ver arriba).
+    private static volatile bool _oscuroDeLaPagina;
 
     private static string H(string? s) => WebUtility.HtmlEncode(s ?? string.Empty);
 
@@ -33,6 +49,7 @@ public static class GeneradorApp
     /// <param name="motivoExcel">Por cada macro de un boton: null si la corre CadLink; si no, por que la corre Excel.</param>
     public static string Html(AppDeHoja app, string titulo, IReadOnlyList<string> hojas, bool oscuro, string? aviso = null, Func<string, string?>? motivoExcel = null)
     {
+        _oscuroDeLaPagina = oscuro;
         var sb = new StringBuilder(64 * 1024);
         sb.Append("<!DOCTYPE html><html lang=\"es\"><head><meta charset=\"utf-8\"><title>").Append(H(titulo)).Append("</title><style>")
           .Append(Css(oscuro)).Append("</style></head><body>");
@@ -110,6 +127,10 @@ public static class GeneradorApp
                     case GraficaApp g:
                         sb.Append("<div class=\"grafica\" id=\"g").Append(g.Indice.ToString(Inv)).Append("\"></div>");
                         break;
+                    case FiguraInteraccionApp f:
+                        sb.Append("<div class=\"figura3d\" id=\"").Append(FiguraInteraccionHtml.Id).Append("\">")
+                          .Append(FiguraInteraccionHtml.Contenido(f, oscuro)).Append("</div>");
+                        break;
                     case string nota:
                         sb.Append("<p class=\"nota-larga\">").Append(H(nota)).Append("</p>");
                         break;
@@ -123,7 +144,7 @@ public static class GeneradorApp
         // cuando CadLink manda valores nuevos).
         sb.Append("</main></div><script>window.__graficas=").Append(JsonSerializer.Serialize(
             app.Graficas.ToDictionary(g => "g" + g.Indice.ToString(Inv), g => (object)new { d = Definicion(g.Definicion), s = Series(g) })))
-          .Append(";</script>").Append(Script).Append("</body></html>");
+          .Append(";window.__oscuro=").Append(oscuro ? "true" : "false").Append(";</script>").Append(Script).Append("</body></html>");
         return sb.ToString();
     }
 
@@ -325,6 +346,25 @@ public static class GeneradorApp
             res[id] = new { s = series };
         }
 
+        // El diagrama 3D, si cambio su huella (la seccion, las demandas, la vista o el tema): va
+        // completo, con sus botones, y la pagina lo reemplaza. El tema es el de la ultima pagina
+        // escrita (ver el encabezado).
+        if (app.Figura is { } figura)
+        {
+            var oscuro = _oscuroDeLaPagina;
+            var huella = FiguraInteraccionHtml.Huella(figura, oscuro);
+
+            if (anteriores is null || !anteriores.TryGetValue(FiguraInteraccionHtml.Id, out var ya) || ya != huella)
+            {
+                if (anteriores is not null)
+                {
+                    anteriores[FiguraInteraccionHtml.Id] = huella;
+                }
+
+                res[FiguraInteraccionHtml.Id] = new { h = FiguraInteraccionHtml.Contenido(figura, oscuro) };
+            }
+        }
+
         return JsonSerializer.Serialize(res);
     }
 
@@ -344,7 +384,12 @@ public static class GeneradorApp
         return new { tipo = d.Tipo, titulo = d.Titulo, x = Eje(d.EjeX), y = Eje(d.EjeY), leyenda = d.Leyenda };
     }
 
-    /// <summary>Las series con sus valores de ahora (redondeados a 6 cifras: la grafica no ve mas).</summary>
+    /// <summary>
+    /// Las series con sus valores de ahora (redondeados a 6 cifras: la grafica no ve mas). «l»: lleva
+    /// linea; «k»: donde empieza cada tramo de la linea (los puntos que no son numero la cortan);
+    /// «mc», «mb», «ms», «sy»: relleno, borde, tamaño (pt) y figura del marcador; «c2» y «mc2»: los
+    /// colores del tema oscuro (CadLink_Colores del libro), o null si son los mismos.
+    /// </summary>
     private static List<object> Series(GraficaApp g) => g.Series.Select(s => (object)new
     {
         n = s.Nombre,
@@ -354,6 +399,14 @@ public static class GeneradorApp
         x = s.X.Select(v => Redondo(v)).ToArray(),
         y = s.Y.Select(v => Redondo(v)).ToArray(),
         cat = s.Categorias,
+        l = s.Linea,
+        k = s.Cortes.Count > 0 ? s.Cortes : null,
+        mc = s.ColorMarcador is { } mc ? "#" + mc : null,
+        mb = s.BordeMarcador is { } mb ? "#" + mb : null,
+        ms = s.TamanoMarcador,
+        sy = s.Simbolo,
+        c2 = s.ColorOscuro is { } c2 ? "#" + c2 : null,
+        mc2 = s.ColorMarcadorOscuro is { } m2 ? "#" + m2 : null,
     }).ToList();
 
     private static double Redondo(double v) =>
@@ -371,8 +424,21 @@ public static class GeneradorApp
     else { x.onchange=mandar; x.onkeydown=function(e){ if(e.key==='Enter'){ mandar(); e.preventDefault(); } if(e.key==='Escape'){ x.value=antes; x.blur(); } }; }
   });
   // ---- Las graficas (como las define el libro), en SVG.
-  var GR=window.__graficas||{};
+  var GR=window.__graficas||{}, OSC=!!window.__oscuro;
   function esc(t){ return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/""/g,'&quot;'); }
+  // El color de la serie y el de su marcador con el tema de la pagina (el oscuro, si el libro lo da).
+  function colS(s){ return OSC&&s.c2?s.c2:s.c; }
+  function colM(s){ return OSC&&s.mc2?s.mc2:(s.mc||colS(s)); }
+  // Un marcador como el de Excel: su figura, su tamaño (pt a px: 4/3, la mitad es el radio), su relleno y su borde.
+  function marca(sy,x,y,ms,c,b){
+    var r=Math.max(2,(ms||5)*2/3), bo=b?' stroke=""'+b+'"" stroke-width=""0.75""':'';
+    if(sy==='square') return '<rect x=""'+(x-r).toFixed(1)+'"" y=""'+(y-r).toFixed(1)+'"" width=""'+(2*r).toFixed(1)+'"" height=""'+(2*r).toFixed(1)+'"" fill=""'+c+'""'+bo+'/>';
+    if(sy==='diamond'||sy==='triangle'){ var q=r*1.3, p=sy==='diamond'?[x,y-q,x+q,y,x,y+q,x-q,y]:[x,y-q,x+q,y+q*0.8,x-q,y+q*0.8];
+      return '<polygon points=""'+p.map(function(v){ return v.toFixed(1); }).join(' ')+'"" fill=""'+c+'""'+bo+'/>'; }
+    return '<circle cx=""'+x.toFixed(1)+'"" cy=""'+y.toFixed(1)+'"" r=""'+r.toFixed(1)+'"" fill=""'+c+'""'+bo+'/>';
+  }
+  // La muestra de la leyenda: una raya, o un punto en las series de solo puntos.
+  function muestra(s){ return s.l===false?'<i class=""pto'+(s.sy&&s.sy!=='circle'?' cuadro':'')+'"" style=""background:'+colM(s)+'""></i>':'<i style=""background:'+colS(s)+'""></i>'; }
   function minmax(a){ var lo=Infinity,hi=-Infinity; for(var i=0;i<a.length;i++){ var v=a[i]; if(v<lo) lo=v; if(v>hi) hi=v; } return [lo,hi]; }
   // Una escala con pasos redondos (1, 2 o 5 por potencia de 10); respeta el minimo y el maximo del libro.
   function escala(def,lo,hi,cero){
@@ -409,26 +475,34 @@ public static class GeneradorApp
     o+='<line class=""eje"" x1=""'+ml+'"" x2=""'+(ml+pw)+'"" y1=""'+(mt+ph)+'"" y2=""'+(mt+ph)+'""/><line class=""eje"" x1=""'+ml+'"" x2=""'+ml+'"" y1=""'+mt+'"" y2=""'+(mt+ph)+'""/>';
     o+='<clipPath id=""r'+id+'""><rect x=""'+ml+'"" y=""'+mt+'"" width=""'+pw+'"" height=""'+ph+'""/></clipPath><g clip-path=""url(#r'+id+')"">';
     ss.forEach(function(s,k){
+      var cs=colS(s);
       if(d.tipo==='barras'){ var n=ss.length, bw=pw/Math.max(1,(ex.max-ex.min))*0.8/n;
         s.x.forEach(function(xv,i){ var x0=X(xv)-bw*n/2+bw*k, y0=Y(Math.max(0,s.y[i])), y1=Y(Math.min(0,s.y[i]));
-          o+='<rect x=""'+x0.toFixed(1)+'"" y=""'+y0.toFixed(1)+'"" width=""'+Math.max(1,bw-1).toFixed(1)+'"" height=""'+Math.max(0.5,y1-y0).toFixed(1)+'"" fill=""'+s.c+'""/>'; }); return; }
-      var pts=s.x.map(function(xv,i){ return X(xv).toFixed(1)+','+Y(s.y[i]).toFixed(1); }).join(' ');
-      if(d.tipo==='area') o+='<polygon fill=""'+s.c+'"" fill-opacity=""0.35"" points=""'+X(s.x[0]).toFixed(1)+','+Y(Math.max(ey.min,0)).toFixed(1)+' '+pts+' '+X(s.x[s.x.length-1]).toFixed(1)+','+Y(Math.max(ey.min,0)).toFixed(1)+'""/>';
-      o+='<polyline fill=""none"" stroke=""'+s.c+'"" stroke-width=""'+Math.max(1,s.w*1.1).toFixed(2)+'"" stroke-linejoin=""round"" points=""'+pts+'""/>';
-      if(s.m && s.x.length<=80) s.x.forEach(function(xv,i){ o+='<circle cx=""'+X(xv).toFixed(1)+'"" cy=""'+Y(s.y[i]).toFixed(1)+'"" r=""3"" fill=""'+s.c+'""/>'; });
+          o+='<rect x=""'+x0.toFixed(1)+'"" y=""'+y0.toFixed(1)+'"" width=""'+Math.max(1,bw-1).toFixed(1)+'"" height=""'+Math.max(0.5,y1-y0).toFixed(1)+'"" fill=""'+cs+'""/>'; }); return; }
+      // Por tramos: los puntos que no son numero (#N/A, vacios) cortan la linea (s.k: donde empieza cada tramo).
+      var y0=Y(Math.max(ey.min,0)).toFixed(1), ini=0;
+      (s.k||[]).concat([s.x.length]).forEach(function(fin){
+        if(fin<=ini) return;
+        var pts=''; for(var i=ini;i<fin;i++) pts+=(i>ini?' ':'')+X(s.x[i]).toFixed(1)+','+Y(s.y[i]).toFixed(1);
+        if(d.tipo==='area') o+='<polygon fill=""'+cs+'"" fill-opacity=""0.35"" points=""'+X(s.x[ini]).toFixed(1)+','+y0+' '+pts+' '+X(s.x[fin-1]).toFixed(1)+','+y0+'""/>';
+        if(s.l!==false && fin-ini>1) o+='<polyline fill=""none"" stroke=""'+cs+'"" stroke-width=""'+Math.max(1,s.w*1.1).toFixed(2)+'"" stroke-linejoin=""round"" points=""'+pts+'""/>';
+        ini=fin;
+      });
+      // Los marcadores: en las de solo puntos siempre; en las de linea, si no son demasiados.
+      if(s.m && (s.l===false || s.x.length<=80)){ var cm=colM(s); s.x.forEach(function(xv,i){ o+=marca(s.sy,X(xv),Y(s.y[i]),s.ms,cm,s.mb); }); }
     });
     o+='</g><line class=""cursor"" x1=""0"" x2=""0"" y1=""'+mt+'"" y2=""'+(mt+ph)+'"" style=""display:none""/>';
     if(d.x.t) o+='<text class=""titulo-eje"" x=""'+(ml+pw/2)+'"" y=""'+(H-8)+'"" text-anchor=""middle"">'+esc(d.x.t)+'</text>';
     if(d.y.t) o+='<text class=""titulo-eje"" transform=""translate(14,'+(mt+ph/2)+') rotate(-90)"" text-anchor=""middle"">'+esc(d.y.t)+'</text>';
     o+='</svg>';
-    var ley=d.leyenda?'<div class=""leyenda"">'+ss.map(function(s){ return '<span><i style=""background:'+s.c+'""></i>'+esc(s.n)+'</span>'; }).join('')+'</div>':'';
+    var ley=d.leyenda?'<div class=""leyenda"">'+ss.map(function(s){ return '<span>'+muestra(s)+esc(s.n)+'</span>'; }).join('')+'</div>':'';
     el.innerHTML=(d.titulo?'<div class=""titulo-grafica"">'+esc(d.titulo)+'</div>':'')+ley+'<div class=""lienzo"">'+o+'<div class=""punto""></div></div>';
     // Al pasar el raton: los valores de cada serie en ese punto.
     var svg=el.querySelector('svg'), cur=el.querySelector('.cursor'), pt=el.querySelector('.punto');
     svg.onmousemove=function(ev){ var r=svg.getBoundingClientRect(), mx=(ev.clientX-r.left)*W/r.width; if(mx<ml||mx>ml+pw){ cur.style.display='none'; pt.style.display='none'; return; }
       var xv=ex.min+(mx-ml)/pw*(ex.max-ex.min), lin=[], xm=null;
       ss.forEach(function(s){ var b=0, mejor=Infinity; for(var i=0;i<s.x.length;i++){ var dd=Math.abs(s.x[i]-xv); if(dd<mejor){ mejor=dd; b=i; } }
-        if(xm===null) xm=s.x[b]; lin.push('<i style=""background:'+s.c+'""></i>'+esc(s.n)+': <b>'+(+s.y[b].toPrecision(4))+'</b>'); });
+        if(xm===null) xm=s.x[b]; lin.push(muestra(s)+esc(s.n)+': <b>'+(+s.y[b].toPrecision(4))+'</b>'); });
       cur.setAttribute('x1',X(xm)); cur.setAttribute('x2',X(xm)); cur.style.display='';
       pt.innerHTML='<div>'+(cat?esc((ss[0].cat||[])[Math.round(xm)-1]||''):(d.x.t?esc(d.x.t)+' = ':'')+(+xm.toPrecision(4)))+'</div>'+lin.join('<br>');
       pt.style.display='block'; pt.style.left=Math.min(r.width-180,Math.max(0,(ev.clientX-r.left)+14))+'px'; pt.style.top='8px'; };
@@ -437,9 +511,35 @@ public static class GeneradorApp
   Object.keys(GR).forEach(dibujar);
   var tr=null; window.addEventListener('resize',function(){ clearTimeout(tr); tr=setTimeout(function(){ Object.keys(GR).forEach(dibujar); },150); });
 
+  // ---- El diagrama de interaccion 3D (CadLink_3D). Cada boton lleva la celda de la vista de la
+  // hoja y el valor que escribe en ella, y lo manda con {f, c, v} como cualquier dato; CadLink
+  // calcula y manda el dibujo nuevo en cadlink({f3d: {h}}). Uno a la vez: el que se pulsa mientras
+  // llega el dibujo se pulsa luego sobre el dibujo nuevo (asi «Vista inicial» manda sus dos celdas,
+  // una tras otra), con una pausa para que CadLink termine de pintar el anterior. Si el dibujo no
+  // llega (CadLink estaba ocupado), se manda otra vez y luego se deja.
+  var F3=document.getElementById('f3d'), f3Espera=null, f3Luego=null, f3Otra=false;
+  function f3Libre(){ clearTimeout(f3Espera); f3Espera=null; if(F3) F3.classList.remove('calculando'); }
+  function f3Mandar(m){
+    enviar(m); F3.classList.add('calculando'); clearTimeout(f3Espera);
+    f3Espera=setTimeout(function(){ if(f3Otra){ f3Otra=false; f3Mandar(m); return; } f3Libre(); f3Luego=null; },2500);
+  }
+  function f3Pulsar(b){
+    if(f3Espera){ f3Luego=b.dataset.a; return; }
+    f3Luego=b.dataset.sigue?b.dataset.a:null; f3Otra=true;
+    f3Mandar({f:+b.dataset.f,c:+b.dataset.c,v:b.dataset.v});
+  }
+  function f3Nuevo(h){
+    if(!F3) return;
+    F3.innerHTML=h; f3Libre();
+    var a=f3Luego; f3Luego=null;
+    if(a) setTimeout(function(){ var b=F3.querySelector('button.b3d[data-a=""'+a+'""]'); if(b&&!b.disabled&&b.dataset.f) f3Pulsar(b); },80);
+  }
+  if(F3) F3.addEventListener('click',function(e){ var b=e.target&&e.target.closest?e.target.closest('button.b3d'):null; if(b&&!b.disabled&&b.dataset.f) f3Pulsar(b); });
+
   // CadLink manda los valores nuevos despues de calcular.
   window.cadlink=function(v){
     Object.keys(v).forEach(function(id){
+      if(id==='f3d'){ f3Nuevo(v[id].h); return; }
       if(GR[id]){ GR[id].s=v[id].s; dibujar(id); return; }
       var el=document.getElementById(id); if(!el) return; var n=v[id];
       if(el.classList.contains('dato')){ el.classList.remove('calculando'); if(document.activeElement!==el){ el.value=n.v; } el.title=n.t; return; }
@@ -451,34 +551,61 @@ public static class GeneradorApp
 })();
 </script>";
 
+    /// <summary>
+    /// Los colores de la pagina, los de STRUCTURAL DESIGN (desktop_app/src/index.css) en su tema
+    /// claro o en el oscuro: la barra de titulo (--sb-titlebar), el acento (--sb-brand) en los
+    /// titulos de las tarjetas, la hoja elegida y los botones, el fondo de la ventana (--sb-app),
+    /// las tarjetas, cajas y graficas (--sb-bg), los bordes, el texto y el texto tenue. CUMPLE y
+    /// NO CUMPLE siguen en verde y rojo, como en las hojas de la empresa, con el verde y el rojo
+    /// de los puntos del diagrama 3D de STRUCTURAL DESIGN (2E9D4A y --sb-fail).
+    /// </summary>
     private static string Css(bool oscuro)
     {
-        var fondo = oscuro ? "#1e1f22" : "#f3f5f8";
-        var tarjeta = oscuro ? "#2b2d31" : "#ffffff";
-        var texto = oscuro ? "#e6e6e6" : "#1d2733";
-        var tenue = oscuro ? "#9aa0a6" : "#5f6b7a";
-        var borde = oscuro ? "#3c3f44" : "#dde3ea";
-        var caja = oscuro ? "#1f2125" : "#fffbe6";
+        var fondo = oscuro ? "#1b1f24" : "#f9f9f9";          // --sb-app
+        var tarjeta = oscuro ? "#15191e" : "#ffffff";        // --sb-bg
+        var panel = oscuro ? "#1c2128" : "#fbfbfb";          // --sb-panel
+        var cromo = oscuro ? "#232930" : "#f3f3f3";          // --sb-chrome
+        var texto = oscuro ? "#e3e7ec" : "#1f2328";          // --sb-text
+        var tenue = oscuro ? "#98a2ae" : "#6b7280";          // --sb-text-dim
+        var borde = oscuro ? "#343b45" : "#dcdfe3";          // --sb-border
+        var bordeFuerte = oscuro ? "#4a5360" : "#c3c8cf";    // --sb-border-strong
+        var encima = oscuro ? "#2c333c" : "#e8ebef";         // --sb-hover-ui
+        var marca = oscuro ? "#5b86c4" : "#1c3557";          // --sb-brand
+        var barra = oscuro ? "#142640" : "#1c3557";          // --sb-titlebar (texto blanco, el tenue --sb-titlebar-dim)
+        var verde = "#2e9d4a";                               // los puntos que cumplen del diagrama 3D
+        var rojo = "#dc2626";                                // --sb-fail
+        var fondoVerde = oscuro ? "rgba(46,157,74,.18)" : "rgba(46,157,74,.12)";
+        var fondoRojo = oscuro ? "rgba(220,38,38,.22)" : "rgba(220,38,38,.12)";
+        var cambio = oscuro ? "rgba(91,134,196,.35)" : "rgba(28,53,87,.12)";
+        var aviso = oscuro ? "background:#3a300f;color:#ffe69c;border:1px solid #6b5a1e;" : "background:#fff3cd;color:#664d03;border:1px solid #ffe69c;";
+
+        // El diagrama 3D, con la paleta de STRUCTURAL DESIGN (index.css, la de ContornoDelDiagrama):
+        // fondo, texto, tenue, rejilla y el gris pizarra de la superficie de diseño, claro u oscuro.
+        var sdFondo = tarjeta;
+        var sdTenue = tenue;
+        var sdRejilla = borde;
+        var sdPhi = oscuro ? "#cbd5e1" : "#334155";          // --sb-phi
+        var avisoFig = aviso;
         return $@"
 *{{box-sizing:border-box;}}
 html,body{{margin:0;background:{fondo};color:{texto};font-family:Segoe UI,Arial,sans-serif;font-size:13px;}}
-header{{background:#1f4e79;color:#fff;padding:10px 18px;}}
+header{{background:{barra};color:#fff;padding:10px 18px;}}
 header .marca{{font-size:16px;font-weight:600;}}
-header .sub{{font-size:12px;opacity:.85;margin-top:2px;}}
+header .sub{{font-size:12px;color:#a9bad3;margin-top:2px;}}
 .cuerpo{{display:flex;align-items:flex-start;}}
 nav{{width:210px;flex:none;padding:10px 8px;position:sticky;top:0;max-height:100vh;overflow:auto;}}
 nav .hoja{{display:block;width:100%;text-align:left;border:0;background:transparent;color:{texto};padding:7px 10px;border-radius:6px;cursor:pointer;font:inherit;margin-bottom:2px;}}
-nav .hoja:hover{{background:{borde};}}
-nav .hoja.activa{{background:#1f4e79;color:#fff;font-weight:600;}}
+nav .hoja:hover{{background:{encima};}}
+nav .hoja.activa{{background:{marca};color:#fff;font-weight:600;}}
 main{{flex:1;min-width:0;padding:12px 18px 40px 6px;max-width:1100px;}}
 h1{{font-size:18px;margin:4px 0 2px 0;}}
 .resumen{{color:{tenue};margin:0 0 10px 0;}}
-.aviso{{background:#fff3cd;color:#664d03;border:1px solid #ffe69c;border-radius:6px;padding:8px 10px;margin-bottom:10px;}}
+.aviso{{{aviso}border-radius:6px;padding:8px 10px;margin-bottom:10px;}}
 .tarjeta{{background:{tarjeta};border:1px solid {borde};border-radius:8px;padding:10px 14px;margin-bottom:12px;box-shadow:0 1px 2px rgba(0,0,0,.06);}}
-.tarjeta h2{{font-size:13.5px;color:#1f4e79;margin:2px 0 8px 0;text-transform:none;}}
+.tarjeta h2{{font-size:13.5px;color:{marca};margin:2px 0 8px 0;text-transform:none;}}
 .acciones{{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px 0;}}
-.macro{{font:inherit;font-size:12px;padding:5px 10px;border:1px solid #1f4e79;border-radius:5px;background:{tarjeta};color:#1f4e79;cursor:pointer;}}
-.macro:hover{{background:#1f4e79;color:#fff;}}
+.macro{{font:inherit;font-size:12px;padding:5px 10px;border:1px solid {marca};border-radius:5px;background:{tarjeta};color:{marca};cursor:pointer;}}
+.macro:hover{{background:{marca};color:#fff;}}
 .renglon{{display:grid;grid-template-columns:minmax(220px,42%) 1fr;gap:2px 12px;padding:5px 0;border-top:1px solid {borde};align-items:center;}}
 .renglon.solo{{display:block;}}
 .tarjeta h2+.renglon,.acciones+.renglon{{border-top:0;}}
@@ -488,25 +615,27 @@ h1{{font-size:18px;margin:4px 0 2px 0;}}
 .fijo{{color:{texto};}}
 .nota{{grid-column:2;color:{tenue};font-size:11.5px;}}
 .nota-larga{{color:{tenue};font-size:12px;margin:6px 0;}}
-.dato{{font:inherit;padding:4px 7px;border:1px solid #c5ccd6;border-radius:5px;background:{caja};color:{texto};min-width:110px;}}
+.dato{{font:inherit;padding:4px 7px;border:1px solid {bordeFuerte};border-radius:5px;background:{tarjeta};color:{texto};min-width:110px;}}
 .dato.chico{{min-width:60px;width:80px;padding:2px 4px;}}
 select.dato.chico{{width:auto;}}
-.dato:focus{{outline:2px solid #2f80ed;border-color:#2f80ed;}}
-.dato.calculando{{background:#e8f0fe;}}
+.dato:focus{{outline:none;border-color:{marca};box-shadow:0 0 0 1px {marca};}}
+.dato.calculando{{background:{encima};}}
 .resultado{{font-weight:600;font-variant-numeric:tabular-nums;}}
 .resultado.conclusion{{font-weight:600;display:block;padding:4px 0;}}
-.resultado.cambio{{background:#fff3b0;border-radius:3px;}}
+.resultado.cambio{{background:{cambio};border-radius:3px;}}
 .unidad{{color:{tenue};}}
 .insignia{{font-weight:700;font-size:11.5px;padding:2px 8px;border-radius:10px;background:{borde};}}
-.cumple{{color:#1e7e34;}}
-.no-cumple{{color:#c62828;}}
-.insignia.cumple{{background:#e3f4e8;}}
-.insignia.no-cumple{{background:#fde8e8;}}
+.cumple{{color:{verde};}}
+.no-cumple{{color:{rojo};}}
+.insignia.cumple{{background:{fondoVerde};}}
+.insignia.no-cumple{{background:{fondoRojo};}}
 .tabla{{overflow:auto;max-height:520px;margin:6px 0;}}
 .grafica{{margin:8px 0 12px 0;}}
 .grafica .titulo-grafica{{font-weight:600;text-align:center;margin-bottom:4px;}}
 .grafica .leyenda{{display:flex;flex-wrap:wrap;gap:4px 16px;justify-content:center;font-size:12px;margin-bottom:4px;}}
 .grafica .leyenda i,.grafica .punto i{{display:inline-block;width:18px;height:3px;margin:0 6px 3px 0;vertical-align:middle;}}
+.grafica .leyenda i.pto,.grafica .punto i.pto{{width:8px;height:8px;border-radius:50%;margin:0 6px 1px 0;}}
+.grafica .leyenda i.pto.cuadro,.grafica .punto i.pto.cuadro{{border-radius:1px;}}
 .grafica .lienzo{{position:relative;}}
 .grafica svg{{display:block;width:100%;height:auto;}}
 .grafica .fondo{{fill:{tarjeta};}}
@@ -517,8 +646,33 @@ select.dato.chico{{width:auto;}}
 .grafica .titulo-eje{{fill:{texto};font-size:12px;}}
 .grafica .punto{{display:none;position:absolute;background:{tarjeta};border:1px solid {borde};border-radius:6px;padding:6px 8px;font-size:12px;
   box-shadow:0 2px 6px rgba(0,0,0,.15);pointer-events:none;min-width:150px;}}
+.figura3d{{margin:8px 0 12px 0;}}
+.figura3d.calculando .f3d-lienzos{{opacity:.7;}}
+.f3d-cabeza{{margin:0 0 6px 0;}}
+.f3d-titulo{{font-weight:600;}}
+.f3d-sub{{color:{tenue};margin-left:8px;font-size:12px;}}
+.f3d-lienzos{{display:flex;flex-wrap:wrap;gap:8px;}}
+.f3d-lienzo{{border:1px solid {sdRejilla};border-radius:6px;overflow:hidden;background:{sdFondo};min-width:0;}}
+.f3d-3d{{flex:1.25 1 360px;}}
+.f3d-cont{{flex:1 1 280px;}}
+.f3d-lienzo svg{{display:block;width:100%;height:auto;}}
+.f3d-mandos{{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;margin:8px 0 2px 0;}}
+.f3d-grupo{{display:flex;flex-wrap:wrap;gap:4px;align-items:center;}}
+.f3d-rot{{color:{sdTenue};margin-right:2px;}}
+.b3d{{font:inherit;font-size:12px;min-width:30px;padding:3px 8px;border:1px solid {sdPhi};border-radius:5px;background:{sdFondo};color:{sdPhi};cursor:pointer;}}
+.b3d:hover:not(:disabled){{background:{sdPhi};color:{sdFondo};}}
+.b3d:disabled{{opacity:.4;cursor:default;}}
+.b3d .f3d-flecha{{display:inline-block;vertical-align:-1px;}}
+.f3d-num{{color:{sdTenue};font-variant-numeric:tabular-nums;margin-left:4px;}}
+.f3d-dem{{font-weight:600;}}
+.f3d-dem.cumple{{color:{verde};}}
+.f3d-dem.no-cumple{{color:{rojo};}}
+.f3d-resumen{{margin:6px 0 0 0;padding-left:18px;color:{sdTenue};font-size:12px;}}
+.f3d-nota{{color:{sdTenue};font-size:11.5px;margin:4px 0 0 0;}}
+.f3d-aviso{{{avisoFig}border-radius:6px;padding:8px 10px;}}
 .tabla table{{border-collapse:collapse;font-size:12px;}}
-.tabla th{{position:sticky;top:0;background:#1f4e79;color:#fff;font-weight:600;padding:4px 6px;text-align:center;vertical-align:bottom;white-space:nowrap;}}
+.tabla th{{position:sticky;top:0;background:{cromo};color:{texto};font-weight:600;padding:4px 6px;text-align:center;vertical-align:bottom;white-space:nowrap;border-bottom:1px solid {bordeFuerte};}}
+.tabla tr:nth-child(even) td{{background:{panel};}}
 .tabla td{{border-bottom:1px solid {borde};padding:2px 6px;text-align:right;white-space:nowrap;}}
 .tabla td.rotulo{{text-align:left;color:{texto};}}
 ";
