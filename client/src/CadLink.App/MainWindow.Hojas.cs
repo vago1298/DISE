@@ -1054,8 +1054,10 @@ public partial class MainWindow
 
     /// <summary>
     /// Las imagenes y dibujos de Excel de la hoja, para verla como en Excel: las imagenes salen
-    /// del libro; las formas (cuadros de texto con formulas, croquis) las dibuja Excel. Se
-    /// rehacen solo si cambia el libro guardado o la hoja.
+    /// del libro; las formas (cuadros de texto con formulas, croquis) las dibuja Excel. Las que
+    /// Excel no dibuja (no hay Excel en la PC, o no la dio) las dibuja CadLink en SVG
+    /// (CadLink.Memorias.Excel.DibujosDeHoja), en el lugar de su ancla, con los textos ligados que
+    /// guardo el libro. Se rehacen solo si cambia el libro guardado o la hoja.
     /// </summary>
     private List<(ImagenDeHoja Dibujo, string Src)> DibujosDeHoja(string ruta, string nombreHoja, FileInfo fi)
     {
@@ -1077,6 +1079,13 @@ public partial class MainWindow
                     ? ExcelMotor.ImagenesDeFormas(ruta, nombreHoja, formas)
                     : new Dictionary<string, byte[]>();
 
+                // Lo que Excel no dio, de CadLink: una por ancla, en el orden del dibujo (si dos formas se
+                // llaman igual, la primera toma la primera).
+                var libro = formas.Any(f => !deExcel.ContainsKey(f)) ? _armadorHojas.Libro(ruta, out _) : null;
+                var propios = libro is null
+                    ? new List<(ImagenDeHoja Dibujo, string Src)>()
+                    : global::CadLink.Memorias.Excel.DibujosDeHoja.ParaLaVista(libro, nombreHoja);
+
                 foreach (var d in lista)
                 {
                     if (d.Contenido is { } bytes && d.Tipo is { } tipo)
@@ -1086,6 +1095,16 @@ public partial class MainWindow
                     else if (deExcel.TryGetValue(d.Nombre, out var png))
                     {
                         res.Add((d, "data:image/png;base64," + Convert.ToBase64String(png)));
+                    }
+                    else
+                    {
+                        var i = propios.FindIndex(p => p.Dibujo.Nombre == d.Nombre);
+
+                        if (i >= 0)
+                        {
+                            res.Add(propios[i]);
+                            propios.RemoveAt(i);
+                        }
                     }
                 }
             }

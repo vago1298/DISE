@@ -611,7 +611,11 @@ internal static class PruebaFigura3D
             var ruta = Path.Combine(carpetaHojas, archivo);
             var app = AppDeHoja.Armar(LibroCalculo.Abrir(ruta), LibroConFormato.Abrir(ruta), hoja, archivo, BotonesMacro.Leer(ruta).GetValueOrDefault(hoja));
             var html = GeneradorApp.Html(app, archivo, new[] { hoja }, oscuro: false);
-            var ok = app.Figura is null && app.Firma == FirmaDeAntes(app) && !app.Firma.Contains("|3d", StringComparison.Ordinal)
+
+            // Los dibujos de la hoja (seccion [10]) ponen su huella al final de la firma («|dib:…»); aqui
+            // cuenta que el diagrama no agregue nada.
+            var firma = Regex.Replace(app.Firma, @"\|dib:[^|]*$", string.Empty);
+            var ok = app.Figura is null && firma == FirmaDeAntes(app) && !app.Firma.Contains("|3d", StringComparison.Ordinal)
                      && !html.Contains("id=\"f3d\"", StringComparison.Ordinal) && !Json(GeneradorApp.Valores(app)).TryGetProperty("f3d", out _);
             bien &= ok;
             revisadas.Add($"{hoja} {(ok ? "igual" : "CAMBIÓ")}");

@@ -52,7 +52,15 @@ public static class GeneradorApp
         _oscuroDeLaPagina = oscuro;
         var sb = new StringBuilder(64 * 1024);
         sb.Append("<!DOCTYPE html><html lang=\"es\"><head><meta charset=\"utf-8\"><title>").Append(H(titulo)).Append("</title><style>")
-          .Append(Css(oscuro)).Append("</style></head><body>");
+          .Append(Css(oscuro));
+
+        // Lo de los dibujos solo en las paginas que los traen: las demas quedan como antes.
+        if (app.Dibujos.Any())
+        {
+            sb.Append(CssDibujos(oscuro));
+        }
+
+        sb.Append("</style></head><body>");
 
         sb.Append("<header><div class=\"marca\">").Append(H(titulo)).Append("</div><div class=\"sub\">")
           .Append("Escribe los datos: CadLink calcula al momento, sin Excel. «Exportar a Excel» entrega tu libro con su formato.")
@@ -126,6 +134,9 @@ public static class GeneradorApp
                         break;
                     case GraficaApp g:
                         sb.Append("<div class=\"grafica\" id=\"g").Append(g.Indice.ToString(Inv)).Append("\"></div>");
+                        break;
+                    case DibujoApp d:
+                        Dibujo(sb, d);
                         break;
                     case FiguraInteraccionApp f:
                         sb.Append("<div class=\"figura3d\" id=\"").Append(FiguraInteraccionHtml.Id).Append("\">")
@@ -211,6 +222,20 @@ public static class GeneradorApp
         }
 
         sb.Append("</div>");
+    }
+
+    /// <summary>
+    /// Un dibujo de la hoja (DibujosDeHoja): su SVG en la pagina, a su tamaño (4/3 de punto por
+    /// pixel, como Excel al 100 %) sin pasar del ancho de la tarjeta, sobre papel blanco tambien en el
+    /// tema oscuro (el dibujo es papel, como en STRUCTURAL DESIGN y en el resto de CadLink). Cada texto
+    /// ligado lleva su id (dl12): cadlink({...}) lo cambia como a una celda.
+    /// </summary>
+    private static void Dibujo(StringBuilder sb, DibujoApp d)
+    {
+        var textos = d.Figura.Ligados.Select((l, i) => (l, i)).ToDictionary(x => x.l.Indice, x => x.i < d.Textos.Count ? d.Textos[x.i] : x.l.Guardado);
+        sb.Append("<div class=\"dibujo\" id=\"d").Append(d.Figura.Indice.ToString(Inv)).Append("\">")
+          .Append(d.Figura.Svg(l => "<span class=\"dl\" id=\"" + DibujoApp.Id(l) + "\">" + H(textos.GetValueOrDefault(l.Indice, l.Guardado)) + "</span>"))
+          .Append("</div>");
     }
 
     private static void Campo(StringBuilder sb, CampoApp c, bool enTabla)
@@ -323,6 +348,29 @@ public static class GeneradorApp
             }
 
             res[id] = new { t = c.Texto, v = c.Crudo, e = c.Estado, d = c.EsDato };
+        }
+
+        // Los textos ligados de los dibujos (la cota que dice «S1 = 6.5 cm»): como una celda de
+        // resultado, por el id de cada uno; el script de la pagina los cambia igual.
+        foreach (var d in app.Dibujos)
+        {
+            for (var i = 0; i < d.Figura.Ligados.Count && i < d.Textos.Count; i++)
+            {
+                var id = DibujoApp.Id(d.Figura.Ligados[i]);
+                var t = d.Textos[i];
+
+                if (anteriores is not null)
+                {
+                    if (anteriores.TryGetValue(id, out var ya) && ya == t)
+                    {
+                        continue;
+                    }
+
+                    anteriores[id] = t;
+                }
+
+                res[id] = new { t, v = string.Empty, e = string.Empty, d = false };
+            }
         }
 
         // Las graficas cuyas series cambiaron: van completas (la pagina las vuelve a dibujar).
@@ -550,6 +598,23 @@ public static class GeneradorApp
   };
 })();
 </script>";
+
+    /// <summary>
+    /// Los dibujos de la hoja: papel blanco en los dos temas (el dibujo es papel, con los colores con
+    /// que se imprime), con el borde del tema; a su tamaño, sin pasar del ancho de la tarjeta (el SVG
+    /// lleva su viewBox: se achica entero). Un texto ligado que cambia parpadea en amarillo, como los
+    /// resultados.
+    /// </summary>
+    private static string CssDibujos(bool oscuro)
+    {
+        var borde = oscuro ? "#343b45" : "#dcdfe3";          // --sb-border
+        return $@"
+.dibujo{{width:fit-content;max-width:100%;margin:8px 0 12px 0;padding:6px;background:#ffffff;border:1px solid {borde};border-radius:6px;overflow:hidden;}}
+.dibujo svg{{display:block;max-width:100%;height:auto;}}
+.dibujo .dl{{border-radius:2px;transition:background .3s;}}
+.dibujo .dl.cambio{{background:rgba(255,213,79,.75);}}
+";
+    }
 
     /// <summary>
     /// Los colores de la pagina, los de STRUCTURAL DESIGN (desktop_app/src/index.css) en su tema

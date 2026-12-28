@@ -17693,6 +17693,7 @@ LIBROS_NTC = {
     "MUROS DE CONCRETO ARMADO - NTC 2023.xlsx": ("muros_concreto.py", "MurosDeConcreto.cs", "muros-concreto"),
     "TRABES DUCTILES - NTC 2023.xlsx": ("trabes_ductiles.py", "TrabesDuctiles.cs", "trabes-ductiles"),
     "LOSA EN UNA DIRECCION - NTC 2023.xlsx": ("losa_una_direccion.py", "LosaUnaDireccion.cs", "losa-una-direccion"),
+    "LOSA EN DOS DIRECCIONES - NTC 2023.xlsx": ("losa_dos_direcciones.py", "LosaDosDirecciones.cs", "losa-dos-direcciones"),
     "ZAPATA AISLADA - NTC 2023.xlsx": ("zapata_aislada.py", "ZapataAislada.cs", "zapata-aislada"),
     "ZAPATA COMBINADA - NTC 2023.xlsx": ("zapata_combinada.py", "ZapataCombinada.cs", "zapata-combinada"),
     "CIMIENTO DE PIEDRA - NTC 2023.xlsx": ("cimiento_piedra.py", "CimientoDePiedra.cs", "cimiento-piedra"),
@@ -17711,7 +17712,7 @@ def v34_hojas_ntc() -> None:
     catalogo = leer(ruta("client/src/CadLink.Memorias/Proyecto/Catalogo.cs"))
 
     en_disco = sorted(f for f in os.listdir(hojas) if f.endswith(" - NTC 2023.xlsx"))
-    check("están los 7 libros en Plantillas/Hojas, y ninguno más con ese nombre",
+    check(f"están los {len(LIBROS_NTC)} libros en Plantillas/Hojas, y ninguno más con ese nombre",
           en_disco == sorted(LIBROS_NTC), ", ".join(en_disco))
 
     libro_py = leer(os.path.join(scripts, "libro.py"))

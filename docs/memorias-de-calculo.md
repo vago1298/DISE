@@ -151,6 +151,7 @@ El instalador mete un Python embebido (3.12, con comtypes para SAP2000/ETABS) en
 | Leer los libros con formato (estilos, tema y tintes, combinadas, anchos, alto de renglones, ocultos, área de impresión, formatos de número) | `client/src/CadLink.Memorias/Excel` | sí |
 | Proyecto de la memoria, catálogo, numeración, mover, campos | `client/src/CadLink.Memorias/Proyecto` | sí |
 | Armar el documento, HTML de la vista previa, Word | `client/src/CadLink.Memorias/Salida` | sí |
+| Dibujar los dibujos de las hojas sin Excel (DrawingML a SVG: formas, grupos, cuadros de texto, textos ligados, ecuaciones, imágenes) | `client/src/CadLink.Memorias/Excel/DibujosDeHoja.cs`, `DibujosDeHoja.Texto.cs`, `ColoresDeOffice.cs` | sí |
 | Pestaña WPF, vigilante de la carpeta, WebView2 | `client/src/CadLink.App/MainWindow.Memorias.cs` | no |
 | Valores en vivo de Excel por COM (`Range.Value2`) | `client/src/CadLink.App/ExcelEnVivo.cs` | no |
 | MDOC Viento dentro de CadLink | `client/src/CadLink.App/MainWindow.Viento.cs`, `mdoc-viento/` | el lado de Python sí |
@@ -177,7 +178,11 @@ Para regenerar el formato incrustado desde otra memoria terminada (por ejemplo, 
 ## Límites conocidos
 
 - **Fórmulas sin resultado guardado.** El libro de TRABES se guardó con un programa que no es Excel, así que sus fórmulas no traen resultado. Ahora CadLink las calcula (`ArmadorMemoria.ResultadosDeCadLink`, en libros de hasta 8 MB que piden recalcular al abrir) y la memoria sale completa sin abrir Excel.
-- **Gráficas e imágenes dentro de las hojas.** Las gráficas (como la de MODOS DE VIBRACION) y las imágenes pegadas en la hoja no se copian. Se agregan como figura: copia la gráfica en Excel, pégala en Paint, guárdala como PNG y súbela con «Agregar imágenes...».
+- **Gráficas e imágenes dentro de las hojas.** En la memoria de Word, las gráficas (como la de MODOS DE VIBRACION) y las imágenes pegadas en la hoja no se copian a la tabla. Se agregan como figura: copia la gráfica en Excel, pégala en Paint, guárdala como PNG y súbela con «Agregar imágenes...». Con «Pegar como imagen de Excel» van dentro de la imagen de Excel.
+- **Los dibujos que hace CadLink son para la pestaña «Hojas de cálculo».** La app y la vista como hoja los dibujan sin Excel (ver «Los dibujos de la hoja»), pero la memoria de Word no cambió: lleva la imagen de Excel o la tabla, como antes.
+  - No se dibujan las imágenes EMF o WMF (se dice en un aviso), los dibujos a mano (tinta) ni las formas de dentro de una gráfica: los 291 rellenos de entrepiso de MODOS DE VIBRACIÓN son de la gráfica (los pone la macro de dibujar modos, con Excel), y la gráfica se dibuja en vivo con su propia escala.
+  - Los textos se dibujan con la letra del libro si está en la PC (Arial, Calibri, Cambria Math); con otra, un texto puede medir un poco más que en Excel. Un cuadro de texto marcado para recortar lo que no cabe no se recorta: es mejor que se salga a que se corte una letra.
+  - Las ecuaciones se pasan a HTML con lo que traen los libros (fracciones, índices, delimitadores, arreglos, raíces, sumatorias); lo que no se conoce sale como sus letras, una tras otra.
 - **Formato condicional.** No se aplica. Los «CUMPLE / NO CUMPLE» salen con el formato fijo de la celda, no con el color condicional.
 - **Hojas muy anchas.** Una hoja que pasa del ancho de la página se reduce para que quepa, con un mínimo de letra de 4.5 pt. Si la hoja tiene columnas auxiliares a la derecha (TRABE llega hasta la BF), escribe el rango de la hoja que va impreso, por ejemplo `B2:R164`.
 - **Hojas muy largas.** Se copian como máximo 1500 renglones visibles por hoja.
@@ -195,8 +200,9 @@ Los renglones sin ID, o con ID pero sin t o h (K-7 a K-11 en el ejemplo), no sal
 - **En verde claro, lo que ya está en la memoria abierta.** El libro se marca en la lista con «· en la memoria». Debajo de cada libro salen sus hojas (pestañas visibles), y van en verde las que entran en la memoria. Al pulsar una hoja, se muestra a la derecha. La lista se pone al día al entrar a la pestaña y al hacer una copia nueva.
 - **Las imágenes y dibujos de Excel se ven en la hoja**, donde están en Excel: los cuadros de texto con fórmulas, los croquis hechos con formas, las gráficas y las imágenes pegadas. Van encima de las celdas, pero sin tapar los clics, así que se puede seguir escribiendo en la celda de abajo.
   - Las imágenes PNG o JPG pegadas salen directo del libro (`ImagenesDeHoja`).
-  - Las formas, las gráficas y las imágenes EMF las dibuja Excel (`ExcelMotor.ImagenesDeFormas`). Sin Excel, esas no se ven.
-  - Los dibujos se rehacen solo cuando cambia el libro guardado o la hoja; al escribir en las celdas no se rehacen.
+  - Las formas, los grupos y los cuadros de texto los dibuja Excel si está en la PC (`ExcelMotor.ImagenesDeFormas`), como antes. Los que Excel no dibuja (no hay Excel, o no dio la imagen) los dibuja CadLink él mismo, en SVG, en el lugar de su ancla (`DibujosDeHoja`, ver «Los dibujos de la hoja» en «La hoja como app»). Sus textos ligados a una celda dicen lo que guardó el libro.
+  - Las gráficas y las imágenes EMF o WMF siguen necesitando Excel en esta vista.
+  - Los dibujos se rehacen solo cuando cambia el libro guardado o la hoja; al escribir en las celdas no se rehacen. Como CadLink guarda el libro a los 2.5 s del último dato, los textos ligados se ponen al día entonces.
 
 ## Cadenas y castillos: botones para agregar y quitar renglones
 
@@ -380,6 +386,14 @@ Cada hoja de cálculo se ve como una aplicación y no como la cuadrícula de Exc
 
 **Las gráficas, en vivo.** Las gráficas de la hoja (los espectros ER y EPR, el del cortante basal, los de la NTC 2023...) salen en la app dibujadas por CadLink, con los valores que calcula al momento: al cambiar la zona, el suelo o Q, la gráfica cambia enseguida, como en Excel. CadLink lee cómo es cada gráfica en el libro (`xl/charts/chartN.xml`, `GraficasDeHoja`): tipo, título, de qué celdas sale cada serie, sus colores (con los del tema del libro), los ejes con sus títulos, mínimo y máximo, y la leyenda. No usa la imagen de Excel ni los valores que la gráfica guardó la última vez. Al pasar el ratón muestra el valor de cada serie en ese punto. Cada gráfica va en el apartado donde está en la hoja, antes de la tabla de donde sale.
 
+**Los dibujos de la hoja.** Los croquis de los libros (la zapata con su armado y sus cotas, el tablero de la losa, la escalera, las conexiones de acero, el castillo), sus cuadros de texto, las ecuaciones de Office (la de Mo de los momentos torsionantes) y las imágenes pegadas salen en la app, dibujados por CadLink sin Excel (`CadLink.Memorias/Excel/DibujosDeHoja.cs`, que lee el dibujo de la hoja en DrawingML y lo pasa a SVG):
+- Los dibujos que se tocan o se enciman en la hoja (por su caja, con las anchuras de columna y las alturas de renglón del libro) son una figura. Cada figura va en el apartado donde está en la hoja, como las gráficas, a su tamaño (como Excel al 100 %) sin pasar del ancho de la tarjeta.
+- El dibujo es papel: sale en blanco también en el tema oscuro, con los colores del libro y un borde del color del tema.
+- Los **textos ligados** a una celda (la cota que dice «S1 = 6.5 cm» sale de `=C365`) dicen lo que calcula CadLink en ese momento, con el formato de número de la celda: al escribir un dato cambian como un resultado (parpadean en amarillo), sin volver a cargar la página.
+- No salen en la app los botones de macro (ya están arriba de su apartado), las formas ocultas ni los controles de formulario. Tampoco las figuras que solo traen marcos o líneas sueltas (una o dos formas sin texto, sin imagen y sin relleno de color): enmarcan o señalan celdas, y en la app las celdas no están donde las dibujó la hoja. Las gráficas salen en vivo, aparte («Las gráficas, en vivo»).
+- Qué se dibuja: grupos (también uno dentro de otro), rectángulos, elipses, rectángulos redondeados, líneas, conectores y otras figuras de Office comunes, y los trazos propios; rellenos y líneas con su grueso, color, transparencia y guiones; puntas de flecha (triángulo, óvalo, rombo, abierta) en su extremo y de su tamaño; los colores del tema del libro; giro y espejo; imágenes con su recorte; y el texto con sus márgenes, su alineación, su anclaje, negritas, cursivas, color, letra, subíndices y superíndices. Las ecuaciones se pasan a HTML: fracciones, índices, llaves y paréntesis que crecen, arreglos, raíces y sumatorias.
+- El dibujo de cada hoja se hace una vez y se guarda (por libro, hoja y la huella del dibujo y de la rejilla); al escribir datos solo cambian los textos ligados. Conexiones de Acero, la hoja más cargada (411 formas en UNIÓN VIGA-COLUMNA), se dibuja en unos 30 ms la primera vez.
+
 **Cómo se usa.** Escribe un dato y pulsa Enter o cambia de caja: CadLink calcula y cambian solo los valores, sin volver a cargar la página (los que cambiaron parpadean en amarillo). En una caja también se puede escribir una fórmula («=3.7+0.15»); se calcula y la caja la conserva. «Ver como hoja» cambia a la hoja de Excel tal como sale en la memoria, y «Ver como app» regresa.
 
 **Sirve para los libros que subas después.** Nada está escrito para un libro en particular: la app sale de la hoja misma (`AppDeHoja.cs`):
@@ -393,7 +407,7 @@ Cada hoja de cálculo se ve como una aplicación y no como la cuadrícula de Exc
 
 Si un libro nuevo usa una función que CadLink todavía no calcula, la app lo avisa y ese libro lo sigue calculando Excel. Si el libro está abierto en tu Excel, la app muestra los valores de Excel en vivo. Las tablas muy largas muestran 300 renglones; completas se ven con «Ver como hoja».
 
-Comprobado en `tools/prueba-memorias` (apartado 6): las 83 hojas visibles de los 11 libros se arman como app, y en la losa, el cortante basal, los momentos torsionantes, TRABES, cadenas y muros se revisan los datos, las listas, las unidades, las revisiones, las fracciones, los paneles, las tablas y los botones.
+Comprobado en `tools/prueba-memorias` (apartado 6): las 83 hojas visibles de los 11 libros se arman como app, y en la losa, el cortante basal, los momentos torsionantes, TRABES, cadenas y muros se revisan los datos, las listas, las unidades, las revisiones, las fracciones, los paneles, las tablas y los botones. Los dibujos, en el apartado 10 (`DibujosEnLaHoja.cs`): todos los de todos los libros se dibujan sin error y su SVG es XML válido; de las 7 037 formas de las hojas salen 6 941 (las demás son 28 botones de macro, 52 controles de formulario y formas ocultas, y 16 formas vacías que tampoco se ven en Excel); un libro chico armado en la prueba fija con números el grupo con chOff/chExt, las puntas, los guiones, el color del tema, el recorte de una imagen y el texto ligado que cambia al escribir un dato; y en la app, cada figura en su apartado, el papel blanco en oscuro y las hojas sin dibujos igual que antes. Con `dotnet run -- dibujos` se mide cada hoja (formas, milisegundos y KB) y se escribe cada figura como .svg.
 
 ## Las macros corren en CadLink (sin Excel)
 
@@ -430,17 +444,17 @@ Cómo se hizo, para la próxima corrección de un libro:
 
 ## Las hojas de cálculo adaptadas de STRUCTURAL DESIGN
 
-Siete libros nuevos («COLUMNAS DE CONCRETO - NTC 2023.xlsx», «MUROS DE CONCRETO ARMADO», «TRABES DUCTILES», «LOSA
-EN UNA DIRECCION», «ZAPATA AISLADA», «ZAPATA COMBINADA» y «CIMIENTO DE PIEDRA») están en el catálogo junto a los de
-la empresa, con sus hojas por omisión. Sus claves no tienen lugar en la memoria modelo: al agregarlos van al final de
-su capítulo (la losa en el 3, columnas, muros y trabes en el 4, zapatas y cimiento en el 5). Qué revisa cada uno, cómo
+Ocho libros nuevos («COLUMNAS DE CONCRETO - NTC 2023.xlsx», «MUROS DE CONCRETO ARMADO», «TRABES DUCTILES», «LOSA
+EN UNA DIRECCION», «LOSA EN DOS DIRECCIONES», «ZAPATA AISLADA», «ZAPATA COMBINADA» y «CIMIENTO DE PIEDRA») están en el
+catálogo junto a los de la empresa, con sus hojas por omisión. Sus claves no tienen lugar en la memoria modelo: al
+agregarlos van al final de su capítulo (las losas en el 3, columnas, muros y trabes en el 4, zapatas y cimiento en el 5). Qué revisa cada uno, cómo
 se escriben y cómo se prueban está en [`diseno-ntc.md`](diseno-ntc.md#las-hojas-de-cálculo-del-diseño-libros-ntc-2023).
 
 En la vista de la hoja, los de columnas y muros de concreto armado dibujan el diagrama de interacción 3D en su
-apartado (bloque `CadLink_3D`), con botones para girarlo y para pasar de una demanda a otra. Las gráficas de los siete
+apartado (bloque `CadLink_3D`), con botones para girarlo y para pasar de una demanda a otra. Las gráficas de los ocho
 cambian de color con el tema de la app (`CadLink_Colores`), y la página de la vista usa en los dos temas la paleta de
 STRUCTURAL DESIGN. En la memoria y en Excel van siempre los colores del tema claro.
 
-Comprobado en `tools/prueba-memorias`: en el apartado 3, los siete en una memoria, cada uno en su capítulo, con sus
+Comprobado en `tools/prueba-memorias`: en el apartado 3, los ocho en una memoria, cada uno en su capítulo, con sus
 tablas, sin errores de Excel y sin las celdas de la vista 3D, y el Word; en el 5, CadLink da en cada uno lo mismo que
 quedó guardado; en el 6, la paleta de los dos temas; en el 9, el diagrama 3D dentro de la hoja.

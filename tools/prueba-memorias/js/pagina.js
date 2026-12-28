@@ -11,13 +11,20 @@
 //
 //      node pagina.js PAGINA.html VALORES1.json [VALORES2.json ...]
 //
+//  Con «--ligados» primero (seccion [10]), la pagina es la de una hoja con dibujos: se cargan sus
+//  scripts, se le pasan los valores con cadlink() y se dice que quedo en cada texto ligado de los
+//  dibujos (los <span class="dl" id="dl12"> dentro del SVG) y si parpadeo:
+//
+//      node pagina.js --ligados PAGINA.html VALORES1.json
+//
 //  Escrito desde cero para CadLink.
 // ============================================================================
 'use strict';
 const fs = require('fs');
 const vm = require('vm');
 
-const [, , rutaPagina, ...rutasValores] = process.argv;
+const conLigados = process.argv[2] === '--ligados';
+const [rutaPagina, ...rutasValores] = process.argv.slice(conLigados ? 3 : 2);
 const pagina = fs.readFileSync(rutaPagina, 'utf8');
 const valores = rutasValores.map((r) => JSON.parse(fs.readFileSync(r, 'utf8')));
 
@@ -119,6 +126,15 @@ pagina.replace(/<span (?:class="([^"]*)" id="(v\d+_\d+)"|id="(v\d+_\d+)" class="
 });
 pagina.replace(/<div class="grafica" id="(g\d+)"><\/div>/g, (m, id) => { porId.set(id, new Elemento('div', { class: 'grafica', id })); return m; });
 
+// Los textos ligados de los dibujos (dentro del SVG de cada figura).
+const ligados = [];
+pagina.replace(/<span class="dl" id="(dl\d+)">([^<]*)<\/span>/g, (m, id, t) => {
+  const e = new Elemento('span', { class: 'dl', id, texto: t });
+  porId.set(id, e);
+  ligados.push(e);
+  return m;
+});
+
 // El recuadro del diagrama: lo que hay entre su <div> y el </div> que le cierra.
 const inicio = pagina.indexOf('<div class="figura3d" id="f3d">');
 if (inicio >= 0) {
@@ -153,6 +169,21 @@ try {
   r.errores.push('al cargar: ' + e.message);
 }
 
+if (conLigados) {
+  // Lo que traia cada texto ligado, lo que queda despues de cadlink() y si parpadeo (la clase «cambio»).
+  r.antes = Object.fromEntries(ligados.map((e) => [e.id, e.textContent]));
+  try { ventana.cadlink(valores[0] || {}); } catch (e) { r.errores.push('cadlink: ' + e.message); }
+  r.despues = Object.fromEntries(ligados.map((e) => [e.id, e.textContent]));
+  r.parpadean = ligados.filter((e) => e.classList.contains('cambio')).map((e) => e.id);
+  avanzar(1000);
+  r.yaNoParpadean = ligados.every((e) => !e.classList.contains('cambio'));
+  r.enviados = enviados.length;
+  process.stdout.write(JSON.stringify(r));
+} else {
+  escenarioDelDiagrama();
+}
+
+function escenarioDelDiagrama() {
 const F3 = porId.get('f3d');
 const graficas = () => [...porId].filter(([id]) => /^g\d+$/.test(id)).map(([, e]) => e.innerHTML);
 const cuenta = (h, re) => (h.match(re) || []).length;
@@ -218,3 +249,4 @@ avanzar(2600);
 r.sinMas = enviados.length === 0 && !!F3 && !F3.classList.contains('calculando');
 
 process.stdout.write(JSON.stringify(r));
+}

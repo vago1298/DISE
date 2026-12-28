@@ -29,7 +29,9 @@ MUROS DE CONCRETO ARMADO, TRABES DUCTILES, LOSA EN UNA DIRECCION, ZAPATA AISLADA
 CIMIENTO DE PIEDRA. Los escriben los scripts de `tools/hojas_ntc` y cada libro dice en su segundo
 renglón, que sale en la memoria: «Algoritmos adaptados de STRUCTURAL DESIGN (Luis Maldonado de la
 Torre, licencia MIT; ver AGRADECIMIENTOS.md)». Los de columnas y muros llevan dentro el diagrama de
-interacción 3D.
+interacción 3D. LOSA EN DOS DIRECCIONES sigue al mismo motor, pero su método de coeficientes (tabla 3.4.2.1) se
+escribió desde cero con la NTC-Concreto 2023 (el original analizaba las losas por elementos finitos), y así lo dice
+su hoja.
 
 **Los colores.** Las gráficas de esas hojas y la vista de las hojas de cálculo en CadLink usan la
 paleta de STRUCTURAL DESIGN (`desktop_app/src/index.css`) en el tema claro y en el oscuro: la

@@ -231,7 +231,7 @@ El de STRUCTURAL DESIGN (`InteraccionBiaxial`, con Three.js), dentro de CadLink.
 
 ## Las hojas de cálculo del diseño (libros NTC 2023)
 
-Lo que se adaptó de STRUCTURAL DESIGN también está en las hojas de cálculo: siete libros de Excel con fórmulas
+Lo que se adaptó de STRUCTURAL DESIGN también está en las hojas de cálculo: ocho libros de Excel con fórmulas
 («... - NTC 2023.xlsx»), en
 `client/src/CadLink.App/Plantillas/Hojas`, con el aspecto de «ZAPATA CENTRAL» de ZAPATA_CORRIDA_NTC2023 (datos en
 verde, resultados en negro, revisiones con su D/C y CUMPLE / NO CUMPLE, la nota con el inciso). Salen en la pestaña
@@ -244,6 +244,7 @@ como cualquier libro de la empresa. Son `.xlsx`: no llevan macros.
 | MUROS DE CONCRETO ARMADO | MURO, COMBINACIONES, DIAGRAMA, VIGA DE ACOPLAMIENTO | 4 | Muro rectangular con elementos de borde iguales en los dos extremos: flexocompresión contra la superficie de diseño (con momento fuera del plano), cortante amplificado, fricción en la junta, refuerzo distribuido, elementos de borde y la viga de acoplamiento. Diagrama 3D dentro de la hoja |
 | TRABES DUCTILES | TRABE DÚCTIL, TABLAS | 4 | Trabes de marcos Q = 3 y 4 (capítulos 7 y 8): geometría, refuerzo mínimo y máximo, MR en paños y claro, Mpr y cortante por capacidad, estribos por zona y torsión |
 | LOSA EN UNA DIRECCION | principal, SECCIONES, FLECHAS, ANALISIS | 3 | Franja continua de hasta cinco claros y dos volados, con la alternancia de la carga viva (ecuación de los tres momentos, 15 casos) o los coeficientes de la tabla 3.3.3.2, flexión, cortante, mínimos, separaciones y flechas |
+| LOSA EN DOS DIRECCIONES | principal, FLECHAS | 3 | Un tablero perimetralmente apoyado, de cualquiera de los 7 tipos de la tabla 3.4.2.1 (y los dos aproximados con bordes opuestos discontinuos), casos I y II: muros sobre el tablero (3.4.4.2), vecinos (3.4.2.1 c y 3.4.3.1), flexión de cada lecho con su peralte, esquinas exteriores (6.7.7.3.1), cortante, recubrimiento, espesor mínimo (tabla 6.7.3.1.2) y flecha (13.4). Su método de coeficientes se escribió desde cero con la NTC-Concreto 2023 |
 | ZAPATA AISLADA | ZAPATA AISLADA, COMBINACIONES | 5 | Central, de lindero o de esquina, con hasta 12 combinaciones de diseño y 6 de servicio: capacidad de carga con el área efectiva, método rígido con levantamiento, punzonamiento, cortante, flexión, anclaje y aplastamiento |
 | ZAPATA COMBINADA | ZAPATA COMBINADA, DIAGRAMAS | 5 | Dos columnas sobre el eje: presiones, diagramas de cortante y momento, punzonamiento de cada columna, cortante y flexión longitudinal y transversal |
 | CIMIENTO DE PIEDRA | una | 5 | Cimiento corrido de piedra braza, central o de lindero: escarpio, compresión en la corona (9.3.2.1), presión en el terreno y la tabla 9.4.3 |

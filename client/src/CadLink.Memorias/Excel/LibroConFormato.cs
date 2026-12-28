@@ -221,7 +221,58 @@ public sealed class LibroConFormato
     public static LibroConFormato Abrir(string ruta)
     {
         using var fs = new FileStream(ruta, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        return Leer(fs);
+        var libro = Leer(fs);
+        libro.Ruta = ruta;
+        return libro;
+    }
+
+    /// <summary>
+    /// El archivo de donde se leyo (Abrir), o null si se leyo de un flujo. Las imagenes de los
+    /// dibujos (xl/media) no se guardan en memoria con lo demas: pesan megas en el libro de sismo y
+    /// casi nunca hacen falta; el dibujante de la hoja (DibujosDeHoja) las lee de aqui cuando dibuja.
+    /// </summary>
+    internal string? Ruta { get; private set; }
+
+    /// <summary>La parte del tema del libro (xl/theme/theme1.xml), la que leyo EstilosExcel.</summary>
+    internal string RutaDelTema { get; private init; } = "xl/theme/theme1.xml";
+
+    /// <summary>Una parte XML del libro que se guardo al leerlo (hojas, dibujos y sus relaciones, tema), o null.</summary>
+    internal byte[]? Parte(string ruta) => _partes.TryGetValue(ruta, out var b) ? b : null;
+
+    /// <summary>La parte de la hoja («xl/worksheets/sheet3.xml»), o null.</summary>
+    internal string? ParteDeHoja(string hoja) => Info(hoja) is { } i && _rutaDeHoja.TryGetValue(i.Nombre, out var r) ? r : null;
+
+    /// <summary>
+    /// Una parte que no se guarda en memoria (una imagen de xl/media), leida del archivo; null si el
+    /// libro no se abrio de un archivo, si ya no esta o si no la trae.
+    /// </summary>
+    internal byte[]? LeerDelArchivo(string parte)
+    {
+        if (Ruta is null || !File.Exists(Ruta))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var fs = new FileStream(Ruta, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var zip = new ZipArchive(fs, ZipArchiveMode.Read);
+            var e = zip.GetEntry(parte) ?? zip.Entries.FirstOrDefault(x => string.Equals(x.FullName.Replace('\\', '/'), parte, StringComparison.OrdinalIgnoreCase));
+
+            if (e is null)
+            {
+                return null;
+            }
+
+            using var s = e.Open();
+            using var ms = new MemoryStream();
+            s.CopyTo(ms);
+            return ms.ToArray();
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     public static LibroConFormato Leer(Stream flujo)
@@ -393,7 +444,12 @@ public sealed class LibroConFormato
             partes.TryGetValue(rutaEstilos, out var est) ? CargarXml(est) : null,
             partes.TryGetValue(rutaTema, out var tem) ? CargarXml(tem) : null);
 
-        return new LibroConFormato(partes, info, rutas, comunes, estilos, fecha1904) { RecalcularAlAbrir = recalcular, Nombres = nombres };
+        return new LibroConFormato(partes, info, rutas, comunes, estilos, fecha1904)
+        {
+            RecalcularAlAbrir = recalcular,
+            Nombres = nombres,
+            RutaDelTema = rutaTema,
+        };
     }
 
     /// <summary>
@@ -740,7 +796,7 @@ public sealed class LibroConFormato
     }
 
     /// <summary>«../drawings/drawing9.xml» desde «xl/worksheets/sheet9.xml» = «xl/drawings/drawing9.xml».</summary>
-    private static string ResolverParte(string origen, string destino)
+    internal static string ResolverParte(string origen, string destino)
     {
         destino = destino.Replace('\\', '/');
 

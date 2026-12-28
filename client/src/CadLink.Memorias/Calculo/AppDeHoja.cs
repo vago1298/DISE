@@ -90,6 +90,18 @@ public sealed record SerieApp(string Nombre, string Color, double AnchoPt, bool 
 /// </summary>
 public sealed record GraficaApp(int Indice, GraficaExcel Definicion, IReadOnlyList<SerieApp> Series);
 
+/// <summary>
+/// Un dibujo de la hoja en la app: los dibujos de Excel que se tocan o se enciman (un croquis con
+/// sus cotas y sus textos, una ecuacion, una imagen), dibujados por CadLink en SVG
+/// (DibujosDeHoja). «Textos»: lo que muestra ahora cada texto ligado de la figura, en el orden de
+/// Figura.Ligados (cambian con los datos, como las celdas).
+/// </summary>
+public sealed record DibujoApp(FiguraDeDibujos Figura, IReadOnlyList<string> Textos)
+{
+    /// <summary>El id de un texto ligado en la pagina y en Valores: uno por texto ligado de la hoja.</summary>
+    public static string Id(TextoLigado l) => "dl" + l.Indice.ToString(System.Globalization.CultureInfo.InvariantCulture);
+}
+
 /// <summary>Un apartado de la app: su titulo y lo que lleva (renglones, notas y tablas, en orden).</summary>
 public sealed class BloqueApp
 {
@@ -101,7 +113,7 @@ public sealed class BloqueApp
     /// <summary>0, o 1 en el panel derecho de las hojas con dos columnas de calculo.</summary>
     public int Panel { get; init; }
 
-    /// <summary>En orden: RenglonApp, TablaApp, GraficaApp, FiguraInteraccionApp o string (una nota).</summary>
+    /// <summary>En orden: RenglonApp, TablaApp, GraficaApp, DibujoApp, FiguraInteraccionApp o string (una nota).</summary>
     public List<object> Partes { get; } = new();
 
     /// <summary>Los botones de macro que estan en este apartado de la hoja (los corre Excel, como siempre).</summary>
@@ -124,6 +136,9 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
     /// <summary>El diagrama de interaccion 3D de la hoja (su bloque CadLink_3D), o null si no lo trae.</summary>
     public FiguraInteraccionApp? Figura => Bloques.SelectMany(b => b.Partes).OfType<FiguraInteraccionApp>().FirstOrDefault();
 
+    /// <summary>Los dibujos de la hoja que salen en la app (croquis, ecuaciones, imagenes), en el orden de la pagina.</summary>
+    public IEnumerable<DibujoApp> Dibujos => Bloques.SelectMany(b => b.Partes).OfType<DibujoApp>();
+
     public int Datos => Celdas.Count(c => c.EsDato);
 
     public int Resultados => Celdas.Count(c => !c.EsDato);
@@ -131,12 +146,15 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
     /// <summary>
     /// Cambia si cambia lo que se ve (no los valores): con la misma firma solo se actualizan los
     /// valores. El diagrama 3D solo dice que esta (lo demas suyo va con los valores, como las
-    /// graficas): en una hoja sin el bloque la firma es la de siempre.
+    /// graficas): en una hoja sin el bloque la firma es la de siempre. Los dibujos, por su huella (la
+    /// del dibujo de la hoja, que cambia si cambian sus formas, el tema o la rejilla): sus textos
+    /// ligados van con los valores. En una hoja sin dibujos la firma tambien es la de siempre.
     /// </summary>
     public string Firma => Libro + "|" + Hoja + "|" + string.Join(",", Celdas.Select(c => $"{c.Fila}.{c.Columna}{(c.EsDato ? "d" : "r")}"))
                            + "|" + string.Join(",", Botones.Select(b => b.Macro))
                            + "|" + string.Join(",", Graficas.Select(g => g.Indice + ":" + g.Series.Count))
-                           + (Figura is { } f ? "|3d:" + f.Fila.ToString(System.Globalization.CultureInfo.InvariantCulture) : string.Empty);
+                           + (Figura is { } f ? "|3d:" + f.Fila.ToString(System.Globalization.CultureInfo.InvariantCulture) : string.Empty)
+                           + (Dibujos.Any() ? "|dib:" + string.Join(",", Dibujos.Select(d => d.Figura.Huella)) : string.Empty);
 
     private static readonly Regex NoCumple = new(@"\bNO\s+CUMPLE\b|^NO\s+PASA|\bINSUFICIENTE\b|^NO\s+APLICA\b(?!.)|\bFALLA\b|^\s*=>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex Cumple = new(@"\bCUMPLE\b|\bOK\b|\bSI\s+PASA\b|^PASA\b|\bSUFICIENTE\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -293,8 +311,121 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
         lector.Bloques.RemoveAll(b => b.Partes.Count == 0 && b.Titulo is null);
         PonerBotones(lector.Bloques, botones, hueco, area.Fila1);
         PonerGraficas(lector.Bloques, GraficasEnVivo(calc, formato, hf, vivos), hueco, area.Fila1);
+        PonerDibujos(lector.Bloques, DibujosEnVivo(calc, formato, hf, valores, vivos), hueco, area.Fila1);
         PonerFigura(lector.Bloques, FiguraDeHoja.Leer(calc, formato, hf, vivos), hueco, area.Fila1);
         return new AppDeHoja(libro, hf.Nombre, lector.Bloques);
+    }
+
+    // ---------------------------------------------------------------- los dibujos de la hoja
+
+    /// <summary>
+    /// Los dibujos de la hoja para la app, con lo que muestra ahora cada texto ligado. El SVG sale
+    /// de lo guardado (DibujosDeHoja.Leer lo dibuja una vez por hoja); aqui solo se ponen los textos
+    /// ligados: el de la celda con su formato de numero, con los valores que calcula CadLink (o los
+    /// de Excel, «vivos», si el libro esta abierto en el Excel del usuario).
+    /// </summary>
+    /// <remarks>
+    /// No salen las figuras que solo traen marcos y lineas sueltas (una o dos formas sin texto, sin
+    /// imagen y sin relleno de color, como un rectangulo que enmarca unas celdas o una flecha que las
+    /// señala): en la app las celdas no estan donde las dibujo la hoja, y el marco o la flecha
+    /// quedarian solos en una tarjeta. Los croquis (grupos con sus formas), los cuadros de texto, las
+    /// ecuaciones y las imagenes si salen. En la vista como hoja va todo, cada cosa en su lugar.
+    /// </remarks>
+    private static List<DibujoApp> DibujosEnVivo(LibroCalculo calc, LibroConFormato formato, HojaConFormato hf,
+        IReadOnlyDictionary<(int Fila, int Columna), object?> valores, IReadOnlyDictionary<(int Fila, int Columna), object?>? vivos)
+    {
+        var res = new List<DibujoApp>();
+        var dibujos = DibujosDeHoja.Leer(formato, hf.Nombre);
+        var figuras = dibujos.Figuras.Where(f => !f.SoloMarcas).ToList();
+
+        if (figuras.Count == 0)
+        {
+            return res;
+        }
+
+        // Las celdas de los textos ligados que no estan entre lo que ya se calculo para la app (fuera
+        // del area, u otra hoja): se piden de una vez por hoja, en el rango que las abarca.
+        var otras = new Dictionary<string, Dictionary<(int Fila, int Columna), object?>>(StringComparer.Ordinal);
+
+        foreach (var g in figuras.SelectMany(f => f.Ligados).GroupBy(l => l.Hoja))
+        {
+            var faltan = g.Where(l => g.Key != hf.Nombre || !valores.ContainsKey((l.Fila, l.Columna))).ToList();
+
+            if (faltan.Count > 0 && calc.Hoja(g.Key) is not null)
+            {
+                otras[g.Key] = calc.Valores(g.Key, new RangoCeldas(faltan.Min(l => l.Fila), faltan.Min(l => l.Columna),
+                    faltan.Max(l => l.Fila), faltan.Max(l => l.Columna)));
+            }
+        }
+
+        string Texto(TextoLigado l)
+        {
+            object? v = null;
+            var hay = (l.Hoja == hf.Nombre && vivos is not null && vivos.TryGetValue((l.Fila, l.Columna), out v))
+                      || (l.Hoja == hf.Nombre && valores.TryGetValue((l.Fila, l.Columna), out v))
+                      || (otras.TryGetValue(l.Hoja, out var o) && o.TryGetValue((l.Fila, l.Columna), out v));
+
+            if (!hay && calc.Hoja(l.Hoja) is null)
+            {
+                // Una hoja que el calculo no conoce: lo que guardo Excel en el dibujo.
+                return l.Guardado;
+            }
+
+            var hoja = formato.Hoja(l.Hoja);
+            var estilo = formato.Estilos.Estilo(hoja?.EstiloEn(l.Fila, l.Columna) ?? 0);
+            return TablaDeHoja.Texto(v, estilo, formato.Fecha1904).Texto;
+        }
+
+        foreach (var f in figuras)
+        {
+            res.Add(new DibujoApp(f, f.Ligados.Select(Texto).ToList()));
+        }
+
+        return res;
+    }
+
+    /// <summary>
+    /// Cada dibujo va en el apartado donde esta en la hoja, como las graficas: el ultimo que empieza
+    /// en su primer renglon o antes, en su panel; dentro de el, antes de la tabla junto a la que esta
+    /// o en su lugar por renglon.
+    /// </summary>
+    private static void PonerDibujos(List<BloqueApp> bloques, List<DibujoApp> dibujos, (int Desde, int Hasta)? hueco, int primeraFila)
+    {
+        if (dibujos.Count == 0)
+        {
+            return;
+        }
+
+        if (bloques.Count == 0)
+        {
+            bloques.Add(new BloqueApp { Fila = primeraFila });
+        }
+
+        static int Desde(object p) => p switch
+        {
+            RenglonApp r => r.Fila,
+            TablaApp t => t.Fila1,
+            GraficaApp g => g.Definicion.Celdas.Fila1,
+            DibujoApp d => d.Figura.Celdas.Fila1,
+            _ => 0,
+        };
+
+        foreach (var d in dibujos.OrderBy(d => d.Figura.Celdas.Fila1).ThenBy(d => d.Figura.Celdas.Columna1))
+        {
+            var (f1, f2) = (d.Figura.Celdas.Fila1, d.Figura.Celdas.Fila2);
+            var panel = hueco is { } h && d.Figura.Celdas.Columna1 > (h.Desde + h.Hasta) / 2 ? 1 : 0;
+            var destino = bloques.LastOrDefault(x => x.Panel == panel && x.Fila <= f1)
+                          ?? bloques.LastOrDefault(x => x.Fila <= f1)
+                          ?? bloques[0];
+            var i = destino.Partes.FindIndex(p => p is TablaApp t && t.Fila1 <= f2 && t.Fila2 >= f1);
+
+            if (i < 0)
+            {
+                i = destino.Partes.FindIndex(p => p is not string && Desde(p) > f1);
+            }
+
+            destino.Partes.Insert(i < 0 ? destino.Partes.Count : i, d);
+        }
     }
 
     // ---------------------------------------------------------------- el diagrama de interaccion 3D

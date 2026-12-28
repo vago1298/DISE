@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
 namespace CadLink.Memorias.Excel;
@@ -220,70 +219,12 @@ public static class GraficasDeHoja
 
     // ------------------------------------------------------------------ colores
 
-    private static readonly Dictionary<string, int> Esquema = new(StringComparer.Ordinal)
-    {
-        ["bg1"] = 0, ["lt1"] = 0, ["tx1"] = 1, ["dk1"] = 1, ["bg2"] = 2, ["lt2"] = 2, ["tx2"] = 3, ["dk2"] = 3,
-        ["accent1"] = 4, ["accent2"] = 5, ["accent3"] = 6, ["accent4"] = 7, ["accent5"] = 8, ["accent6"] = 9,
-        ["hlink"] = 10, ["folHlink"] = 11,
-    };
-
-    /// <summary>Un a:solidFill a «RRGGBB» (srgbClr o schemeClr con lumMod/lumOff/shade/tint), o null.</summary>
-    public static string? Color(XElement? relleno, IReadOnlyList<string> tema)
-    {
-        var c = relleno?.Elements().FirstOrDefault();
-
-        if (c is null)
-        {
-            return null;
-        }
-
-        var rgb = c.Name.LocalName switch
-        {
-            "srgbClr" => (string?)c.Attribute("val"),
-            "schemeClr" when Esquema.TryGetValue((string?)c.Attribute("val") ?? string.Empty, out var i) && i < tema.Count => tema[i],
-            "sysClr" => (string?)c.Attribute("lastClr"),
-            "prstClr" => (string?)c.Attribute("val") switch { "black" => "000000", "white" => "FFFFFF", "red" => "FF0000", "blue" => "0000FF", "green" => "008000", _ => null },
-            _ => null,
-        };
-
-        if (rgb is null || !Regex.IsMatch(rgb, "^[0-9A-Fa-f]{6}$"))
-        {
-            return null;
-        }
-
-        double Mod(string n) =>
-            double.TryParse((string?)c.Element(A + n)?.Attribute("val"), NumberStyles.Float, Inv, out var v) ? v / 100000.0 : double.NaN;
-
-        var (h, s, l) = Hsl(rgb);
-        var lumMod = Mod("lumMod");
-        var lumOff = Mod("lumOff");
-
-        if (!double.IsNaN(lumMod))
-        {
-            l *= lumMod;
-        }
-
-        if (!double.IsNaN(lumOff))
-        {
-            l += lumOff;
-        }
-
-        // shade oscurece y tint aclara (como en Office: hacia negro o hacia blanco).
-        var shade = Mod("shade");
-        var tint = Mod("tint");
-
-        if (!double.IsNaN(shade))
-        {
-            l *= shade;
-        }
-
-        if (!double.IsNaN(tint))
-        {
-            l = l * tint + (1 - tint);
-        }
-
-        return Rgb(h, s, Math.Clamp(l, 0, 1));
-    }
+    /// <summary>
+    /// Un a:solidFill a «RRGGBB» (srgbClr, schemeClr, sysClr o prstClr con sus modificadores:
+    /// lumMod/lumOff, shade, tint...), o null. Lo resuelve ColoresDeOffice, el mismo de los dibujos
+    /// de la hoja; la opacidad no cuenta en las graficas.
+    /// </summary>
+    public static string? Color(XElement? relleno, IReadOnlyList<string> tema) => ColoresDeOffice.De(relleno, tema)?.Rgb;
 
     /// <summary>El color que Excel da a la serie «idx» cuando no trae uno: accent1..6, y despues mas oscuros.</summary>
     public static string ColorAutomatico(int idx, IReadOnlyList<string> tema)
@@ -296,54 +237,8 @@ public static class GraficasDeHoja
             return baseColor.ToUpperInvariant();
         }
 
-        var (h, s, l) = Hsl(baseColor);
-        return Rgb(h, s, Math.Clamp(l * (vuelta % 2 == 1 ? 0.6 : 1.3), 0, 1));
-    }
-
-    private static (double H, double S, double L) Hsl(string rgb)
-    {
-        var r = Convert.ToInt32(rgb[..2], 16) / 255.0;
-        var g = Convert.ToInt32(rgb[2..4], 16) / 255.0;
-        var b = Convert.ToInt32(rgb[4..6], 16) / 255.0;
-        var max = Math.Max(r, Math.Max(g, b));
-        var min = Math.Min(r, Math.Min(g, b));
-        var l = (max + min) / 2;
-
-        if (max - min < 1e-12)
-        {
-            return (0, 0, l);
-        }
-
-        var d = max - min;
-        var s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-        var h = max == r ? (g - b) / d + (g < b ? 6 : 0) : max == g ? (b - r) / d + 2 : (r - g) / d + 4;
-        return (h / 6, s, l);
-    }
-
-    private static string Rgb(double h, double s, double l)
-    {
-        double Canal(double p, double q, double t)
-        {
-            t = t < 0 ? t + 1 : t > 1 ? t - 1 : t;
-            return t < 1 / 6.0 ? p + (q - p) * 6 * t : t < 0.5 ? q : t < 2 / 3.0 ? p + (q - p) * (2 / 3.0 - t) * 6 : p;
-        }
-
-        double r, g, b;
-
-        if (s < 1e-12)
-        {
-            r = g = b = l;
-        }
-        else
-        {
-            var q = l < 0.5 ? l * (1 + s) : l + s - l * s;
-            var p = 2 * l - q;
-            r = Canal(p, q, h + 1 / 3.0);
-            g = Canal(p, q, h);
-            b = Canal(p, q, h - 1 / 3.0);
-        }
-
-        return string.Concat(new[] { r, g, b }.Select(x => ((int)Math.Round(Math.Clamp(x, 0, 1) * 255)).ToString("X2", Inv)));
+        var (h, s, l) = ColoresDeOffice.Hsl(baseColor);
+        return ColoresDeOffice.Rgb(h, s, Math.Clamp(l * (vuelta % 2 == 1 ? 0.6 : 1.3), 0, 1));
     }
 
     // ------------------------------------------------------------------ referencias
