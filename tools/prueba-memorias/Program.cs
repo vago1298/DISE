@@ -198,6 +198,21 @@ internal static class Program
                 args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "prueba-memorias", "apartados-demo"));
         }
 
+        // «dotnet run -- refuerzo»: solo la prueba del refuerzo del muro en la vista de la hoja (seccion 14);
+        // «refuerzo-demo [CARPETA]» escribe sus paginas de ejemplo para verlas en el navegador.
+        if (args.Length >= 1 && args[0] == "refuerzo")
+        {
+            Console.WriteLine("[14] El refuerzo del muro en la vista de la hoja (varillas en las juntas, malla electrosoldada y muro de concreto armado)");
+            PruebaRefuerzo.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(raiz, "tools", "prueba-memorias", "js", "refuerzo.js"), Check);
+            Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
+            return Fallos.Count == 0 ? 0 : 1;
+        }
+
+        if (args.Length >= 1 && args[0] == "refuerzo-demo")
+        {
+            return PruebaRefuerzo.Demo(Path.Combine(plantillas, "Hojas"), args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "prueba-memorias", "refuerzo-demo"));
+        }
+
         // «dotnet run -- dibujos [libro [hoja]]»: los dibujos de cada hoja como los dibuja CadLink (sin
         // Excel): cuantas formas hay y cuantas salen, cuanto tarda la primera vez y cuanto pesa el SVG;
         // escribe cada figura como .svg en la salida (prueba-memorias/dibujos) para verla.
@@ -276,6 +291,9 @@ internal static class Program
                                         + (f.Diagrama is { } d ? $"{d.Demandas.Count} demandas · vista {f.Azimut}°/{f.Elevacion}° · D/C de la hoja {f.RelacionesDeLaHoja}" : "AVISO: " + f.Aviso),
                                     CadLink.Memorias.Calculo.ModosApp m => $"MODOS DE VIBRAR (ancla fila {m.Fila}) · " + (m.Datos is null ? "AVISO: " + m.Aviso
                                         : $"{m.Nudos} nudos · {m.Barras} barras · {m.Muros} muros · {m.Losas} losas · {m.ModosAnimados} de {m.Modos.Count} modos · modo {m.Modo} · λ {m.Factor} · {m.Velocidad} cuadros/s · {m.Datos.Length / 1024} KB"),
+                                    CadLink.Memorias.Calculo.RefuerzoMuroApp rf => $"REFUERZO DEL MURO (ancla fila {rf.Fila}) · {rf.Subtitulo} · láminas: "
+                                        + string.Join(", ", CadLink.Memorias.Salida.DibujoDeRefuerzo.Laminas(rf).Select(x => x.Clave + " " + x.Dibujos.Count))
+                                        + (rf.Notas.Count > 0 ? " · notas: " + string.Join(" | ", rf.Notas) : string.Empty) + (rf.Aviso is null ? string.Empty : " · AVISO: " + rf.Aviso),
                                     _ => "?",
                                 }).TrimEnd());
                             }
@@ -384,6 +402,10 @@ internal static class Program
         Console.WriteLine();
         Console.WriteLine("[13] Los apartados de las hojas de cálculo");
         PruebaApartados.Todo(Path.Combine(plantillas, "Hojas"), salida, Check);
+
+        Console.WriteLine();
+        Console.WriteLine("[14] El refuerzo del muro en la vista de la hoja (varillas en las juntas, malla electrosoldada y muro de concreto armado)");
+        PruebaRefuerzo.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(raiz, "tools", "prueba-memorias", "js", "refuerzo.js"), Check);
 
         Console.WriteLine();
         Console.WriteLine("[15] La hoja como app, más interactiva («¿De dónde sale?», lo que mueve cada dato, la D/C)");
@@ -802,7 +824,8 @@ internal static class Program
         Check("MUROS como app: la hoja mas grande (ELEM. MECA.) se arma en menos de 5 s y sus tablas se recortan a 300 renglones",
             reloj.Elapsed.TotalSeconds < 5 && Tablas(elem).All(t => t.Filas.Count <= CadLink.Memorias.Calculo.AppDeHoja.MaximoFilasDeTabla),
             $"{reloj.Elapsed.TotalMilliseconds:0} ms");
-        Check("MUROS como app: el PANEL de macros trae sus 16 botones", App(muros, "PANEL").Botones.Count() == 16,
+        Check("MUROS como app: el PANEL de macros trae sus 16 botones y el de CadLink, «LEER TODO DE ETABS»",
+            App(muros, "PANEL").Botones.Count() == 17 && App(muros, "PANEL").Botones.Count(b => CadLink.Memorias.Macros.MacrosDeCadLink.EsDeCadLink(b.Macro)) == 1,
             App(muros, "PANEL").Botones.Count().ToString());
 
         // Todas las hojas visibles de todos los libros se arman sin error.

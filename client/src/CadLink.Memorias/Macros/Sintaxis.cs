@@ -348,6 +348,12 @@ public sealed class ModuloVba
     /// <summary>Modulo de una hoja (Hoja1) o del libro (ThisWorkbook): sus Range/Cells sueltos son de esa hoja.</summary>
     public bool EsDocumento;
 
+    /// <summary>
+    /// Un modulo que CadLink le agrega al libro en memoria (MacrosDeCadLink), no uno del libro: puede
+    /// juntar los cuadros de las macros del libro que llama (Interprete.Juntar).
+    /// </summary>
+    public bool DeCadLink;
+
     public bool Explicito;
 
     /// <summary>Option Base 1.</summary>

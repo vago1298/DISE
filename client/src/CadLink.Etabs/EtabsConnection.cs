@@ -1636,6 +1636,30 @@ public sealed class EtabsConnection : IDisposable
     }
 
     /// <summary>
+    /// Si el programa sigue contestando por esta conexión (GetModelFilename, lo mismo que se le
+    /// pregunta a una ventana que abrió CadLink): false si el usuario lo cerró o ya no responde. Es lo
+    /// que revisa ObjetosCsi antes de darle esta conexión a otra macro de la misma corrida.
+    /// </summary>
+    internal bool Responde()
+    {
+        if (_sapModel is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            Com.Call(_sapModel, "GetModelFilename", new object?[] { true });
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _bitacora.Add("GetModelFilename: " + Detalle(ex) + " (ya no contesta)");
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Regresa al programa las unidades que tenía al conectar, si cambiaron (las cambió la lectura o
     /// la macro). Devuelve qué hizo («de Ton-m-C a kgf-cm-C») o null si no hizo falta.
     /// </summary>

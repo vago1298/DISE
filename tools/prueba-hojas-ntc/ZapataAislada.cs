@@ -506,6 +506,36 @@ internal static partial class Programa
         Igual("colores: los pares del tema oscuro",
             string.Join(" ", Enumerable.Range(4, 6).Select(k => $"{Celda(l, "_COLORES", $"B{k}")}/{Celda(l, "_COLORES", $"C{k}")}")),
             "5B6470/5B6470 66768C/93A1B8 C2410C/C2410C DC2626/DC2626 29A9D6/38BDF8 4D63C4/7D93EC");
+
+        // La hoja ETABS: lo que CadLinkZapatas.bas (los botones de CadLink que la llenan) conoce de ella. Si
+        // zapata_aislada.py la cambia, el módulo tiene que cambiar con ella.
+        var formato = LibroConFormato.Abrir(RutaDeLibro(LibroZA));
+        Check("zapata, hojas: ZAPATA AISLADA, COMBINACIONES y ETABS se ven; _COMB, _PUNZ, _AUX, _COLORES y _FUERZAS no",
+            formato.Hojas.Where(h => !h.Oculta).Select(h => h.Nombre).SequenceEqual(new[] { "ZAPATA AISLADA", "COMBINACIONES", "ETABS" })
+            && new[] { "_COMB", "_PUNZ", "_AUX", "_COLORES", "_FUERZAS" }.All(x => formato.Hojas.Any(h => h.Nombre == x && h.Oculta)),
+            string.Join(", ", formato.Hojas.Select(h => h.Nombre + (h.Oculta ? " (oculta)" : ""))));
+        var enc = new[] { "Zapata", "Columna", "Nudo", "Piso", "X (m)", "Y (m)", "Forma", "cx (cm)", "cy (cm)", "f'c de la columna (kg/cm²)", "Posición", "B (m)", "L (m)",
+            "h (cm)", "Varilla en x (#)", "sx (cm)", "Varilla en y (#)", "sy (cm)", "Pu máx (t)" };
+        var res = new[] { "Resultado", "Presión (t/m²)", "Capacidad (t/m²)", "D/C terreno", "D/C punzonamiento", "D/C cortante", "D/C flexión", "Revisión que gobierna",
+            "Revisiones que no cumplen" };
+        var hojaEtabs = formato.Hoja("ETABS")!;
+        Check("zapata, ETABS: los encabezados de B15 a T15 y de V15 a AD15 (y de AF15 a AN15, ocultas) son los que conoce CadLinkZapatas",
+            enc.Select((t, j) => Equals(Celda(l, "ETABS", LibroConFormato.NombreColumna(2 + j) + "15"), t)).All(x => x)
+            && res.Select((t, j) => Equals(Celda(l, "ETABS", LibroConFormato.NombreColumna(22 + j) + "15"), t) && Equals(Celda(l, "ETABS", LibroConFormato.NombreColumna(32 + j) + "15"), t)).All(x => x)
+            && Enumerable.Range(32, 9).All(c => hojaEtabs.AnchoColumna(c) < 0.01));
+        Check("zapata, ETABS: V16:AD1015 muestran lo de AF16:AN1015 (mil zapatas con fórmula) y el área de impresión llega a la primera (A1:AD16)",
+            Enumerable.Range(0, 9).All(j => l.EsFormula("ETABS", 16, 22 + j) && l.EsFormula("ETABS", 1015, 22 + j)) && !l.EsFormula("ETABS", 1016, 22)
+            && Equals(l.Valor("ETABS", 16, 22), string.Empty) && formato.Info("ETABS")?.AreaDeImpresion.SingleOrDefault().ToString() == "A1:AD16",
+            string.Join(",", formato.Info("ETABS")?.AreaDeImpresion.Select(a => a.ToString()) ?? Array.Empty<string>()));
+        Check("zapata, ETABS: la forma, la posición y las varillas de cada renglón se eligen de una lista (las de ZAPATA AISLADA)",
+            l.Opciones("ETABS", 16, 8)?.SequenceEqual(new[] { "RECTANGULAR", "CIRCULAR" }) == true && l.Opciones("ETABS", 1015, 12)?.Count == 9
+            && l.Opciones("ETABS", 500, 16)?.Contains("5") == true && l.Opciones("ETABS", 16, 18)?.Contains("8") == true && l.Opciones("ETABS", 16, 13) is null);
+        Check("zapata, ETABS: las combinaciones del grupo B se usan por omisión (las de la hoja ETABS de MUROS), la de servicio es CM + CVMAX, y las de sismo y su FC traen las del ejemplo",
+            Txt(l, "za_etcomb") == "ENVOL X DIN, ENVOL Y DIN, 1.3 CM + 1.5 CVMAX, 1.4 CARGA MAX" && Txt(l, "za_etserv") == "CM + CVMAX"
+            && Txt(l, "za_etsis") == "ENVOL X DIN, ENVOL Y DIN" && Txt(l, "za_etfc").StartsWith("1.3 CM + 1.5 CVMAX = 1.3", StringComparison.Ordinal), Txt(l, "za_etcomb"));
+        Check("zapata, _FUERZAS: los encabezados de B4 a K4", new[] { "Nudo", "Combinación", "Tipo", "Paso", "F1 (t)", "F2 (t)", "F3 (t)", "M1 (t·m)", "M2 (t·m)", "M3 (t·m)" }
+            .Select((t, j) => Equals(Celda(l, "_FUERZAS", LibroConFormato.NombreColumna(2 + j) + "4"), t)).All(x => x));
+        Igual("zapata: za_estado es el estado global de la hoja", Txt(l, "za_estado"), EstadoZA(l));
     }
 
     [Seccion(31, "ZAPATA AISLADA: de lindero (la del motor, NO cumple sola) y otra con sismo en las dos direcciones")]

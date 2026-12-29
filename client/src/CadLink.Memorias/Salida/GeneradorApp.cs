@@ -82,6 +82,12 @@ public static class GeneradorApp
             sb.Append(ModosHtml.Css(oscuro));
         }
 
+        // Y lo del refuerzo del muro (RefuerzoHtml).
+        if (app.Refuerzo is not null)
+        {
+            sb.Append(RefuerzoHtml.Css(oscuro));
+        }
+
         sb.Append("</style></head><body>");
 
         sb.Append("<header><div class=\"marca\">").Append(H(titulo)).Append("</div><div class=\"sub\">")
@@ -176,6 +182,13 @@ public static class GeneradorApp
                     continue;
                 }
 
+                // El recuadro del refuerzo del muro (RefuerzoHtml): uno por pagina, en el apartado de su ancla.
+                if (p is RefuerzoMuroApp recuadro)
+                {
+                    sb.Append(RefuerzoHtml.Bloque(recuadro));
+                    continue;
+                }
+
                 switch (p)
                 {
                     case RenglonApp r:
@@ -243,6 +256,11 @@ public static class GeneradorApp
         if (modos is not null)
         {
             sb.Append(ModosHtml.Script);
+        }
+
+        if (app.Refuerzo is not null)
+        {
+            sb.Append(RefuerzoHtml.Script);
         }
 
         sb.Append("</body></html>");
@@ -527,6 +545,12 @@ public static class GeneradorApp
 
                 res[FiguraInteraccionHtml.Id] = new { h = FiguraInteraccionHtml.Contenido(figura, oscuro) };
             }
+        }
+
+        // El refuerzo del muro, si cambio su huella: va completo y la pagina lo reemplaza (RefuerzoHtml).
+        if (app.Refuerzo is { } refuerzo)
+        {
+            RefuerzoHtml.Valores(refuerzo, res, anteriores);
         }
 
         // Los modos de vibrar: el modelo va con la pagina (su huella esta en la firma); aqui solo el

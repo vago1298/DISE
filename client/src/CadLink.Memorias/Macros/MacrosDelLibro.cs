@@ -23,7 +23,9 @@ namespace CadLink.Memorias.Macros;
 //  igual que los del libro; en el archivo no se escribe nunca.
 //
 //  Al terminar cada macro, en su hilo, el anfitrion deja como estaba lo que CadLink cuida aunque la
-//  macro no (IAnfitrionVba.AlTerminar: las unidades de ETABS y SAP2000).
+//  macro no (IAnfitrionVba.AlTerminar: las unidades de ETABS y SAP2000). Y si un boton de CadLink
+//  junto los cuadros de las macros del libro que llamo para ponerlos en el suyo (Interprete.Juntar,
+//  el «LEER TODO DE ETABS» de Rev. Muros.Mampo), los que no alcanzo a recoger salen entonces.
 // ============================================================================
 
 public enum EstadoMacro
@@ -109,13 +111,18 @@ public sealed class MacrosDelLibro
         Fuentes = fuentes;
 
         // Los del libro y, despues, los que CadLink le agrega a ese libro solo aqui, en memoria
-        // (MacrosDeCadLink: los botones de CadLink de la hoja ETABS de TRABES). Fuentes sigue siendo
-        // lo que hay en el archivo.
-        foreach (var m in fuentes.Modulos.Concat(MacrosDeCadLink.Modulos(fuentes)))
+        // (MacrosDeCadLink: los botones de CadLink de la hoja ETABS de TRABES), marcados como de
+        // CadLink. Fuentes sigue siendo lo que hay en el archivo.
+        var todos = fuentes.Modulos.Select(m => (Fuente: m, DeCadLink: false))
+            .Concat(MacrosDeCadLink.Modulos(fuentes).Select(m => (Fuente: m, DeCadLink: true)));
+
+        foreach (var (m, deCadLink) in todos)
         {
             try
             {
-                _modulos.Add(Analizador.Leer(m.Nombre, m.Codigo, m.EsDocumento));
+                var modulo = Analizador.Leer(m.Nombre, m.Codigo, m.EsDocumento);
+                modulo.DeCadLink = deCadLink;
+                _modulos.Add(modulo);
             }
             catch (ErrorDeSintaxis e)
             {
@@ -455,10 +462,27 @@ public sealed class MacrosDelLibro
             finally
             {
                 calculo.Manual = false;
+                TerminarCuadros(it, res?.Estado != EstadoMacro.Detenida, anfitrion);
                 AlTerminar(anfitrion);
             }
         });
         return res ?? new ResultadoMacro(EstadoMacro.ConError, "La macro no terminó.", null, reloj.Elapsed, 0);
+    }
+
+    /// <summary>
+    /// Los cuadros que un boton de CadLink junto y no alcanzo a poner en su cuadro final salen ahora
+    /// (Interprete.TerminarCuadros), sin que un fallo ahi tape lo que paso en la macro.
+    /// </summary>
+    private static void TerminarCuadros(Interprete it, bool mostrar, IAnfitrionVba anfitrion)
+    {
+        try
+        {
+            it.TerminarCuadros(mostrar);
+        }
+        catch (Exception e) when (Interprete.Atendible(e))
+        {
+            anfitrion.Anotar("Al mostrar los cuadros pendientes: " + e.Message);
+        }
     }
 
     /// <summary>Un evento de una hoja (Worksheet_Change) despues de que el usuario escribio en la app.</summary>

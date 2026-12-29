@@ -528,10 +528,38 @@ internal static partial class Programa
 
         var l = Calculo(LibroColumnas);
         var formato = LibroConFormato.Abrir(RutaDeLibro(LibroColumnas));
-        Check("columnas: se ven COLUMNA, COMBINACIONES, DIAGRAMA y NUDO; _ARMADO, _COMB, _MPR, _CADLINK3D y _COLORES no",
-            formato.Hojas.Where(h => !h.Oculta).Select(h => h.Nombre).SequenceEqual(new[] { "COLUMNA", "COMBINACIONES", "DIAGRAMA", "NUDO" })
-            && new[] { "_ARMADO", "_COMB", "_MPR", "_CADLINK3D", "_COLORES" }.All(x => formato.Hojas.Any(h => h.Nombre == x && h.Oculta)),
+        Check("columnas: se ven COLUMNA, COMBINACIONES, DIAGRAMA, NUDO y ETABS; _ARMADO, _COMB, _MPR, _CADLINK3D, _COLORES y _FUERZAS no",
+            formato.Hojas.Where(h => !h.Oculta).Select(h => h.Nombre).SequenceEqual(new[] { "COLUMNA", "COMBINACIONES", "DIAGRAMA", "NUDO", "ETABS" })
+            && new[] { "_ARMADO", "_COMB", "_MPR", "_CADLINK3D", "_COLORES", "_FUERZAS" }.All(x => formato.Hojas.Any(h => h.Nombre == x && h.Oculta)),
             string.Join(", ", formato.Hojas.Select(h => h.Nombre + (h.Oculta ? " (oculta)" : ""))));
+
+        // La hoja ETABS: lo que CadLinkColumnas.bas (los botones de CadLink que la llenan) conoce de ella. Si columnas.py la
+        // cambia, el módulo tiene que cambiar con ella.
+        var enc = new[] { "Columna", "Piso", "Sección", "b (cm)", "h (cm)", "L (m)", "H (m)", "f'c (kg/cm²)", "Planta baja", "Tercio inferior", "Varilla",
+            "Barras en cada cara b", "Barras en cada cara h", "Estribo", "Ramas en x", "Ramas en y", "Recubrimiento (cm)", "Pu máx (t)", "Mux máx (t·m)", "Muy máx (t·m)" };
+        var res = new[] { "Resultado", "D/C flexocompresión", "Combinación que gobierna", "V/VR cortante", "Combinación que gobierna", "Esbeltez", "Confinamiento",
+            "Revisión que gobierna", "Revisiones que no cumplen" };
+        var hojaEtabs = formato.Hoja("ETABS")!;
+        Check("columnas, ETABS: los encabezados de B14 a U14 y de W14 a AE14 (y de AG14 a AO14, ocultas) son los que conoce CadLinkColumnas",
+            enc.Select((t, j) => Equals(Celda(l, "ETABS", LibroConFormato.NombreColumna(2 + j) + "14"), t)).All(x => x)
+            && res.Select((t, j) => Equals(Celda(l, "ETABS", LibroConFormato.NombreColumna(23 + j) + "14"), t) && Equals(Celda(l, "ETABS", LibroConFormato.NombreColumna(33 + j) + "14"), t)).All(x => x)
+            && Enumerable.Range(33, 9).All(c => hojaEtabs.AnchoColumna(c) < 0.01));
+        Check("columnas, ETABS: W15:AE1014 muestran lo de AG15:AO1014 (mil columnas con fórmula) y el área de impresión llega a la primera (A1:AE15)",
+            Enumerable.Range(0, 9).All(j => l.EsFormula("ETABS", 15, 23 + j) && l.EsFormula("ETABS", 1014, 23 + j)) && !l.EsFormula("ETABS", 1015, 23)
+            && Equals(l.Valor("ETABS", 15, 23), string.Empty) && formato.Info("ETABS")?.AreaDeImpresion.SingleOrDefault().ToString() == "A1:AE15",
+            string.Join(",", formato.Info("ETABS")?.AreaDeImpresion.Select(a => a.ToString()) ?? Array.Empty<string>()));
+        Check("columnas, ETABS: las combinaciones del grupo B se usan por omisión, como en la hoja ETABS de MUROS, y las que tienen sismo son las envolventes",
+            Txt(l, "co_etcomb") == "ENVOL X DIN, ENVOL Y DIN, 1.3 CM + 1.5 CVMAX, 1.4 CARGA MAX" && Txt(l, "co_etsis") == "ENVOL X DIN, ENVOL Y DIN", Txt(l, "co_etcomb"));
+        var piezas = Enumerable.Range(2, 7).Select(k => k.ToString(CultureInfo.InvariantCulture)).ToArray();
+        Check("columnas, ETABS: planta baja y tercio inferior se eligen de SI/NO, la varilla y el estribo de las listas de COLUMNA, y las barras de cada cara "
+              + "y las ramas de 2 a 8, en los mil renglones (el recubrimiento y las medidas se escriben)",
+            l.Opciones("ETABS", 15, 10)?.SequenceEqual(new[] { "SI", "NO" }) == true && l.Opciones("ETABS", 1014, 11)?.SequenceEqual(new[] { "SI", "NO" }) == true
+            && l.Opciones("ETABS", 500, 12)?.SequenceEqual(l.Opciones("COLUMNA", Donde(l, "co_vesq").Fila, 3) ?? Array.Empty<string>()) == true
+            && l.Opciones("ETABS", 15, 15)?.SequenceEqual(l.Opciones("COLUMNA", Donde(l, "co_ve").Fila, 3) ?? Array.Empty<string>()) == true
+            && new[] { 13, 14, 16, 17 }.All(c => l.Opciones("ETABS", 700, c)?.SequenceEqual(piezas) == true)
+            && new[] { 5, 6, 8, 9, 18 }.All(c => l.Opciones("ETABS", 15, c) is null));
+        Check("columnas, _FUERZAS: los encabezados de B4 a L4", new[] { "Columna", "Piso", "Combinación", "Extremo", "Paso", "P (t)", "V2 (t)", "V3 (t)", "T (t·m)", "M2 (t·m)", "M3 (t·m)" }
+            .Select((t, j) => Equals(Celda(l, "_FUERZAS", LibroConFormato.NombreColumna(2 + j) + "4"), t)).All(x => x));
         Igual("columnas: el ejemplo cumple todo", Txt(l, "co_estado"), "CUMPLE");
         Igual("columnas: el nudo del ejemplo cumple", Txt(l, "co_nestado"), "CUMPLE");
 
@@ -912,5 +940,72 @@ internal static partial class Programa
         Igual("la grapa más gruesa que el estribo no cumple (6.4.4.4.2.6.c)", ColumnasEstado(l, "co_rv_grapa"), "NO CUMPLE");
         Casi("nudo confinado en alta: s ≤ 15 cm (8.5.3.2.a)", Num(l, "co_snmax"), Math.Min(15, Num(l, "co_scer")), 1e-12);
         Check("y el motor dice lo mismo", !r.Cumple && r.Revisiones.Any(x => x.Concepto.StartsWith("Número de la varilla del estribo", StringComparison.Ordinal) && !x.Cumple));
+    }
+
+    [Seccion(18, "Columnas de concreto: demandas sin uno de sus momentos (el rayo con e = 0) y una columna inestable a lo largo")]
+    private static void ColumnasSinUnMomento()
+    {
+        static void SinErrores(LibroCalculo l, string caso)
+        {
+            foreach (var hoja in new[] { "COLUMNA", "COMBINACIONES", "DIAGRAMA", "_COMB" })
+            {
+                var errores = l.ValoresDeFormulas(hoja).Where(kv => kv.Value is ErrorExcel e && e.Texto != "#N/A")
+                    .Select(kv => $"{LibroConFormato.NombreColumna(kv.Key.Columna)}{kv.Key.Fila} {((ErrorExcel)kv.Value!).Texto}").ToList();
+                Check($"{caso} · {hoja}: ninguna fórmula da error", errores.Count == 0, string.Join(", ", errores.Take(8)));
+            }
+        }
+
+        // La D/C de cada combinación contra la de su demanda que gobierna en el motor (los diagramas de la hoja son vértices de la
+        // poligonal del motor: 0.5 %). En esta sección la flexión pura de diseño de la hoja difiere del motor en 0.01 % (un vértice que
+        // la hoja no tiene, columnas.md, 5): no se usa ColumnasComparar, que la pide exacta.
+        static ResultadoDeColumna DcContraElMotor(LibroCalculo l, string caso)
+        {
+            var col = ColumnasDelLibro(l, out var t);
+            var r = RevisionDeColumnas.Revisar(col, t);
+
+            for (var i = 0; i < 24; i++)
+            {
+                var nombre = ColumnasTxt(l, "co_kn", i);
+
+                if (nombre.Length > 0)
+                {
+                    var motor = r.Demandas.Where(d => d.Combinacion == nombre).Max(d => d.Relacion);
+                    var hoja = ColumnasNum(l, "co_rdc_", i);
+                    Check($"{caso}, {nombre}: D/C {hoja:0.0000} como el motor ({motor:0.0000})",
+                        motor >= 50 ? hoja >= 50 : Math.Abs(hoja - motor) <= 5e-3 * Math.Max(1e-3, motor));
+                }
+            }
+
+            Igual($"{caso}: estado global como el motor", Txt(l, "co_estado") == "CUMPLE", r.Cumple);
+            return r;
+        }
+
+        // Los primeros puntos de la curva de diseño (la compresión pura y el tope) tienen MR = 0 con un residuo de redondeo de ±1E-15.
+        // En esta sección de 30 × 30 el residuo de P–My es positivo: una demanda con Muy = 0 (e = 0) no contaba ningún tramo y daba
+        // #¡VALOR! (lo encontró CALCULAR TODAS LAS COLUMNAS de la hoja ETABS). Las demandas de la excentricidad mínima en un eje
+        // («a lo largo, excentricidad mínima en x») llevan siempre el otro momento en cero.
+        var l = Calculo(LibroColumnas);
+        Escribir(l, "co_b", 30.0);
+        Escribir(l, "co_h", 30.0);
+        ColumnasSinCombinaciones(l);
+        ColumnasCombinacion(l, 0, "SOLO MUX", false, 90, 3, -2, 0, 0, 0, 1.5);
+        ColumnasCombinacion(l, 1, "SOLO MUY", false, 80, 0, 0, 2.5, -2, 1.5, 0);
+        ColumnasCombinacion(l, 2, "SIN MOMENTOS", false, 100, 0, 0, 0, 0, 0, 0);
+        var e0 = ColumnasNum(l, "co_dey", 0);
+        Check($"sin un momento: el caso de verdad (la e del primer punto de P–My es un residuo positivo, {e0:E2} cm)", e0 > 0 && e0 < 1e-9);
+        Igual("sin un momento: con Muy = 0 el rayo toca el primer tramo de P–My (k = 1)", ColumnasNum(l, "co_c1kx", 0), 1.0);
+        SinErrores(l, "sin un momento");
+        DcContraElMotor(l, "sin un momento");
+
+        // Doble altura (H = 6 m) y no restringida con Fas: a lo largo, Pu ≥ 0.75Pc en las dos direcciones (inestable, D/C = 99) y las
+        // demandas de la excentricidad mínima de cada eje (con el otro momento en cero).
+        Escribir(l, "co_alt", 6.0);
+        ColumnasSinCombinaciones(l);
+        ColumnasCombinacion(l, 0, "SISMO", true, 98.6, 1.97, -1.6, 2.1, -1.8, 1.2, 1.1, lxi: 1.97, lxs: -1.6, lyi: 2.1, lys: -1.8);
+        ColumnasCombinacion(l, 1, "GRAVEDAD", false, 60, 0.4, -0.3, 0.5, -0.4, 0.2, 0.2);
+        SinErrores(l, "inestable a lo largo");
+        var r = DcContraElMotor(l, "inestable a lo largo");
+        Igual("inestable a lo largo: la hoja reprueba la estabilidad", ColumnasEstado(l, "co_rv_estab"), "NO CUMPLE");
+        Check("y el motor también", r.Revisiones.Any(x => x.Concepto.StartsWith("Estabilidad de la columna", StringComparison.Ordinal) && !x.Cumple));
     }
 }

@@ -559,9 +559,13 @@ public sealed class CoincidenciaVba : ObjetoVba
         "" or "value" => _m.Value,
         "firstindex" => _m.Index,
         "length" => _m.Length,
-        "submatches" => new ListaVba("ISubMatches", _m.Groups.Cast<Group>().Skip(1).Select(g => g.Success ? (object?)g.Value : null).ToList()),
+        // «m.SubMatches(0)» es el primer grupo (Item 0 de la coleccion), como en VBScript: PerfilIMCA5 de
+        // Conexiones de Acero lo pide asi. Sin el indice, la coleccion.
+        "submatches" => args.Count > 0 ? SubMatches().Leer("", args) : SubMatches(),
         _ => throw NoAdmite(miembro),
     };
+
+    private ListaVba SubMatches() => new("ISubMatches", _m.Groups.Cast<Group>().Skip(1).Select(g => g.Success ? (object?)g.Value : null).ToList());
 }
 
 // ---------------------------------------------------------------- WScript.Shell

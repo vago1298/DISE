@@ -113,7 +113,7 @@ public sealed class BloqueApp
     /// <summary>0, o 1 en el panel derecho de las hojas con dos columnas de calculo.</summary>
     public int Panel { get; init; }
 
-    /// <summary>En orden: RenglonApp, TablaApp, GraficaApp, DibujoApp, FiguraInteraccionApp, ModosApp o string (una nota).</summary>
+    /// <summary>En orden: RenglonApp, TablaApp, GraficaApp, DibujoApp, FiguraInteraccionApp, ModosApp, RefuerzoMuroApp o string (una nota).</summary>
     public List<object> Partes { get; } = new();
 
     /// <summary>Los botones de macro que estan en este apartado de la hoja (los corre Excel, como siempre).</summary>
@@ -149,6 +149,9 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
     /// <summary>Los modos de vibrar animados de la hoja (el libro de modos: ModosDeHoja), o null si no los trae.</summary>
     public ModosApp? Modos => Bloques.SelectMany(b => b.Partes).OfType<ModosApp>().FirstOrDefault();
 
+    /// <summary>El dibujo del refuerzo del muro (Rev. Muros y MUROS DE CONCRETO ARMADO: RefuerzoDeHoja), o null si no lo trae.</summary>
+    public RefuerzoMuroApp? Refuerzo => Bloques.SelectMany(b => b.Partes).OfType<RefuerzoMuroApp>().FirstOrDefault();
+
     public int Datos => Celdas.Count(c => c.EsDato);
 
     public int Resultados => Celdas.Count(c => !c.EsDato);
@@ -168,7 +171,8 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
                            + "|" + string.Join(",", Graficas.Select(g => g.Indice + ":" + g.Series.Count))
                            + (Figura is { } f ? "|3d:" + f.Fila.ToString(System.Globalization.CultureInfo.InvariantCulture) : string.Empty)
                            + (Dibujos.Any() ? "|dib:" + string.Join(",", Dibujos.Select(d => d.Figura.Huella)) : string.Empty)
-                           + (Modos is { } m ? "|modos:" + m.Huella : string.Empty);
+                           + (Modos is { } m ? "|modos:" + m.Huella : string.Empty)
+                           + (Refuerzo is { } rf ? "|ref:" + rf.Firma : string.Empty);
 
     private static readonly Regex NoCumple = new(@"\bNO\s+CUMPLE\b|^NO\s+PASA|\bINSUFICIENTE\b|^NO\s+APLICA\b(?!.)|\bFALLA\b|^\s*=>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex Cumple = new(@"\bCUMPLE\b|\bOK\b|\bSI\s+PASA\b|^PASA\b|\bSUFICIENTE\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -330,6 +334,7 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
         PonerGraficas(lector.Bloques, GraficasEnVivo(calc, formato, hf, vivos, modos is null ? null : g => ModosDeHoja.Reemplaza(modos, g)), hueco, area.Fila1);
         PonerDibujos(lector.Bloques, DibujosEnVivo(calc, formato, hf, valores, vivos), hueco, area.Fila1);
         PonerFigura(lector.Bloques, FiguraDeHoja.Leer(calc, formato, hf, vivos), hueco, area.Fila1);
+        RefuerzoDeHoja.Poner(lector.Bloques, RefuerzoDeHoja.Leer(calc, formato, hf, vivos), hueco, area.Fila1);
         PonerModos(lector.Bloques, modos, hueco, area.Fila1);
         return new AppDeHoja(libro, hf.Nombre, lector.Bloques) { Explicacion = ExplicacionDeHoja.Leer(calc, formato, hf, lector.Bloques, vivos is not null) };
     }

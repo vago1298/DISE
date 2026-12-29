@@ -80,7 +80,7 @@ public enum eFramePropType
     ConcreteTee = 35
 }
 
-public interface cAnalysisResults
+public partial interface cAnalysisResults
 {
     cAnalysisResultsSetup Setup { get; }
 
@@ -139,7 +139,7 @@ public interface cLoadPatterns
     int GetLoadType(string Name, ref eLoadPatternType MyType);
 }
 
-public interface cFrameObj
+public partial interface cFrameObj
 {
     int GetAllFrames(ref int NumberNames, ref string[] MyName, ref string[] PropName, ref string[] StoryName, ref string[] PointName1, ref string[] PointName2,
         ref double[] Point1X, ref double[] Point1Y, ref double[] Point1Z, ref double[] Point2X, ref double[] Point2Y, ref double[] Point2Z, ref double[] Angle,
@@ -159,7 +159,7 @@ public interface cFrameObj
     int GetPoints(string Name, ref string Point1, ref string Point2);
 }
 
-public interface cPropFrame
+public partial interface cPropFrame
 {
     int GetTypeOAPI(string Name, ref eFramePropType PropType);
 
@@ -186,7 +186,7 @@ public interface cPierLabel
         ref double[] CGBotY, ref double[] CGBotZ, ref double[] CGTopX, ref double[] CGTopY, ref double[] CGTopZ);
 }
 
-public interface cPointObj
+public partial interface cPointObj
 {
     int GetCoordCartesian(string Name, ref double X, ref double Y, ref double Z, string CSys = "Global");
 
@@ -271,6 +271,12 @@ public static class ModeloFalsoDeFuerzas
 
     /// <summary>Los frames seleccionados en la ventana de ETABS (SelectObj.GetSelected), por su nombre.</summary>
     public static List<string> Seleccion { get; } = new();
+
+    /// <summary>
+    /// Las barras con una lista de selección automática (Auto Select): su sección de análisis y la lista. Como en ETABS,
+    /// GetAllFrames da la sección asignada (la lista, la de Barra.Seccion) y GetSection la de análisis, con la lista en SAuto.
+    /// </summary>
+    public static Dictionary<string, (string Seccion, string Lista)> Automaticas { get; } = new(StringComparer.Ordinal);
 
     /// <summary>Para probar que quien lee deja las unidades como estaban aunque ETABS falle: GetAllFrames regresa 1.</summary>
     public static bool FallarGetAllFrames { get; set; }
@@ -368,6 +374,7 @@ public static class ModeloFalsoDeFuerzas
         Grupos.Clear();
         Grupos.Add("All");
         Seleccion.Clear();
+        Automaticas.Clear();
         FallarGetAllFrames = false;
         FallarPierForce = false;
         Seleccionados.Clear();
@@ -459,7 +466,7 @@ internal static class ObjetosDeResultados
     }
 }
 
-public class wAnalysisResults : cAnalysisResults
+public partial class wAnalysisResults : cAnalysisResults
 {
     private readonly wAnalysisResultsSetup _setup = new();
 
@@ -732,7 +739,7 @@ public class wLoadPatterns : cLoadPatterns
     }
 }
 
-public class wFrameObj : cFrameObj
+public partial class wFrameObj : cFrameObj
 {
     int cFrameObj.GetAllFrames(ref int NumberNames, ref string[] MyName, ref string[] PropName, ref string[] StoryName, ref string[] PointName1,
         ref string[] PointName2, ref double[] Point1X, ref double[] Point1Y, ref double[] Point1Z, ref double[] Point2X, ref double[] Point2Y,
@@ -808,7 +815,7 @@ public class wFrameObj : cFrameObj
             return 1;
         }
 
-        (PropName, SAuto) = (b.Seccion, string.Empty);
+        (PropName, SAuto) = ModeloFalsoDeFuerzas.Automaticas.TryGetValue(Name, out var auto) ? (auto.Seccion, auto.Lista) : (b.Seccion, string.Empty);
         return 0;
     }
 
@@ -837,7 +844,7 @@ public class wSelect : cSelect
     }
 }
 
-public class wPropFrame : cPropFrame
+public partial class wPropFrame : cPropFrame
 {
     int cPropFrame.GetTypeOAPI(string Name, ref eFramePropType PropType)
     {
@@ -943,7 +950,7 @@ public class wPierLabel : cPierLabel
     }
 }
 
-public class wPointObj : cPointObj
+public partial class wPointObj : cPointObj
 {
     int cPointObj.GetCoordCartesian(string Name, ref double X, ref double Y, ref double Z, string CSys)
     {

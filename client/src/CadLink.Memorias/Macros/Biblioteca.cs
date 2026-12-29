@@ -33,6 +33,10 @@ internal static class Biblioteca
         "QBColor", "Randomize", "Replace", "RGB", "Right", "Rnd", "Round", "RTrim", "Second", "Sgn", "Sin", "Space", "Split", "Sqr",
         "Str", "StrComp", "StrConv", "String", "StrReverse", "Switch", "Tan", "Time", "Timer", "TimeSerial", "TimeValue", "Trim",
         "TypeName", "UBound", "UCase", "Val", "VarType", "Weekday", "WeekdayName", "Year", "Kill", "Shell", "SendKeys", "AppActivate",
+
+        // No son de VBA: solo los modulos de CadLink los usan (Interprete.Juntar). Un procedimiento del
+        // libro con el mismo nombre se encuentra antes que estos.
+        "CadLinkJuntarCuadros", "CadLinkCuadros",
     };
 
     public static bool EsFuncion(string nombre) => Funciones.Contains(nombre);
@@ -755,10 +759,25 @@ internal static class Biblioteca
             case "msgbox":
             {
                 var texto = Hay(0) ? S(0) : string.Empty;
+                var botones = Hay(1) ? L(1) : 0;
+                var titulo = Hay(2) ? S(2) : "Microsoft Excel";
                 it.MensajeRepetido(texto);
-                var boton = it.Anfitrion.Mensaje(texto, Hay(1) ? L(1) : 0, Hay(2) ? S(2) : "Microsoft Excel");
-                return boton;
+
+                // El aviso de una macro del libro que corre un boton de CadLink que junta los cuadros:
+                // va a su cuadro final (Interprete.Juntar) y la macro sigue como si se hubiera pulsado Aceptar.
+                if (it.Juntar(texto, botones, titulo, modulo))
+                {
+                    return 1;
+                }
+
+                return it.Anfitrion.Mensaje(texto, botones, titulo);
             }
+
+            case "cadlinkjuntarcuadros":
+                it.JuntarCuadros(!Hay(0) || Vba.ABooleano(A(0)), modulo);
+                return null;
+            case "cadlinkcuadros":
+                return it.RecogerCuadros(modulo);
 
             case "inputbox":
                 return it.Anfitrion.Pedir(Hay(0) ? S(0) : string.Empty, Hay(1) ? S(1) : "Microsoft Excel", Hay(2) ? S(2) : string.Empty) ?? string.Empty;

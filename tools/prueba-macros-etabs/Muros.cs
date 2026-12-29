@@ -912,8 +912,11 @@ internal static class PruebaMuros
 
         foreach (var ruta in Directory.GetFiles(hojas, "*.xls*").OrderBy(f => f))
         {
+            // CadLinkEtabs no cuenta: lo comparten los libros que leen de ETABS (también Rev. Muros.Mampo, con CadLinkMampo).
             var b = BotonesMacro.Leer(ruta).Values.SelectMany(x => x).Where(x => x.Nombre.StartsWith(MacrosDeCadLink.ModuloMuros + ".", StringComparison.Ordinal)).ToList();
-            var m = MacrosDelLibro.Leer(ruta).Modulos.Any(x => x.Nombre is MacrosDeCadLink.ModuloMuros or MacrosDeCadLink.ModuloEtabs);
+            // CadLinkEtabs no cuenta: lo comparten los libros que leen de ETABS (columnas, zapatas aisladas, Conexiones de Acero,
+            // Rev. Muros.Mampo); aquí cuenta el de muros.
+            var m = MacrosDelLibro.Leer(ruta).Modulos.Any(x => x.Nombre == MacrosDeCadLink.ModuloMuros);
 
             if (b.Count > 0 || m)
             {
@@ -921,7 +924,7 @@ internal static class PruebaMuros
             }
         }
 
-        Check($"de los libros de Plantillas/Hojas, solo MUROS DE CONCRETO ARMADO trae los botones y los módulos de CadLinkMuros ({string.Join(" · ", conBotones)})",
+        Check($"de los libros de Plantillas/Hojas, solo MUROS DE CONCRETO ARMADO trae los botones y el módulo CadLinkMuros ({string.Join(" · ", conBotones)})",
             conBotones.SequenceEqual(new[] { Libro }));
         var copia = Path.Combine(salida, "MUROS (3).xlsx");
         File.Copy(Path.Combine(hojas, Libro), copia, overwrite: true);

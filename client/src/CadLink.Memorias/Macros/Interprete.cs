@@ -363,6 +363,15 @@ public sealed partial class Interprete
             throw new ErrorVba(28);
         }
 
+        // Mientras corre un procedimiento de un modulo de CadLink, lo que llame (las macros del libro)
+        // corre «llamado por CadLink» (Juntar).
+        var deCadLink = p.Modulo.DeCadLink;
+
+        if (deCadLink)
+        {
+            _enCadLink++;
+        }
+
         try
         {
             var f = Ejecutar(p.Cuerpo, m);
@@ -375,6 +384,11 @@ public sealed partial class Interprete
         finally
         {
             _profundidad--;
+
+            if (deCadLink)
+            {
+                _enCadLink--;
+            }
 
             if (m.EnManejador)
             {
@@ -1178,6 +1192,121 @@ public sealed partial class Interprete
         }
 
         _pasoMensaje = _pasos;
+    }
+
+    // ------------------------------------------------------------------ los cuadros de un boton de CadLink
+
+    // UN BOTON DE CADLINK QUE CORRE VARIAS MACROS DEL LIBRO MUESTRA UN SOLO CUADRO. Cada macro del
+    // libro termina con su MsgBox («Proceso completado», «Exportacion completada»...): pulsadas una por
+    // una, el ingeniero ve uno por boton; corridas por un modulo de CadLink («LEER TODO DE ETABS» de
+    // CadLinkMampo), veria cuatro o cinco seguidos y el del modulo al final. Por eso el modulo puede
+    // pedir (CadLinkJuntarCuadros True) que esos cuadros no salgan: el interprete los guarda y el
+    // modulo los recoge (CadLinkCuadros) y los pone en su cuadro final, con el paso al que son.
+    //
+    // Se juntan solo los MsgBox de un solo boton (Aceptar) de un modulo del libro mientras corre un
+    // procedimiento de un modulo de CadLink, informen o avisen de un error: se juntan tambien los de
+    // error porque el cuadro final los dice primero («Lo que no se pudo»), con el paso en que salieron
+    // y lo que el modulo hizo despues; uno suelto («Error PierForce ret=1») no dice de que paso es, y el
+    // usuario pidio un solo cuadro. Una pregunta (Si/No, Aceptar/Cancelar) y un InputBox salen siempre
+    // en su momento: la macro necesita la respuesta. Cada cuadro juntado va tambien a la bitacora.
+    // Lo que el modulo no alcanzo a recoger (se detuvo por un error suyo) sale al terminar la corrida,
+    // uno por uno, como habria salido (TerminarCuadros): nada se pierde. Los modulos de CadLink que no
+    // lo piden (CadLinkTrabes, CadLinkModos) siguen como antes: los cuadros de las macros que llaman
+    // salen en su momento.
+
+    /// <summary>Un MsgBox de una macro del libro que se junto para el cuadro final de un modulo de CadLink.</summary>
+    public sealed record CuadroJuntado(int Botones, string Titulo, string Texto, string Macro);
+
+    /// <summary>Cuantos procedimientos de modulos de CadLink estan corriendo (LlamarConValores).</summary>
+    private int _enCadLink;
+
+    /// <summary>Si un modulo de CadLink pidio juntar los cuadros (CadLinkJuntarCuadros).</summary>
+    private bool _juntarCuadros;
+
+    private readonly List<CuadroJuntado> _juntados = new();
+
+    /// <summary>Los cuadros juntados que el modulo todavia no recoge (para la prueba).</summary>
+    public IReadOnlyList<CuadroJuntado> Juntados => _juntados;
+
+    /// <summary>CadLinkJuntarCuadros si: solo desde un modulo de CadLink.</summary>
+    internal void JuntarCuadros(bool si, ModuloVba desde)
+    {
+        if (!desde.DeCadLink)
+        {
+            throw new ErrorVba(5, "CadLinkJuntarCuadros solo se puede usar en un módulo de CadLink.");
+        }
+
+        _juntarCuadros = si;
+    }
+
+    /// <summary>
+    /// Un MsgBox: true si se junto (no se muestra; la macro recibe vbOK, lo que habria pulsado el
+    /// usuario). Ver arriba que se junta y por que.
+    /// </summary>
+    internal bool Juntar(string texto, int botones, string titulo, ModuloVba modulo)
+    {
+        if (!_juntarCuadros || _enCadLink == 0 || modulo.DeCadLink || (botones & 7) != 0)
+        {
+            return false;
+        }
+
+        var macro = _actual.Proc is { } p && ReferenceEquals(p.Modulo, modulo) ? $"{modulo.Nombre}.{p.Nombre}" : modulo.Nombre;
+        _juntados.Add(new CuadroJuntado(botones, titulo, texto, macro));
+        Anotar($"Cuadro de {macro} (va al cuadro final de CadLink): {texto.Replace("\r\n", " / ").Replace("\n", " / ")}");
+        return true;
+    }
+
+    /// <summary>
+    /// CadLinkCuadros(): los cuadros juntados desde la ultima vez, en una tabla de VBA (1 a n, 1 a 3):
+    /// los botones y el icono del MsgBox (vbCritical, vbExclamation...), la macro que lo mostro y su
+    /// texto. Empty si no hay ninguno. Los recogidos ya no salen al final.
+    /// </summary>
+    internal object? RecogerCuadros(ModuloVba desde)
+    {
+        if (!desde.DeCadLink)
+        {
+            throw new ErrorVba(5, "CadLinkCuadros solo se puede usar en un módulo de CadLink.");
+        }
+
+        if (_juntados.Count == 0)
+        {
+            return null;    // Empty
+        }
+
+        var t = ArregloVba.Tabla(_juntados.Count, 3);
+
+        for (var i = 0; i < _juntados.Count; i++)
+        {
+            t[i + 1, 1] = _juntados[i].Botones;
+            t[i + 1, 2] = _juntados[i].Macro;
+            t[i + 1, 3] = _juntados[i].Texto;
+        }
+
+        _juntados.Clear();
+        return t;
+    }
+
+    /// <summary>
+    /// Al terminar la corrida de un boton: ya no se juntan cuadros, y los que el modulo no recogio se
+    /// muestran ahora, uno por uno, como habrian salido (salvo si el usuario detuvo la macro: ya estan
+    /// en la bitacora).
+    /// </summary>
+    public void TerminarCuadros(bool mostrarLosPendientes)
+    {
+        var pendientes = _juntados.ToList();
+        _juntados.Clear();
+        _juntarCuadros = false;
+        _enCadLink = 0;
+
+        if (!mostrarLosPendientes)
+        {
+            return;
+        }
+
+        foreach (var c in pendientes)
+        {
+            Anfitrion.Mensaje(c.Texto, c.Botones, c.Titulo);
+        }
     }
 
     // ------------------------------------------------------------------ Dir

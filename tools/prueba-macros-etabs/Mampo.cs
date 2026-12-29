@@ -1,23 +1,34 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+using CadLink.Etabs;
 using CadLink.Memorias.Calculo;
 using CadLink.Memorias.Excel;
 using CadLink.Memorias.Macros;
 using ETABSv1;
 
 // ============================================================================
-//  LAS MACROS DE ETABS DEL LIBRO Rev. Muros.Mampo, CORRIDAS POR CADLINK CONTRA EL ETABS DE PRUEBA
+//  LAS MACROS DE ETABS DEL LIBRO Rev. Muros.Mampo, CORRIDAS POR CADLINK CONTRA EL ETABS DE PRUEBA, Y SU
+//  BOTON DE CADLINK «LEER TODO DE ETABS»
 //
-//  Lo primero que necesita un boton «LEER TODO DE ETABS» para este libro: que sus macros, sin tocarlas,
-//  corran en el interprete de CadLink. Un modelo de dos pisos (PB y N1) con un muro de mamposteria en X
-//  (M1X, 4 m) y uno de concreto en Y (M1Y, 3 m), con las secciones marcadas en sus notas como las marca
-//  el libro («MURO DE MAMPOSTERIA», «CONCRETO»):
-//    - «Actualizar_LongitudMuros» (boton 2 del PANEL): longitud y altura de cada pier por piso en la
-//      hoja LONGITUD DE MUROS;
-//    - «Actualizar_DIN_B» (boton 3, grupo B, analisis dinamico): P, V2 y M3 criticos (el maximo absoluto,
-//      arriba y abajo, de las cuatro combinaciones del grupo B), material y espesor en ELEM. MECA.; luego
-//      los antepechos (no hay) y «actualizar filas».
-//  Lo esperado se calcula aqui de las fuerzas del modelo. Una combinacion del grupo A con fuerzas diez
-//  veces mayores no debe usarse, y ETABS tiene que quedar en las unidades del usuario.
+//  1. Las macros del libro, sin tocarlas, en el interprete de CadLink. Un modelo de dos pisos (PB y N1) con
+//     un muro de mamposteria en X (M1X, 4 m) y uno de concreto en Y (M1Y, 3 m), con las secciones marcadas
+//     en sus notas como las marca el libro («MURO DE MAMPOSTERIA», «CONCRETO»):
+//       - «Actualizar_LongitudMuros» (boton 2 del PANEL): longitud y altura de cada pier por piso en la
+//         hoja LONGITUD DE MUROS;
+//       - «Actualizar_DIN_B» (boton 3, grupo B, analisis dinamico): P, V2 y M3 criticos (el maximo
+//         absoluto, arriba y abajo, de las cuatro combinaciones del grupo B), material y espesor en ELEM.
+//         MECA.; luego los antepechos (no hay) y «actualizar filas».
+//     Lo esperado se calcula aqui de las fuerzas del modelo. Una combinacion del grupo A con fuerzas diez
+//     veces mayores no debe usarse, y ETABS tiene que quedar en las unidades del usuario.
+//  2. Los cuadros juntados (Interprete.Juntar): un modulo de CadLink que lo pide recoge los cuadros de las
+//     macros del libro que llama; las preguntas salen; lo que no recoge sale al final.
+//  3. Una conexion por corrida (ObjetosCsi): tres macros, una conexion, y las unidades de vuelta una vez.
+//  4. El boton «LEER TODO DE ETABS» (CadLinkMampo.bas) con un modelo de tres pisos (dos muros de
+//     mamposteria en X, uno de concreto en Y y un antepecho), con las combinaciones de cada caso: deja
+//     ELEM. MECA., LONGITUD DE MUROS, ENTREPISO, las hojas por nivel y RESUMEN como si se hubieran pulsado
+//     los botones 2, 3, 7 y 4 uno por uno, con una sola conexion y un solo cuadro; pregunta solo si el
+//     modelo tiene las combinaciones de los dos grupos (o de los dos analisis); y lo demas.
 // ============================================================================
 
 internal static class PruebaMampo
@@ -55,6 +66,14 @@ internal static class PruebaMampo
     public static void Todo(string hojas, string salida, Action<string, bool, string> comprobar)
     {
         _check = comprobar;
+        LasMacrosDelLibro(hojas, salida);
+        LosCuadrosJuntados();
+        LaConexionDeLaCorrida();
+        ElBoton(hojas, salida);
+    }
+
+    private static void LasMacrosDelLibro(string hojas, string salida)
+    {
         Console.WriteLine($"[{Libro}] las macros de ETABS del libro, en CadLink");
         var copia = Path.Combine(salida, Libro);
         File.Copy(Path.Combine(hojas, Libro), copia, overwrite: true);
@@ -195,5 +214,709 @@ internal static class PruebaMampo
         var v = rs.OrderByDescending(r => Math.Abs(r.V2)).First();
         var m = rs.OrderByDescending(r => Math.Abs(r.M3)).First();
         return (p.Combinacion, p.P, v.Combinacion, v.V2, m.Combinacion, m.M3);
+    }
+
+    // ================================================================== 2. los cuadros juntados
+
+    /// <summary>
+    /// Interprete.Juntar con dos modulos de prueba: uno «del libro» (avisa, falla y pregunta) y uno «de CadLink»
+    /// que los llama. Sin pedirlo, los cuadros salen en su momento (como en CadLinkTrabes y CadLinkModos); con
+    /// CadLinkJuntarCuadros, los de un solo boton se guardan y CadLinkCuadros los entrega (botones, macro y
+    /// texto); las preguntas salen; lo que no se recogio sale al terminar la corrida; un modulo del libro no
+    /// puede pedirlo.
+    /// </summary>
+    private static void LosCuadrosJuntados()
+    {
+        Console.WriteLine("[cuadros] un boton de CadLink junta los cuadros de las macros del libro que llama");
+        const string delLibro = """
+            Sub Avisa()
+                MsgBox "Proceso completado." & vbCrLf & vbCrLf & "Muros X : 2", vbInformation
+            End Sub
+
+            Sub Falla()
+                MsgBox "Error PierForce ret=1", vbCritical
+            End Sub
+
+            Function Pregunta() As Long
+                Pregunta = MsgBox("¿Sigo?", vbYesNo + vbQuestion)
+            End Function
+
+            Sub PideJuntar()
+                CadLinkJuntarCuadros True
+            End Sub
+            """;
+        const string deCadLink = """
+            Private gRecogidos As String
+
+            Public Sub SinPedirlo()
+                Avisa
+            End Sub
+
+            Public Sub Juntar()
+                Dim c As Variant, r As Long
+                CadLinkJuntarCuadros True
+                Avisa
+                Falla
+                r = Pregunta()
+                c = CadLinkCuadros()
+                gRecogidos = UBound(c, 1) & "|" & c(1, 1) & "|" & c(1, 2) & "|" & c(1, 3) & "|" & c(2, 1) & "|" & c(2, 3) & "|" & r
+                If IsEmpty(CadLinkCuadros()) Then gRecogidos = gRecogidos & "|vacío"
+                Avisa
+                MsgBox "El cuadro final", vbInformation
+            End Sub
+
+            Public Function Recogidos() As String
+                Recogidos = gRecogidos
+            End Function
+
+            Private Function Dobla(ByRef x As Long) As Boolean
+                x = x * 2
+                Dobla = True
+            End Function
+
+            Public Function ComoInstruccion() As Long
+                Dim n As Long
+                n = 21
+                Dobla n
+                ComoInstruccion = n
+            End Function
+            """;
+        var libro = Analizador.Leer("M_Libro", delLibro, false);
+        var cadlink = Analizador.Leer("CadLinkPrueba", deCadLink, false);
+        cadlink.DeCadLink = true;
+        var host = new AnfitrionMampo(7);
+        var it = new Interprete(new[] { libro, cadlink }, host);
+
+        it.Correr("CadLinkPrueba.SinPedirlo");
+        Check("sin CadLinkJuntarCuadros, el cuadro de la macro del libro sale en su momento (CadLinkTrabes y CadLinkModos siguen igual)",
+            host.Cuadros.Count == 1 && host.Cuadros[0].Texto.StartsWith("Proceso completado.", StringComparison.Ordinal), host.Textos());
+
+        host.Cuadros.Clear();
+        it.Correr("CadLinkPrueba.Juntar");
+        var recogidos = Convert.ToString(it.Correr("CadLinkPrueba.Recogidos"), CultureInfo.InvariantCulture) ?? string.Empty;
+        Check($"con CadLinkJuntarCuadros, la pregunta sale y los avisos no: salieron «¿Sigo?» y el cuadro final ({host.Cuadros.Count})",
+            host.Cuadros.Select(c => c.Texto).SequenceEqual(new[] { "¿Sigo?", "El cuadro final" }), host.Textos());
+        Check($"CadLinkCuadros entrega los dos, en orden, con sus botones (vbInformation, vbCritical), la macro y el texto, y después Empty ({recogidos.Replace("\r\n", "/")})",
+            recogidos == "2|64|M_Libro.Avisa|Proceso completado.\r\n\r\nMuros X : 2|16|Error PierForce ret=1|7|vacío", recogidos);
+        Check("y cada uno va a la bitácora", host.Bitacora.Count(b => b.StartsWith("Cuadro de M_Libro.", StringComparison.Ordinal)) == 3, string.Join(" | ", host.Bitacora));
+        Check("el que el módulo no recogió está guardado", it.Juntados.Count == 1 && it.Juntados[0].Macro == "M_Libro.Avisa");
+        it.TerminarCuadros(mostrarLosPendientes: true);
+        Check("y sale al terminar la corrida, como habría salido (nada se pierde)",
+            host.Cuadros.Count == 3 && host.Cuadros[2].Texto.StartsWith("Proceso completado.", StringComparison.Ordinal) && it.Juntados.Count == 0, host.Textos());
+
+        host.Cuadros.Clear();
+        it.Correr("CadLinkPrueba.SinPedirlo");
+        Check("la corrida siguiente empieza sin juntar", host.Cuadros.Count == 1, host.Textos());
+
+        var numero = 0;
+
+        try
+        {
+            it.Correr("M_Libro.PideJuntar");
+        }
+        catch (ErrorVba e)
+        {
+            numero = e.Numero;
+        }
+
+        Check("un módulo del libro no puede pedirlo (error 5)", numero == 5, numero.ToString(CultureInfo.InvariantCulture));
+
+        var doble = Convert.ToInt64(it.Correr("CadLinkPrueba.ComoInstruccion"), CultureInfo.InvariantCulture);
+        Check($"una función llamada como instrucción, con su argumento ByRef, como «Recoger nombre, dijo» en CadLinkMampo ({doble})", doble == 42);
+    }
+
+    // ================================================================== 3. una conexion por corrida
+
+    /// <summary>
+    /// ObjetosCsi: tres macros de la misma corrida (GetObject, el Helper, GetObject) reciben la misma
+    /// conexion, aunque la primera y la segunda dejen ETABS en otras unidades; al terminar, ETABS vuelve una
+    /// vez a las de antes de la primera. Si ETABS deja de contestar a la mitad, se conecta de nuevo; y la
+    /// corrida siguiente hace la suya.
+    /// </summary>
+    private static void LaConexionDeLaCorrida()
+    {
+        Console.WriteLine("[conexión] una sola conexión por corrida, y las unidades de vuelta una vez");
+        Simulador.Reiniciar();
+        Simulador.Unidades = eUnits.Ton_m_C;
+        ObjetosCsi.AlTerminarLaMacro();
+        var desde = ObjetosCsi.Bitacora.Count;
+
+        var a = ObjetosCsi.Obtener(null, "CSI.ETABS.API.ETABSObject", out _);
+        ((cOAPI)a!).SapModel.SetPresentUnits(eUnits.kgf_cm_C);                 // la primera macro no las regresa
+        var helper = (HelperCsi)ObjetosCsi.Crear("ETABSv1.Helper", out _)!;
+        var b = helper.GetObject("CSI.ETABS.API.ETABSObject");
+        ((cOAPI)b!).SapModel.SetPresentUnits(eUnits.kgf_m_C);                  // la segunda tampoco
+        var c = ObjetosCsi.Obtener(null, "CSI.ETABS.API.ETABSObject", out _);
+        var notas = new List<string>();
+        ObjetosCsi.AlTerminarLaMacro(notas.Add);
+        var bit = ObjetosCsi.Bitacora.Skip(desde).ToList();
+        Check($"tres macros de la misma corrida: una conexión, y la segunda y la tercera reciben esa ({Conectadas(bit)} conexión, {Reusadas(bit)} de la corrida)",
+            ReferenceEquals(a, b) && ReferenceEquals(b, c) && Conectadas(bit) == 1 && Reusadas(bit) == 2, string.Join(" | ", bit));
+        Check($"al terminar, ETABS vuelve una vez a sus unidades de antes de la primera, Ton-m ({string.Join(" | ", notas)})",
+            Simulador.Unidades == eUnits.Ton_m_C && notas.Count(n => n.StartsWith("CadLink regresó ETABS a sus unidades", StringComparison.Ordinal)) == 1
+            && notas[0].Contains("de kgf-m-C a Ton-m-C", StringComparison.Ordinal), string.Join(" | ", notas));
+
+        // ETABS deja de contestar a la mitad de la corrida (el usuario lo cerró): la siguiente macro se conecta de nuevo.
+        desde = ObjetosCsi.Bitacora.Count;
+        var d = ObjetosCsi.Obtener(null, "CSI.ETABS.API.ETABSObject", out _);
+        ((cOAPI)d!).ApplicationExit(false);
+        var e = ObjetosCsi.Obtener(null, "CSI.ETABS.API.ETABSObject", out _);
+        ObjetosCsi.AlTerminarLaMacro();
+        bit = ObjetosCsi.Bitacora.Skip(desde).ToList();
+        Check("si la conexión de la corrida ya no contesta, la siguiente macro se conecta de nuevo y lo anota",
+            e is not null && !ReferenceEquals(d, e) && Conectadas(bit) == 2 && bit.Any(x => x.Contains("ya no contesta: se vuelve a conectar", StringComparison.Ordinal)),
+            string.Join(" | ", bit));
+
+        desde = ObjetosCsi.Bitacora.Count;
+        var f = ObjetosCsi.Obtener(null, "CSI.ETABS.API.ETABSObject", out _);
+        ObjetosCsi.AlTerminarLaMacro();
+        Check("la corrida siguiente hace su propia conexión", f is not null && !ReferenceEquals(e, f) && Conectadas(ObjetosCsi.Bitacora.Skip(desde).ToList()) == 1);
+        Simulador.Reiniciar();
+    }
+
+    private static int Conectadas(IEnumerable<string> bitacora) => bitacora.Count(b => b.Contains(": conectado a ETABS por", StringComparison.Ordinal));
+
+    private static int Reusadas(IEnumerable<string> bitacora) => bitacora.Count(b => b.Contains(": la conexión de esta corrida con ETABS", StringComparison.Ordinal));
+
+    // ================================================================== 4. el boton «LEER TODO DE ETABS»
+
+    // Tres pisos, dos muros de mampostería en X (M1X de 4 m y M2X de 3 m), uno de concreto en Y (M1Y, 3 m) y un
+    // antepecho en X en planta baja (AP1X: 1.2 m de largo y 1 m de alto, no llega a la losa).
+    private static readonly (string Piso, double Elevacion, double Altura)[] Pisos3 = { ("PB", 3.0, 3.0), ("N1", 5.8, 2.8), ("N2", 8.6, 2.8) };
+
+    // Las secciones dicen en sus notas el material, como las marca el libro: el de la mampostería es uno de su hoja
+    // MATERIALES («TABIQUE»), y el de los muros de concreto, «CONCRETO».
+    private static readonly (string Pier, double X0, double Y0, double X1, double Y1, string Seccion, double Espesor)[] Muros3 =
+    {
+        ("M1X", 0, 0, 400, 0, "MAMPO15", 15),
+        ("M2X", 0, 500, 300, 500, "MAMPO15", 15),
+        ("M1Y", 0, 0, 0, 300, "MURO20", 20),
+    };
+
+    // Las combinaciones de las cuatro macros ExportarElemMecanicos… (M2 a M5 del libro).
+    private const string ComboB = "1.3 CM + 1.5 CVMAX";
+    private const string Gravedad = "1.4 CARGA MAX";
+    private static readonly string[] Dinamicas = { "ENVOL X DIN", "ENVOL Y DIN" };
+    private static readonly string[] Estaticas = { "ENVOL X", "ENVOL Y" };
+
+    // Las distorsiones que da el modelo: la mayor de cada piso en la dirección de su caso es la que va a ENTREPISO.
+    private static readonly double[] DerivasEsperadas = { 0.0021, 0.0019, 0.0025, 0.0022, 0.0018, 0.0015 };
+
+    private static readonly string[] HojasPorNivel = { "M{0}", "CV-{0}", "CS-{0}", "FC-{0}", "MC-{0}", "AP-{0}" };
+
+    private static readonly string[] Niveles = { "PB", "1N", "2N", "3N", "4N", "5N", "6N", "7N", "8N", "9N" };
+
+    /// <summary>
+    /// El modelo del boton, con las combinaciones que se pidan (y siempre «1.4 CARGA MAX» y la de servicio, salvo sinGravedad) y las
+    /// notas de la sección de mampostería (las del libro: un material de MATERIALES).
+    /// </summary>
+    private static void ModeloDelBoton(bool grupoA, bool grupoB, bool din, bool est, bool casos = true, bool sinGravedad = false, string notas = "TABIQUE")
+    {
+        Simulador.Reiniciar();
+        ModeloFalsoDeFuerzas.Reiniciar();
+        ModeloFalsoDeMuros.Reiniciar();
+        ModeloFalsoDeDerivas.Reiniciar();
+        Simulador.Bloqueado = true;               // analizado
+        Simulador.Unidades = eUnits.Ton_m_C;       // las del usuario: tienen que volver
+        Simulador.Pisos.AddRange(Pisos3);
+        ModeloFalsoDeMuros.Secciones.Add(new ModeloFalsoDeMuros.SeccionDeArea("MAMPO15", true, 15, "MAMPOSTERIA", notas));
+        ModeloFalsoDeMuros.Secciones.Add(new ModeloFalsoDeMuros.SeccionDeArea("MURO20", true, 20, "CONC250", "CONCRETO"));
+        ModeloFalsoDeMuros.Materiales.Add(new ModeloFalsoDeMuros.Material("CONC250", eMatType.Concrete, 250));
+        ModeloFalsoDeMuros.Materiales.Add(new ModeloFalsoDeMuros.Material("MAMPOSTERIA", eMatType.Masonry));
+
+        var combos = new List<string>();
+
+        if (grupoA)
+        {
+            combos.Add(GrupoA);
+        }
+
+        if (grupoB)
+        {
+            combos.Add(ComboB);
+        }
+
+        if (!sinGravedad)
+        {
+            combos.Add(Gravedad);
+        }
+
+        if (din)
+        {
+            combos.AddRange(Dinamicas);
+        }
+
+        if (est)
+        {
+            combos.AddRange(Estaticas);
+        }
+
+        combos.Add(Servicio);
+
+        foreach (var c in combos)
+        {
+            ModeloFalsoDeFuerzas.Combinaciones.Add((c, 0, new List<(eCNameType, string, double)>()));
+        }
+
+        if (casos)
+        {
+            ModeloFalsoDeFuerzas.Casos.Add(("SX_DIN", eLoadCaseType.ResponseSpectrum, 4));
+            ModeloFalsoDeFuerzas.Casos.Add(("SY_DIN", eLoadCaseType.ResponseSpectrum, 4));
+            ModeloFalsoDeDerivas.Derivas.AddRange(new ModeloFalsoDeDerivas.Deriva[]
+            {
+                new("PB", "SX_DIN", "X", 0.0021, "7", 400, 0, 300), new("PB", "SX_DIN", "X", 0.0017, "3", 0, 0, 300), new("PB", "SX_DIN", "Y", 0.0004),
+                new("N1", "SX_DIN", "X", 0.0025), new("N2", "SX_DIN", "X", 0.0018),
+                new("PB", "SY_DIN", "Y", 0.0019), new("PB", "SY_DIN", "X", 0.0005), new("N1", "SY_DIN", "Y", 0.0022), new("N2", "SY_DIN", "Y", 0.0015),
+            });
+        }
+
+        var n = 0;
+
+        foreach (var m in Muros3)
+        {
+            for (var s = 0; s < Pisos3.Length; s++)
+            {
+                n++;
+                var (zb, zt) = (100 * (Pisos3[s].Elevacion - Pisos3[s].Altura), 100 * Pisos3[s].Elevacion);
+                var enX = m.Y0 == m.Y1;
+                ModeloFalsoDeFuerzas.Piers.Add(new ModeloFalsoDeFuerzas.Pier(m.Pier, Pisos3[s].Piso, enX ? 0 : 90, enX ? m.X1 - m.X0 : m.Y1 - m.Y0, m.Espesor,
+                    (m.X0 + m.X1) / 2, (m.Y0 + m.Y1) / 2, zb, zt, m.Seccion == "MURO20" ? "CONC250" : "MAMPOSTERIA"));
+                var p = new[] { $"P{n}a", $"P{n}b", $"P{n}c", $"P{n}d" };
+                ModeloFalsoDeFuerzas.Puntos[p[0]] = (m.X0, m.Y0, zb);
+                ModeloFalsoDeFuerzas.Puntos[p[1]] = (m.X1, m.Y1, zb);
+                ModeloFalsoDeFuerzas.Puntos[p[2]] = (m.X1, m.Y1, zt);
+                ModeloFalsoDeFuerzas.Puntos[p[3]] = (m.X0, m.Y0, zt);
+                ModeloFalsoDeMuros.Pano($"W{n}", $"W{n}", Pisos3[s].Piso, m.Seccion, m.Pier, "None", p);
+                ModeloFalsoDeFuerzas.FuerzasDePiers.AddRange(FuerzasDelBoton(m.Pier, Pisos3[s].Piso, enX, combos));
+            }
+        }
+
+        // El antepecho: un paño de mampostería de planta baja con el spandrel AP1X y sin pier.
+        ModeloFalsoDeFuerzas.Puntos["AP1a"] = (500, 0, 0);
+        ModeloFalsoDeFuerzas.Puntos["AP1b"] = (620, 0, 0);
+        ModeloFalsoDeFuerzas.Puntos["AP1c"] = (620, 0, 100);
+        ModeloFalsoDeFuerzas.Puntos["AP1d"] = (500, 0, 100);
+        ModeloFalsoDeMuros.Pano("WAP1", "WAP1", "PB", "MAMPO15", "None", "AP1X", "AP1a", "AP1b", "AP1c", "AP1d");
+
+        foreach (var c in combos)
+        {
+            var k = c == GrupoA ? 1.3 : Dinamicas.Contains(c) || Estaticas.Contains(c) ? 2.0 : 1.0;
+            ModeloFalsoDeFuerzas.FuerzasDeSpandrels.Add(new ModeloFalsoDeFuerzas.RenglonDePier("PB", "AP1X", c, "Left", -500 * k, 800 * k, 0, 0, 0, 40_000 * k));
+            ModeloFalsoDeFuerzas.FuerzasDeSpandrels.Add(new ModeloFalsoDeFuerzas.RenglonDePier("PB", "AP1X", c, "Right", -450 * k, -820 * k, 0, 0, 0, -38_000 * k));
+        }
+    }
+
+    /// <summary>
+    /// Las fuerzas de un pier en un piso (kg y kg·cm, P negativa en compresión), arriba y abajo, de las combinaciones del
+    /// modelo. La de gravedad del grupo A es la de mayor P, así que «Combo P» dice el grupo: «1.5 CM + 1.7 CVMAX» con el
+    /// grupo A y «1.4 CARGA MAX» con el B. Las envolventes estáticas son 0.8 de las dinámicas: «Combo V2» dice el análisis.
+    /// </summary>
+    private static IEnumerable<ModeloFalsoDeFuerzas.RenglonDePier> FuerzasDelBoton(string pier, string piso, bool enX, IReadOnlyCollection<string> combos)
+    {
+        var g = (piso == "PB" ? 20_000.0 : piso == "N1" ? 12_000.0 : 6_000.0) * (enX ? 1 : 1.5);
+        var (fx, fy) = enX ? (1.0, 0.3) : (0.3, 1.0);
+
+        // M2X en planta baja toma más sismo: que RESUMEN tenga un muro que no pasa por cortante.
+        var sismo = pier == "M2X" && piso == "PB" ? 2.5 : 1.0;
+        var lista = new List<ModeloFalsoDeFuerzas.RenglonDePier>();
+
+        foreach (var (lugar, k) in new[] { ("Top", 0.9), ("Bottom", 1.0) })
+        {
+            void R(string c, double p, double v2, double m3) => lista.Add(new(piso, pier, c, lugar, k * p, k * v2, 0.01 * g, 0, 0.5 * g, k * m3));
+
+            foreach (var c in combos)
+            {
+                var e = Estaticas.Contains(c) ? 0.8 : 1.0;
+                var f = c is "ENVOL X DIN" or "ENVOL X" ? fx : fy;
+
+                switch (c)
+                {
+                    case GrupoA:
+                        R(c, -1.6 * g, 0.06 * g, 12 * g);
+                        break;
+                    case ComboB:
+                        R(c, -1.3 * g, 0.04 * g, 9 * g);
+                        break;
+                    case Gravedad:
+                        R(c, -1.5 * g, 0.05 * g, 10 * g);
+                        break;
+                    case Servicio:
+                        R(c, -1.0 * g, 0.03 * g, 6 * g);
+                        break;
+                    default:
+                        R(c, -0.9 * g, sismo * e * f * 0.50 * g, sismo * e * f * 70 * g);
+                        R(c, -1.1 * g, -sismo * e * f * 0.52 * g, -sismo * e * f * 72 * g);
+                        break;
+                }
+            }
+        }
+
+        return lista;
+    }
+
+    /// <summary>Una corrida de un boton sobre un libro: el resultado, lo que vio el usuario y lo que anoto ObjetosCsi.</summary>
+    private sealed record Corrida(ResultadoMacro R, AnfitrionMampo Host, List<string> Bitacora);
+
+    private static Corrida Correr(MacrosDelLibro macros, LibroCalculo calc, LibroConFormato fmt, string ruta, string macro, params int[] respuestas)
+    {
+        var host = new AnfitrionMampo(respuestas);
+        var desde = ObjetosCsi.Bitacora.Count;
+        var r = macros.Correr(macro, calc, fmt, ruta, host, "PANEL");
+        return new Corrida(r, host, ObjetosCsi.Bitacora.Skip(desde).ToList());
+    }
+
+    private static void ElBoton(string hojas, string salida)
+    {
+        Console.WriteLine($"[{Libro}] el botón de CadLink «LEER TODO DE ETABS» del PANEL");
+        var plantilla = Path.Combine(hojas, Libro);
+        var huella = Huella(plantilla);
+
+        // ---- el libro y el botón
+        var copia = Path.Combine(salida, "Muros Casa Oaxaca (2).xlsm");
+        File.Copy(plantilla, copia, overwrite: true);
+        var fuentes = ProyectoVba.Leer(copia);
+        var macros = MacrosDelLibro.Leer(copia);
+        Check("el libro se reconoce por sus hojas y sus macros, con cualquier nombre, y lleva CadLinkEtabs y CadLinkMampo en memoria",
+            MacrosDeCadLink.EsLibroDeMampo(fuentes) && MacrosDeCadLink.Modulos(fuentes).Select(m => m.Nombre).SequenceEqual(new[] { MacrosDeCadLink.ModuloEtabs, MacrosDeCadLink.ModuloMampo })
+            && macros.Modulos.Where(m => m.DeCadLink).Select(m => m.Nombre).SequenceEqual(new[] { MacrosDeCadLink.ModuloEtabs, MacrosDeCadLink.ModuloMampo })
+            && macros.Modulos.First(m => m.Nombre == "CadLinkMemoria").DeCadLink == false);
+        var conMampo = Directory.GetFiles(hojas, "*.xls*").OrderBy(f => f)
+            .Where(r => MacrosDelLibro.Leer(r).Modulos.Any(m => m.Nombre == MacrosDeCadLink.ModuloMampo)
+                        || BotonesMacro.Leer(r).Values.SelectMany(x => x).Any(x => x.Nombre.StartsWith(MacrosDeCadLink.ModuloMampo + ".", StringComparison.Ordinal)))
+            .Select(Path.GetFileName).ToList();
+        Check($"de los libros de Plantillas/Hojas, solo Rev. Muros.Mampo trae el botón y el módulo CadLinkMampo ({string.Join(" · ", conMampo)})",
+            conMampo.SequenceEqual(new[] { Libro }));
+        Check("MacrosDelLibro.Revisar: CadLink corre completo «LEER TODO DE ETABS» (con todo lo que llama)",
+            macros.Revisar(MacrosDeCadLink.LeerTodoMampo) is null, macros.Revisar(MacrosDeCadLink.LeerTodoMampo) ?? string.Empty);
+        var panel = BotonesMacro.Leer(copia).GetValueOrDefault("PANEL") ?? new List<BotonMacro>();
+        var boton = panel.FirstOrDefault(b => b.Macro == MacrosDeCadLink.LeerTodoMampo);
+        Check($"el PANEL trae sus 16 botones y el de CadLink, a la derecha de la tabla, a la altura de los dos primeros ({boton?.Texto}: columna {boton?.Columna1}, renglones {boton?.Fila1} a {boton?.Fila2 - 1})",
+            panel.Count == 17 && panel.Count(b => !MacrosDeCadLink.EsDeCadLink(b.Macro)) == 16 && boton is { Texto: "LEER TODO DE ETABS", Columna1: 6, Fila1: 5, Fila2: 7 }
+            && MacrosDeCadLink.EsDeCadLink(boton.Macro) && MacrosDeCadLink.EsDeCadLink("[0]!" + MacrosDeCadLink.LeerTodoMampo));
+        var app = AppDeHoja.Armar(LibroCalculo.Abrir(copia), LibroConFormato.Abrir(copia), "PANEL", "Muros Casa Oaxaca (2).xlsm", panel);
+        Check("en la hoja como app el botón va junto al de «ASIGNAR PIER LABELS» (el segundo)",
+            app.Botones.Select(b => b.Texto).Take(2).LastOrDefault() == "LEER TODO DE ETABS", string.Join(" | ", app.Botones.Select(b => b.Texto).Take(3)));
+
+        // ---- grupo B y dinámico: una por una contra el botón
+        ModeloDelBoton(grupoA: false, grupoB: true, din: true, est: false);
+        var unaPorUna = Path.Combine(salida, "mampo-una-por-una.xlsm");
+        File.Copy(plantilla, unaPorUna, overwrite: true);
+        var calcA = LibroCalculo.Abrir(unaPorUna);
+        var fmtA = LibroConFormato.Abrir(unaPorUna);
+        var macrosA = MacrosDelLibro.Leer(unaPorUna);
+        var hostA = new AnfitrionMampo();
+        var reloj = System.Diagnostics.Stopwatch.StartNew();
+        var estados = new[] { "Actualizar_LongitudMuros", "Actualizar_DIN_B", "Distorsiones_ETABS", "ActualizarFilasMuros" }
+            .Select(m => macrosA.Correr(m, calcA, fmtA, unaPorUna, hostA, "PANEL").Estado).ToList();
+        var tUnaPorUna = reloj.Elapsed.TotalSeconds;
+        calcA.Guardar(unaPorUna);
+        Check($"una por una (botones 2, 3 «DINÁMICO GRUPO B», 7 y 4) las macros terminan y muestran {hostA.Cuadros.Count} cuadros ({tUnaPorUna:0.0} s)",
+            estados.All(e => e == EstadoMacro.Terminada) && hostA.Cuadros.Count == 6, string.Join(" | ", hostA.Cuadros.Select(c => c.Texto.Split('\n')[0])));
+
+        ModeloDelBoton(grupoA: false, grupoB: true, din: true, est: false);
+        ModeloFalsoDeFuerzas.Seleccionados.Add(Servicio);      // lo que el usuario tenía seleccionado para la salida
+        var conBoton = Path.Combine(salida, "mampo-boton.xlsm");
+        File.Copy(plantilla, conBoton, overwrite: true);
+        var calcB = LibroCalculo.Abrir(conBoton);
+        var macrosB = MacrosDelLibro.Leer(conBoton);
+        reloj.Restart();
+        var b1 = Correr(macrosB, calcB, LibroConFormato.Abrir(conBoton), conBoton, MacrosDeCadLink.LeerTodoMampo);
+        var tBoton = reloj.Elapsed.TotalSeconds;
+        calcB.Guardar(conBoton);
+        var cuadro = b1.Host.Cuadros.LastOrDefault().Texto ?? string.Empty;
+        Console.WriteLine("        El cuadro final:");
+        Console.WriteLine(string.Join("\n", cuadro.Split("\r\n").Select(l => "        │ " + l)));
+        Check($"el botón terminó ({b1.R.Estado}, {b1.R.Pasos} instrucciones, {tBoton:0.0} s)", b1.R.Estado == EstadoMacro.Terminada, $"{b1.R.Mensaje} en {b1.R.Donde}");
+        Check("con el botón sale un solo cuadro, de información, sin preguntas", b1.Host.Cuadros.Count == 1 && (b1.Host.Cuadros[0].Botones & 0x70) == 64 && b1.Host.Pedidos.Count == 0,
+            b1.Host.Textos());
+        Check($"una sola conexión: la del botón, y las cuatro macros que se conectan reciben esa ({Conectadas(b1.Bitacora)} conexión, {Reusadas(b1.Bitacora)} de la corrida)",
+            Conectadas(b1.Bitacora) == 1 && Reusadas(b1.Bitacora) == 4, string.Join(" | ", b1.Bitacora));
+        Check("ETABS quedó en sus unidades (t, m) sin que CadLink tuviera que regresarlas, y con lo que tenía seleccionado para la salida",
+            Simulador.Unidades == eUnits.Ton_m_C && !b1.Host.Bitacora.Any(x => x.StartsWith("CadLink regresó", StringComparison.Ordinal))
+            && ModeloFalsoDeFuerzas.Seleccionados.SetEquals(new[] { Servicio }), $"{Simulador.Unidades} · {string.Join(",", ModeloFalsoDeFuerzas.Seleccionados)}");
+        Check("y los tres cuadros de las macros (LONGITUD DE MUROS, ELEM. MECA. y ENTREPISO) fueron a la bitácora",
+            b1.Host.Bitacora.Count(x => x.StartsWith("Cuadro de ", StringComparison.Ordinal)) == 3,
+            string.Join(" | ", b1.Host.Bitacora.Where(x => x.StartsWith("Cuadro de ", StringComparison.Ordinal))));
+
+        // Lo que quedó: lo mismo que una por una.
+        var a = LibroCalculo.Abrir(unaPorUna);
+        var b = LibroCalculo.Abrir(conBoton);
+        var fa = LibroConFormato.Abrir(unaPorUna);
+        var fb = LibroConFormato.Abrir(conBoton);
+        reloj.Restart();
+
+        foreach (var (hoja, rango) in new[]
+                 {
+                     ("ELEM. MECA.", new RangoCeldas(1, 1, 700, 34)), ("LONGITUD DE MUROS", new RangoCeldas(1, 1, 410, 14)), ("ENTREPISO", new RangoCeldas(1, 1, 60, 20)),
+                     ("RESUMEN", new RangoCeldas(1, 1, 25, 12)),
+                 })
+        {
+            var d = Distintas(a, b, hoja, rango);
+            Check($"{hoja} queda igual que con las macros una por una, celda por celda ({a.Valores(hoja, rango).Count} con valor, {d.Count} distintas)",
+                d.Count == 0 && a.Valores(hoja, rango).Count > 0, string.Join("; ", d.Take(6)));
+        }
+
+        var porNivel = Niveles.Take(3).SelectMany(nv => HojasPorNivel.Select(h => string.Format(CultureInfo.InvariantCulture, h, nv))).ToList();
+        var distintasNivel = porNivel.SelectMany(h => Distintas(a, b, h, new RangoCeldas(1, 1, 411, 70))).ToList();
+        Check($"las hojas por nivel de PB, 1N y 2N ({porNivel.Count}: M, CV, CS, FC, MC y AP) quedan igual, celda por celda ({distintasNivel.Count} distintas, {reloj.Elapsed.TotalSeconds:0.0} s)",
+            distintasNivel.Count == 0, string.Join("; ", distintasNivel.Take(6)));
+        var ocultas = fa.Hojas.Select(h => h.Nombre).Where(h => !(fa.Hoja(h)?.FilasOcultas ?? new HashSet<int>()).SetEquals(fb.Hoja(h)?.FilasOcultas ?? new HashSet<int>())).ToList();
+        var mpb = fb.Hoja("MPB")!;
+        Check($"y en todas las hojas quedan ocultos los mismos renglones (en MPB se ven {Enumerable.Range(10, 400).Count(f => !mpb.FilasOcultas.Contains(f))} de los 400 de muros)",
+            ocultas.Count == 0 && !mpb.FilasOcultas.Contains(10) && !mpb.FilasOcultas.Contains(11) && mpb.FilasOcultas.Contains(12) && !mpb.FilasOcultas.Contains(212),
+            string.Join(", ", ocultas.Take(8)));
+
+        // Lo que se escribió, contra el modelo.
+        string V(LibroCalculo l, string hoja, int fila, int col) => T(l.Valor(hoja, fila, col));
+        var derivas = Enumerable.Range(0, 6).Select(k => V(b, "ENTREPISO", 32 + k, 3)).ToList();
+        Check($"ENTREPISO C32:C37 tiene la mayor distorsión de cada piso en la dirección de su caso ({string.Join(" · ", derivas)})",
+            derivas.SequenceEqual(DerivasEsperadas.Select(F)) && ModeloFalsoDeDerivas.Llamadas == 2);
+        Check("ELEM. MECA. dice GRUPO B y dinámico, y M1X en PB: «1.4 CARGA MAX» −30 000 kg, «ENVOL X DIN» −10 400 kg",
+            V(b, "ELEM. MECA.", 1, 2).Contains("GRUPO B", StringComparison.Ordinal) && V(b, "ELEM. MECA.", 2, 2).Contains("ENVOL X DIN", StringComparison.Ordinal)
+            && V(b, "ELEM. MECA.", 6, 2) == "M1X" && V(b, "ELEM. MECA.", 6, 3) == Gravedad && V(b, "ELEM. MECA.", 6, 4) == "-30000"
+            && V(b, "ELEM. MECA.", 6, 5) == "ENVOL X DIN" && V(b, "ELEM. MECA.", 6, 6) == "-10400",
+            $"{V(b, "ELEM. MECA.", 1, 2)} · {V(b, "ELEM. MECA.", 6, 3)} {V(b, "ELEM. MECA.", 6, 4)} · {V(b, "ELEM. MECA.", 6, 5)} {V(b, "ELEM. MECA.", 6, 6)}");
+        Check($"el antepecho AP1X quedó en ELEM. MECA. desde la fila 412 ({V(b, "ELEM. MECA.", 416, 2)})", V(b, "ELEM. MECA.", 416, 2) == "AP1X" && V(b, "ELEM. MECA.", 517, 2).Length == 0);
+
+        // El cuadro final, contra RESUMEN y lo que dijo cada macro.
+        var resumen = ResumenEsperado(b);
+        var faltan = resumen.Where(l => !cuadro.Contains(l, StringComparison.Ordinal)).ToList();
+        Check($"el cuadro dice el grupo y el análisis, y por qué: grupo B («1.3 CM + 1.5 CVMAX») y dinámico («ENVOL X DIN» y «ENVOL Y DIN»)",
+            cuadro.StartsWith("Se leyó todo de ETABS.", StringComparison.Ordinal)
+            && cuadro.Contains("Grupo B (el modelo tiene «1.3 CM + 1.5 CVMAX» y no «1.5 CM + 1.7 CVMAX») y análisis dinámico (el modelo tiene «ENVOL X DIN» y «ENVOL Y DIN»).", StringComparison.Ordinal)
+            && !cuadro.Contains("Lo que no se pudo", StringComparison.Ordinal), cuadro);
+        Check($"y cuántos muros hay en cada nivel y qué no cumple, como RESUMEN ({resumen.Count} renglones: {string.Join(" / ", resumen.Select(r => r.Trim()))})",
+            faltan.Count == 0 && resumen.Count >= 3, "faltan: " + string.Join(" / ", faltan));
+        Check("y lo que dijo cada macro: LONGITUD DE MUROS, ELEM. MECA. (3 pisos, 2 muros en X y 1 en Y, 4 de 4 combinaciones), el antepecho y ENTREPISO",
+            cuadro.Contains("· LONGITUD DE MUROS (Extract_WallLengths_SumByPier): «Proceso completado. Muros X en filas 2-201 | Muros Y en filas 204+»", StringComparison.Ordinal)
+            && cuadro.Contains("· ELEM. MECA. (ExportarElemMecanicosB): «Exportacion completada. · Hoja: ELEM. MECA. · Stories: 3 (sin BASE) · Muros X: 2 (filas 6-205) · Muros Y: 1 (filas 207-407) · Combinaciones: 4 de 4", StringComparison.Ordinal)
+            && cuadro.Contains("· Antepechos (AgregarAntepechos \"DIN_B\"): 1 en X y 0 en Y", StringComparison.Ordinal)
+            && cuadro.Contains("· ENTREPISO (Distorsiones_ETABS): «Distorsiones elasticas (fuerzas reducidas) escritas en ENTREPISO columna C. · Caso X: SX_DIN · Caso Y: SY_DIN · Stories: 3", StringComparison.Ordinal)
+            && cuadro.Contains("· Las hojas por nivel (ActualizarFilasMuros)", StringComparison.Ordinal), cuadro);
+        Check("el libro guardado lleva el mismo xl/vbaProject.bin (las macros intactas) y nada de CadLinkMampo: en Excel no sale el botón",
+            Huella(conBoton) == huella && !Contiene(conBoton, MacrosDeCadLink.ModuloMampo) && BotonesMacro.Leer(conBoton)["PANEL"].Count == 17
+            && LibroConFormato.Abrir(conBoton).Hojas.Count == LibroConFormato.Abrir(plantilla).Hojas.Count);
+
+        // ---- los dos grupos: pregunta una vez, con el del último encabezado (B) por omisión; «No» es el grupo A
+        ModeloDelBoton(grupoA: true, grupoB: true, din: true, est: false);
+        var dos = Path.Combine(salida, "mampo-dos-grupos.xlsm");
+        File.Copy(plantilla, dos, overwrite: true);
+        var calc2 = LibroCalculo.Abrir(dos);
+        var fmt2 = LibroConFormato.Abrir(dos);
+        var macros2 = MacrosDelLibro.Leer(dos);
+        var b2 = Correr(macros2, calc2, fmt2, dos, MacrosDeCadLink.LeerTodoMampo, 7);
+        var pregunta = b2.Host.Cuadros.FirstOrDefault();
+        Check("con las combinaciones de los dos grupos pregunta una sola vez, con el grupo B (el del encabezado de la plantilla) por omisión",
+            b2.Host.Cuadros.Count == 2 && (pregunta.Botones & 7) == 3 && (pregunta.Botones & 0x70) == 32
+            && pregunta.Texto.Contains("«1.5 CM + 1.7 CVMAX» (grupo A) y «1.3 CM + 1.5 CVMAX» (grupo B)", StringComparison.Ordinal)
+            && pregunta.Texto.Contains("¿Leo los elementos mecánicos del grupo B?", StringComparison.Ordinal)
+            && pregunta.Texto.Contains("No: grupo A", StringComparison.Ordinal), b2.Host.Textos());
+        Check("con «No» lee el grupo A: ELEM. MECA. dice GRUPO A, M1X en PB «1.5 CM + 1.7 CVMAX» −32 000 kg, y el cuadro dice que lo elegiste",
+            V(calc2, "ELEM. MECA.", 1, 2).Contains("GRUPO A", StringComparison.Ordinal) && V(calc2, "ELEM. MECA.", 6, 3) == GrupoA && V(calc2, "ELEM. MECA.", 6, 4) == "-32000"
+            && b2.Host.Cuadros[^1].Texto.Contains("Grupo A (lo elegiste: el modelo tiene las combinaciones de los dos grupos) y análisis dinámico", StringComparison.Ordinal),
+            $"{V(calc2, "ELEM. MECA.", 1, 2)} · {V(calc2, "ELEM. MECA.", 6, 3)} {V(calc2, "ELEM. MECA.", 6, 4)}");
+
+        // ---- los dos análisis (y el grupo A solo): pregunta el análisis, con el del encabezado (dinámico); «No» es el estático
+        ModeloDelBoton(grupoA: true, grupoB: false, din: true, est: true);
+        var b3 = Correr(macros2, calc2, fmt2, dos, MacrosDeCadLink.LeerTodoMampo, 7);
+        var cuadro3 = b3.Host.Cuadros.LastOrDefault().Texto ?? string.Empty;
+        Check("con las envolventes de los dos análisis pregunta una sola vez, con el dinámico (el del encabezado) por omisión",
+            b3.Host.Cuadros.Count == 2 && b3.Host.Cuadros[0].Texto.Contains("¿Leo los elementos mecánicos del análisis dinámico?", StringComparison.Ordinal)
+            && b3.Host.Cuadros[0].Texto.Contains("No: estático", StringComparison.Ordinal), b3.Host.Textos());
+        Check("con «No» lee el estático del grupo A (ExportarElemMecanicosESTA): «ENVOL X» −8 320 kg en M1X, PB; el encabezado sin DIN",
+            V(calc2, "ELEM. MECA.", 1, 2).Contains("GRUPO A", StringComparison.Ordinal) && !V(calc2, "ELEM. MECA.", 2, 2).Contains("DIN", StringComparison.Ordinal)
+            && V(calc2, "ELEM. MECA.", 6, 5) == "ENVOL X" && V(calc2, "ELEM. MECA.", 6, 6) == "-8320"
+            && cuadro3.Contains("Grupo A (el modelo tiene «1.5 CM + 1.7 CVMAX» y no «1.3 CM + 1.5 CVMAX») y análisis estático (lo elegiste", StringComparison.Ordinal)
+            && cuadro3.Contains("· ELEM. MECA. (ExportarElemMecanicosESTA):", StringComparison.Ordinal),
+            $"{V(calc2, "ELEM. MECA.", 2, 2)} · {V(calc2, "ELEM. MECA.", 6, 5)} {V(calc2, "ELEM. MECA.", 6, 6)}");
+        Check("con el estático no lee las distorsiones (no pide StoryDrifts) y el cuadro dice por qué y qué botón usar",
+            ModeloFalsoDeDerivas.Llamadas == 0 && cuadro3.Contains("Distorsiones: no se leyeron, el análisis es estático", StringComparison.Ordinal)
+            && cuadro3.Contains("«DISTORSIONES DESDE ETABS»", StringComparison.Ordinal) && (b3.Host.Cuadros[^1].Botones & 0x70) == 48, cuadro3);
+
+        // ---- «Cancelar»: no lee nada
+        ModeloDelBoton(grupoA: true, grupoB: true, din: true, est: true);
+        ModeloFalsoDeFuerzas.Seleccionados.Add(Servicio);
+        var antes = calc2.Valores("ELEM. MECA.", new RangoCeldas(1, 1, 700, 34));
+        var antesL = calc2.Valores("LONGITUD DE MUROS", new RangoCeldas(1, 1, 410, 14));
+        var b4 = Correr(macros2, calc2, fmt2, dos, MacrosDeCadLink.LeerTodoMampo, 2);
+        var despues = calc2.Valores("ELEM. MECA.", new RangoCeldas(1, 1, 700, 34));
+        var despuesL = calc2.Valores("LONGITUD DE MUROS", new RangoCeldas(1, 1, 410, 14));
+        Check("con «Cancelar» en la pregunta no lee nada: ningún otro cuadro, ELEM. MECA. y LONGITUD DE MUROS igual, ETABS como estaba",
+            b4.R.Estado == EstadoMacro.Terminada && b4.Host.Cuadros.Count == 1 && ModeloFalsoDeDerivas.Llamadas == 0
+            && antes.Count == despues.Count && antes.All(kv => Igual(kv.Value, despues.GetValueOrDefault(kv.Key)))
+            && antesL.Count == despuesL.Count && antesL.All(kv => Igual(kv.Value, despuesL.GetValueOrDefault(kv.Key)))
+            && ModeloFalsoDeFuerzas.Seleccionados.SetEquals(new[] { Servicio }) && Simulador.Unidades == eUnits.Ton_m_C, b4.Host.Textos());
+
+        // ---- ETABS cerrado, o sin analizar: un cuadro y nada más
+        ModeloDelBoton(grupoA: false, grupoB: true, din: true, est: false);
+        Simulador.Cerrado = true;
+        var b5 = Correr(macros2, calc2, fmt2, dos, MacrosDeCadLink.LeerTodoMampo);
+        Check("con ETABS cerrado: un cuadro, «No se encontró ETABS abierto», y no se leyó nada",
+            b5.Host.Cuadros.Count == 1 && b5.Host.Cuadros[0].Texto.StartsWith("No se encontró ETABS abierto.", StringComparison.Ordinal)
+            && b5.Host.Cuadros[0].Texto.Contains("No se leyó nada.", StringComparison.Ordinal), b5.Host.Textos());
+        ModeloDelBoton(grupoA: false, grupoB: true, din: true, est: false);
+        Simulador.Bloqueado = false;
+        var b6 = Correr(macros2, calc2, fmt2, dos, MacrosDeCadLink.LeerTodoMampo);
+        Check("sin analizar: un cuadro, «El modelo no tiene resultados», y no se leyó nada",
+            b6.Host.Cuadros.Count == 1 && b6.Host.Cuadros[0].Texto.StartsWith("El modelo no tiene resultados.", StringComparison.Ordinal), b6.Host.Textos());
+
+        // ---- una macro falla, falta una combinación y no hay SX_DIN ni SY_DIN: los demás pasos siguen y todo va al cuadro final
+        ModeloDelBoton(grupoA: false, grupoB: true, din: true, est: false, casos: false, sinGravedad: true);
+        ModeloFalsoDeFuerzas.FallarPierForce = true;
+        var b7 = Correr(macros2, calc2, fmt2, dos, MacrosDeCadLink.LeerTodoMampo);
+        var cuadro7 = b7.Host.Cuadros.LastOrDefault().Texto ?? string.Empty;
+        Check("si una macro falla («Error PierForce ret=1»), sale un solo cuadro, de aviso, que lo dice primero con su paso, y los demás pasos se hicieron",
+            b7.R.Estado == EstadoMacro.Terminada && b7.Host.Cuadros.Count == 1 && (b7.Host.Cuadros[0].Botones & 0x70) == 48
+            && cuadro7.StartsWith("Se leyó de ETABS lo que se pudo: revisa «Lo que no se pudo».", StringComparison.Ordinal)
+            && cuadro7.Contains("· ELEM. MECA. (ExportarElemMecanicosB): «Error PierForce ret=1»", StringComparison.Ordinal)
+            && cuadro7.IndexOf("Lo que no se pudo:", StringComparison.Ordinal) < cuadro7.IndexOf("Lo que se hizo:", StringComparison.Ordinal)
+            && cuadro7.Contains("· LONGITUD DE MUROS (Extract_WallLengths_SumByPier): «Proceso completado.", StringComparison.Ordinal)
+            && !cuadro7.Contains("· ELEM. MECA. (ExportarElemMecanicosB): «Exportacion completada", StringComparison.Ordinal), cuadro7);
+        Check("y dice la combinación que falta y que sin SX_DIN ni SY_DIN no se leyeron las distorsiones (sin preguntar)",
+            cuadro7.Contains("· ELEM. MECA.: el modelo no tiene «1.4 CARGA MAX»; ExportarElemMecanicosB lee 3 de sus 4 combinaciones.", StringComparison.Ordinal)
+            && cuadro7.Contains("· Distorsiones: no se leyeron, el modelo no tiene «SX_DIN» ni «SY_DIN»", StringComparison.Ordinal)
+            && b7.Host.Pedidos.Count == 0 && ModeloFalsoDeDerivas.Llamadas == 0, cuadro7);
+        ModeloFalsoDeFuerzas.FallarPierForce = false;
+
+        // ---- las notas de la mampostería no son un material de MATERIALES: las revisiones dan #N/A y RESUMEN diría CUMPLE
+        ModeloDelBoton(grupoA: false, grupoB: true, din: true, est: false, notas: "MURO DE MAMPOSTERIA");
+        var b8 = Correr(macros2, calc2, fmt2, dos, MacrosDeCadLink.LeerTodoMampo);
+        var cuadro8 = b8.Host.Cuadros.LastOrDefault().Texto ?? string.Empty;
+        Check("si las revisiones de unos muros dan error (el material «MURO DE MAMPOSTERIA» no está en MATERIALES), el cuadro los cuenta por nivel y dice qué revisar",
+            b8.Host.Cuadros.Count == 1 && (b8.Host.Cuadros[0].Botones & 0x70) == 48
+            && cuadro8.Contains("      Muros con error en sus revisiones (RESUMEN no los cuenta): 2 (CV-PB, CS-PB, FC-PB)", StringComparison.Ordinal)
+            && cuadro8.Contains("· PLANTA BAJA: 2 muros dan error en sus revisiones (CV-PB, CS-PB, FC-PB) y RESUMEN no los cuenta entre los que no pasan.", StringComparison.Ordinal)
+            && cuadro8.Contains("tiene que ser uno de la hoja MATERIALES, como TABIQUE, o CONCRETO.", StringComparison.Ordinal), cuadro8);
+
+        Simulador.Reiniciar();
+        ModeloFalsoDeFuerzas.Reiniciar();
+        ModeloFalsoDeMuros.Reiniciar();
+        ModeloFalsoDeDerivas.Reiniciar();
+    }
+
+    /// <summary>
+    /// Lo que el cuadro final tiene que decir de RESUMEN, calculado aquí de sus celdas: por cada nivel con muros (C a L), los
+    /// muros de cada sistema (renglones 8, 9, 10 y 20), el estado (21) y las revisiones que no pasan (11 a 18).
+    /// </summary>
+    private static List<string> ResumenEsperado(LibroCalculo l)
+    {
+        int N(int f, int c) => l.Valor("RESUMEN", f, c) is double d ? (int)d : 0;
+        var res = new List<string>();
+        var sistemas = new[] { (8, "de mampostería confinada"), (9, "de mampostería con refuerzo interior"), (10, "de concreto"), (20, "de mampostería no confinada") };
+
+        for (var c = 3; c <= 12; c++)
+        {
+            var n = sistemas.Sum(s => N(s.Item1, c));
+
+            if (n == 0)
+            {
+                continue;
+            }
+
+            var cuales = string.Join(", ", sistemas.Where(s => N(s.Item1, c) > 0).Select(s => $"{N(s.Item1, c)} {s.Item2}"));
+            res.Add($"   {T(l.Valor("RESUMEN", 7, c))}: {n} {(n == 1 ? "muro" : "muros")} ({cuales}): {T(l.Valor("RESUMEN", 21, c)).ToUpperInvariant()}\r\n");
+
+            for (var f = 11; f <= 18; f++)
+            {
+                if (N(f, c) > 0)
+                {
+                    res.Add($"      {T(l.Valor("RESUMEN", f, 1))}: {N(f, c)}\r\n");
+                }
+            }
+        }
+
+        return res;
+    }
+
+    private static List<string> Distintas(LibroCalculo a, LibroCalculo b, string hoja, RangoCeldas rango)
+    {
+        var va = a.Valores(hoja, rango);
+        var vb = b.Valores(hoja, rango);
+        return va.Keys.Union(vb.Keys).Where(k => !Igual(va.GetValueOrDefault(k), vb.GetValueOrDefault(k)))
+            .Select(k => $"{hoja}!{LibroConFormato.NombreColumna(k.Columna)}{k.Fila} ({T(va.GetValueOrDefault(k))} / {T(vb.GetValueOrDefault(k))})").ToList();
+    }
+
+    // La fecha y la hora del encabezado (Format(Now, "DD/MM/YYYY HH:MM")) cambian de una corrida a otra.
+    private static bool Igual(object? x, object? y) => SinFecha(T(x)) == SinFecha(T(y));
+
+    private static string SinFecha(string s) => Regex.Replace(s, @"\d{2}/\d{2}/\d{4} \d{2}:\d{2}", "(fecha)");
+
+    private static string T(object? v) => v is double d ? d.ToString("R", CultureInfo.InvariantCulture) : Convert.ToString(v, CultureInfo.InvariantCulture)?.Trim() ?? string.Empty;
+
+    private static string Huella(string libro)
+    {
+        using var z = System.IO.Compression.ZipFile.OpenRead(libro);
+        using var s = z.GetEntry("xl/vbaProject.bin")!.Open();
+        return Convert.ToHexString(SHA256.HashData(s));
+    }
+
+    /// <summary>Si alguna parte del archivo (los XML y el proyecto de VBA) menciona un texto.</summary>
+    private static bool Contiene(string libro, string texto)
+    {
+        using var z = System.IO.Compression.ZipFile.OpenRead(libro);
+
+        foreach (var e in z.Entries)
+        {
+            using var s = e.Open();
+            using var m = new MemoryStream();
+            s.CopyTo(m);
+            var bytes = m.ToArray();
+
+            if (System.Text.Encoding.UTF8.GetString(bytes).Contains(texto, StringComparison.OrdinalIgnoreCase)
+                || System.Text.Encoding.Latin1.GetString(bytes).Contains(texto, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>El anfitrion de estas pruebas: anota cada cuadro con sus botones y contesta las preguntas con las respuestas dadas.</summary>
+    private sealed class AnfitrionMampo : IAnfitrionVba
+    {
+        private readonly Queue<int> _respuestas;
+
+        public AnfitrionMampo(params int[] respuestas) => _respuestas = new Queue<int>(respuestas);
+
+        public List<(string Texto, int Botones, string Titulo)> Cuadros { get; } = new();
+
+        public List<string> Pedidos { get; } = new();
+
+        public List<string> Bitacora { get; } = new();
+
+        public string Textos() => string.Join(" | ", Cuadros.Select(c => c.Texto.Split('\n')[0].Trim()));
+
+        public int Mensaje(string texto, int botones, string titulo)
+        {
+            Cuadros.Add((texto, botones, titulo));
+            return (botones & 7) is 3 or 4 ? (_respuestas.Count > 0 ? _respuestas.Dequeue() : 6) : 1;
+        }
+
+        public string? Pedir(string texto, string titulo, string porOmision)
+        {
+            Pedidos.Add(texto);
+            return null;
+        }
+
+        public void Estado(string? texto)
+        {
+        }
+
+        public void Anotar(string linea) => Bitacora.Add(linea);
+
+        public void Esperar()
+        {
+        }
+
+        public ObjetoExterno? Crear(string clase) => ObjetosCsi.Crear(clase, out var i) is { } o ? new ObjetoExterno(o, i) : null;
+
+        public ObjetoExterno? Obtener(string? ruta, string? clase) => ObjetosCsi.Obtener(ruta, clase, out var i) is { } o ? new ObjetoExterno(o, i) : null;
+
+        public Type? Tipo(string nombre) => ObjetosCsi.Tipo(nombre);
+
+        public IEnumerable<Type> QuienDeclara(string miembro) => ObjetosCsi.QuienDeclara(miembro);
+
+        public void AlTerminar() => ObjetosCsi.AlTerminarLaMacro(Bitacora.Add);
     }
 }

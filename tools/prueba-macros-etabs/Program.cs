@@ -134,6 +134,22 @@ PruebaTrabes.Todo(hojas, salida, Check);
 // macros): leer del modelo todos los muros de concreto (piers) y calcularlos todos con MURO (Muros.cs).
 PruebaMuros.Todo(hojas, salida, Check);
 
+// ---------------------------------------------------------------- columnas de concreto
+// Los botones que CadLink le agrega al libro COLUMNAS DE CONCRETO - NTC 2023 (un .xlsx sin macros): leer
+// del modelo todas las columnas de concreto y calcularlas todas con COLUMNA (Columnas.cs).
+PruebaColumnas.Todo(hojas, salida, Check);
+
+// ---------------------------------------------------------------- zapatas aisladas
+// Los botones que CadLink le agrega al libro ZAPATA AISLADA - NTC 2023 (un .xlsx sin macros): leer del
+// modelo los apoyos de todas las columnas de concreto con sus reacciones y calcular todas las zapatas con
+// ZAPATA AISLADA y COMBINACIONES (Zapatas.cs).
+PruebaZapatas.Todo(hojas, salida, Check);
+
+// ---------------------------------------------------------------- vigas de acero
+// Los botones que CadLink le agrega al libro Conexiones de Acero: leer del modelo todas las vigas de
+// acero y calcularlas todas con REVISION DE VIGAS (Acero.cs).
+PruebaAcero.Todo(hojas, salida, Check);
+
 // ---------------------------------------------------------------- Rev. Muros.Mampo
 // Las macros de ETABS del libro de la empresa (longitud de muros y elementos mecánicos del grupo B),
 // sin tocarlas, corridas por el intérprete de CadLink (Mampo.cs).

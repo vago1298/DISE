@@ -17,7 +17,9 @@ continuas (corridos, bastones y puntos de corte), el análisis de secciones de c
 diagramas de interacción biaxial, el diseño de muros por paños, la revisión de muros de albañilería
 por entrepiso, la revisión de zapatas por el método rígido, el diseño de losas por franjas y de
 escaleras, la forma de leer de ETABS las fuerzas de todo el modelo en una sola llamada y de armar
-las vigas continuas a partir de las barras, y el diagrama de interacción en 3D (la superficie de
+las vigas continuas a partir de las barras, la regla con que se distingue por su geometría una viga de
+una columna o de un contraviento (la usan los botones de vigas de acero de CadLink cuando ETABS no da
+la orientación de diseño de una barra), y el diagrama de interacción en 3D (la superficie de
 diseño coloreada por la carga axial, los puntos de demanda de cada combinación y, al lado, el
 contorno Mx–My a la Pu de la combinación elegida). Lo que el original llama «placas», en CadLink son
 muros de concreto armado.
@@ -41,6 +43,15 @@ el texto y el azul marino de la barra de título. La ventana de CadLink también
 (`Tema.cs`) toman del original el fondo (`--sb-app`), las superficies (`--sb-bg`), las tarjetas
 (`--sb-panel`), los bordes, el texto, los resaltes y el azul de marca (`--sb-brand`). Como en STRUCTURAL
 DESIGN, el papel (Excel y la memoria) lleva siempre los colores del tema claro.
+
+**El dibujo del refuerzo de los muros.** En la vista de las hojas de muros (Rev. Muros: DATOS y sus
+hojas CS; MUROS DE CONCRETO ARMADO: MURO), el alzado, los cortes y las plantas del refuerzo siguen a
+los de STRUCTURAL DESIGN (`AlzadoMuro.tsx`, `AlzadoEstribos.tsx`, `MuroView.tsx`, `cotasSeccion.tsx`,
+`lib/piezasTransversales.ts`, `lib/piezasMuro.ts`, `lib/mallaHorizontalMuro.ts` y
+`lib/planoAlbanileria.ts`): las cotas con sus marcas a 45°, las llamadas, los estribos encadenados y
+las grapas con sus ganchos, el aparejo de la mampostería con su dentado, y sus colores. Las medidas,
+los ganchos y los anclajes son los de las NTC-Mampostería y NTC-Concreto 2023; la malla
+electrosoldada con su aplanado de mortero se dibujó desde cero, porque el original no la tiene.
 
 **Las cuentas son las de las normas mexicanas.** Todas las fórmulas, factores, límites y tablas
 salen de las NTC 2023 de la Ciudad de México (NTC-Concreto, NTC-Mampostería, NTC-Sismo y

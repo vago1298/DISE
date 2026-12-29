@@ -30,6 +30,11 @@ Escribe client/src/CadLink.App/Plantillas/Hojas/COLUMNAS DE CONCRETO - NTC 2023.
   _CADLINK3D     (oculta) los datos del diagrama de interacción 3D (bloque_cadlink_3d de libro.py).
   _COLORES       (oculta) los colores de las gráficas en el tema claro y en el oscuro de la app (los de
                  STRUCTURAL DESIGN; nombre definido CadLink_Colores: claro y oscuro, RRGGBB).
+  ETABS          las columnas de concreto del modelo de ETABS, una por frame y por piso, y lo que da la
+                 hoja COLUMNA con cada una: la llenan dos botones de CadLink que no están en el libro
+                 (CadLinkColumnas.bas, en memoria): «LEER DE ETABS TODAS LAS COLUMNAS DE CONCRETO» y
+                 «CALCULAR TODAS LAS COLUMNAS».
+  _FUERZAS       (oculta) las fuerzas de esas columnas en sus dos extremos, como las da ETABS.
 
 CÓMO SIGUE AL MOTOR (los incisos van en cada renglón):
   - El armado: ArmadosDeColumna.Rectangular. Cada barra con su centro a rec + de + db/2 de la cara,
@@ -65,8 +70,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from libro import (GRIS_DESC, GRIS_NOTA, RELLENO_APARTADO, RELLENO_TABLA, Grafica, HojaDeCalculo, Libro,  # noqa: E402
-                   TablaEnHoja, bloque_cadlink_3d, letra, rango, ref)
+from libro import (AZUL, GRIS_DESC, GRIS_NOTA, RELLENO_APARTADO, RELLENO_DATO, RELLENO_TABLA, VERDE_DATO, Grafica,  # noqa: E402
+                   HojaDeCalculo, Libro, TablaEnHoja, bloque_cadlink_3d, letra, rango, ref)
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ARCHIVO = "COLUMNAS DE CONCRETO - NTC 2023.xlsx"
@@ -906,10 +911,14 @@ def rayo(e, eje):
     """
     La carga PR donde el rayo de excentricidad e (cm) toca la poligonal de diseño (con el tope) del eje:
     el tramo k → k + 1 donde e = MR/PR pasa por e, y la intersección con la recta M = e·P en ese tramo
-    (SuperficieDeInteraccion.Relacion sobre el meridiano del eje). Devuelve (k, PR).
+    (SuperficieDeInteraccion.Relacion sobre el meridiano del eje). Devuelve (k, PR). El tramo es al menos el
+    primero: los primeros puntos (la compresión pura y el tope) tienen MR = 0 con un residuo de redondeo de
+    ±1E-15, y con un residuo positivo una demanda sin ese momento (e = 0, las de la excentricidad mínima en el
+    otro eje) no contaba ninguno (k = 0) y daba #¡VALOR! en INDEX. Con k = 1 el rayo toca el primer tramo, el
+    del tope.
     """
     E, P_, M_ = n(f"de{eje}"), n(f"dpr{eje}"), n(f"dmr{eje}")
-    return f'COUNTIF({E},"<="&{e})', (lambda k: (f"IFERROR(INDEX({P_},{k})+(({e}/100*INDEX({P_},{k})-INDEX({M_},{k}))/((INDEX({M_},{k}+1)-INDEX({M_},{k}))"
+    return f'MAX(1,COUNTIF({E},"<="&{e}))', (lambda k: (f"IFERROR(INDEX({P_},{k})+(({e}/100*INDEX({P_},{k})-INDEX({M_},{k}))/((INDEX({M_},{k}+1)-INDEX({M_},{k}))"
                                                  f"-{e}/100*(INDEX({P_},{k}+1)-INDEX({P_},{k}))))*(INDEX({P_},{k}+1)-INDEX({P_},{k})),INDEX({P_},{k}))"))
 
 
@@ -1697,6 +1706,227 @@ def hoja_nudo(lb, mpr):
     return h
 
 
+# ============================================================================= ETABS y _FUERZAS
+
+# La hoja ETABS: las columnas de concreto del modelo de ETABS, una por frame y por piso, y lo que da la
+# hoja COLUMNA con cada una. La llenan dos botones de CadLink que no están en el libro (el módulo
+# CadLinkColumnas.bas, que CadLink agrega en memoria con CadLinkEtabs.bas; en Excel la hoja se ve igual,
+# sin los botones): «LEER DE ETABS TODAS LAS COLUMNAS DE CONCRETO» escribe los datos de cada columna (B a
+# U) y sus fuerzas en la hoja oculta _FUERZAS; «CALCULAR TODAS LAS COLUMNAS» pasa cada renglón por COLUMNA
+# y COMBINACIONES y escribe el resumen en las columnas ocultas AG a AO, que las de W a AE muestran con
+# fórmulas (así la vista de la hoja como app pinta CUMPLE / NO CUMPLE como en las demás hojas). Es la
+# misma forma que la hoja ETABS de MUROS DE CONCRETO ARMADO (muros_concreto.py). CadLinkColumnas.bas
+# conoce estos renglones y columnas (las constantes de su encabezado) y revisa los encabezados antes de
+# escribir: si se mueven aquí, se mueven allá.
+ETB_TITULO = "COLUMNAS DE CONCRETO DEL MODELO DE ETABS (NTC-Concreto 2023)"
+ETB_ENC = 14                     # renglón del encabezado de la tabla de columnas
+ETB_PRIMERA = ETB_ENC + 1        # primera columna
+ETB_N = 1000                     # columnas con fórmula en W:AE (CadLinkColumnas alarga las fórmulas si hay más)
+ETB_COMB_B = "ENVOL X DIN, ENVOL Y DIN, 1.3 CM + 1.5 CVMAX, 1.4 CARGA MAX"
+ETB_COMB_A = "ENVOL X DIN, ENVOL Y DIN, 1.5 CM + 1.7 CVMAX, 1.5 CARGA MAX"
+ETB_COLS = [
+    # (encabezado, ancho, formato, dato): B a U, lo que escribe la lectura de ETABS. Los datos (en verde) los
+    # usa «CALCULAR TODAS LAS COLUMNAS»; uno vacío se queda con el de la hoja COLUMNA.
+    ("Columna", 8, "@", False),
+    ("Piso", 10, "@", False),
+    ("Sección", 13, "@", False),
+    ("b (cm)", 7, "0.0", True),
+    ("h (cm)", 7, "0.0", True),
+    ("L (m)", 7, "0.00", False),
+    ("H (m)", 7, "0.00", True),
+    ("f'c (kg/cm²)", 9, "#,##0", True),
+    ("Planta baja", 7, "@", True),
+    ("Tercio inferior", 8, "@", True),
+    ("Varilla", 7, "@", True),
+    ("Barras en cada cara b", 8, "0", True),
+    ("Barras en cada cara h", 8, "0", True),
+    ("Estribo", 7, "@", True),
+    ("Ramas en x", 7, "0", True),
+    ("Ramas en y", 7, "0", True),
+    ("Recubrimiento (cm)", 9, "0.0", True),
+    ("Pu máx (t)", 9, "0.00", False),
+    ("Mux máx (t·m)", 9, "0.00", False),
+    ("Muy máx (t·m)", 9, "0.00", False),
+]
+ETB_RES = [
+    # (encabezado, ancho, formato): W a AE, el resumen de «CALCULAR TODAS LAS COLUMNAS» (de AG a AO). La lista
+    # de lo que no cumple va al final: es larga, y así lo demás queda junto a los datos de la columna.
+    ("Resultado", 12, "@"),
+    ("D/C flexocompresión", 10, "0.000"),
+    ("Combinación que gobierna", 30, "@"),
+    ("V/VR cortante", 9, "0.000"),
+    ("Combinación que gobierna", 27, "@"),
+    ("Esbeltez", 24, "@"),
+    ("Confinamiento", 22, "@"),
+    ("Revisión que gobierna", 34, "@"),
+    ("Revisiones que no cumplen", 46, "@"),
+]
+ETB_COL_RES = 2 + len(ETB_COLS) + 1             # W (V queda vacía)
+ETB_COL_CRUDO = ETB_COL_RES + len(ETB_RES) + 1  # AG (AF queda vacía)
+
+FZA_ENC = 4                       # _FUERZAS: renglón del encabezado
+FZA_COLS = [("Columna", 8, "@"), ("Piso", 10, "@"), ("Combinación", 24, "@"), ("Extremo", 10, "@"), ("Paso", 7, "@"),
+            ("P (t)", 11, "0.000"), ("V2 (t)", 11, "0.000"), ("V3 (t)", 11, "0.000"), ("T (t·m)", 11, "0.000"),
+            ("M2 (t·m)", 11, "0.000"), ("M3 (t·m)", 11, "0.000")]
+
+
+def hoja_etabs(lb, h):
+    """
+    La hoja ETABS: de dónde se leen las columnas (las combinaciones de diseño, como en la hoja ETABS de
+    TRABES DE CONCRETO y de MUROS DE CONCRETO ARMADO, y cuáles tienen sismo) y la tabla de columnas con su
+    revisión. Se llena al final (sus estilos van después de los de las demás hojas, que así no cambian).
+    """
+    es = lb.estilos
+    h.congelar = ETB_ENC
+    ultima_col = ETB_COL_RES + len(ETB_RES) - 1
+    h.ancho(1, 2)
+    s_tit = es.xf(14, True, horizontal="center")
+    s_desc = es.xf(8, cursiva=True, color=GRIS_DESC, vertical="top", ajustar=True)
+    s_apa = es.xf(10, True, relleno=RELLENO_APARTADO, horizontal="left")
+    s_nom = es.xf(10, ajustar=True, sangria=1)
+    s_dato = es.xf(10, True, color=VERDE_DATO, relleno=RELLENO_DATO, formato="@", horizontal="left", sangria=1)
+    s_res = es.xf(10, True, color=AZUL, formato="@", horizontal="left", sangria=1)
+    s_nota = es.xf(8, cursiva=True, color=GRIS_NOTA, ajustar=True, vertical="top")
+    h.poner(1, 2, ETB_TITULO, estilo=s_tit)
+    h.combinar(1, 2, 1, ultima_col)
+    h.alto(1, 24)
+    h.poner(2, 2, "Todas las columnas de concreto del modelo abierto en ETABS y su revisión con las hojas COLUMNA y COMBINACIONES. "
+                  "«LEER DE ETABS TODAS LAS COLUMNAS DE CONCRETO» (botón de CadLink) escribe un renglón por columna (frame) y por piso: su "
+                  "sección b × h (t3 y t2 de ETABS), su longitud L de nudo a nudo, la altura libre H (L menos el peralte de la trabe más "
+                  "peraltada que llega a su nudo de arriba), el f'c de su material, si es de planta baja y si arranca en el tercio inferior "
+                  "de la estructura, el armado de su sección si en ETABS es para revisar («Reinforcement to be Checked»), y las fuerzas de "
+                  "cada combinación en sus dos extremos en la hoja oculta «_FUERZAS». «CALCULAR TODAS LAS COLUMNAS» pasa cada renglón por "
+                  "COLUMNA (lo demás, los estribos, la ductilidad y la esbeltez, son los de COLUMNA para todas) y COMBINACIONES (cada "
+                  "combinación con sus dos extremos; las de varios valores, como las envolventes, con las ocho combinaciones de signos de P, "
+                  "Mux y Muy), y escribe aquí el resultado; al final COLUMNA y COMBINACIONES quedan como estaban. Los datos en verde se "
+                  "pueden cambiar antes de calcular; uno vacío se queda con el de COLUMNA. Unidades: t, t·m, cm, m y kg/cm².", estilo=s_desc)
+    h.combinar(2, 2, 2, ultima_col)
+    h.alto(2, 64)
+
+    h.poner(4, 2, "1. LECTURA DE ETABS", estilo=s_apa)
+    h.combinar(4, 2, 4, 10)
+    h.alto(4, 18.95)
+    filas = [
+        (5, "Grupo de la estructura =", "B", "etgrupo", ["A", "B"], "NTC-Criterios: el grupo dice qué combinaciones de la lista se usan"),
+        (6, "Combinaciones grupo B =", ETB_COMB_B, "etcombB", None, "Separadas por comas, como en la hoja ETABS de TRABES DE CONCRETO"),
+        (7, "Combinaciones grupo A =", ETB_COMB_A, "etcombA", None, None),
+    ]
+    for f, etiqueta, valor, nombre, opciones, nota in filas:
+        h.poner(f, 2, etiqueta, estilo=s_nom)
+        h.combinar(f, 2, f, 3)
+        h.poner(f, 4, valor, estilo=s_dato)
+        h.combinar(f, 4, f, 10)
+        if opciones:
+            h.lista(f, 4, opciones)
+        lb.nombre(n(nombre), rango("ETABS", f, 4))
+        h.alto(f, 16.5)
+    h.poner(8, 2, "Combinaciones que se usan =", estilo=s_nom)
+    h.combinar(8, 2, 8, 3)
+    h.poner(8, 4, formula=f'IF({n("etgrupo")}="A",{n("etcombA")},{n("etcombB")})', estilo=s_res)
+    h.combinar(8, 4, 8, 10)
+    lb.nombre(n("etcomb"), rango("ETABS", 8, 4))
+    h.poner(9, 2, "Combinaciones con sismo =", estilo=s_nom)
+    h.combinar(9, 2, 9, 3)
+    h.poner(9, 4, "ENVOL X DIN, ENVOL Y DIN", estilo=s_dato)
+    h.combinar(9, 4, 9, 10)
+    lb.nombre(n("etsis"), rango("ETABS", 9, 4))
+    cuantas = 'IF(TRIM({0})="",0,LEN(TRIM({0}))-LEN(SUBSTITUTE(TRIM({0}),",",""))+1)'
+    h.poner(10, 2, "Combinaciones que se usan / con sismo =", estilo=s_nom)
+    h.combinar(10, 2, 10, 3)
+    h.poner(10, 4, formula=f'{cuantas.format(n("etcomb"))}&" / "&{cuantas.format(n("etsis"))}', estilo=s_res)
+    h.combinar(10, 4, 10, 10)
+    for f in (8, 9, 10):
+        h.alto(f, 16.5)
+    h.poner(11, 2, "Se leen las barras verticales (frames) cuya sección (Define > Section Properties > Frame Sections) dice «COLUMNA DE "
+                   "CONCRETO» en sus notas (Notes), sin distinguir mayúsculas, acentos ni espacios. b en x (el eje local 2, t3 de ETABS) y h en y "
+                   "(el eje local 3, t2), como el motor de CadLink. Signos como en la hoja COMBINACIONES: Pu = −P, Mux = −M2, Muy = M3, Vux = V2 y "
+                   "Vuy = V3 de ETABS; el extremo inferior es el de menor cota. «Combinaciones con sismo» la escribe la lectura con lo que tiene "
+                   "cada combinación en ETABS (un espectro de respuesta o un patrón de sismo) y se puede corregir. Las de la lista que no "
+                   "existen en el modelo se dicen y se omiten. Armado: varilla, barras en cada cara (con las esquinas), estribo y ramas en x y "
+                   "en y (con las dos del estribo) como en ETABS; vacío, el de la hoja COLUMNA.", estilo=s_nota)
+    h.combinar(11, 2, 11, ultima_col)
+    h.alto(11, 36)
+
+    h.poner(13, 2, "2. COLUMNAS LEÍDAS Y SU REVISIÓN CON LA HOJA COLUMNA", estilo=s_apa)
+    h.combinar(13, 2, 13, ultima_col)
+    h.alto(13, 18.95)
+    s_enc = es.xf(8, True, relleno=RELLENO_TABLA, borde="fino", horizontal="center", ajustar=True)
+    h.alto(ETB_ENC, 42)
+    estilos = []
+    for j, (enc, ancho, fmt, dato) in enumerate(ETB_COLS):
+        c = 2 + j
+        h.poner(ETB_ENC, c, enc, estilo=s_enc)
+        h.ancho(c, ancho)
+        if dato:
+            estilos.append(es.xf(9, True, color=VERDE_DATO, relleno=RELLENO_DATO, borde="fino", formato=fmt, horizontal="center"))
+        else:
+            estilos.append(es.xf(9, borde="fino", formato=fmt, horizontal="left" if fmt == "@" else "center", sangria=1 if fmt == "@" else 0))
+    h.ancho(ETB_COL_RES - 1, 2)
+    for j, (enc, ancho, fmt) in enumerate(ETB_RES):
+        h.poner(ETB_ENC, ETB_COL_RES + j, enc, estilo=s_enc)
+        h.ancho(ETB_COL_RES + j, ancho)
+    h.ancho(ETB_COL_CRUDO - 1, 2)
+    s_crudo = es.xf(8, color=GRIS_NOTA)
+    for j in range(len(ETB_RES)):
+        # Las columnas del resumen tal cual lo escribe CadLink: ocultas (ancho 0).
+        h.ancho(ETB_COL_CRUDO + j, 0)
+        h.poner(ETB_ENC, ETB_COL_CRUDO + j, ETB_RES[j][0], estilo=s_crudo)
+    s_resq = [es.xf(9, True, borde="fino", formato="@", horizontal="center"),
+              es.xf(9, True, color=AZUL, borde="fino", formato="0.000", horizontal="center"),
+              es.xf(8, borde="fino", formato="@", horizontal="left"),
+              es.xf(9, True, color=AZUL, borde="fino", formato="0.000", horizontal="center"),
+              es.xf(8, borde="fino", formato="@", horizontal="left"),
+              es.xf(8, borde="fino", formato="@", horizontal="left"),
+              es.xf(8, borde="fino", formato="@", horizontal="left"),
+              es.xf(8, borde="fino", formato="@", horizontal="left"),
+              es.xf(8, borde="fino", formato="@", horizontal="left", ajustar=True)]
+    for i in range(ETB_N):
+        f = ETB_PRIMERA + i
+        for j in range(len(ETB_COLS)):
+            h.poner(f, 2 + j, None, estilo=estilos[j])
+        for j in range(len(ETB_RES)):
+            crudo = ref(f, ETB_COL_CRUDO + j)
+            h.poner(f, ETB_COL_RES + j, formula=f'IF({crudo}="","",{crudo})', estilo=s_resq[j])
+        for j in (1, 3):
+            h.condicional_mayor_que_1(f, ETB_COL_RES + j)
+    ultima = ETB_PRIMERA + ETB_N - 1
+    h.condicional_cumple(ETB_PRIMERA, ETB_COL_RES, ultima, ETB_COL_RES)
+    # Los datos de texto y los del armado se eligen de una lista, la misma de COLUMNA (así en la vista de la hoja como
+    # app también son datos, y se pueden llenar los que la lectura deja vacíos): planta baja y tercio inferior SI/NO, la
+    # varilla y el estribo de su catálogo, y las barras de cada cara (con las esquinas) y las ramas de 2 a NMAX + 2. Una
+    # lista por columna, para los mil renglones.
+    piezas = [str(k) for k in range(2, NMAX + 3)]
+    for enc, opciones in (("Planta baja", SI_NO), ("Tercio inferior", SI_NO), ("Varilla", VARILLAS), ("Barras en cada cara b", piezas),
+                          ("Barras en cada cara h", piezas), ("Estribo", ESTRIBOS), ("Ramas en x", piezas), ("Ramas en y", piezas)):
+        c = 2 + [x[0] for x in ETB_COLS].index(enc)
+        h.listas.append((f"{ref(ETB_PRIMERA, c)}:{ref(ultima, c)}", ",".join(opciones)))
+    # El área de impresión llega a la primera columna; «LEER DE ETABS TODAS LAS COLUMNAS DE CONCRETO» la lleva
+    # hasta la última que escribe (así no se imprimen mil renglones vacíos).
+    h.area_impresion = [(1, 1, ETB_PRIMERA, ultima_col)]
+    h.horizontal = True
+    h.filas_titulo = (ETB_ENC, ETB_ENC)
+    return h
+
+
+def hoja_fuerzas(lb):
+    """_FUERZAS (oculta): las fuerzas de las columnas leídas en sus dos extremos, como las da FrameForce (en t y t·m)."""
+    es = lb.estilos
+    h = lb.hoja("_FUERZAS", oculta=True)
+    h.color_pestana = "FF7F7F7F"
+    h.poner(1, 2, "FUERZAS DE LAS COLUMNAS LEÍDAS DE ETABS (auxiliar de la hoja ETABS; no se imprime)", estilo=estilo_aux(lb, "titulo"))
+    h.poner(2, 2, "La escribe «LEER DE ETABS TODAS LAS COLUMNAS DE CONCRETO» y la usa «CALCULAR TODAS LAS COLUMNAS»: los renglones de FrameForce "
+                  "de las columnas de la hoja ETABS en sus dos extremos (la primera y la última estación), con los signos de ETABS (P positiva "
+                  "en tensión) y en sus ejes locales. Abajo es el extremo de menor cota. Las combinaciones de varios valores (las envolventes y "
+                  "las de espectro) dan dos renglones en cada extremo, con su paso de ETABS («Max» y «Min»).", estilo=es.xf(8, cursiva=True, color=GRIS_DESC))
+    s_e = estilo_aux(lb, "enc")
+    h.ancho(1, 2)
+    for j, (enc, ancho, fmt) in enumerate(FZA_COLS):
+        h.poner(FZA_ENC, 2 + j, enc, estilo=s_e)
+        h.ancho(2 + j, ancho)
+    h.congelar = FZA_ENC
+    return h
+
+
 # ============================================================================= el libro
 
 def construir():
@@ -1728,6 +1958,13 @@ def construir():
     lb.hojas.remove(hn.h)
     lb.hojas.insert(3, hn.h)
     hoja_colores(lb)
+    # ETABS y _FUERZAS al final, para que las demás hojas (y sus estilos) salgan idénticas; ETABS se ve después
+    # de NUDO, antes de las ocultas.
+    he = lb.hoja("ETABS")
+    hoja_etabs(lb, he)
+    lb.hojas.remove(he)
+    lb.hojas.insert(4, he)
+    hoja_fuerzas(lb)
     return lb
 
 

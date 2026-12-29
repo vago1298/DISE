@@ -32,6 +32,14 @@ namespace CadLink.Etabs;
 //  las regresa al terminar la macro (AlTerminarLaMacro, en el hilo de la macro): en Excel el
 //  ingeniero encontraba ETABS en otras unidades; con CadLink, no.
 //
+//  UNA CONEXION POR CORRIDA. Una corrida es lo que pasa desde que se pulsa un boton hasta que su
+//  macro termina, con todas las macros que esta llame. Cada macro del libro hace su propio «New
+//  ETABSv1.Helper» y su GetObject; si un boton llama a varias (el «LEER TODO DE ETABS» de CadLink en
+//  Rev. Muros.Mampo llama a cinco), la segunda y las demas reciben la conexion que ya hizo la corrida
+//  con ese programa, si sigue contestando (Viva), en vez de recorrer otra vez la secuencia. Asi hay
+//  una sola conexion, y al final se regresan una vez las unidades que tenia el programa antes de la
+//  primera. Si ya no contesta (el usuario cerro ETABS a la mitad), se conecta de nuevo.
+//
 //  EL MODO DE CONEXION (ModoConexion.cs). En el modo «ETABS 22+» la libreria es la comun de CSI,
 //  CSiAPIv1.dll, para ETABS y para SAP2000, y las macros no cambian: lo que escriben con el nombre de
 //  la libreria de su programa («New ETABSv1.Helper», «ETABSv1.cSapModel», «ETABSv1.eUnits»...) se
@@ -51,8 +59,9 @@ public static class ObjetosCsi
 
     /// <summary>
     /// Lo de la macro que esta corriendo en este hilo (cada libro corre sus macros en su hilo, una a
-    /// la vez): sus conexiones, para regresar las unidades al terminar, y los modelos que el usuario
-    /// no quiso abrir en otra ventana, para no preguntarle dos veces en la misma macro.
+    /// la vez): sus conexiones, para usarlas otra vez en la misma corrida y regresar las unidades al
+    /// terminar, y los modelos que el usuario no quiso abrir en otra ventana, para no preguntarle dos
+    /// veces en la misma macro.
     /// </summary>
     [ThreadStatic]
     private static EstadoDeLaMacro? _macro;
@@ -296,13 +305,23 @@ public static class ObjetosCsi
     /// <summary>
     /// La conexion de una macro: la secuencia de los lectores (EtabsConnection) empezando por la via
     /// que pidio la macro, sin cambiar las unidades (las pone la macro) pero guardandolas para
-    /// regresarlas al terminar. Null si nada responde; entonces <paramref name="errorDelHelper"/> es lo
-    /// que dijo el GetObject del Helper de CSI.
+    /// regresarlas al terminar. Si la corrida ya se conecto a ese programa y sigue contestando, es esa
+    /// (ver «Una conexion por corrida» arriba). Null si nada responde; entonces
+    /// <paramref name="errorDelHelper"/> es lo que dijo el GetObject del Helper de CSI.
     /// </summary>
     internal static EtabsConnection? Conectar(EtabsConnection.ProgramaCsi programa, ViaCsi primera, string quien, out Exception? errorDelHelper)
     {
         errorDelHelper = null;
         var estado = _macro ??= new EstadoDeLaMacro();
+
+        if (Viva(estado, programa) is { } viva)
+        {
+            // Sus objetos son de la libreria con que se conecto (otra conexion de la corrida, con el otro
+            // programa, pudo cambiarla).
+            estado.Libreria = viva.Libreria;
+            Bitacora.Add($"{quien}: la conexión de esta corrida con {viva.NombreDelDestino} ({viva.Modelo}).");
+            return viva;
+        }
 
         // Las interfaces con que el interprete le habla al objeto salen de aqui (Tipo, QuienDeclara).
         if (Libreria(programa == EtabsConnection.ProgramaCsi.Sap2000) is null)
@@ -339,8 +358,38 @@ public static class ObjetosCsi
     }
 
     /// <summary>
+    /// La ultima conexion de la corrida con ese programa, si sigue contestando; null si no hay o si ya
+    /// no contesta (entonces se conecta de nuevo, y al final se le regresan las unidades a las dos: de
+    /// la ultima a la primera, como siempre).
+    /// </summary>
+    private static EtabsConnection? Viva(EstadoDeLaMacro estado, EtabsConnection.ProgramaCsi programa)
+    {
+        var cx = estado.Conexiones.LastOrDefault(c => c.Destino == programa);
+
+        if (cx is null)
+        {
+            return null;
+        }
+
+        // Con su libreria (sus interfaces le hablan), sin cambiar la de los lectores de CadLink.
+        using (EtabsAssembly.Conservar())
+        {
+            cx.UsarSuLibreria();
+
+            if (cx.Responde())
+            {
+                return cx;
+            }
+        }
+
+        Bitacora.Add($"La conexión de esta corrida con {cx.NombreDelDestino} ya no contesta: se vuelve a conectar.");
+        return null;
+    }
+
+    /// <summary>
     /// Al terminar una macro (en su hilo): a cada programa al que se conecto se le regresan las
-    /// unidades que tenia, aunque la macro no lo haga. Las conexiones se regresan de la ultima a la
+    /// unidades que tenia, aunque la macro no lo haga. Como la corrida usa una conexion por programa
+    /// (Viva), es una vez por programa; si hubo que conectar otra vez, se regresan de la ultima a la
     /// primera, para que quede lo de antes de la primera. No suelta los objetos: la macro puede
     /// tenerlos en una variable del modulo para el siguiente boton.
     /// </summary>

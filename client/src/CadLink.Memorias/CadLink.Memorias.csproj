@@ -46,6 +46,22 @@
          macros son estas, en memoria. -->
     <EmbeddedResource Include="Macros\CadLinkEtabs.bas" LogicalName="CadLink.Memorias.Macros.CadLinkEtabs.bas" />
     <EmbeddedResource Include="Macros\CadLinkMuros.bas" LogicalName="CadLink.Memorias.Macros.CadLinkMuros.bas" />
+
+    <!-- Los de la hoja ETABS de COLUMNAS DE CONCRETO - NTC 2023 («LEER DE ETABS TODAS LAS COLUMNAS DE
+         CONCRETO» y «CALCULAR TODAS LAS COLUMNAS»), con CadLinkEtabs. Tambien un .xlsx: en memoria. -->
+    <EmbeddedResource Include="Macros\CadLinkColumnas.bas" LogicalName="CadLink.Memorias.Macros.CadLinkColumnas.bas" />
+
+    <!-- Los de la hoja ETABS de ZAPATA AISLADA - NTC 2023 («LEER DE ETABS TODAS LAS ZAPATAS» y «CALCULAR
+         TODAS LAS ZAPATAS»), con CadLinkEtabs. Tambien es un .xlsx: sus unicas macros son estas, en memoria. -->
+    <EmbeddedResource Include="Macros\CadLinkZapatas.bas" LogicalName="CadLink.Memorias.Macros.CadLinkZapatas.bas" />
+
+    <!-- Los de la hoja ETABS de Conexiones de Acero («LEER DE ETABS TODAS LAS VIGAS DE ACERO» y
+         «CALCULAR TODAS LAS VIGAS»), con CadLinkEtabs: en memoria, junto a las macros del libro. -->
+    <EmbeddedResource Include="Macros\CadLinkAcero.bas" LogicalName="CadLink.Memorias.Macros.CadLinkAcero.bas" />
+
+    <!-- El del boton «LEER TODO DE ETABS» del PANEL de Rev. Muros.Mampo: corre las macros de ETABS del
+         libro, sin tocarlas, con una sola conexion y un solo cuadro al final. En memoria. -->
+    <EmbeddedResource Include="Macros\CadLinkMampo.bas" LogicalName="CadLink.Memorias.Macros.CadLinkMampo.bas" />
   </ItemGroup>
 
   <PropertyGroup>

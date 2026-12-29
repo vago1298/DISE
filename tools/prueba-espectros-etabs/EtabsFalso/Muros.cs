@@ -81,7 +81,7 @@ public interface cPropArea
 }
 
 /// <summary>Los materiales.</summary>
-public interface cPropMaterial
+public partial interface cPropMaterial
 {
     int GetNameList(ref int NumberNames, ref string[] MyName, eMatType MatType = 0, bool IncludeAlternates = false);
 
@@ -234,7 +234,7 @@ public class wPropArea : cPropArea
     }
 }
 
-public class wPropMaterial : cPropMaterial
+public partial class wPropMaterial : cPropMaterial
 {
     int cPropMaterial.GetNameList(ref int NumberNames, ref string[] MyName, eMatType MatType, bool IncludeAlternates)
     {

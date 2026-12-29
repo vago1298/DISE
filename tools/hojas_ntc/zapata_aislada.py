@@ -10,9 +10,13 @@ con el aspecto de la hoja «ZAPATA CENTRAL» de ZAPATA_CORRIDA_NTC2023.xlsm:
                    cortante, franja central, transferencia en la base y el RESULTADO arriba;
   COMBINACIONES    las combinaciones de diseño (factorizadas) y de servicio, cada una con sus
                    resultados en su renglón;
+  ETABS            las zapatas de las columnas de concreto del modelo de ETABS, una por apoyo, y su
+                   revisión con las dos hojas de arriba (la llenan dos botones de CadLink, el módulo
+                   CadLinkZapatas.bas que CadLink agrega en memoria; ver hoja_etabs);
   _COMB, _PUNZ,    hojas ocultas con la cuenta de cada combinación (método rígido, área efectiva,
   _AUX             momentos y cortantes en las caras), de cada sección crítica de punzonamiento en
-                   cada combinación, la lista de revisiones y los puntos de la planta.
+                   cada combinación, la lista de revisiones y los puntos de la planta;
+  _FUERZAS         (oculta) las reacciones de cada apoyo leídas de ETABS, para la hoja ETABS.
 
 Lo que hace el motor y cómo se escribe aquí (unidades internas kg y cm, como el motor):
 
@@ -50,7 +54,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from libro import (AZUL, GRIS_DESC, GRIS_NOTA, RELLENO_APARTADO, RELLENO_DATO, VERDE_DATO, Grafica,  # noqa: E402
+from libro import (AZUL, GRIS_DESC, GRIS_NOTA, RELLENO_APARTADO, RELLENO_DATO, RELLENO_TABLA, VERDE_DATO, Grafica,  # noqa: E402
                    HojaDeCalculo, Libro, TablaEnHoja, hoja_colores, letra, nombre_de_hoja, rango, ref)
 
 ARCHIVO = "ZAPATA AISLADA - NTC 2023.xlsx"
@@ -151,6 +155,9 @@ h = HojaDeCalculo(
     prefijo=P, unidades="Unidades: t, m, cm, kg/cm²")
 hm = h.h
 hc = lb.hoja(HCOMB)
+# La hoja ETABS va después de COMBINACIONES (las zapatas del modelo, ver hoja_etabs); se llena al final, para que
+# sus estilos vayan después de los de las demás hojas y estas salgan idénticas.
+he = lb.hoja("ETABS")
 hco = lb.hoja("_COMB", oculta=True)
 hpz = lb.hoja("_PUNZ", oculta=True)
 hax = lb.hoja("_AUX", oculta=True)
@@ -1378,6 +1385,231 @@ for f in range(5, h.ultima + 1):
     alto = max(16.5, 13.0 * lineas_b + 2, 8.8 * lineas_e + 1.5)
     if alto > hm.altos.get(f, 16.5):
         hm.alto(f, round(alto, 1))
+
+# El estado global de la hoja (lo lee «CALCULAR TODAS LAS ZAPATAS»).
+lb.nombre(N("estado"), rango(HOJA, h._resumen[0], 3))
+
+# ================================================================================== ETABS y _FUERZAS
+# La hoja ETABS: las zapatas aisladas de las columnas de concreto del modelo de ETABS, una por apoyo, y lo
+# que dan ZAPATA AISLADA y COMBINACIONES con cada una. La llenan dos botones de CadLink que no están en el
+# libro (el módulo CadLinkZapatas.bas, que CadLink agrega en memoria junto con CadLinkEtabs.bas; en Excel la
+# hoja se ve igual, sin los botones): «LEER DE ETABS TODAS LAS ZAPATAS» escribe los datos de cada zapata (B a
+# T) y las reacciones de su apoyo en la hoja oculta _FUERZAS; «CALCULAR TODAS LAS ZAPATAS» pasa cada renglón
+# por ZAPATA AISLADA y COMBINACIONES y escribe el resumen en las columnas ocultas AF a AN, que las de V a AD
+# muestran con fórmulas (así la vista de la hoja como app pinta CUMPLE / NO CUMPLE como en las demás hojas).
+# CadLinkZapatas.bas conoce estos renglones y columnas (las constantes de su encabezado) y revisa los
+# encabezados antes de escribir: si se mueven aquí, se mueven allá.
+HETB = "ETABS"
+HFZA = "_FUERZAS"
+ETB_TITULO = "ZAPATAS AISLADAS DE LAS COLUMNAS DEL MODELO DE ETABS (NTC-Cimentaciones 2023 y NTC-Concreto 2023)"
+ETB_ENC = 15                     # renglón del encabezado de la tabla de zapatas
+ETB_PRIMERA = ETB_ENC + 1        # primera zapata
+ETB_N = 1000                     # zapatas con fórmula en V:AD (CadLinkZapatas alarga las fórmulas si hay más)
+ETB_COMB_B = "ENVOL X DIN, ENVOL Y DIN, 1.3 CM + 1.5 CVMAX, 1.4 CARGA MAX"
+ETB_COMB_A = "ENVOL X DIN, ENVOL Y DIN, 1.5 CM + 1.7 CVMAX, 1.5 CARGA MAX"
+ETB_SERV = "CM + CVMAX"
+ETB_COLS = [
+    # (encabezado, ancho, formato, dato, opciones): B a T, lo que escribe la lectura de ETABS. Los datos (en
+    # verde) se llenan con los de la hoja ZAPATA AISLADA o los de ETABS y se pueden cambiar en cada renglón.
+    ("Zapata", 10, "@", True, None),
+    ("Columna", 9, "@", False, None),
+    ("Nudo", 8, "@", False, None),
+    ("Piso", 9, "@", False, None),
+    ("X (m)", 8, "0.00", False, None),
+    ("Y (m)", 8, "0.00", False, None),
+    ("Forma", 13, "@", True, ["RECTANGULAR", "CIRCULAR"]),
+    ("cx (cm)", 7, "0.0", True, None),
+    ("cy (cm)", 7, "0.0", True, None),
+    ("f'c de la columna (kg/cm²)", 9, "#,##0", True, None),
+    ("Posición", 15, "@", True, POSICIONES),
+    ("B (m)", 7, "0.00", True, None),
+    ("L (m)", 7, "0.00", True, None),
+    ("h (cm)", 7, "0.0", True, None),
+    ("Varilla en x (#)", 7, "0", True, VARILLAS),
+    ("sx (cm)", 7, "0.0", True, None),
+    ("Varilla en y (#)", 7, "0", True, VARILLAS),
+    ("sy (cm)", 7, "0.0", True, None),
+    ("Pu máx (t)", 9, "0.00", False, None),
+]
+ETB_RES = [
+    # (encabezado, ancho, formato): V a AD, el resumen de «CALCULAR TODAS LAS ZAPATAS» (de AF a AN). La lista de
+    # lo que no cumple va al final: es larga, y así lo demás queda junto a los datos de la zapata.
+    ("Resultado", 12, "@"),
+    ("Presión (t/m²)", 9, "0.00"),
+    ("Capacidad (t/m²)", 9, "0.00"),
+    ("D/C terreno", 8, "0.000"),
+    ("D/C punzonamiento", 9, "0.000"),
+    ("D/C cortante", 8, "0.000"),
+    ("D/C flexión", 8, "0.000"),
+    ("Revisión que gobierna", 34, "@"),
+    ("Revisiones que no cumplen", 46, "@"),
+]
+ETB_COL_RES = 2 + len(ETB_COLS) + 1             # V (U queda vacía)
+ETB_COL_CRUDO = ETB_COL_RES + len(ETB_RES) + 1  # AF (AE queda vacía)
+
+FZA_ENC = 4                       # _FUERZAS: renglón del encabezado
+FZA_COLS = [("Nudo", 8, "@"), ("Combinación", 24, "@"), ("Tipo", 9, "@"), ("Paso", 6, "0"),
+            ("F1 (t)", 11, "0.000"), ("F2 (t)", 11, "0.000"), ("F3 (t)", 11, "0.000"),
+            ("M1 (t·m)", 11, "0.000"), ("M2 (t·m)", 11, "0.000"), ("M3 (t·m)", 11, "0.000")]
+
+
+def hoja_etabs():
+    """
+    La hoja ETABS: de dónde se leen las zapatas (las combinaciones de diseño, como en la hoja ETABS de MUROS DE
+    CONCRETO, las de servicio, cuáles tienen sismo y el factor de las permanentes de cada una) y la tabla de
+    zapatas con su revisión.
+    """
+    es = lb.estilos
+    he.congelar = ETB_ENC
+    he.color_pestana = "FF548235"
+    ultima_col = ETB_COL_RES + len(ETB_RES) - 1
+    he.ancho(1, 2)
+    s_tit = es.xf(14, True, horizontal="center")
+    s_desc_e = es.xf(8, cursiva=True, color=GRIS_DESC, vertical="top", ajustar=True)
+    s_apa = es.xf(10, True, relleno=RELLENO_APARTADO, horizontal="left")
+    s_nom = es.xf(10, ajustar=True, sangria=1)
+    s_dato = es.xf(10, True, color=VERDE_DATO, relleno=RELLENO_DATO, formato="@", horizontal="left", sangria=1)
+    s_res = es.xf(10, True, color=AZUL, formato="@", horizontal="left", sangria=1)
+    s_nota_e = es.xf(8, cursiva=True, color=GRIS_NOTA, ajustar=True, vertical="top")
+    he.poner(1, 2, ETB_TITULO, estilo=s_tit)
+    he.combinar(1, 2, 1, ultima_col)
+    he.alto(1, 24)
+    he.poner(2, 2, "Todas las zapatas aisladas de las columnas de concreto del modelo abierto en ETABS y su revisión con las hojas "
+                   "ZAPATA AISLADA y COMBINACIONES. «LEER DE ETABS TODAS LAS ZAPATAS» (botón de CadLink) escribe un renglón por apoyo: "
+                   "la columna que arranca en él (su forma, sus lados, su f'c y dónde está), la posición, las medidas y el armado de la "
+                   "zapata (los de la hoja ZAPATA AISLADA, para cambiarlos en cada renglón) y, en la hoja oculta «_FUERZAS», las "
+                   "reacciones del apoyo en cada combinación. «CALCULAR TODAS LAS ZAPATAS» pasa cada renglón por ZAPATA AISLADA (lo "
+                   "demás: desplante, terreno, materiales de la zapata, parrilla superior y espigas, es lo de la hoja para todas) y "
+                   "COMBINACIONES, y escribe aquí el resultado; al final las dos hojas quedan como estaban. Los datos en verde se pueden "
+                   "cambiar antes de calcular. Unidades: t, t·m, cm, m, t/m² y kg/cm².", estilo=s_desc_e)
+    he.combinar(2, 2, 2, ultima_col)
+    he.alto(2, 50)
+
+    he.poner(4, 2, "1. LECTURA DE ETABS", estilo=s_apa)
+    he.combinar(4, 2, 4, 10)
+    he.alto(4, 18.95)
+    filas = [
+        (5, "Grupo de la estructura =", "B", "etgrupo", ["A", "B"]),
+        (6, "Combinaciones de diseño, grupo B =", ETB_COMB_B, "etcombB", None),
+        (7, "Combinaciones de diseño, grupo A =", ETB_COMB_A, "etcombA", None),
+    ]
+    for f, etiqueta, valor, nombre, opciones in filas:
+        he.poner(f, 2, etiqueta, estilo=s_nom)
+        he.combinar(f, 2, f, 3)
+        he.poner(f, 4, valor, estilo=s_dato)
+        he.combinar(f, 4, f, 10)
+        if opciones:
+            he.lista(f, 4, opciones)
+        lb.nombre(N(nombre), rango(HETB, f, 4))
+    he.poner(8, 2, "Combinaciones de diseño que se usan =", estilo=s_nom)
+    he.combinar(8, 2, 8, 3)
+    he.poner(8, 4, formula=f'IF({N("etgrupo")}="A",{N("etcombA")},{N("etcombB")})', estilo=s_res)
+    he.combinar(8, 4, 8, 10)
+    lb.nombre(N("etcomb"), rango(HETB, 8, 4))
+    for f, etiqueta, valor, nombre in (
+            (9, "Combinaciones de servicio (factor de carga 1) =", ETB_SERV, "etserv"),
+            (10, "Combinaciones con sismo =", "ENVOL X DIN, ENVOL Y DIN", "etsis"),
+            (11, "Factor de las permanentes de cada combinación, FC =",
+             "1.3 CM + 1.5 CVMAX = 1.3, 1.4 CARGA MAX = 1.4, ENVOL X DIN = 1.1, ENVOL Y DIN = 1.1", "etfc")):
+        he.poner(f, 2, etiqueta, estilo=s_nom)
+        he.combinar(f, 2, f, 3)
+        he.poner(f, 4, valor, estilo=s_dato)
+        he.combinar(f, 4, f, 10)
+        lb.nombre(N(nombre), rango(HETB, f, 4))
+    cuantas = 'IF(TRIM({0})="",0,LEN(TRIM({0}))-LEN(SUBSTITUTE(TRIM({0}),",",""))+1)'
+    he.poner(12, 2, "Combinaciones de diseño / de servicio / con sismo =", estilo=s_nom)
+    he.combinar(12, 2, 12, 3)
+    he.poner(12, 4, formula=f'{cuantas.format(N("etcomb"))}&" / "&{cuantas.format(N("etserv"))}&" / "&{cuantas.format(N("etsis"))}',
+             estilo=s_res)
+    he.combinar(12, 4, 12, 10)
+    for f in range(5, 13):
+        he.alto(f, 16.5)
+    he.alto(11, 24)
+    he.poner(13, 2, "Se leen los apoyos (los nudos con reacciones en ETABS) donde arranca una columna cuya sección (Define > Section "
+                    "Properties > Frame Sections) es rectangular o circular y dice «COLUMNA DE CONCRETO» en sus notas (Notes), la misma "
+                    "marca del libro COLUMNAS DE CONCRETO, sin distinguir mayúsculas, acentos ni espacios. Los apoyos de muros no se leen: "
+                    "van en zapata corrida o losa de cimentación. «Combinaciones con sismo» y «FC» los escribe la lectura con lo que tiene "
+                    "cada combinación en ETABS (un espectro o un patrón de sismo; el factor de la carga muerta) y se pueden corregir. "
+                    "Signos como en la hoja COMBINACIONES: P = F3, Mx = M1, My = −M2, Vx = −F1 y Vy = −F2 de la reacción (una "
+                    "columna con su punto de inserción fuera del nudo, o girada, no se lee). Una combinación de varios "
+                    "valores (una envolvente, un espectro) entra con la mayor y la menor P, cada una con los mayores |Mx|, |My|, |Vx| y "
+                    "|Vy| y con los dos signos en la dirección en que la columna no está centrada en la zapata.", estilo=s_nota_e)
+    he.combinar(13, 2, 13, ultima_col)
+    he.alto(13, 46)
+
+    he.poner(14, 2, "2. ZAPATAS LEÍDAS Y SU REVISIÓN CON LAS HOJAS ZAPATA AISLADA Y COMBINACIONES", estilo=s_apa)
+    he.combinar(14, 2, 14, ultima_col)
+    he.alto(14, 18.95)
+    s_enc = es.xf(8, True, relleno=RELLENO_TABLA, borde="fino", horizontal="center", ajustar=True)
+    he.alto(ETB_ENC, 30)
+    estilos = []
+    ultima = ETB_PRIMERA + ETB_N - 1
+    for j, (enc, ancho, fmt, dato, opciones) in enumerate(ETB_COLS):
+        c = 2 + j
+        he.poner(ETB_ENC, c, enc, estilo=s_enc)
+        he.ancho(c, ancho)
+        if dato:
+            estilos.append(es.xf(9, True, color=VERDE_DATO, relleno=RELLENO_DATO, borde="fino", formato=fmt, horizontal="center"))
+        else:
+            estilos.append(es.xf(9, borde="fino", formato=fmt, horizontal="left" if fmt == "@" else "center", sangria=1 if fmt == "@" else 0))
+        if opciones:
+            # Una lista para toda la columna (un solo rango, no mil validaciones).
+            he.listas.append((f"{letra(c)}{ETB_PRIMERA}:{letra(c)}{ultima}", ",".join(opciones)))
+    he.ancho(ETB_COL_RES - 1, 2)
+    for j, (enc, ancho, fmt) in enumerate(ETB_RES):
+        he.poner(ETB_ENC, ETB_COL_RES + j, enc, estilo=s_enc)
+        he.ancho(ETB_COL_RES + j, ancho)
+    he.ancho(ETB_COL_CRUDO - 1, 2)
+    s_crudo = es.xf(8, color=GRIS_NOTA)
+    for j in range(len(ETB_RES)):
+        # Las columnas del resumen tal cual lo escribe CadLink: ocultas (ancho 0).
+        he.ancho(ETB_COL_CRUDO + j, 0)
+        he.poner(ETB_ENC, ETB_COL_CRUDO + j, ETB_RES[j][0], estilo=s_crudo)
+    s_resq = [es.xf(9, True, borde="fino", formato="@", horizontal="center")]
+    for _, _, fmt in ETB_RES[1:7]:
+        s_resq.append(es.xf(9, True, color=AZUL, borde="fino", formato=fmt, horizontal="center"))
+    s_resq.append(es.xf(8, borde="fino", formato="@", horizontal="left"))
+    s_resq.append(es.xf(8, borde="fino", formato="@", horizontal="left", ajustar=True))
+    for i in range(ETB_N):
+        f = ETB_PRIMERA + i
+        for j in range(len(ETB_COLS)):
+            he.poner(f, 2 + j, None, estilo=estilos[j])
+        for j in range(len(ETB_RES)):
+            crudo = ref(f, ETB_COL_CRUDO + j)
+            he.poner(f, ETB_COL_RES + j, formula=f'IF({crudo}="","",{crudo})', estilo=s_resq[j])
+        for j in (3, 4, 5, 6):
+            he.condicional_mayor_que_1(f, ETB_COL_RES + j)
+    he.condicional_cumple(ETB_PRIMERA, ETB_COL_RES, ultima, ETB_COL_RES)
+    # El área de impresión llega a la primera zapata; «LEER DE ETABS TODAS LAS ZAPATAS» la lleva hasta la
+    # última que escribe (así no se imprimen mil renglones vacíos).
+    he.area_impresion = [(1, 1, ETB_PRIMERA, ultima_col)]
+    he.horizontal = True
+    he.filas_titulo = (ETB_ENC, ETB_ENC)
+
+
+def hoja_fuerzas():
+    """_FUERZAS (oculta): cada renglón de JointReact de los apoyos leídos, como lo da ETABS (en t y t·m)."""
+    es = lb.estilos
+    hf = lb.hoja(HFZA, oculta=True)
+    hf.color_pestana = "FF7F7F7F"
+    hf.poner(1, 2, "REACCIONES DE LOS APOYOS LEÍDAS DE ETABS (auxiliar de la hoja ETABS; no se imprime)", estilo=s_aux_enc)
+    hf.poner(2, 2, "La escribe «LEER DE ETABS TODAS LAS ZAPATAS» y la usa «CALCULAR TODAS LAS ZAPATAS»: un renglón por cada renglón de "
+                   "JointReact de los apoyos de la hoja ETABS, con los signos de ETABS (la reacción del apoyo sobre la estructura, en "
+                   "ejes globales: F3 positiva hacia arriba). «Tipo»: de diseño o de servicio, según la lista de la hoja ETABS. Las "
+                   "combinaciones de varios valores (las envolventes y las de espectro) dan dos renglones o más, numerados en «Paso» "
+                   "en el orden de ETABS.",
+             estilo=es.xf(8, cursiva=True, color=GRIS_DESC))
+    s_e = es.xf(8, True, relleno=RELLENO_TABLA, borde="fino", horizontal="center", ajustar=True)
+    hf.ancho(1, 2)
+    for j, (enc, ancho, fmt) in enumerate(FZA_COLS):
+        hf.poner(FZA_ENC, 2 + j, enc, estilo=s_e)
+        hf.ancho(2 + j, ancho)
+    hf.congelar = FZA_ENC
+    return hf
+
+
+hoja_etabs()
+hoja_fuerzas()
 
 if __name__ == "__main__":
     salida = sys.argv[1] if len(sys.argv) > 1 else DESTINO

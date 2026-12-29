@@ -19,7 +19,23 @@ namespace CadLink.Memorias.Macros;
 //      notas, uno por piso, con sus fuerzas) y «CALCULAR TODOS LOS MUROS» (cada renglon por MURO y
 //      COMBINACIONES): CadLinkMuros.bas, con lo que comparten los libros que leen de ETABS y calculan
 //      varios elementos en CadLinkEtabs.bas. Ese libro es un .xlsx: no tiene proyecto de VBA y sus
-//      unicas macros son estas.
+//      unicas macros son estas;
+//    - en la hoja ETABS de COLUMNAS DE CONCRETO - NTC 2023, «LEER DE ETABS TODAS LAS COLUMNAS DE
+//      CONCRETO» (las barras verticales cuya seccion dice «COLUMNA DE CONCRETO» en sus notas, una por
+//      piso, con sus fuerzas en los dos extremos) y «CALCULAR TODAS LAS COLUMNAS» (cada renglon por
+//      COLUMNA y COMBINACIONES): CadLinkColumnas.bas, con CadLinkEtabs.bas. Tambien un .xlsx;
+//    - en la hoja ETABS de ZAPATA AISLADA - NTC 2023, «LEER DE ETABS TODAS LAS ZAPATAS» (los apoyos
+//      donde arranca una columna con «COLUMNA DE CONCRETO» en las notas de su seccion, uno por apoyo,
+//      con sus reacciones) y «CALCULAR TODAS LAS ZAPATAS» (cada renglon por ZAPATA AISLADA y
+//      COMBINACIONES): CadLinkZapatas.bas, tambien con CadLinkEtabs.bas y tambien en un .xlsx;
+//    - en la hoja ETABS de Conexiones de Acero, «LEER DE ETABS TODAS LAS VIGAS DE ACERO» (las barras de
+//      acero que ETABS diseña como vigas, con el renglon de «1. LEER VIGAS SELECCIONADAS EN ETABS» del
+//      libro) y «CALCULAR TODAS LAS VIGAS» (cada renglon por REVISION DE VIGAS, con las reglas de «2.
+//      ENVIAR FILA ACTIVA A REVISION DE VIGAS»): CadLinkAcero.bas, con CadLinkEtabs.bas;
+//    - en la hoja PANEL de Rev. Muros.Mampo, «LEER TODO DE ETABS»: las macros de ETABS del libro que
+//      hay que correr una por una (longitud de muros, elementos mecanicos del grupo y el analisis que
+//      tenga el modelo, antepechos, distorsiones y actualizar filas), con una sola conexion y un solo
+//      cuadro al final: CadLinkMampo.bas (con CadLinkEtabs.bas).
 //
 //  Su codigo es VBA, como el de los demas botones: un modulo escrito para CadLink (recurso del
 //  ensamblado) que se suma a los modulos del libro cuando se leen sus macros (MacrosDelLibro), y sus
@@ -53,7 +69,7 @@ public static class MacrosDeCadLink
     /// <summary>La macro de «CALCULAR TODAS LAS TRABES».</summary>
     public const string CalcularTodas = ModuloTrabes + ".CalcularTodasLasTrabes";
 
-    /// <summary>La hoja donde van los dos botones del libro de trabes (y los del libro de muros).</summary>
+    /// <summary>La hoja donde van los dos botones del libro de trabes (y los de los libros de muros, de columnas, de zapatas aisladas y de Conexiones de Acero).</summary>
     public const string HojaDeLosBotones = "ETABS";
 
     /// <summary>El modulo de CadLink para el libro de modos de vibrar.</summary>
@@ -84,6 +100,42 @@ public static class MacrosDeCadLink
     /// <summary>La macro de «CALCULAR TODOS LOS MUROS».</summary>
     public const string CalcularMuros = ModuloMuros + ".CalcularTodosLosMuros";
 
+    /// <summary>El modulo de CadLink para el libro COLUMNAS DE CONCRETO - NTC 2023.</summary>
+    public const string ModuloColumnas = "CadLinkColumnas";
+
+    /// <summary>La macro de «LEER DE ETABS TODAS LAS COLUMNAS DE CONCRETO».</summary>
+    public const string LeerColumnas = ModuloColumnas + ".LeerTodasLasColumnasDeConcreto";
+
+    /// <summary>La macro de «CALCULAR TODAS LAS COLUMNAS».</summary>
+    public const string CalcularColumnas = ModuloColumnas + ".CalcularTodasLasColumnas";
+
+    /// <summary>El modulo de CadLink para el libro ZAPATA AISLADA - NTC 2023.</summary>
+    public const string ModuloZapatas = "CadLinkZapatas";
+
+    /// <summary>La macro de «LEER DE ETABS TODAS LAS ZAPATAS».</summary>
+    public const string LeerZapatas = ModuloZapatas + ".LeerTodasLasZapatas";
+
+    /// <summary>La macro de «CALCULAR TODAS LAS ZAPATAS».</summary>
+    public const string CalcularZapatas = ModuloZapatas + ".CalcularTodasLasZapatas";
+
+    /// <summary>El modulo de CadLink para el libro Conexiones de Acero.</summary>
+    public const string ModuloAcero = "CadLinkAcero";
+
+    /// <summary>La macro de «LEER DE ETABS TODAS LAS VIGAS DE ACERO».</summary>
+    public const string LeerVigasDeAcero = ModuloAcero + ".LeerTodasLasVigasDeAcero";
+
+    /// <summary>La macro de «CALCULAR TODAS LAS VIGAS».</summary>
+    public const string CalcularVigasDeAcero = ModuloAcero + ".CalcularTodasLasVigas";
+
+    /// <summary>El modulo de CadLink para el libro de muros de carga Rev. Muros.Mampo.</summary>
+    public const string ModuloMampo = "CadLinkMampo";
+
+    /// <summary>La macro de «LEER TODO DE ETABS».</summary>
+    public const string LeerTodoMampo = ModuloMampo + ".LeerTodoDeEtabs";
+
+    /// <summary>La hoja donde va el boton de Rev. Muros.Mampo: la de los botones del libro.</summary>
+    public const string HojaDelPanel = "PANEL";
+
     /// <summary>
     /// Las hojas que llevan botones de CadLink y la otra hoja que tiene que tener el libro para que
     /// valga la pena leer su proyecto de VBA (BotonesMacro: en los demas libros no se lee).
@@ -92,7 +144,7 @@ public static class MacrosDeCadLink
 
     private const string Recurso = "CadLink.Memorias.Macros.";
 
-    private static readonly Dictionary<string, Lazy<string>> Codigos = new[] { ModuloTrabes, ModuloModos, ModuloEtabs, ModuloMuros }
+    private static readonly Dictionary<string, Lazy<string>> Codigos = new[] { ModuloTrabes, ModuloModos, ModuloEtabs, ModuloMuros, ModuloColumnas, ModuloZapatas, ModuloAcero, ModuloMampo }
         .ToDictionary(m => m, m => new Lazy<string>(() => Leer(Recurso + m + ".bas")), StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
@@ -113,6 +165,10 @@ public static class MacrosDeCadLink
         new LibroDeCadLink(ModuloTrabes, HojaDeLosBotones, "TRABE", EsLibroDeTrabes, new[] { ModuloTrabes }, BotonesDeTrabes),
         new LibroDeCadLink(ModuloModos, HojaDeModos, "_DATOS", EsLibroDeModos, new[] { ModuloModos }, BotonesDeModos),
         new LibroDeCadLink(ModuloMuros, HojaDeLosBotones, "MURO", EsLibroDeMuros, new[] { ModuloEtabs, ModuloMuros }, BotonesDeMuros),
+        new LibroDeCadLink(ModuloColumnas, HojaDeLosBotones, "COLUMNA", EsLibroDeColumnas, new[] { ModuloEtabs, ModuloColumnas }, BotonesDeColumnas),
+        new LibroDeCadLink(ModuloZapatas, HojaDeLosBotones, "ZAPATA AISLADA", EsLibroDeZapatas, new[] { ModuloEtabs, ModuloZapatas }, BotonesDeZapatas),
+        new LibroDeCadLink(ModuloAcero, HojaDeLosBotones, HojaDeVigasDeAcero, EsLibroDeAcero, new[] { ModuloEtabs, ModuloAcero }, BotonesDeAcero),
+        new LibroDeCadLink(ModuloMampo, HojaDelPanel, HojaElemMeca, EsLibroDeMampo, new[] { ModuloEtabs, ModuloMampo }, BotonesDeMampo),
     };
 
     private static IReadOnlyList<LibroDeCadLink>? _libros;
@@ -130,6 +186,22 @@ public static class MacrosDeCadLink
     /// <summary>Las hojas del libro de muros que usa CadLinkMuros.</summary>
     private static readonly string[] HojasDeMuros = { "MURO", "COMBINACIONES", "ETABS", "_FUERZAS" };
 
+    /// <summary>La hoja de los elementos mecanicos de Rev. Muros.Mampo (la otra hoja con que se reconoce).</summary>
+    private const string HojaElemMeca = "ELEM. MECA.";
+
+    /// <summary>Las hojas de Rev. Muros.Mampo que lee o escribe CadLinkMampo (las demas, las macros del libro).</summary>
+    private static readonly string[] HojasDeMampo = { HojaDelPanel, HojaElemMeca, "LONGITUD DE MUROS", "RESUMEN", "ENTREPISO" };
+
+    /// <summary>
+    /// Las macros de Rev. Muros.Mampo que llama CadLinkMampo, las de los botones 2, 3, 3b, 7 y 4 del PANEL
+    /// sin sus cuadros de resumen: si falta alguna (u otro libro tiene esas hojas), no hay boton.
+    /// </summary>
+    private static readonly string[] DelLibroDeMampo =
+    {
+        "Extract_WallLengths_SumByPier", "ExportarElemMecanicosA", "ExportarElemMecanicosB", "ExportarElemMecanicosESTA", "ExportarElemMecanicosESTB",
+        "AgregarAntepechos", "Distorsiones_ETABS", "ActualizarFilasMuros_Silencioso",
+    };
+
     /// <summary>
     /// Los nombres definidos del libro de muros que usa CadLinkMuros: los datos de MURO que escribe cada
     /// renglon, las columnas de COMBINACIONES, los resultados que lee y lo de la hoja ETABS.
@@ -139,6 +211,47 @@ public static class MacrosDeCadLink
         "mc_Lw", "mc_t", "mc_H", "mc_Hm", "mc_fc", "mc_Nu", "mc_kn", "mc_ks", "mc_kp", "mc_kv", "mc_kvs", "mc_km3", "mc_km2",
         "mc_estado", "mc_dcmax", "mc_dccomb", "mc_dvmax", "mc_dvcomb", "mc_reqp", "mc_reqn", "mc_metodo", "mc_etcomb", "mc_etsis",
     };
+
+    /// <summary>Las hojas del libro de columnas que usa CadLinkColumnas.</summary>
+    private static readonly string[] HojasDeColumnas = { "COLUMNA", "COMBINACIONES", "ETABS", "_FUERZAS" };
+
+    /// <summary>
+    /// Los nombres definidos del libro de columnas que usa CadLinkColumnas: los datos de COLUMNA que escribe
+    /// cada renglon (la seccion, la altura, el f'c, la ubicacion y el armado), las columnas de COMBINACIONES,
+    /// los resultados que lee y lo de la hoja ETABS.
+    /// </summary>
+    private static readonly string[] NombresDeColumnas =
+    {
+        "co_b", "co_h", "co_alt", "co_fc", "co_pb", "co_ter", "co_vesq", "co_vx", "co_vy", "co_nx", "co_ny", "co_ve", "co_vg", "co_gx", "co_gy",
+        "co_rec", "co_kn", "co_ks", "co_kp", "co_kmxi", "co_kmxs", "co_kmyi", "co_kmys", "co_kvx", "co_kvy", "co_kbd", "co_klxi", "co_klxs",
+        "co_klyi", "co_klys", "co_estado", "co_dcmax", "co_dcnom", "co_dcub", "co_vrx", "co_vry", "co_gvx", "co_gvy", "co_estab", "co_rv_estab",
+        "co_rv_esbx", "co_rv_esby", "co_loreq", "co_somax", "co_etcomb", "co_etsis",
+    };
+
+    /// <summary>Las hojas del libro de zapatas aisladas que usa CadLinkZapatas.</summary>
+    private static readonly string[] HojasDeZapatas = { "ZAPATA AISLADA", "COMBINACIONES", "ETABS", "_FUERZAS" };
+
+    /// <summary>
+    /// Los nombres definidos del libro de zapatas aisladas que usa CadLinkZapatas: los datos de ZAPATA AISLADA
+    /// que escribe cada renglon, las tablas de COMBINACIONES, los resultados que lee y lo de la hoja ETABS.
+    /// </summary>
+    private static readonly string[] NombresDeZapatas =
+    {
+        "za_nombre", "za_forma", "za_cx", "za_cy", "za_fcc", "za_pos", "za_B", "za_L", "za_h", "za_nbx", "za_sx", "za_nby", "za_sy", "za_x0", "za_y0",
+        "za_cd_nombre", "za_cs_nombre", "za_estado", "za_permite", "za_rv_cap", "za_cap_q", "za_cap_r", "za_rv_adm", "za_srv_qmax", "za_qa",
+        "za_rv_pz", "za_rv_vx", "za_rv_vy", "za_rv_fx", "za_rv_fy", "za_gob_dc", "za_gob_rev",
+        "za_etgrupo", "za_etcomb", "za_etserv", "za_etsis", "za_etfc",
+    };
+
+    /// <summary>La hoja de Conexiones de Acero por la que CALCULAR TODAS LAS VIGAS pasa cada renglon.</summary>
+    public const string HojaDeVigasDeAcero = "REVISION DE VIGAS";
+
+    /// <summary>
+    /// Lo que CadLinkAcero usa del modulo ETABS_Vigas de Conexiones de Acero: PerfilIMCA5 (lo llama), y la
+    /// lectura y el envio cuyas reglas sigue (LeerVigasSeleccionadasETABS y EnviarFila). Si falta alguno, el
+    /// libro no es ese (o es otra version) y no hay botones.
+    /// </summary>
+    private static readonly string[] DelLibroDeAcero = { "PerfilIMCA5", "LeerVigasSeleccionadasETABS", "EnviarFila" };
 
     private static string Leer(string nombre)
     {
@@ -187,6 +300,51 @@ public static class MacrosDeCadLink
     /// </summary>
     public static bool EsLibroDeMuros(FuentesDelLibro fuentes) =>
         HojasDeMuros.All(h => TieneHoja(fuentes, h)) && NombresDeMuros.All(fuentes.Nombres.Contains);
+
+    /// <summary>
+    /// Si el libro es Conexiones de Acero, por su proyecto de VBA: el modulo ETABS_Vigas con PerfilIMCA5,
+    /// LeerVigasSeleccionadasETABS y EnviarFila, y las hojas ETABS, REVISION DE VIGAS e IMCA5.
+    /// </summary>
+    public static bool EsLibroDeAcero(FuentesDelLibro fuentes)
+    {
+        if (!TieneHoja(fuentes, HojaDeLosBotones) || !TieneHoja(fuentes, HojaDeVigasDeAcero) || !TieneHoja(fuentes, "IMCA5"))
+        {
+            return false;
+        }
+
+        var mod = fuentes.Modulos.FirstOrDefault(m => !m.EsDocumento && string.Equals(m.Nombre, "ETABS_Vigas", StringComparison.OrdinalIgnoreCase));
+        return mod is not null && DelLibroDeAcero.All(p => Declara(mod.Codigo, p));
+    }
+
+    /// <summary>
+    /// Si el libro es Rev. Muros.Mampo (el de muros de carga de la empresa, de mamposteria y de concreto),
+    /// por su proyecto de VBA: las hojas que usa CadLinkMampo y las macros publicas que llama, en
+    /// cualquiera de sus modulos (no por el nombre del archivo: el usuario lo copia por obra).
+    /// </summary>
+    public static bool EsLibroDeMampo(FuentesDelLibro fuentes)
+    {
+        if (!HojasDeMampo.All(h => TieneHoja(fuentes, h)))
+        {
+            return false;
+        }
+
+        var codigo = fuentes.Modulos.Where(m => !m.EsDocumento).Select(m => m.Codigo).ToList();
+        return DelLibroDeMampo.All(p => codigo.Any(c => DeclaraPublico(c, p)));
+    }
+
+    /// <summary>
+    /// Si el libro es el de COLUMNAS DE CONCRETO - NTC 2023: no tiene macros, asi que se reconoce por sus
+    /// hojas (COLUMNA, COMBINACIONES, ETABS y _FUERZAS) y por los nombres definidos que usa CadLinkColumnas.
+    /// </summary>
+    public static bool EsLibroDeColumnas(FuentesDelLibro fuentes) =>
+        HojasDeColumnas.All(h => TieneHoja(fuentes, h)) && NombresDeColumnas.All(fuentes.Nombres.Contains);
+
+    /// <summary>
+    /// Si el libro es el de ZAPATA AISLADA - NTC 2023: no tiene macros, asi que se reconoce por sus hojas (ZAPATA
+    /// AISLADA, COMBINACIONES, ETABS y _FUERZAS) y por los nombres definidos que usa CadLinkZapatas.
+    /// </summary>
+    public static bool EsLibroDeZapatas(FuentesDelLibro fuentes) =>
+        HojasDeZapatas.All(h => TieneHoja(fuentes, h)) && NombresDeZapatas.All(fuentes.Nombres.Contains);
 
     /// <summary>
     /// Los modulos que CadLink le agrega a este libro (vacio si no es uno que conozca). No van si el
@@ -238,8 +396,8 @@ public static class MacrosDeCadLink
     }
 
     /// <summary>
-    /// Los botones de CadLink de la hoja ETABS, junto a los que ya tiene: los del libro de trabes o los
-    /// del de muros. Vacio si el libro no es ninguno de los dos.
+    /// Los botones de CadLink de la hoja ETABS, junto a los que ya tiene: los del libro de trabes, de muros,
+    /// de columnas, de zapatas aisladas o de Conexiones de Acero. Vacio si el libro no es ninguno de ellos.
     /// </summary>
     public static IReadOnlyList<BotonMacro> Botones(FuentesDelLibro fuentes, IReadOnlyList<BotonMacro>? yaEnLaHoja) =>
         Botones(fuentes, HojaDeLosBotones, yaEnLaHoja);
@@ -289,6 +447,54 @@ public static class MacrosDeCadLink
     {
         new BotonMacro("LEER DE ETABS TODOS LOS MUROS DE CONCRETO", LeerMuros, 11, 7.5, 5, 1.5, 14, 0, 8, 0, null, null),
         new BotonMacro("CALCULAR TODOS LOS MUROS", CalcularMuros, 14, 7.5, 5, 1.5, 18, 0, 8, 0, null, null),
+    };
+
+    /// <summary>
+    /// Los botones de la hoja ETABS de columnas: junto a lo que se lee de ETABS (las combinaciones, B5:J10),
+    /// a la derecha, de K5 a N7 y de O5 a R7 (la hoja no tiene botones del libro), como los de muros.
+    /// </summary>
+    private static IReadOnlyList<BotonMacro> BotonesDeColumnas(IReadOnlyList<BotonMacro>? yaEnLaHoja) => new[]
+    {
+        new BotonMacro("LEER DE ETABS TODAS LAS COLUMNAS DE CONCRETO", LeerColumnas, 11, 7.5, 5, 1.5, 15, 0, 8, 0, null, null),
+        new BotonMacro("CALCULAR TODAS LAS COLUMNAS", CalcularColumnas, 15, 7.5, 5, 1.5, 19, 0, 8, 0, null, null),
+    };
+
+    /// <summary>
+    /// Los botones de la hoja ETABS de zapatas aisladas: junto a lo que se lee de ETABS (las combinaciones, B5:J12),
+    /// a la derecha, de K5 a N8 y de N5 a R8, como en la de muros (la hoja no tiene botones del libro).
+    /// </summary>
+    private static IReadOnlyList<BotonMacro> BotonesDeZapatas(IReadOnlyList<BotonMacro>? yaEnLaHoja) => new[]
+    {
+        new BotonMacro("LEER DE ETABS TODAS LAS ZAPATAS", LeerZapatas, 11, 7.5, 5, 1.5, 14, 0, 8, 0, null, null),
+        new BotonMacro("CALCULAR TODAS LAS ZAPATAS", CalcularZapatas, 14, 7.5, 5, 1.5, 18, 0, 8, 0, null, null),
+    };
+
+    /// <summary>
+    /// Los botones de la hoja ETABS de Conexiones de Acero: a la derecha de «2. ENVIAR FILA ACTIVA A REVISION
+    /// DE VIGAS» y a su altura (renglon 8), como los de trabes: el de leer en cuatro columnas (H a K) y el de
+    /// calcular en tres (L a N), con el aire de 7.5 pt. Sin botones del libro, desde H8.
+    /// </summary>
+    private static IReadOnlyList<BotonMacro> BotonesDeAcero(IReadOnlyList<BotonMacro>? yaEnLaHoja)
+    {
+        var ultimo = (yaEnLaHoja ?? Array.Empty<BotonMacro>()).OrderBy(b => b.Columna2).ThenBy(b => b.DesplX2).LastOrDefault();
+        var (c, f1, y1, f2, y2) = ultimo is null ? (8, 8, 2.25, 8, 33.75) : (ultimo.Columna2 + 1, ultimo.Fila1, ultimo.DesplY1, ultimo.Fila2, ultimo.DesplY2);
+
+        return new[]
+        {
+            new BotonMacro("LEER DE ETABS TODAS LAS VIGAS DE ACERO", LeerVigasDeAcero, c, 7.5, f1, y1, c + 4, 0, f2, y2, null, null),
+            new BotonMacro("CALCULAR TODAS LAS VIGAS", CalcularVigasDeAcero, c + 4, 7.5, f1, y1, c + 7, 0, f2, y2, null, null),
+        };
+    }
+
+    /// <summary>
+    /// El boton del PANEL de Rev. Muros.Mampo: a la derecha de la tabla de botones del libro (C) y de lo
+    /// que hace cada uno (E), desde F, a la altura de los dos primeros («ASIGNAR PIER LABELS» y «LONGITUD
+    /// DE MUROS», renglones 5 y 6): el paso 1 cambia el modelo y va antes, a mano; este hace los demas.
+    /// Con el mismo aire que los del libro (3 pt arriba) y que los de trabes (7.5 pt a la izquierda).
+    /// </summary>
+    private static IReadOnlyList<BotonMacro> BotonesDeMampo(IReadOnlyList<BotonMacro>? yaEnLaHoja) => new[]
+    {
+        new BotonMacro("LEER TODO DE ETABS", LeerTodoMampo, 6, 7.5, 5, 3, 10, 0, 7, 0, null, null),
     };
 
     /// <summary>
