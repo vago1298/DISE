@@ -1140,6 +1140,9 @@ public sealed partial class Interprete
                 return new ExpresionRegularVba();
             case "wscript.shell":
                 return new ShellVba();
+            case "cadlink.diseno":
+                // El motor de diseño de CadLink, para los módulos de CadLink (DisenoVba): no es de Excel ni del anfitrión.
+                return new DisenoVba();
         }
 
         if (Anfitrion.Crear(clase.Trim()) is { } x)

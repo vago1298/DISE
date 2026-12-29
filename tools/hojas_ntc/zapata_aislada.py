@@ -11,7 +11,7 @@ con el aspecto de la hoja «ZAPATA CENTRAL» de ZAPATA_CORRIDA_NTC2023.xlsm:
   COMBINACIONES    las combinaciones de diseño (factorizadas) y de servicio, cada una con sus
                    resultados en su renglón;
   ETABS            las zapatas de las columnas de concreto del modelo de ETABS, una por apoyo, y su
-                   revisión con las dos hojas de arriba (la llenan dos botones de CadLink, el módulo
+                   revisión con las dos hojas de arriba (la llenan tres botones de CadLink, el módulo
                    CadLinkZapatas.bas que CadLink agrega en memoria; ver hoja_etabs);
   _COMB, _PUNZ,    hojas ocultas con la cuenta de cada combinación (método rígido, área efectiva,
   _AUX             momentos y cortantes en las caras), de cada sección crítica de punzonamiento en
@@ -1391,12 +1391,15 @@ lb.nombre(N("estado"), rango(HOJA, h._resumen[0], 3))
 
 # ================================================================================== ETABS y _FUERZAS
 # La hoja ETABS: las zapatas aisladas de las columnas de concreto del modelo de ETABS, una por apoyo, y lo
-# que dan ZAPATA AISLADA y COMBINACIONES con cada una. La llenan dos botones de CadLink que no están en el
+# que dan ZAPATA AISLADA y COMBINACIONES con cada una. La llenan tres botones de CadLink que no están en el
 # libro (el módulo CadLinkZapatas.bas, que CadLink agrega en memoria junto con CadLinkEtabs.bas; en Excel la
 # hoja se ve igual, sin los botones): «LEER DE ETABS TODAS LAS ZAPATAS» escribe los datos de cada zapata (B a
 # T) y las reacciones de su apoyo en la hoja oculta _FUERZAS; «CALCULAR TODAS LAS ZAPATAS» pasa cada renglón
 # por ZAPATA AISLADA y COMBINACIONES y escribe el resumen en las columnas ocultas AF a AN, que las de V a AD
-# muestran con fórmulas (así la vista de la hoja como app pinta CUMPLE / NO CUMPLE como en las demás hojas).
+# muestran con fórmulas (así la vista de la hoja como app pinta CUMPLE / NO CUMPLE como en las demás hojas);
+# «PROPONER LAS ZAPATAS» escribe en cada renglón sin medidas del usuario B, L, h y la parrilla inferior del
+# dimensionamiento automático de CadLink y lo calcula igual. En la columna oculta AO va lo que CadLink escribió
+# de B, L, h, sx y sy en cada renglón: así sabe cuáles cambió el usuario (esos no los propone).
 # CadLinkZapatas.bas conoce estos renglones y columnas (las constantes de su encabezado) y revisa los
 # encabezados antes de escribir: si se mueven aquí, se mueven allá.
 HETB = "ETABS"
@@ -1446,6 +1449,8 @@ ETB_RES = [
 ]
 ETB_COL_RES = 2 + len(ETB_COLS) + 1             # V (U queda vacía)
 ETB_COL_CRUDO = ETB_COL_RES + len(ETB_RES) + 1  # AF (AE queda vacía)
+ETB_COL_MARCA = ETB_COL_CRUDO + len(ETB_RES)    # AO: lo que CadLink escribió de B, L, h, sx y sy (oculta)
+ETB_MARCA = "Medidas que escribió CadLink"
 
 FZA_ENC = 4                       # _FUERZAS: renglón del encabezado
 FZA_COLS = [("Nudo", 8, "@"), ("Combinación", 24, "@"), ("Tipo", 9, "@"), ("Paso", 6, "0"),
@@ -1480,8 +1485,10 @@ def hoja_etabs():
                    "zapata (los de la hoja ZAPATA AISLADA, para cambiarlos en cada renglón) y, en la hoja oculta «_FUERZAS», las "
                    "reacciones del apoyo en cada combinación. «CALCULAR TODAS LAS ZAPATAS» pasa cada renglón por ZAPATA AISLADA (lo "
                    "demás: desplante, terreno, materiales de la zapata, parrilla superior y espigas, es lo de la hoja para todas) y "
-                   "COMBINACIONES, y escribe aquí el resultado; al final las dos hojas quedan como estaban. Los datos en verde se pueden "
-                   "cambiar antes de calcular. Unidades: t, t·m, cm, m, t/m² y kg/cm².", estilo=s_desc_e)
+                   "COMBINACIONES, y escribe aquí el resultado; al final las dos hojas quedan como estaban. «PROPONER LAS ZAPATAS» le pide "
+                   "B, L, h y la parrilla inferior de cada renglón al dimensionamiento automático de CadLink (con la varilla del renglón) y lo "
+                   "calcula igual; no cambia un renglón con medidas escritas a mano (para que lo proponga, borre su B, L y h). Los datos en "
+                   "verde se pueden cambiar antes de calcular. Unidades: t, t·m, cm, m, t/m² y kg/cm².", estilo=s_desc_e)
     he.combinar(2, 2, 2, ultima_col)
     he.alto(2, 50)
 
@@ -1565,6 +1572,9 @@ def hoja_etabs():
         # Las columnas del resumen tal cual lo escribe CadLink: ocultas (ancho 0).
         he.ancho(ETB_COL_CRUDO + j, 0)
         he.poner(ETB_ENC, ETB_COL_CRUDO + j, ETB_RES[j][0], estilo=s_crudo)
+    # Lo que CadLink escribió de B, L, h, sx y sy en cada renglón («2.3|2.5|60|15|17.5»), también oculta.
+    he.ancho(ETB_COL_MARCA, 0)
+    he.poner(ETB_ENC, ETB_COL_MARCA, ETB_MARCA, estilo=s_crudo)
     s_resq = [es.xf(9, True, borde="fino", formato="@", horizontal="center")]
     for _, _, fmt in ETB_RES[1:7]:
         s_resq.append(es.xf(9, True, color=AZUL, borde="fino", formato=fmt, horizontal="center"))

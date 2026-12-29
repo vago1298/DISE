@@ -107,6 +107,7 @@ internal static class PruebaZapatas
         _check = comprobar;
         var plantilla = Path.Combine(hojas, Libro);
         Leer(plantilla, salida);
+        Proponer(plantilla, salida);
         Avisos(plantilla, salida);
         SoloEnEseLibro(hojas, salida);
         Cuarenta(plantilla, salida);
@@ -537,6 +538,15 @@ internal static class PruebaZapatas
             XEnLaCapaInferior = Txt(l, "za_capa") == "X",
             Espigas = Num(l, "za_nesp") > 0 ? new EspigasDeColumna((int)Num(l, "za_nesp"), Var("za_nbesp")) : null,
         };
+        var (u, sv, t, cr) = CargasYTerreno(l, d, s);
+        return RevisionDeZapataAislada.Revisar(z, a, u, t, cr, sv.Count > 0 ? sv : null);
+    }
+
+    /// <summary>Las demandas, el terreno y los criterios de la hoja ZAPATA AISLADA de la copia, para el motor (como MotorZA de tools/prueba-hojas-ntc).</summary>
+    private static (List<CargaEnCimentacion> U, List<CargaEnCimentacion> S, TerrenoDeCimentacion T, CriteriosDeZapata C) CargasYTerreno(
+        LibroCalculo l, List<Demanda> d, List<Demanda> s)
+    {
+        bool Si(string n) => Txt(l, n) == "SI";
         var u = d.Select(k => CargaEnCimentacion.EnToneladas(k.Nombre, k.P, k.Mx, k.My, k.Vx, k.Vy) with { ConSismo = k.Sismo, FactorDePermanentes = k.FC }).ToList();
         var sv = s.Select(k => CargaEnCimentacion.EnToneladas(k.Nombre, k.P, k.Mx, k.My, k.Vx, k.Vy) with { FactorDePermanentes = 1.0 }).ToList();
         var zona = Txt(l, "za_zona") switch { "III" => ZonaGeotecnica.III, "II" => ZonaGeotecnica.II, _ => ZonaGeotecnica.I };
@@ -553,8 +563,45 @@ internal static class PruebaZapatas
             PoissonDelSuelo = Num(l, "za_nu"), ConstruccionColindante = Si("za_colin"), FriccionEnLaJunta = Txt(l, "za_junta") == "RUGOSA 6 mm" ? 1.0 : 0.6,
             DespreciarFactorDeTamano = Si("za_nols"), ElementoAislado = Si("za_aislado"),
         };
-        return RevisionDeZapataAislada.Revisar(z, a, u, t, cr, sv.Count > 0 ? sv : null);
+        return (u, sv, t, cr);
     }
+
+    /// <summary>
+    /// La propuesta de DisenoDeZapataAislada.Proponer llamado desde aquí, con los datos de la hoja ZAPATA AISLADA de la copia (con el
+    /// renglón ya escrito: la columna, su f'c, su posición y su varilla) y todas las demandas: lo que la hoja tiene para todas sus
+    /// zapatas se le fija (la capa de abajo, su parrilla superior o ninguna, sus espigas) y la varilla de cada dirección es la del
+    /// renglón. Lo mismo que debe pedir «PROPONER LAS ZAPATAS».
+    /// </summary>
+    private static ZapataAisladaPropuesta ProponerDesdeAqui(LibroCalculo l, List<Demanda> d, List<Demanda> s)
+    {
+        bool Si(string n) => Txt(l, n) == "SI";
+        var pos = Txt(l, "za_pos");
+        var circular = Txt(l, "za_forma") == "CIRCULAR";
+        var columna = circular ? ElementoSobreZapata.DeDiametro(Num(l, "za_cx")) : ElementoSobreZapata.Rectangular(Num(l, "za_cx"), Num(l, "za_cy"));
+
+        if (Math.Abs(Num(l, "za_fcc") - Num(l, "za_fc")) > 1e-9)
+        {
+            columna = columna with { Concreto = new MaterialConcreto(Num(l, "za_fcc")) };
+        }
+
+        VarillaCorrugada Var(string n) => CatalogoVarillas.Numero((int)Num(l, n));
+        var datos = new DatosDeZapataAislada
+        {
+            Nombre = Txt(l, "za_nombre"), Columna = columna, Desplante = Num(l, "za_Df") * 100, AlturaDeLasFuerzas = Num(l, "za_hf"),
+            Concreto = new MaterialConcreto(Num(l, "za_fc")), Acero = new MaterialAcero(Num(l, "za_fy")), Recubrimiento = Num(l, "za_rec"),
+            LinderoX = pos.Contains("+x", StringComparison.Ordinal) ? 1 : pos.Contains("-x", StringComparison.Ordinal) ? -1 : 0,
+            LinderoY = pos.Contains("+y", StringComparison.Ordinal) ? 1 : pos.Contains("-y", StringComparison.Ordinal) ? -1 : 0,
+            Espigas = Num(l, "za_nesp") > 0 ? new EspigasDeColumna((int)Num(l, "za_nesp"), Var("za_nbesp")) : null,
+            VarillaEnX = Var("za_nbx"), VarillaEnY = Var("za_nby"), XEnLaCapaInferior = Txt(l, "za_capa") == "X", ParrillaSuperiorFija = true,
+            SuperiorX = Si("za_sup") ? new ParrillaDeZapata(Var("za_nbsx"), Num(l, "za_ssx")) : null,
+            SuperiorY = Si("za_sup") ? new ParrillaDeZapata(Var("za_nbsy"), Num(l, "za_ssy")) : null,
+        };
+        var (u, sv, t, cr) = CargasYTerreno(l, d, s);
+        return DisenoDeZapataAislada.Proponer(datos, u, t, cr, sv.Count > 0 ? sv : null);
+    }
+
+    /// <summary>B, L, h, sx y sy como los escribe CadLink en la columna oculta AO («2.3|2.5|60|15|17.5»).</summary>
+    private static string Firma(params object?[] v) => string.Join("|", v.Select(x => x is double d ? Math.Round(d, 4).ToString("0.####", Inv) : T(x).Trim()));
 
     private static Dictionary<(int Fila, int Columna), object?> Hoja(LibroCalculo c, string hoja, int filas, int columnas) =>
         c.Valores(hoja, new RangoCeldas(1, 1, filas, columnas));
@@ -573,6 +620,27 @@ internal static class PruebaZapatas
     }
 
     private static object?[] Renglon(LibroCalculo c, int fila, int desde, int n) => Enumerable.Range(desde, n).Select(k => c.Valor("ETABS", fila, k)).ToArray();
+
+    /// <summary>Una copia de la plantilla como era antes de «PROPONER LAS ZAPATAS»: la hoja ETABS sin el encabezado de AO ni su ancho 0.</summary>
+    private static void SinLaColumnaAO(string plantilla, string destino)
+    {
+        File.Copy(plantilla, destino, overwrite: true);
+        using var z = ZipFile.Open(destino, ZipArchiveMode.Update);
+
+        string Parte(string nombre)
+        {
+            using var r = new StreamReader(z.GetEntry(nombre)!.Open());
+            return r.ReadToEnd();
+        }
+
+        var id = Regex.Match(Parte("xl/workbook.xml"), "<sheet [^>]*name=\"ETABS\"[^>]*r:id=\"([^\"]+)\"").Groups[1].Value;
+        var destinoDeLaHoja = Regex.Match(Parte("xl/_rels/workbook.xml.rels"), $"<Relationship [^>]*Id=\"{id}\"[^>]*Target=\"([^\"]+)\"").Groups[1].Value;
+        var parte = "xl/" + destinoDeLaHoja.TrimStart('/').Replace("xl/", string.Empty);
+        var xml = Regex.Replace(Regex.Replace(Parte(parte), "<col min=\"41\" max=\"41\"[^>]*/>", string.Empty), "<c r=\"AO15\"[^>]*>.*?</c>", string.Empty);
+        z.GetEntry(parte)!.Delete();
+        using var w = new StreamWriter(z.CreateEntry(parte).Open());
+        w.Write(xml);
+    }
 
     // ------------------------------------------------------------------ leer y calcular
 
@@ -813,8 +881,9 @@ internal static class PruebaZapatas
                 .Select((cols, i) => cols.SequenceEqual(Enumerable.Range(8, 12).Where(c => i != 2 || c != 15))).All(x => x)
             && resultados!.All(c => c is { EsDato: false } && c.Estado is "cumple" or "no-cumple"),
             string.Join(", ", resultados?.Select(c => c is null ? "—" : $"{c.Texto}:{c.Estado}") ?? Array.Empty<string>()));
-        Check("y sus dos botones de CadLink van en el apartado de la lectura", app.Botones.Count(b => MacrosDeCadLink.EsDeCadLink(b.Macro)) == 2
-            && app.Bloques.First(b => b.Botones.Count > 0).Titulo == "1. LECTURA DE ETABS");
+        Check("y sus tres botones de CadLink (LEER, CALCULAR y PROPONER) van en el apartado de la lectura", app.Botones.Count(b => MacrosDeCadLink.EsDeCadLink(b.Macro)) == 3
+            && app.Bloques.Where(b => b.Botones.Count > 0).Select(b => b.Titulo).SequenceEqual(new[] { "1. LECTURA DE ETABS" })
+            && app.Bloques.First(b => b.Botones.Count > 0).Botones.Count == 3);
 
         // Otra vez LEER con menos zapatas: borra lo leído, las reacciones y el resumen, pero lo que el usuario escribió en las que
         // siguen (por su nudo: C2 con 3.20 × 3.40 × 70 y #6) se queda.
@@ -847,6 +916,298 @@ internal static class PruebaZapatas
         Check($"si ETABS no tiene GetConnectivity, las áreas de cada nudo salen de las de todo el modelo y se lee lo mismo ({r3.Estado}, {ModeloFalsoDeZapatas.LlamadasAGetConnectivity} llamada)",
             r3.Estado == EstadoMacro.Terminada && distintos.Count == 0 && ModeloFalsoDeZapatas.LlamadasAGetConnectivity == 1
             && (h2.Mensajes.LastOrDefault() ?? string.Empty).Contains("2 apoyos de muros (MURO25: 2)", StringComparison.Ordinal), string.Join(", ", distintos.Take(8)));
+    }
+
+    // ------------------------------------------------------------------ proponer
+
+    /// <summary>
+    /// «PROPONER LAS ZAPATAS» sobre las seis zapatas del modelo, después de que el usuario cambia algunos renglones: a C2 le escribe
+    /// B, L y h (son suyas: no se tocan), a C4 le pone #6 (la varilla es un dato de la propuesta), a C10 le borra B, L y h (se
+    /// propone), a C1 le pone #3 (con la que no hay zapata que cumpla: va la que sigue, #4, y se dice) y C3 (la circular) se queda
+    /// como la leyó. Una que el motor no resuelve: C5 de esquina (con sus envolventes de sismo pide más de 1.5 veces el área de la
+    /// centrada: lleva trabe de liga; una de lindero, igual: su ancho efectivo no pasa mucho del de la columna); se queda como
+    /// estaba. Cada propuesta tiene que ser la de Proponer llamado desde aquí con los mismos datos, y cumplir con la hoja (el
+    /// resumen, contra ZAPATA AISLADA y COMBINACIONES escritas a mano con ella).
+    /// </summary>
+    private static void Proponer(string plantilla, string salida)
+    {
+        Console.WriteLine("[zapatas] PROPONER LAS ZAPATAS: el dimensionamiento automático de CadLink en cada renglón y su cálculo con la hoja");
+        Modelo(Zapatas, Otras);
+        var copia = Path.Combine(salida, "zapatas-proponer.xlsx");
+        File.Copy(plantilla, copia, overwrite: true);
+        var calc = LibroCalculo.Abrir(copia);
+        var fmt = LibroConFormato.Abrir(copia);
+        var macros = MacrosDelLibro.Leer(copia);
+        Check("MacrosDelLibro.Revisar: CadLink corre «CadLinkZapatas.ProponerTodasLasZapatas» completo", macros.Revisar(MacrosDeCadLink.ProponerZapatas) is null,
+            macros.Revisar(MacrosDeCadLink.ProponerZapatas) ?? string.Empty);
+        Check("sus macros son de CadLink (la App no se las pide a Excel)", MacrosDeCadLink.EsDeCadLink(MacrosDeCadLink.ProponerZapatas));
+        var host = new Anfitrion();
+        macros.Correr(MacrosDeCadLink.LeerZapatas, calc, fmt, copia, host, "ETABS");
+        var plant = LibroCalculo.Abrir(plantilla);
+        var deLaHoja = Firma(Valor(plant, "za_B"), Valor(plant, "za_L"), Valor(plant, "za_h"), Valor(plant, "za_sx"), Valor(plant, "za_sy"));
+        Check($"LEER apunta en la columna oculta AO lo que escribió de B, L, h, sx y sy en cada renglón (lo de la hoja ZAPATA AISLADA: «{deLaHoja}»)",
+            T(calc.Valor("ETABS", 15, 41)) == "Medidas que escribió CadLink" && Enumerable.Range(16, 6).All(f => T(calc.Valor("ETABS", f, 41)) == deLaHoja)
+            && calc.Valor("ETABS", 22, 41) is null, string.Join(" · ", Enumerable.Range(15, 8).Select(f => T(calc.Valor("ETABS", f, 41)))));
+
+        // Lo que hace el usuario (renglones 16 a 21: C1, C2, C3, C4, C5 y C10).
+        calc.Escribir("ETABS", 16, 16, "3", out _);
+        calc.Escribir("ETABS", 16, 18, "3", out _);
+        calc.Escribir("ETABS", 17, 13, "3.2", out _);
+        calc.Escribir("ETABS", 17, 14, "3.4", out _);
+        calc.Escribir("ETABS", 17, 15, "70", out _);
+        calc.Escribir("ETABS", 19, 16, "6", out _);
+        calc.Escribir("ETABS", 19, 18, "6", out _);
+        calc.Escribir("ETABS", 20, 12, "ESQUINA +x +y", out _);
+
+        foreach (var c in new[] { 13, 14, 15 })
+        {
+            calc.Escribir("ETABS", 21, c, string.Empty, out _);
+        }
+
+        var antes = Enumerable.Range(0, 6).Select(i => Renglon(calc, 16 + i, 2, 19)).ToList();
+        var zapAntes = Hoja(calc, "ZAPATA AISLADA", 330, 6);
+        var combAntes = Hoja(calc, "COMBINACIONES", 45, 22);
+        var r = macros.Correr(MacrosDeCadLink.ProponerZapatas, calc, fmt, copia, host, "ETABS");
+        var cuadro = host.Mensajes.LastOrDefault() ?? string.Empty;
+        Console.WriteLine("        El cuadro: " + cuadro.Replace("\r\n", "\n").Replace("\n", "\n        | "));
+        Check($"PROPONER terminó ({r.Estado}, {r.Pasos} instrucciones, {r.Tiempo.TotalSeconds:0.00} s)", r.Estado == EstadoMacro.Terminada,
+            $"{r.Mensaje} en {r.Donde} · {string.Join(" / ", host.Bitacora.TakeLast(4))}");
+        var cambiadas = zapAntes.Keys.Union(Hoja(calc, "ZAPATA AISLADA", 330, 6).Keys).Where(x => !Igual(zapAntes.GetValueOrDefault(x), calc.Valor("ZAPATA AISLADA", x.Fila, x.Columna)))
+            .Select(x => "ZAPATA AISLADA!" + LibroConFormato.NombreColumna(x.Columna) + x.Fila)
+            .Concat(combAntes.Keys.Union(Hoja(calc, "COMBINACIONES", 45, 22).Keys).Where(x => !Igual(combAntes.GetValueOrDefault(x), calc.Valor("COMBINACIONES", x.Fila, x.Columna)))
+                .Select(x => "COMBINACIONES!" + LibroConFormato.NombreColumna(x.Columna) + x.Fila)).ToList();
+        Check("ZAPATA AISLADA y COMBINACIONES quedaron como estaban", cambiadas.Count == 0, string.Join(", ", cambiadas.Take(8)));
+
+        // Cada renglón: lo que se propuso contra Proponer llamado desde aquí; su resumen contra la hoja escrita a mano.
+        var propuestas = new[] { "C1", "C3", "C4", "C10" };
+        var malas = new List<string>();
+        var sinCumplir = new List<string>();
+        var volumen = 0.0;
+        var volumenPropuestas = 0.0;
+
+        for (var i = 0; i < Orden.Length; i++)
+        {
+            var c = Zapatas.First(x => x.Etiqueta == Orden[i]);
+            var fila = Renglon(calc, 16 + i, 2, 19);
+            var pos = T(fila[10]);
+            var (d, s) = Demandas(c, !pos.Contains('x'), !pos.Contains('y'));
+            var esperado = AMano(plantilla, salida, fila, d, s);
+            var crudo = Renglon(calc, 16 + i, 32, 9);
+
+            for (var j = 0; j < 9; j++)
+            {
+                if (!Igual(crudo[j], esperado[j]))
+                {
+                    malas.Add($"{c.Etiqueta} {LibroConFormato.NombreColumna(32 + j)}: «{T(crudo[j])}» y a mano «{T(esperado[j])}»");
+                }
+            }
+
+            // El volumen con lo que usó la hoja: lo del renglón y, si falta, lo de ZAPATA AISLADA.
+            double Med(int k, string nombre) => fila[k] is double x ? x : Num(plant, nombre);
+            var v = Med(11, "za_B") * Med(12, "za_L") * Med(13, "za_h") / 100;
+            volumen += v;
+
+            if (!propuestas.Contains(c.Etiqueta))
+            {
+                // C2 (escrita a mano) y C5 (de esquina): se quedan como estaban.
+                if (!fila.Select(T).SequenceEqual(antes[i].Select(T)) || T(calc.Valor("ETABS", 16 + i, 41)) != deLaHoja)
+                {
+                    malas.Add($"{c.Etiqueta} cambió: {string.Join(" ", fila.Select(T))} (antes {string.Join(" ", antes[i].Select(T))}; AO «{T(calc.Valor("ETABS", 16 + i, 41))}»)");
+                }
+
+                continue;
+            }
+
+            volumenPropuestas += v;
+
+            // Proponer desde aquí, con la hoja limpia y el renglón como estaba antes de proponer (sus datos: la columna, su posición y
+            // su varilla; B, L y h no cuentan).
+            // Si con la varilla del renglón no hay zapata que cumpla, la que sigue en la lista de la hoja (las dos direcciones).
+            var copia2 = Path.Combine(salida, "zapatas-proponer-aqui.xlsx");
+            var conVarilla = antes[i].ToArray();
+            ZapataAisladaPropuesta p;
+            var siguen = new[] { 3.0, 4, 5, 6, 8, 10, 12 };
+
+            while (true)
+            {
+                File.Copy(plantilla, copia2, overwrite: true);
+                var lm = LibroCalculo.Abrir(copia2);
+                EscribirZapata(lm, conVarilla);
+                p = ProponerDesdeAqui(lm, d, s);
+
+                if (p.Revision.Cumple || conVarilla[14] is not double vx || vx >= 12)
+                {
+                    break;
+                }
+
+                conVarilla[14] = siguen.First(n => n > vx);
+                conVarilla[16] = siguen.First(n => n > (double)conVarilla[16]!);
+            }
+
+            var a = p.Armado;
+            var deAqui = new object?[] { p.Zapata.Lx / 100, p.Zapata.Ly / 100, p.Zapata.Espesor, a.InferiorX.Varilla.Octavos, a.InferiorX.Separacion, a.InferiorY.Varilla.Octavos, a.InferiorY.Separacion };
+
+            for (var k = 0; k < 7; k++)
+            {
+                if (!Igual(fila[11 + k], deAqui[k]))
+                {
+                    malas.Add($"{c.Etiqueta} {LibroConFormato.NombreColumna(13 + k)}: {T(fila[11 + k])} y Proponer {T(deAqui[k])}");
+                }
+            }
+
+            if (!p.Revision.Cumple || T(crudo[0]) != "CUMPLE")
+            {
+                sinCumplir.Add($"{c.Etiqueta}: motor {(p.Revision.Cumple ? "CUMPLE" : "NO CUMPLE")}, hoja {T(crudo[0])} ({T(crudo[8])})");
+            }
+
+            if (T(calc.Valor("ETABS", 16 + i, 41)) != Firma(fila[11], fila[12], fila[13], fila[15], fila[17]))
+            {
+                malas.Add($"{c.Etiqueta} AO: «{T(calc.Valor("ETABS", 16 + i, 41))}»");
+            }
+
+            // Como en obra: B y L en pasos de 5 cm, h en pasos de 5 cm, las separaciones en pasos de 2.5 cm; la varilla, la del renglón.
+            bool Paso(object? x, double factor, double paso) => x is double y && Math.Abs((y * factor / paso) - Math.Round(y * factor / paso)) < 1e-6;
+
+            if (!Paso(fila[11], 100, 5) || !Paso(fila[12], 100, 5) || !Paso(fila[13], 1, 5) || !Paso(fila[15], 1, 2.5) || !Paso(fila[17], 1, 2.5)
+                || !Igual(fila[14], conVarilla[14]) || !Igual(fila[16], conVarilla[16]))
+            {
+                malas.Add($"{c.Etiqueta} sin redondear o con otra varilla: {string.Join(" ", fila.Skip(11).Take(7).Select(T))}");
+            }
+
+            Console.WriteLine($"        {c.Etiqueta} ({pos}, {d.Count} de diseño): {T(fila[11])} × {T(fila[12])} m × {T(fila[13])} cm, #{T(fila[14])} @ {T(fila[15])} y #{T(fila[16])} @ {T(fila[17])} → {T(crudo[0])}");
+        }
+
+        Check("las cuatro propuestas (C1, C3 circular, C4 con #6 y C10 sin medidas) son las de DisenoDeZapataAislada.Proponer llamado desde C# con los mismos datos, y el resumen de cada renglón es el de la hoja escrita a mano",
+            malas.Count == 0, string.Join(" · ", malas.Take(6)));
+        Check("y las cuatro cumplen con el motor y con la hoja (CUMPLE)", sinCumplir.Count == 0, string.Join(" · ", sinCumplir));
+        Check("C2 (B, L y h escritas a mano) y C5 (de esquina) se quedaron como estaban",
+            !malas.Any(m => m.StartsWith("C2 cambió", StringComparison.Ordinal) || m.StartsWith("C5 cambió", StringComparison.Ordinal)));
+        Check("el cuadro: cuántas propuso y cuántas cumplen con la hoja",
+            cuadro.StartsWith("4 zapatas propuestas con el dimensionamiento automático de CadLink y calculadas con las hojas ZAPATA AISLADA y COMBINACIONES", StringComparison.Ordinal)
+            && cuadro.Contains("4 cumplen con la hoja y 0 no.", StringComparison.Ordinal), cuadro);
+        Check("C1 va con #4: con #3, la de su renglón, no había zapata que cumpliera (ni a 10 cm da el acero que hace falta), y el cuadro lo dice",
+            Igual(calc.Valor("ETABS", 16, 16), 4.0) && Igual(calc.Valor("ETABS", 16, 18), 4.0)
+            && cuadro.Contains("Con una varilla mayor que la del renglón:\r\n  Z-C1: #4 en x y en y (con #3 en x y en y, la del renglón, no había zapata que cumpliera)", StringComparison.Ordinal),
+            cuadro);
+        Check("dice cuál no se cambió por tener medidas a mano y cómo pedir que se proponga (Z-C2: B, L, h)",
+            cuadro.Contains("No se cambió 1 zapata con medidas escritas a mano", StringComparison.Ordinal) && cuadro.Contains("borre su B, L y h", StringComparison.Ordinal)
+            && cuadro.Contains("  Z-C2 (B, L, h): ", StringComparison.Ordinal), cuadro);
+        Check("y por qué no se propuso la que el motor no resuelve: la de esquina, que lleva trabe de liga (y cómo quedó con lo suyo)",
+            cuadro.Contains("No se propusieron (se quedaron como estaban y se calcularon así):\r\n  Z-C5: el dimensionamiento automático no encontró una zapata que cumpla: de esquina, con 1.5 veces el área de la centrada", StringComparison.Ordinal)
+            && cuadro.Contains("lleva trabe de liga o va en una zapata combinada (como estaba: NO CUMPLE)", StringComparison.Ordinal), cuadro);
+        var vol = $"Volumen de concreto de las 6 zapatas calculadas: {volumen.ToString("0.00", Inv)} m³ (las 4 propuestas: {volumenPropuestas.ToString("0.00", Inv)} m³).";
+        Check($"y el volumen de concreto («{vol}»)", cuadro.Contains(vol, StringComparison.Ordinal), cuadro);
+
+        // Otra vez, sin cambiar nada: lo mismo (las propuestas son de CadLink y se vuelven a proponer igual).
+        var despues1 = Enumerable.Range(0, 6).Select(i => Renglon(calc, 16 + i, 2, 40)).ToList();
+        macros.Correr(MacrosDeCadLink.ProponerZapatas, calc, fmt, copia, host, "ETABS");
+        var otraVez = host.Mensajes.LastOrDefault() ?? string.Empty;
+        Check("otra vez sin cambiar nada: los mismos renglones y el mismo resumen",
+            Enumerable.Range(0, 6).All(i => Renglon(calc, 16 + i, 2, 40).Select(T).SequenceEqual(despues1[i].Select(T)))
+            && otraVez.StartsWith("4 zapatas propuestas", StringComparison.Ordinal) && !otraVez.Contains("varilla mayor", StringComparison.Ordinal), otraVez);
+
+        // El usuario le sube el peralte a una propuesta (C3, 10 cm más): ya es suya y no se toca; las demás sí se proponen.
+        var h3 = (double)calc.Valor("ETABS", 18, 15)!;
+        calc.Escribir("ETABS", 18, 15, (h3 + 10).ToString(Inv), out _);
+        macros.Correr(MacrosDeCadLink.ProponerZapatas, calc, fmt, copia, host, "ETABS");
+        var conH = host.Mensajes.LastOrDefault() ?? string.Empty;
+        Check($"si el usuario cambia h de una propuesta (C3: {h3 + 10:0} cm), es suya: no se toca y el cuadro lo dice (Z-C3 (h))",
+            Igual(calc.Valor("ETABS", 18, 15), h3 + 10) && conH.StartsWith("3 zapatas propuestas", StringComparison.Ordinal)
+            && conH.Contains("No se cambiaron 2 zapatas con medidas escritas a mano", StringComparison.Ordinal) && conH.Contains("  Z-C3 (h): ", StringComparison.Ordinal), conH);
+
+        // Volver a leer de ETABS: se quedan las medidas de cada renglón (por su nudo) y lo que CadLink había escrito; las propuestas
+        // siguen siendo de CadLink y se vuelven a proponer.
+        macros.Correr(MacrosDeCadLink.LeerZapatas, calc, fmt, copia, host, "ETABS");
+        var marcas = Enumerable.Range(16, 6).Select(f => T(calc.Valor("ETABS", f, 41))).ToList();
+        Check("LEER otra vez se queda con lo que CadLink había escrito en AO de cada renglón (por su nudo)",
+            Enumerable.Range(0, 6).All(i => marcas[i] == T(despues1[i][39])), string.Join(" · ", marcas));
+        macros.Correr(MacrosDeCadLink.ProponerZapatas, calc, fmt, copia, host, "ETABS");
+        var releido = host.Mensajes.LastOrDefault() ?? string.Empty;
+        Check("y PROPONER vuelve a proponer las de CadLink (C1, C4 y C10) y deja las del usuario (C2 y C3)",
+            releido.StartsWith("3 zapatas propuestas", StringComparison.Ordinal) && releido.Contains("  Z-C2 (B, L, h): ", StringComparison.Ordinal)
+            && releido.Contains("  Z-C3 (h): ", StringComparison.Ordinal), releido);
+
+        // Para que se proponga una escrita a mano, se borran su B, L y h.
+        foreach (var c in new[] { 13, 14, 15 })
+        {
+            calc.Escribir("ETABS", 17, c, string.Empty, out _);
+        }
+
+        macros.Correr(MacrosDeCadLink.ProponerZapatas, calc, fmt, copia, host, "ETABS");
+        var borrada = host.Mensajes.LastOrDefault() ?? string.Empty;
+        Check("con B, L y h borradas, C2 se propone (4 propuestas, solo C3 escrita a mano)",
+            borrada.StartsWith("4 zapatas propuestas", StringComparison.Ordinal) && !borrada.Contains("Z-C2 (", StringComparison.Ordinal) && calc.Valor("ETABS", 17, 13) is double
+            && T(calc.Valor("ETABS", 17, 32)) == "CUMPLE", borrada);
+
+        // Lo que el motor no resuelve y la hoja sí: la columna desplazada del centro (x0 en ZAPATA AISLADA). Las que van al centro en x
+        // se quedan como estaban y se dice por qué (la de esquina, C5, no tiene x0: el motor tampoco la resuelve).
+        var conX0 = Enumerable.Range(0, 6).Select(i => Renglon(calc, 16 + i, 2, 19)).ToList();
+        Escribir(calc, "za_x0", 15.0);
+        macros.Correr(MacrosDeCadLink.ProponerZapatas, calc, fmt, copia, host, "ETABS");
+        var desplazada = host.Mensajes.LastOrDefault() ?? string.Empty;
+        Check("con x0 = 15 cm en ZAPATA AISLADA, las que van al centro en x no se proponen (el motor pone la columna al centro), se quedan como estaban y se dice por qué",
+            desplazada.StartsWith("No se propuso ninguna zapata", StringComparison.Ordinal)
+            && desplazada.Contains("  Z-C2: la hoja ZAPATA AISLADA tiene la columna desplazada del centro (x0 = 15 cm) y el dimensionamiento automático la pone al centro", StringComparison.Ordinal)
+            && Enumerable.Range(0, 6).All(i => Renglon(calc, 16 + i, 2, 19).Select(T).SequenceEqual(conX0[i].Select(T))), desplazada);
+        Escribir(calc, "za_x0", 0.0);
+
+        // Guardado: sigue sin macros, con lo propuesto y la columna AO oculta.
+        calc.Guardar(copia);
+        var vuelto = LibroCalculo.Abrir(copia);
+        var fv = LibroConFormato.Abrir(copia);
+        Check("guardado: sin macros, con lo propuesto y lo que escribió CadLink en AO", !TieneMacros(copia) && Igual(vuelto.Valor("ETABS", 17, 13), calc.Valor("ETABS", 17, 13))
+            && T(vuelto.Valor("ETABS", 17, 41)) == T(calc.Valor("ETABS", 17, 41)) && T(vuelto.Valor("ETABS", 17, 41)).Contains('|'));
+
+        // Un libro de antes de este botón, sin la columna AO (su encabezado y su ancho 0): LEER se la pone, oculta, y PROPONER
+        // funciona igual.
+        var antiguo = Path.Combine(salida, "zapatas-antiguo.xlsx");
+        SinLaColumnaAO(plantilla, antiguo);
+        var fa0 = LibroConFormato.Abrir(antiguo);
+        var ca = LibroCalculo.Abrir(antiguo);
+        Modelo(Zapatas, Otras);
+        var ma = MacrosDelLibro.Leer(antiguo);
+        var ha = new Anfitrion();
+        var leidoAntiguo = ma.Correr(MacrosDeCadLink.LeerZapatas, ca, fa0, antiguo, ha, "ETABS");
+        var propuestoAntiguo = ma.Correr(MacrosDeCadLink.ProponerZapatas, ca, fa0, antiguo, ha, "ETABS");
+        ca.Guardar(antiguo);
+        var fa = LibroConFormato.Abrir(antiguo);
+        Check("un libro de antes, sin la columna AO: LEER le pone su encabezado, oculta (ancho 0), y PROPONER propone",
+            fa0.Hoja("ETABS")!.AnchoColumna(41) > 1 && leidoAntiguo.Estado == EstadoMacro.Terminada && propuestoAntiguo.Estado == EstadoMacro.Terminada
+            && T(LibroCalculo.Abrir(antiguo).Valor("ETABS", 15, 41)) == "Medidas que escribió CadLink" && fa.Hoja("ETABS")!.AnchoColumna(41) < 0.01
+            && (ha.Mensajes.LastOrDefault() ?? string.Empty).StartsWith("6 zapatas propuestas", StringComparison.Ordinal),
+            $"{fa0.Hoja("ETABS")!.AnchoColumna(41)} → {fa.Hoja("ETABS")!.AnchoColumna(41)} · {propuestoAntiguo.Mensaje} · {(ha.Mensajes.LastOrDefault() ?? string.Empty).Split('\n')[0]}");
+
+        // Un libro de otra versión al que le falta un nombre que lee el motor (za_nols): no se propone y se dice, sin detener la macro.
+        var sinNombre = Path.Combine(salida, "zapatas-sin-nombre.xlsx");
+        File.Copy(antiguo, sinNombre, overwrite: true);
+
+        using (var z = ZipFile.Open(sinNombre, ZipArchiveMode.Update))
+        {
+            string xml;
+
+            using (var rd = new StreamReader(z.GetEntry("xl/workbook.xml")!.Open()))
+            {
+                xml = rd.ReadToEnd();
+            }
+
+            z.GetEntry("xl/workbook.xml")!.Delete();
+            using var wr = new StreamWriter(z.CreateEntry("xl/workbook.xml").Open());
+            wr.Write(Regex.Replace(xml, "<definedName name=\"za_nols\"[^>]*>[^<]*</definedName>", string.Empty));
+        }
+
+        var hn = new Anfitrion();
+        var rn = MacrosDelLibro.Leer(sinNombre).Correr(MacrosDeCadLink.ProponerZapatas, LibroCalculo.Abrir(sinNombre), LibroConFormato.Abrir(sinNombre), sinNombre, hn, "ETABS");
+        var mn = hn.Mensajes.LastOrDefault() ?? string.Empty;
+        Check("un libro sin un nombre que lee el motor (za_nols): PROPONER termina, no propone y dice cuál falta",
+            rn.Estado == EstadoMacro.Terminada && mn.Contains("la hoja ZAPATA AISLADA no tiene el nombre «za_nols» (es de otra versión del libro)", StringComparison.Ordinal)
+            && !mn.Contains("zapatas propuestas", StringComparison.Ordinal), $"{rn.Estado} {rn.Mensaje} · {mn.Split('\n').FirstOrDefault()}");
+
+        // La hoja como app: el tercer botón en el apartado de la lectura, y AO no sale en la tabla (va oculta, como AF a AN).
+        var app = AppDeHoja.Armar(vuelto, fv, "ETABS", "zapatas-proponer.xlsx", BotonesMacro.Leer(copia).GetValueOrDefault("ETABS"));
+        var tabla = app.Bloques.SelectMany(b => b.Partes).OfType<TablaApp>().FirstOrDefault();
+        Check("como app: «PROPONER LAS ZAPATAS» está con los otros dos y la columna AO no sale en la tabla",
+            app.Botones.Any(b => b.Texto == "PROPONER LAS ZAPATAS" && b.Macro == MacrosDeCadLink.ProponerZapatas)
+            && tabla is not null && !tabla.Encabezados.Contains("Medidas que escribió CadLink"), string.Join(", ", tabla?.Encabezados ?? new List<string>()));
     }
 
     // ------------------------------------------------------------------ los avisos
@@ -933,6 +1294,10 @@ internal static class PruebaZapatas
         MacrosDelLibro.Leer(vacia).Correr(MacrosDeCadLink.CalcularZapatas, cv, LibroConFormato.Abrir(vacia), vacia, h6, "ETABS");
         Check("CALCULAR con la hoja vacía: «La hoja ETABS no tiene zapatas. Pulse «LEER DE ETABS TODAS LAS ZAPATAS».»",
             h6.Mensajes.SequenceEqual(new[] { "La hoja ETABS no tiene zapatas. Pulse «LEER DE ETABS TODAS LAS ZAPATAS»." }), string.Join(" | ", h6.Mensajes));
+        var h6b = new Anfitrion();
+        MacrosDelLibro.Leer(vacia).Correr(MacrosDeCadLink.ProponerZapatas, cv, LibroConFormato.Abrir(vacia), vacia, h6b, "ETABS");
+        Check("PROPONER con la hoja vacía, lo mismo", h6b.Mensajes.SequenceEqual(new[] { "La hoja ETABS no tiene zapatas. Pulse «LEER DE ETABS TODAS LAS ZAPATAS»." }),
+            string.Join(" | ", h6b.Mensajes));
         Modelo(Zapatas.Take(3), extras: false);
         macros.Correr(MacrosDeCadLink.LeerZapatas, calc, fmt, copia, new Anfitrion(), "ETABS");
         calc.Escribir("ETABS", 16, 4, "999", out _);
@@ -945,6 +1310,13 @@ internal static class PruebaZapatas
             && T(calc.Valor("ETABS", 17, 32)) == "NO SE CALCULÓ" && T(calc.Valor("ETABS", 17, 40)) == "medidas que no son positivas: B"
             && T(calc.Valor("ETABS", 18, 32)) is "CUMPLE" or "NO CUMPLE" && m7.Contains("No se calcularon:", StringComparison.Ordinal) && m7.Contains("Z-C1: ", StringComparison.Ordinal),
             m7);
+        var h8 = new Anfitrion();
+        macros.Correr(MacrosDeCadLink.ProponerZapatas, calc, fmt, copia, h8, "ETABS");
+        var m8 = h8.Mensajes.LastOrDefault() ?? string.Empty;
+        Check("PROPONER con esos dos: no se proponen ni se calculan y se dice por qué una vez; la otra se propone",
+            m8.StartsWith("1 zapata propuesta", StringComparison.Ordinal) && m8.Contains("No se calcularon:\r\n  Z-C1: no tiene reacciones en la hoja _FUERZAS", StringComparison.Ordinal)
+            && m8.Contains("  Z-C2: medidas que no son positivas: B", StringComparison.Ordinal) && !m8.Contains("No se propusieron", StringComparison.Ordinal)
+            && !m8.Contains("escritas a mano", StringComparison.Ordinal) && Igual(calc.Valor("ETABS", 17, 13), -2.0) && T(calc.Valor("ETABS", 18, 32)) == "CUMPLE", m8);
 
         // Una combinación con un caso estático cuyo patrón se llama distinto (la carga muerta en «PP»): su FC sale de los patrones
         // que carga; una cuyo caso no contesta: no se sabe, se usa el de NTC-Criterios y se dice.
@@ -998,7 +1370,8 @@ internal static class PruebaZapatas
         var botones = BotonesMacro.Leer(copia);
         var etabs = botones.GetValueOrDefault("ETABS") ?? new List<BotonMacro>();
         Check($"en la copia con otro nombre también, en la hoja ETABS junto a la lectura ({string.Join(" · ", etabs.Select(x => $"{x.Texto} {LibroConFormato.NombreColumna(x.Columna1)}{x.Fila1}"))})",
-            etabs.Count == 2 && etabs[0].Texto == "LEER DE ETABS TODAS LAS ZAPATAS" && etabs[1].Texto == "CALCULAR TODAS LAS ZAPATAS"
+            etabs.Count == 3 && etabs[0].Texto == "LEER DE ETABS TODAS LAS ZAPATAS" && etabs[1].Texto == "CALCULAR TODAS LAS ZAPATAS" && etabs[2].Texto == "PROPONER LAS ZAPATAS"
+            && etabs[2].Nombre == MacrosDeCadLink.ProponerZapatas && etabs.Zip(etabs.Skip(1)).All(p => p.First.Columna2 == p.Second.Columna1)
             && etabs.All(x => x.Fila1 == 5 && x.Columna1 > 10) && botones.Keys.All(k => k == "ETABS"));
 
         var f = ProyectoVba.Leer(copia);
@@ -1034,13 +1407,20 @@ internal static class PruebaZapatas
         var host = new Anfitrion();
         var r1 = macros.Correr(MacrosDeCadLink.LeerZapatas, calc, fmt, copia, host, "ETABS");
         var r2 = macros.Correr(MacrosDeCadLink.CalcularZapatas, calc, fmt, copia, host, "ETABS");
+        var r3 = macros.Correr(MacrosDeCadLink.ProponerZapatas, calc, fmt, copia, host, "ETABS");
+        var propuestas = host.Mensajes.LastOrDefault() ?? string.Empty;
         var reloj = System.Diagnostics.Stopwatch.StartNew();
         calc.Guardar(copia);
         Console.WriteLine($"        LEER {r1.Tiempo.TotalSeconds:0.00} s ({r1.Pasos} instrucciones) · CALCULAR {r2.Tiempo.TotalSeconds:0.00} s ({r2.Pasos} instrucciones, "
-                          + $"{r2.Tiempo.TotalSeconds / 40:0.00} s por zapata) · guardar {reloj.Elapsed.TotalSeconds:0.00} s");
-        Check($"40 zapatas: LEER en {r1.Tiempo.TotalSeconds:0.00} s y CALCULAR en {r2.Tiempo.TotalSeconds:0.00} s",
-            r1.Estado == EstadoMacro.Terminada && r2.Estado == EstadoMacro.Terminada && host.Mensajes.Any(m => m.StartsWith("40 zapatas leídas", StringComparison.Ordinal))
-            && host.Mensajes.Any(m => m.StartsWith("40 zapatas calculadas", StringComparison.Ordinal)) && r1.Tiempo.TotalSeconds < 30 && r2.Tiempo.TotalSeconds < 120,
+                          + $"{r2.Tiempo.TotalSeconds / 40:0.00} s por zapata) · PROPONER {r3.Tiempo.TotalSeconds:0.00} s ({r3.Tiempo.TotalSeconds / 40:0.00} s por zapata) · "
+                          + $"guardar {reloj.Elapsed.TotalSeconds:0.00} s");
+        Console.WriteLine("        " + propuestas.Split('\n')[0].Trim());
+        Check($"40 zapatas: LEER en {r1.Tiempo.TotalSeconds:0.00} s, CALCULAR en {r2.Tiempo.TotalSeconds:0.00} s y PROPONER en {r3.Tiempo.TotalSeconds:0.00} s (las 40 propuestas cumplen con la hoja)",
+            r1.Estado == EstadoMacro.Terminada && r2.Estado == EstadoMacro.Terminada && r3.Estado == EstadoMacro.Terminada
+            && host.Mensajes.Any(m => m.StartsWith("40 zapatas leídas", StringComparison.Ordinal))
+            && host.Mensajes.Any(m => m.StartsWith("40 zapatas calculadas", StringComparison.Ordinal)) && propuestas.StartsWith("40 zapatas propuestas", StringComparison.Ordinal)
+            && propuestas.Contains("40 cumplen con la hoja y 0 no.", StringComparison.Ordinal)
+            && r1.Tiempo.TotalSeconds < 30 && r2.Tiempo.TotalSeconds < 120 && r3.Tiempo.TotalSeconds < 300,
             string.Join(" | ", host.Mensajes.Select(m => m.Split('\n')[0])));
     }
 }

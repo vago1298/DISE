@@ -754,8 +754,9 @@ Todo lo de acero sale de un solo libro, «Conexiones de Acero.xlsm»: cada cálc
 y los globos de ayuda resumen lo que dice la hoja PORTADA del libro.
 
 - **Vigas de acero**: REVISION DE VIGAS, VIGAS SECUNDARIAS, VIBRACIONES y ATIESADORES. En la hoja ETABS del libro,
-  «LEER DE ETABS TODAS LAS VIGAS DE ACERO» y «CALCULAR TODAS LAS VIGAS» revisan de un jalón todas las vigas de acero del
-  modelo con REVISION DE VIGAS (sección «Vigas de acero: todas las vigas del modelo de ETABS»).
+  «LEER DE ETABS TODAS LAS VIGAS DE ACERO» (o «LEER DE SAP2000 TODAS LAS VIGAS DE ACERO») y «CALCULAR TODAS LAS VIGAS»
+  revisan de un jalón todas las vigas de acero del modelo con REVISION DE VIGAS, cada una con su claro como Lb (sección
+  «Vigas de acero: todas las vigas del modelo de ETABS o de SAP2000»).
 - **Placa base**: PLACA BASE.
 - **Contraventeos**: CONTRAVENTEO, CONTRAVENTEO X, CONTRAVENTEO V-K y CONTRAVENTEO EXCENTRICO 1 a 3.
 - **Conexiones ►** abre una subpágina en el mismo panel, con «◄ Acero» arriba para regresar:
@@ -1196,8 +1197,10 @@ Las hojas CS dibujan lo que dice E69; ahí no hay botones.
 Cada lámina lleva sus notas con el inciso de la norma y, donde hay una regla que se puede comprobar, su CUMPLE o NO
 CUMPLE: la separación de las varillas (no más de 6 hiladas ni de 45 cm), su diámetro (de 3.5 mm a 0.75 hj), fyh (6 000
 para varillas, 5 000 para malla), los fijadores (a no más de 45 cm), los calibres iguales de la malla en las dos
-direcciones y los estribos de los castillos (no más de 1.5t ni de 20 cm). Estas notas son del dibujo: no cuentan en la
-barra de estado ni en el índice, que siguen siendo los de la hoja.
+direcciones y los estribos de los castillos (no más de 1.5t ni de 20 cm). Si la varilla de las juntas o la barra
+longitudinal del castillo es del #2, la primera nota lo dice, NO CUMPLE: el #2 es solo para estribos, como lo revisa la
+hoja (ver «La varilla #2, solo para estribos»). Estas notas son del dibujo: no cuentan en la barra de estado ni en el
+índice, que siguen siendo los de la hoja.
 
 **El muro típico.** Es un detalle típico del nivel, no un muro de la tabla:
 - el espesor, el castillo (bc × hc, sus barras y su estribo), la junta hj, f'c y fy son los valores por omisión de DATOS;
@@ -1222,12 +1225,15 @@ cambia.
 
 **Lo que la hoja no revisa (y el dibujo dice).**
 - **El anclaje de las varillas en el castillo.** El dibujo compara Ldh (NTC-Concreto 14.4.3.1) con lo que da el
-  castillo desde su cara: con varilla #2 y castillo de 15 cm, Ldh = 20.4 cm contra 13.4 cm, y la nota dice NO CUMPLE
-  («el doblez no desarrolla fyh»). Rev. Muros no lo revisa.
+  castillo desde su cara, con la varilla que tenga la hoja: con la #2.5 que trae el libro y castillo de 15 cm, Ldh =
+  25.1 cm contra 13.4 cm, y la nota dice NO CUMPLE («el doblez no desarrolla fyh»). Con el #2 eran 20.4 cm, pero el #2
+  ya no va en las juntas (es solo para estribos). Rev. Muros no revisa el anclaje.
 - **La dala.** DATOS no trae su armado: se dibuja con el del castillo, y la nota lo dice.
 - **Muros con otras medidas.** El dibujo es uno por nivel; un muro de la tabla con otro espesor no se dibuja aparte.
-- **Desde la vista como app**, en las hojas CS solo se cambian la malla, las caras y la fluencia de la malla. Las
-  varillas en las juntas (BB7:BD7 y BB8:BC8) se cambian con «Ver como hoja» o en Excel.
+- **Desde la vista como app**, las varillas en las juntas de las hojas CS (BB7:BD7 y BB8:BC8) se cambian cuando DATOS
+  E69 dice VARILLAS EN JUNTAS o AMBOS: la macro del libro muestra sus columnas y la varilla se escoge de su lista (del
+  #2.5 en adelante). Con MALLA ELECTROSOLDADA esas columnas están ocultas y en la vista solo se cambian la malla, las
+  caras y la fluencia de la malla; las varillas, con «Ver como hoja» o en Excel.
 - **MUROS DE CONCRETO ARMADO no tiene malla electrosoldada**, y no se le agregó: se dibuja lo que trae. Ojo con la
   NTC-Concreto 2023: la tabla 2.4.2.2.4.a no permite malla de alambre soldado como refuerzo de flexión y carga axial en
   muros; para cortante sí, en muros con cortante bajo (tabla 6.5.6.1) y, en ductilidad alta, con su nota [6].
@@ -1255,19 +1261,26 @@ En el PANEL de Rev. Muros.Mampo, las macros que traen de ETABS los datos de los 
 
 El libro queda igual que si se hubieran pulsado esos botones uno por uno. ETABS queda como estaba: el modelo no se cambia, vuelve a sus unidades y a los casos y combinaciones que tenía seleccionados para los resultados.
 
-**Cómo elige el grupo y el análisis.** El libro no tiene una celda que los diga: el factor de carga de DATOS E16 sale del encabezado que deja el botón 3 en ELEM. MECA. LEER TODO DE ETABS los saca de las combinaciones del modelo, las mismas que usa cada botón 3:
+**Cómo elige el grupo y el análisis.** El libro no tiene una celda que los diga: el factor de carga de DATOS E16 sale del encabezado que deja el botón 3 en ELEM. MECA. LEER TODO DE ETABS los saca de las combinaciones del modelo. Las de gravedad de cada grupo son las que dice el PANEL (E7 a E10): **1.5 CARGA MAX para el grupo A y 1.4 CARGA MAX para el grupo B**.
 
-| Si el modelo tiene | Usa |
+| Grupo o análisis | Sus combinaciones |
 |---|---|
-| «1.5 CM + 1.7 CVMAX» | el grupo A |
-| «1.3 CM + 1.5 CVMAX» | el grupo B |
-| «ENVOL X DIN» y «ENVOL Y DIN» | el análisis dinámico |
-| «ENVOL X» y «ENVOL Y» | el análisis estático |
+| grupo A | «1.5 CM + 1.7 CVMAX» y «1.5 CARGA MAX» |
+| grupo B | «1.3 CM + 1.5 CVMAX» y «1.4 CARGA MAX» |
+| análisis dinámico | «ENVOL X DIN» y «ENVOL Y DIN» |
+| análisis estático | «ENVOL X» y «ENVOL Y» |
 
-Las cuatro macros usan además «1.4 CARGA MAX». Si el modelo tiene las combinaciones de los dos grupos, LEER TODO DE ETABS pregunta cuál usar, y propone el del último encabezado de ELEM. MECA. («Sí»); lo mismo si tiene las envolventes de los dos análisis. Con «Cancelar» no lee nada. Si no tiene la de ningún grupo, usa el del último encabezado (el B si no hay) y lo dice; igual con las envolventes (el dinámico si no hay encabezado). Si de un análisis tiene las dos envolventes y del otro solo una, usa el que las tiene completas.
+El grupo lo decide primero la «CM + CVMAX»: si el modelo tiene la de un solo grupo, es ese. Si tiene las dos o ninguna, decide la «CARGA MAX» que tenga. Si así tampoco se sabe, porque el modelo tiene las de los dos grupos, LEER TODO DE ETABS pregunta cuál usar y propone el del último encabezado de ELEM. MECA. («Sí»); lo mismo si tiene las envolventes de los dos análisis. Con «Cancelar» no lee nada. Si no tiene ninguna de las cuatro de gravedad, usa el del último encabezado (el B si no hay) y lo dice; igual con las envolventes (el dinámico si no hay encabezado). Si de un análisis tiene las dos envolventes y del otro solo una, usa el que las tiene completas.
+
+**El aviso del grupo A.** Las macros del grupo A del libro (ExportarElemMecanicosA y ExportarElemMecanicosESTA, los botones 3 del grupo A, y AgregarAntepechos, la de los antepechos) toman «1.4 CARGA MAX», la del grupo B, en lugar de «1.5 CARGA MAX». Las macros no se cambian sin tu permiso, así que con un modelo del grupo A el cuadro final lo dice en un párrafo propio, «Aviso del grupo A», con lo que pasó en tu modelo:
+- si no tiene «1.4 CARGA MAX», la macro la saltó sin avisar (lee 3 de sus 4 combinaciones) y «1.5 CARGA MAX» no entró en los máximos de P, V2 y M3 de ELEM. MECA.;
+- si la tiene, entró en esos máximos, y el aviso dice en cuántos rige.
+
+El arreglo está listo y no se ha aplicado: `tools/muros_grupo_a.py` cambia solo esos tres renglones de las macros (y nada más del libro). Si lo autorizas, con el libro corregido el encabezado de ELEM. MECA. dice «1.5 CARGA MAX» y el aviso ya no sale: LEER TODO DE ETABS lo lee ahí.
 
 **El cuadro final** dice:
 - el grupo y el análisis que usó, y por qué (las combinaciones que encontró, o que lo elegiste);
+- con el grupo A, el aviso del grupo A (arriba); el cuadro sale entonces con el icono de aviso;
 - cuántos muros hay en cada nivel, de qué sistema (mampostería confinada, con refuerzo interior, no confinada, concreto) y si el nivel CUMPLE o NO CUMPLE, con las revisiones que no pasan y cuántos muros cada una (de la hoja RESUMEN; un muro puede contar en varias);
 - **Lo que no se pudo**, primero: los errores y avisos de las macros, con el paso en que salieron («ELEM. MECA. (ExportarElemMecanicosB): «Error PierForce ret=1»»), las combinaciones que faltan, si no se leyeron las distorsiones y por qué, y los muros cuyas revisiones dan error;
 - **Lo que se hizo**: lo que dijo cada macro, en un renglón («Exportacion completada · Stories: 3 (sin BASE) · Muros X: 2 · Muros Y: 1 · Combinaciones: 4 de 4…»).
@@ -1278,15 +1291,15 @@ Si un paso falla, los demás se hacen igual y el cuadro lo dice. Si ETABS está 
 - *«No se encontró ETABS abierto» o «El modelo no tiene resultados»*: abre el modelo en ETABS y córrelo (Run Analysis) antes de pulsar.
 - *Un nivel con muros que no aparece, o «RESUMEN no tiene muros»*: los muros tienen que tener pier label con X o Y en el nombre (M1X, M1Y: botón 1 del PANEL); ELEM. MECA. separa por ahí los de cada dirección.
 - *«Muros con error en sus revisiones (RESUMEN no los cuenta)»*: las revisiones de esos muros (hojas CV, CS, FC o MC del nivel) dan #N/A, y RESUMEN no cuenta un error como «NO PASA», así que el nivel podría decir CUMPLE. Casi siempre es el material: las notas de la sección de muro en ETABS tienen que ser un material de la hoja MATERIALES (TABIQUE…) o CONCRETO. Corrige las notas en ETABS y vuelve a pulsar.
-- *«el modelo no tiene «1.4 CARGA MAX»…»*: la macro leyó con las combinaciones que encontró (dice cuántas de 4). Revisa los nombres de las combinaciones en ETABS: tienen que ser exactamente los de la tabla.
+- *«el modelo no tiene «1.4 CARGA MAX»…»* (o la que falte): la macro leyó con las combinaciones que encontró (dice cuántas de 4). Revisa los nombres de las combinaciones en ETABS: tienen que ser exactamente los de la tabla. En el grupo A no se pide «1.4 CARGA MAX», que no es de ese grupo: de ella habla el aviso del grupo A.
 - *«No existe la combinacion 'CM + CVINST' (DATOS E53)»*: es el aviso de la macro de siempre. Las hojas CS usan entonces |Pmáx| entre el factor de la combinación que rige; crea esa combinación en ETABS o escribe en DATOS E53 la de servicio que tengas.
 - *«Distorsiones: no se leyeron»*: con análisis estático, o sin los casos SX_DIN y SY_DIN, pulsa el botón 7 «DISTORSIONES DESDE ETABS» del PANEL, que pregunta qué casos usar.
 - *Ningún antepecho*: solo se leen los spandrels AP1X, AP1Y… con resultados (botón 3a y el análisis corrido después).
-- *Se eligió el grupo o el análisis que no era*: vuelve a pulsar y contesta la pregunta, o corrige los nombres de las combinaciones en ETABS. El grupo queda en el encabezado de ELEM. MECA., y de ahí sale el factor de carga de DATOS E16.
+- *Se eligió el grupo o el análisis que no era*: vuelve a pulsar y contesta la pregunta, o corrige los nombres de las combinaciones en ETABS. El grupo queda en el encabezado de ELEM. MECA., y de ahí sale el factor de carga de DATOS E16. Un modelo hecho para las macros como vienen («1.5 CM + 1.7 CVMAX» con «1.4 CARGA MAX») es del grupo A por su «CM + CVMAX».
 
 **El libro no cambia.** El código del botón es un módulo de VBA de CadLink (`CadLink.Memorias/Macros/CadLinkMampo.bas`, con lo de conexión de `CadLinkEtabs.bas`) que CadLink agrega al libro solo en memoria. El libro guardado, y el que entrega «Exportar a Excel», lleva las macros de la empresa tal cual (el mismo xl/vbaProject.bin): en Excel no sale este botón y los del PANEL funcionan como siempre.
 
-Comprobado en `tools/prueba-macros-etabs` (`Mampo.cs`) con un modelo de prueba de tres pisos: dos muros de mampostería en X, uno de concreto en Y y un antepecho, con las distorsiones de SX_DIN y SY_DIN. ELEM. MECA., LONGITUD DE MUROS, ENTREPISO, RESUMEN y las 18 hojas de los tres niveles quedan iguales, celda por celda y renglón oculto por renglón oculto, que pulsando los botones 2, 3, 7 y 4 uno por uno, que muestran seis cuadros: el botón muestra uno y se conecta una vez. También se comprueba que pregunta solo cuando el modelo tiene de los dos (y «Sí», «No» y «Cancelar»), ETABS cerrado o sin analizar, una macro que falla, una combinación que falta, el análisis estático, los muros con error en sus revisiones, las unidades y la selección de ETABS de vuelta, y el libro guardado con sus macros intactas.
+Comprobado en `tools/prueba-macros-etabs` (`Mampo.cs`) con un modelo de prueba de tres pisos: dos muros de mampostería en X, uno de concreto en Y y un antepecho, con las distorsiones de SX_DIN y SY_DIN. ELEM. MECA., LONGITUD DE MUROS, ENTREPISO, RESUMEN y las 18 hojas de los tres niveles quedan iguales, celda por celda y renglón oculto por renglón oculto, que pulsando los botones 2, 3, 7 y 4 uno por uno, que muestran seis cuadros: el botón muestra uno y se conecta una vez. También se comprueba que pregunta solo cuando el modelo tiene de los dos (y «Sí», «No» y «Cancelar»), ETABS cerrado o sin analizar, una macro que falla, una combinación que falta, el análisis estático, los muros con error en sus revisiones, las unidades y la selección de ETABS de vuelta, y el libro guardado con sus macros intactas. Y el grupo: modelos del grupo A, del B, de los dos, con solo una «CARGA MAX» o con las dos «CM + CVMAX»; el aviso del grupo A (la «1.4 CARGA MAX» que falta, que entra o que rige); y `tools/muros_grupo_a.py` en una copia: cambia solo esos tres renglones, la macro corregida corre en CadLink y lee «1.5 CARGA MAX», el grupo B sigue con «1.4 CARGA MAX» y el aviso ya no sale.
 
 ## Columnas de concreto: todas las columnas del modelo de ETABS
 
@@ -1294,7 +1307,7 @@ El libro «COLUMNAS DE CONCRETO - NTC 2023» revisa una columna a la vez en las 
 
 **Cómo se marcan las columnas en ETABS.** En Define → Section Properties → Frame Sections, elige la sección de la columna, pulsa Modify/Show Property y escribe «COLUMNA DE CONCRETO» en sus notas (Notes). No importan las mayúsculas, los acentos ni los espacios de más, y puede llevar algo después: «columna de concreto (eje B)» también cuenta. Se busca como palabras completas. Basta con marcar la sección: entran todas las barras verticales que la usan, una por piso.
 
-**El armado de ETABS (opcional).** Si la sección tiene su armado en ETABS para revisar (Modify/Show Rebar: «P-M2-M3 Design (Column)», rectangular, con estribos, y **«Reinforcement to be Checked»**), CadLink lo usa: la varilla longitudinal, las barras de cada cara, el estribo, las ramas en cada dirección y el recubrimiento. Si es **«Reinforcement to be Designed»** (lo que ETABS trae por omisión), o la varilla no es de las de la hoja (#3 a #12; el estribo, #2.5 a #5), se usa el armado de la hoja COLUMNA, y el cuadro final dice de qué secciones y por qué. La separación de los estribos (so en los extremos, s en el centro y lo) es siempre la de COLUMNA: ETABS guarda una sola separación.
+**El armado de ETABS (opcional).** Si la sección tiene su armado en ETABS para revisar (Modify/Show Rebar: «P-M2-M3 Design (Column)», rectangular, con estribos, y **«Reinforcement to be Checked»**), CadLink lo usa: la varilla longitudinal, las barras de cada cara, el recubrimiento, el estribo (también para las grapas: ETABS da una sola varilla) y las ramas en cada dirección. Si es **«Reinforcement to be Designed»** (lo que ETABS trae por omisión), o la varilla no es de las de la hoja (#3 a #12; el estribo, #2.5 a #5), se usa el armado de la hoja COLUMNA, y el cuadro final dice de qué secciones y por qué. La separación de ETABS no se usa (ETABS guarda una sola): so, s y lo van en el renglón de cada columna (abajo).
 
 **Qué lee.** Con ETABS abierto y el modelo analizado, LEER DE ETABS TODAS LAS COLUMNAS DE CONCRETO escribe un renglón por columna y por piso:
 - columna (su etiqueta, como «C3»), piso y sección;
@@ -1302,12 +1315,29 @@ El libro «COLUMNAS DE CONCRETO - NTC 2023» revisa una columna a la vez en las 
 - L, de nudo a nudo, y H, la altura libre: L menos el peralte de la trabe más peraltada que llega al nudo de arriba de la columna. Es la H de la NTC, hasta la cara inferior de la viga más peraltada. Sin trabes arriba (una losa plana, una columna de doble altura), H es L: corríjala si hace falta;
 - f'c: el del material de la sección. Si ETABS no lo da, queda vacío y se usa el de COLUMNA;
 - planta baja: SI si no tiene columna abajo y arranca en un apoyo (también en una cimentación escalonada) o en la cota más baja de las columnas. Tercio inferior: SI si arranca en el tercio de abajo de la altura de la estructura (cuenta en ductilidad baja);
-- el armado de ETABS, si es para revisar: varilla, barras en cada cara b y en cada cara h (con las esquinas, como en ETABS), estribo, ramas en x y en y (con las dos del estribo) y recubrimiento libre al estribo. Vacío si se usa el de COLUMNA;
-- Pu máx, Mux máx y Muy máx, para darse una idea de cada columna.
+- el armado de ETABS, si es para revisar: varilla, barras en cada cara b y en cada cara h (con las esquinas, como en ETABS), recubrimiento libre al estribo, estribo, grapa y ramas en x y en y (con las dos del estribo). Si no, la varilla, las barras y el recubrimiento quedan vacíos (el armado de COLUMNA) y el estribo, la grapa y las ramas son los de COLUMNA;
+- los estribos y la esbeltez de cada columna (so, s, lo, fyt, y si es restringida, k y Fas para Mx y para My): ver «Los estribos y la esbeltez, por renglón»;
+- Pu máx, Mux máx y Muy máx, para darse una idea de cada columna;
+- «De dónde salen los datos (al leer)»: qué salió de ETABS, qué de la norma, qué del renglón y qué de COLUMNA.
 
 Las fuerzas de cada columna (P, V2, V3, T, M2 y M3 en sus dos extremos en cada combinación, como las da ETABS) van a la hoja oculta «_FUERZAS». Se leen las combinaciones de «Combinaciones que se usan», como en la hoja ETABS de TRABES y de MUROS: las del grupo B o las del grupo A, según «Grupo de la estructura». Las que no existen en el modelo se dicen y se omiten. Use las combinaciones de diseño (las envolventes), no un caso de espectro solo: ETABS da sus valores sin signo. La lectura también escribe «Combinaciones con sismo», con lo que tiene cada combinación en ETABS (un espectro de respuesta, una historia en el tiempo o un patrón de sismo, nunca por su nombre). Se puede corregir a mano antes de calcular.
 
-Los renglones van del piso más alto al más bajo y, en cada piso, por etiqueta (C2 antes que C10). Todo se lee en kgf-cm; al terminar, ETABS se queda con sus unidades y con los casos y combinaciones que tenía seleccionados para los resultados, también si algo falla a media lectura. Antes de escribir se borra lo leído antes y el resumen anterior.
+Los renglones van del piso más alto al más bajo y, en cada piso, por etiqueta (C2 antes que C10). Todo se lee en kgf-cm; al terminar, ETABS se queda con sus unidades y con los casos y combinaciones que tenía seleccionados para los resultados, también si algo falla a media lectura. Antes de escribir se borra lo leído antes y el resumen anterior; lo que cada renglón tenía en lo que ETABS no da se queda (abajo).
+
+**Los estribos y la esbeltez, por renglón.** Cada columna lleva en su renglón lo que ETABS no da, para cambiarlo columna por columna:
+- el estribo, la grapa (su varilla) y las ramas en x y en y, si la sección no es para revisar (si lo es, son los de ETABS);
+- so (la separación en cada extremo), s (la del centro), lo (la longitud confinada de cada extremo) y fyt;
+- para Mx y para My: si la columna es restringida lateralmente, su k y el Fas del entrepiso (0: estimarlo con la columna sola). Fas va por renglón porque es del entrepiso: cambia de un piso a otro.
+
+Al leer una columna nueva se llenan con lo de COLUMNA, salvo:
+- **lo**: la que pide la norma para esa columna, la «longitud de la zona confinada que pide la norma» de COLUMNA con los datos del renglón (el mayor de H/6, la mayor dimensión y 60 cm; en planta baja, H/2), redondeada hacia arriba a 5 cm. Con H = 2.90 m en planta baja, lo = 145 cm; en un piso de arriba con H = 2.40 m, 60 cm. Si la norma no pide extremos confinados (ductilidad baja fuera del tercio inferior o en un sistema dual), la de COLUMNA;
+- **so y s**: los de COLUMNA, salvo que pasen del máximo que pide la norma para esa columna (la «separación máxima en lo» y «fuera de lo» de COLUMNA: dependen de sus barras, de su menor dimensión, del estribo y de las grapas; por ejemplo b/4 en una de 30 × 30). Entonces van con ese máximo, redondeado hacia abajo a 0.5 cm. No se toma el máximo sin más porque s también la pide el cortante (Vs = Av·fyt·d/s), y la de COLUMNA es la que usted diseñó.
+
+Se quedan para todas las columnas, en COLUMNA: el fy del longitudinal, la separación dentro del nudo y en el traslape (con 0 siguen a so y s de cada renglón), si el nudo de arriba está confinado por vigas en sus cuatro caras («NO» es lo seguro), la ductilidad, el grupo, si los momentos ya son de segundo orden (el P-Δ es de todo el análisis), las cargas entre los apoyos (en un modelo de ETABS cada columna se parte en cada nudo; son raras) y βds (0 con sismo o viento: depende de la carga, no de la columna).
+
+La columna «De dónde salen los datos (al leer)» dice, en cada renglón, de dónde salió cada dato: «De ETABS: el armado, el estribo y las ramas · De la norma: lo = 145 cm (pide ≥ 145) · Lo demás, de COLUMNA».
+
+**Al volver a leer se queda lo escrito.** Una columna que ya estaba en la hoja (por su etiqueta y su piso) se queda con lo que tenga su renglón en lo que ETABS no da: los estribos, la esbeltez y, si ETABS no los da, el armado y el f'c. Lo que sale del modelo (sección, b, h, L, H, f'c, planta baja, tercio inferior, las fuerzas y el armado de una sección para revisar) se vuelve a leer. lo, so y s que llenó la lectura y nadie cambió se vuelven a llenar, para que sigan al modelo (una trabe más peraltada cambia H, y con ella H/2). Una celda vacía se vuelve a llenar como en una columna nueva; para que una columna vuelva a tomar lo de COLUMNA, borre esas celdas (o el renglón) antes de leer. El cuadro final dice cuántas ya estaban y en cuáles lo que se quedó es distinto de lo de COLUMNA y de la norma, y la última columna lo dice en cada renglón: «Del renglón: lo (la norma pide ≥ 145)».
 
 Al terminar, un cuadro dice cuántas columnas leyó y de qué secciones, de dónde salió el armado, y lo que no leyó, contado y con nombre:
 - las barras verticales sin la marca (de concreto sin marcar, de acero);
@@ -1320,39 +1350,39 @@ Al terminar, un cuadro dice cuántas columnas leyó y de qué secciones, de dón
 Si ETABS está cerrado o el modelo no tiene resultados, lo dice y la hoja no cambia. Si ninguna sección tiene la marca, dice dónde se marca.
 
 **Qué calcula.** CALCULAR TODAS LAS COLUMNAS pasa cada renglón por las hojas COLUMNA y COMBINACIONES, como lo haría uno a mano:
-- en COLUMNA pone b, h, H, f'c, planta baja, tercio inferior y, si el renglón lo trae, el armado. Un dato vacío se queda con el de COLUMNA. Los estribos (so, s y lo), la ductilidad, el grupo, la esbeltez (restringida o no, k y Fas), el fy y lo demás de COLUMNA son los mismos para todas las columnas;
+- en COLUMNA pone b, h, H, f'c, planta baja, tercio inferior, el armado si el renglón lo trae, y los estribos y la esbeltez de su renglón. Un dato vacío se queda con el de COLUMNA. Lo que no va en el renglón (la ductilidad, el grupo, el fy y lo demás) es lo de COLUMNA para todas. Si so, s, fyt o k son cero o negativos, esa columna no se calcula y se dice por qué;
 - en COMBINACIONES pone cada combinación con sus dos extremos, con los signos de la hoja: Pu = −P, Mux = −M2, Muy = M3, Vux = V2 y Vuy = V3. Pu es la de abajo. Una combinación de varios valores (una envolvente, un espectro: ETABS da «Max» y «Min» en cada extremo) entra como ocho, una por cada combinación de signos de P, Mux y Muy, como «ENVOL X DIN (P+ Mx− My+)»: así se revisan los signos más desfavorables (NTC-Sismo 2.5). Es lo mismo que hace el motor de CadLink. Todo el momento se toma como de las cargas laterales: en una columna no restringida lo amplifica Fas, que es lo seguro, porque de una combinación ya sumada no se puede separar;
 - si las combinaciones no caben en los 24 renglones de COMBINACIONES (por ejemplo, cuatro envolventes son 32), se calculan en tandas y se junta lo peor. En cada tanda van también la de menor y la de mayor Pu con sismo y la de mayor Pu, para que el cortante por capacidad y el confinamiento usen las cargas de todas.
 
-El resumen de cada columna se escribe en la misma hoja, de W a AE:
+El resumen de cada columna se escribe en la misma hoja, de AI a AQ:
 
 | Columna | Qué dice |
 |---|---|
-| W Resultado | CUMPLE o NO CUMPLE (el estado global de COLUMNA), o NO SE CALCULÓ |
-| X D/C flexocompresión | la mayor D/C de flexocompresión biaxial (Bresler) |
-| Y Combinación que gobierna | la de esa D/C y dónde: «ENVOL X DIN (P+ Mx− My+), extremo inferior» |
-| Z V/VR cortante | la mayor relación de cortante, en x o en y |
-| AA Combinación que gobierna | la de ese cortante: «en x: ENVOL X DIN (P− Mx+ My+)» |
-| AB Esbeltez | «Estable», «Estable: Pu/0.75Pc = 0.21» o «INESTABLE: Pu/0.75Pc = 1.28»; «H'/r > 100» si pide análisis de segundo orden |
-| AC Confinamiento | lo que pide la norma para esa columna: «lo ≥ 145 cm, so ≤ 10.0 cm» |
-| AD Revisión que gobierna | la revisión de COLUMNA de mayor D/C, con su D/C |
-| AE Revisiones que no cumplen | el nombre de cada revisión de COLUMNA que dice NO CUMPLE, o por qué no se calculó |
+| AI Resultado | CUMPLE o NO CUMPLE (el estado global de COLUMNA), o NO SE CALCULÓ |
+| AJ D/C flexocompresión | la mayor D/C de flexocompresión biaxial (Bresler) |
+| AK Combinación que gobierna | la de esa D/C y dónde: «ENVOL X DIN (P+ Mx− My+), extremo inferior» |
+| AL V/VR cortante | la mayor relación de cortante, en x o en y |
+| AM Combinación que gobierna | la de ese cortante: «en x: ENVOL X DIN (P− Mx+ My+)» |
+| AN Esbeltez | «Estable», «Estable: Pu/0.75Pc = 0.21» o «INESTABLE: Pu/0.75Pc = 1.28»; «H'/r > 100» si pide análisis de segundo orden |
+| AO Confinamiento | lo que pide la norma para esa columna: «lo ≥ 145 cm, so ≤ 10.0 cm» |
+| AP Revisión que gobierna | la revisión de COLUMNA de mayor D/C, con su D/C |
+| AQ Revisiones que no cumplen | el nombre de cada revisión de COLUMNA que dice NO CUMPLE (con los datos de su renglón), o por qué no se calculó |
 
 Al final COLUMNA y COMBINACIONES quedan como estaban, y un cuadro dice cuántas cumplen y cuáles no. Cada columna tarda menos de una décima de segundo en el motor de CadLink: en la prueba, 40 columnas en 2.5 s. La barra de estado dice en cuál va. Si «Detener macro» la para a medias, los resúmenes que alcanzó a escribir se quedan y COLUMNA queda con la última columna que recibió.
 
-Como la separación de los estribos es la de COLUMNA para todas, una columna de planta baja suele salir NO CUMPLE por «lo ≥ lo requerida» si COLUMNA tiene lo = 60 cm: en planta baja la norma pide H/2. La columna AC dice la lo y la so que pide cada una.
+Como lo va con lo que pide la norma para cada columna, las de planta baja ya no salen NO CUMPLE por «lo ≥ lo requerida» solo porque COLUMNA tenía lo = 60 cm. Si escribe otra lo en un renglón, se revisa la suya: con 60 cm en una de planta baja, sale NO CUMPLE por esa revisión. La columna AO dice la lo y la so que pide cada una.
 
-Para revisar una columna con detalle (o cambiarle los estribos), se pasan sus datos y sus combinaciones a COLUMNA y COMBINACIONES a mano: los números están en su renglón y en «_FUERZAS».
+Para cambiarle los estribos o la esbeltez a una columna, cámbielos en su renglón y vuelva a calcular. Para revisar una columna con detalle, se pasan sus datos y sus combinaciones a COLUMNA y COMBINACIONES a mano: los números están en su renglón y en «_FUERZAS».
 
-**En la hoja como app** la tabla de columnas sale como tabla: b, h, H, f'c y el recubrimiento se escriben; planta baja, tercio inferior, la varilla, el estribo, las barras de cada cara y las ramas se eligen de una lista. Así se puede cambiar un dato o darle armado a una columna antes de calcular. El resultado sale en verde o en rojo. Para no imprimir mil renglones vacíos, la lectura lleva el área de impresión de la hoja ETABS hasta la última columna.
+**En la hoja como app** la tabla de columnas sale como tabla: b, h, H, f'c, el recubrimiento, so, s, lo, fyt, k y Fas se escriben; planta baja, tercio inferior, si es restringida, la varilla, el estribo, la grapa, las barras de cada cara y las ramas se eligen de una lista. Así se puede cambiar un dato o darle armado a una columna antes de calcular. «De dónde salen los datos» y el resultado no son datos; el resultado sale en verde o en rojo. Para no imprimir mil renglones vacíos, la lectura lleva el área de impresión de la hoja ETABS hasta la última columna.
 
 **El libro sigue sin macros.** El código de los dos botones son dos módulos de VBA de CadLink (`CadLink.Memorias/Macros/CadLinkColumnas.bas` y `CadLinkEtabs.bas`, dentro del ensamblado) que CadLink agrega al libro solo en memoria. El libro se reconoce por sus hojas y sus nombres definidos, no por el nombre del archivo. El libro guardado, y el que entrega «Exportar a Excel», es el mismo .xlsx con lo leído y lo calculado: en Excel se ve la hoja ETABS con su resumen (y la hoja oculta _FUERZAS), sin estos botones, que solo existen en CadLink.
 
-Comprobado en `tools/prueba-macros-etabs` (`Columnas.cs`) con un modelo de prueba de tres pisos: columnas de tres secciones y dos concretos, una dibujada de arriba hacia abajo, una sobre una trabe, una en un apoyo de un piso de arriba, una de doble altura que sale inestable, armados para revisar y para diseñar, y lo que no debe salir (circular, sin marca, de acero, notas que no se leen, una inclinada, una sin fuerzas). Cada renglón y cada fuerza se comparan con números calculados aparte de las fuerzas del modelo. El resumen de cada columna se compara con el que da COLUMNA con esa columna escrita a mano, con las demandas que arma el motor de CadLink, y con la revisión del motor de columnas (CadLink.Diseno). También se comprueban COLUMNA y COMBINACIONES como estaban, las unidades y la selección de ETABS de vuelta, los avisos, más de 24 combinaciones, el libro guardado sin macros, la tabla en la app y el tiempo con 40 columnas.
+Comprobado en `tools/prueba-macros-etabs` (`Columnas.cs`) con un modelo de prueba de tres pisos: columnas de tres secciones y dos concretos, una dibujada de arriba hacia abajo, una sobre una trabe, una en un apoyo de un piso de arriba, una de doble altura que sale inestable, armados para revisar y para diseñar, y lo que no debe salir (circular, sin marca, de acero, notas que no se leen, una inclinada, una sin fuerzas). Cada renglón y cada fuerza se comparan con números calculados aparte de las fuerzas del modelo, también los estribos y la esbeltez de cada renglón (lo, la que pide la norma, igual a la del motor de CadLink; so de una columna de 30 × 30, el máximo de la norma). El resumen de cada columna se compara con el que da COLUMNA con esa columna escrita a mano, con las demandas que arma el motor de CadLink, y con la revisión del motor de columnas (CadLink.Diseno), con los datos de su renglón. También se comprueban las columnas de planta baja, que ya cumplen lo; una lo escrita a mano que no cumple; una columna no restringida con su k y otra restringida; que al volver a leer se queda lo escrito y lo que sale del modelo se vuelve a leer; COLUMNA y COMBINACIONES como estaban, las unidades y la selección de ETABS de vuelta, los avisos, más de 24 combinaciones, el libro guardado sin macros, la tabla en la app y el tiempo con 40 columnas.
 
 ## Zapatas aisladas: todas las zapatas de las columnas del modelo de ETABS
 
-El libro «ZAPATA AISLADA - NTC 2023» revisa una zapata a la vez en las hojas ZAPATA AISLADA y COMBINACIONES. Su hoja **ETABS** sirve para revisar de un jalón las zapatas de todas las columnas de concreto del modelo. Tiene dos botones: **LEER DE ETABS TODAS LAS ZAPATAS** y **CALCULAR TODAS LAS ZAPATAS**. Son de CadLink: salen en la app de la hoja y en la vista como hoja, junto a las combinaciones que se leen, y los corre CadLink, sin Excel. También funcionan en las copias del libro con otro nombre, como «ZAPATA AISLADA (2).xlsx».
+El libro «ZAPATA AISLADA - NTC 2023» revisa una zapata a la vez en las hojas ZAPATA AISLADA y COMBINACIONES. Su hoja **ETABS** sirve para revisar de un jalón las zapatas de todas las columnas de concreto del modelo. Tiene tres botones: **LEER DE ETABS TODAS LAS ZAPATAS**, **CALCULAR TODAS LAS ZAPATAS** y **PROPONER LAS ZAPATAS**. Son de CadLink: salen en la app de la hoja y en la vista como hoja, junto a las combinaciones que se leen, y los corre CadLink, sin Excel. También funcionan en las copias del libro con otro nombre, como «ZAPATA AISLADA (2).xlsx».
 
 **Qué apoyos lee.** Un renglón por apoyo: un nudo con reacciones en ETABS (con restricciones o con resortes) donde arranca hacia arriba una sola columna cuya sección es rectangular o circular y dice «COLUMNA DE CONCRETO» en sus notas. Es la misma marca que lee el libro COLUMNAS DE CONCRETO, así que una sola marca sirve para los dos libros. Para marcarla, en Define → Section Properties → Frame Sections, elige la sección de la columna, pulsa Modify/Show Property y escribe «COLUMNA DE CONCRETO» en sus notas (Notes). No importan las mayúsculas, los acentos ni los espacios de más, y puede llevar algo después: «columna de concreto (marco 2)» también cuenta. Basta con marcar la sección: entran todas las columnas que la usan.
 
@@ -1370,7 +1400,7 @@ Una columna que arranca sobre una trabe (sin apoyo) no lleva zapata y no se menc
 **Qué lee.** Con ETABS abierto y el modelo analizado, LEER DE ETABS TODAS LAS ZAPATAS escribe en cada renglón:
 - la zapata («Z-» y la etiqueta de la columna, que se puede cambiar), la columna, el nudo, su piso y dónde está (X y Y, en m);
 - la forma de la columna, sus lados cx y cy (t3 y t2 de la sección, según el giro de sus ejes: con 90° o 270° van al revés) y el f'c de su material (si ETABS no lo da, queda vacío y se usa el de la hoja ZAPATA AISLADA);
-- la posición de la columna en la zapata, B, L, h y la parrilla inferior (varilla y separación en x y en y): los de la hoja ZAPATA AISLADA, porque no salen del modelo. Escriba los de cada zapata en su renglón. La posición se elige de la lista: central, de lindero o de esquina;
+- la posición de la columna en la zapata, B, L, h y la parrilla inferior (varilla y separación en x y en y): los de la hoja ZAPATA AISLADA, porque no salen del modelo. Escriba los de cada zapata en su renglón, o pulse PROPONER LAS ZAPATAS (abajo). La posición se elige de la lista: central, de lindero o de esquina;
 - Pu máx, la mayor compresión de las combinaciones de diseño, para darse una idea de cada zapata.
 
 Las reacciones de cada apoyo (F1, F2, F3, M1, M2 y M3 en cada combinación, como las da ETABS) van a la hoja oculta «_FUERZAS». Se leen las combinaciones de diseño de «Combinaciones de diseño que se usan» (las del grupo B o las del grupo A, según «Grupo de la estructura», como en la hoja ETABS de MUROS) y las de «Combinaciones de servicio». Las que no existen en el modelo se dicen y se omiten. La lectura también escribe dos datos de cada combinación de diseño, con lo que tiene en ETABS, y se pueden corregir a mano antes de calcular:
@@ -1403,15 +1433,33 @@ Una D/C vacía es una revisión que no aplica (por ejemplo, el cortante en una d
 
 Para revisar una zapata con detalle (ver su planta, su punzonamiento o cambiarle la parrilla superior), escriba sus datos en ZAPATA AISLADA y sus combinaciones en COMBINACIONES: los números están en su renglón y en «_FUERZAS».
 
+**Qué propone.** PROPONER LAS ZAPATAS le pide la zapata de cada renglón al dimensionamiento automático de CadLink (el «Proponer» del motor de zapatas, con lo que se corrigió en la versión 1.2.0) y después calcula el renglón como CALCULAR TODAS LAS ZAPATAS, para que el resumen diga si cumple con la hoja:
+- pone el renglón en ZAPATA AISLADA como CALCULAR (la columna, su f'c y su posición) y le da al motor todas sus combinaciones de una vez, las mismas que CALCULAR pone en COMBINACIONES. El motor no tiene el tope de 12 renglones, así que no hay tandas;
+- lo demás sale de la hoja ZAPATA AISLADA, igual para todas las zapatas: el desplante, el terreno, los materiales, el recubrimiento, los pesos, qué varillas van en la capa de abajo, la parrilla superior (o ninguna, si dice NO) y las espigas. Así la hoja revisa la propuesta igual que el motor;
+- la varilla de cada dirección es la del renglón: la que trae la hoja o la que usted le ponga. El motor elige su separación. Solo si con esa varilla no hay zapata que cumpla (ni a 10 cm da el acero que hace falta), usa la que sigue en la lista de la hoja (#3, #4, #5, #6, #8, #10 y #12) y lo dice;
+- escribe en el renglón B y L (los volados crecen de 5 en 5 cm), h (de 5 en 5 cm) y la separación de cada dirección (de 2.5 en 2.5 cm).
+
+**Lo que usted escribe manda.** CadLink apunta en una columna oculta de la hoja ETABS (AO) lo que escribió en cada renglón: B, L, h, sx y sy, al leer de ETABS (los de la hoja ZAPATA AISLADA) y al proponer. Si usted cambia alguno de esos cinco, el renglón es suyo: PROPONER no lo cambia, lo calcula con lo suyo y el cuadro lo dice. Para que lo proponga, borre su B, L y h. Cambiar la varilla, la posición o la columna no hace suyo el renglón: son datos de la propuesta. Al volver a leer de ETABS, cada renglón (por su nudo) se queda con lo que tenía, también con lo que escribió CadLink, así que pulsar PROPONER otra vez vuelve a proponer las que eran propuestas.
+
+**Lo que el motor no resuelve.** El renglón se queda como estaba, se calcula así y el cuadro dice por qué:
+- una de lindero o de esquina que pide más de 1.5 veces el área de la centrada: lleva trabe de liga o va en una zapata combinada. Con sismo pasa casi siempre, porque el ancho efectivo de una zapata de lindero no pasa mucho del de la columna. Funciona cuando el momento lleva la carga hacia adentro de la zapata;
+- la columna desplazada del centro (x0 o y0 de ZAPATA AISLADA distinto de cero) en una dirección sin colindancia: el motor la pone al centro;
+- sin espigas en ZAPATA AISLADA (número = 0): la hoja nunca cumpliría el acero que cruza la interfaz (6.10.3.4.1);
+- un dato de la hoja que no entiende.
+
+Al final ZAPATA AISLADA y COMBINACIONES quedan como estaban. Un cuadro dice cuántas propuso, cuántas cumplen con la hoja, cuáles no y por qué, cuáles van con una varilla mayor que la del renglón, cuáles no cambió por tener medidas suyas, cuáles no se propusieron y el volumen de concreto de las zapatas. Con el modelo de prueba, 40 zapatas se proponen y se calculan en unos 2 segundos.
+
 **En la hoja como app** la tabla de zapatas sale como tabla: la forma, los lados, el f'c, la posición, las medidas y el armado son datos que se pueden cambiar antes de calcular (la forma, la posición y las varillas, de una lista), y el resultado sale en verde o en rojo. Para no imprimir mil renglones vacíos, la lectura lleva el área de impresión de la hoja ETABS hasta la última zapata.
 
-**El libro sigue sin macros.** El código de los dos botones son dos módulos de VBA de CadLink (`CadLink.Memorias/Macros/CadLinkZapatas.bas` y `CadLinkEtabs.bas`, el mismo del libro de muros, dentro del ensamblado) que CadLink agrega al libro solo en memoria. El libro se reconoce por sus hojas y sus nombres definidos, no por el nombre del archivo. El libro guardado, y el que entrega «Exportar a Excel», es el mismo .xlsx con lo leído y lo calculado: en Excel se ve la hoja ETABS con su resumen (y la hoja oculta _FUERZAS), sin estos botones, que solo existen en CadLink.
+**El libro sigue sin macros.** El código de los tres botones son dos módulos de VBA de CadLink (`CadLink.Memorias/Macros/CadLinkZapatas.bas` y `CadLinkEtabs.bas`, el mismo del libro de muros, dentro del ensamblado) que CadLink agrega al libro solo en memoria. PROPONER le pide su zapata al motor de diseño de CadLink con `CreateObject("CadLink.Diseno")`, un objeto que da el intérprete de VBA de CadLink (en Excel no existe). El libro se reconoce por sus hojas y sus nombres definidos, no por el nombre del archivo. El libro guardado, y el que entrega «Exportar a Excel», es el mismo .xlsx con lo leído y lo calculado: en Excel se ve la hoja ETABS con su resumen (y la hoja oculta _FUERZAS), sin estos botones, que solo existen en CadLink.
 
 Comprobado en `tools/prueba-macros-etabs` (`Zapatas.cs`) con un modelo de prueba: seis columnas de concreto en sus apoyos (con giro de 0°, 90°, 180° y 270°, una circular y dos f'c), y lo que no debe salir (un castillo, una columna girada, una con su punto de inserción fuera del nudo, una de otra forma, los dos apoyos de un muro, uno de una losa, uno sin columna, uno con dos columnas, una contratrabe y una columna sobre una trabe). Cada renglón y cada reacción se comparan con números calculados aparte de las del modelo. El resumen de cada zapata se compara con el que dan ZAPATA AISLADA y COMBINACIONES con esa zapata escrita a mano y con el motor de zapatas de CadLink (CadLink.Diseno), también una de esquina calculada en dos tandas. También se comprueban las hojas como estaban, las unidades y la selección de ETABS de vuelta, los avisos, el libro guardado sin macros, la tabla en la app, lo que se queda al volver a leer y el tiempo con 40 zapatas.
 
-## Vigas de acero: todas las vigas del modelo de ETABS
+PROPONER se comprueba en el mismo modelo. Cada propuesta es la de «Proponer» llamado aparte con los mismos datos, y cumple con la hoja (su resumen se compara con ZAPATA AISLADA y COMBINACIONES escritas a mano). Un renglón escrito a mano no cambia; uno con #3 va con #4 y se dice; la de esquina y las de columna desplazada no se proponen y se dice por qué. También se comprueba que volver a proponer da lo mismo, que un renglón propuesto al que se le cambia h ya no se toca, que volver a leer conserva lo que escribió CadLink y que, con B, L y h borradas, el renglón se propone. En `tools/prueba-hojas-ntc` se revisa en la hoja la propuesta de diez casos: central, circular, capa de abajo en y, con parrilla superior, columna de otro f'c, tres terrenos, uno de lindero y uno de esquina. En `tools/prueba-diseno` se comprueba lo que la hoja le fija al motor: la capa de abajo, la varilla de cada dirección y la parrilla superior.
 
-El libro «Conexiones de Acero» revisa una viga IR a la vez en la hoja REVISION DE VIGAS (clasificación de la sección, flexión con pandeo lateral, cortante y deflexiones). Su hoja **ETABS** ya traía dos botones del libro: «1. LEER VIGAS SELECCIONADAS EN ETABS» y «2. ENVIAR FILA ACTIVA A REVISION DE VIGAS». Ahora tiene dos más, a su derecha: **LEER DE ETABS TODAS LAS VIGAS DE ACERO** y **CALCULAR TODAS LAS VIGAS**. Son de CadLink: salen en la app de la hoja y en la vista como hoja, y los corre CadLink, sin Excel. También funcionan en las copias del libro con otro nombre, como «ACERO (2).xlsm».
+## Vigas de acero: todas las vigas del modelo de ETABS o de SAP2000
+
+El libro «Conexiones de Acero» revisa una viga IR a la vez en la hoja REVISION DE VIGAS (clasificación de la sección, flexión con pandeo lateral, cortante y deflexiones). Su hoja **ETABS** ya traía dos botones del libro: «1. LEER VIGAS SELECCIONADAS EN ETABS» y «2. ENVIAR FILA ACTIVA A REVISION DE VIGAS». Ahora tiene tres más, a su derecha: **LEER DE ETABS TODAS LAS VIGAS DE ACERO**, **LEER DE SAP2000 TODAS LAS VIGAS DE ACERO** y **CALCULAR TODAS LAS VIGAS**. Son de CadLink: salen en la app de la hoja y en la vista como hoja, y los corre CadLink, sin Excel. También funcionan en las copias del libro con otro nombre, como «ACERO (2).xlsm».
 
 **Qué vigas lee.** No hace falta seleccionar nada en ETABS ni marcar las secciones: las de acero salen del catálogo de ETABS y casi nunca llevan notas. Se lee cada barra (frame) del modelo que cumple dos cosas:
 - su sección es de un material de acero (Steel, o formado en frío) en ETABS;
@@ -1419,29 +1467,57 @@ El libro «Conexiones de Acero» revisa una viga IR a la vez en la hoja REVISION
 
 Las columnas y los contravientos (orientación «Column» y «Brace») no se leen; el cuadro final dice cuántos hay. Un larguero inclinado de una cubierta a dos aguas es un contraviento para ETABS. Si quieres que se lea, escribe «VIGA DE ACERO» en las notas de su sección (Define > Section Properties > Frame Sections > la sección > Notes). No importan las mayúsculas ni los acentos, y puede llevar algo más, como «Viga de acero (largueros)». Una barra con una lista de selección automática (Auto Select) se lee con su sección de análisis, la que usó ETABS en el último análisis.
 
+**Con SAP2000.** «LEER DE SAP2000 TODAS LAS VIGAS DE ACERO» hace lo mismo con el modelo abierto en SAP2000. Se conecta como «Conectar SAP2000» de MODOS DE VIBRACION, y escribe los mismos renglones con las mismas celdas de la hoja (C3, C5 y Q3 a Q6). Lo que cambia es lo que SAP2000 no tiene:
+- **La orientación de diseño.** La API de SAP2000 no la da. Una barra de acero es viga si es horizontal: su parte vertical es a lo más la décima parte de su largo, o sea una pendiente de hasta 10 %. Es la regla que CadLink ya usaba con ETABS cuando ETABS no daba la orientación. Las verticales son columnas y las inclinadas, contravientos. Un larguero inclinado se lee si su sección dice «VIGA DE ACERO» en sus notas, como con ETABS.
+- **Los pisos y las etiquetas.** En el renglón, la etiqueta es el nombre de la barra y el piso es su elevación: «Z = 3.50 m», o «Z = 7.00 a 8.00 m» en una inclinada. Los renglones van de la elevación más alta a la más baja y, en cada una, por nombre.
+- **Los perfiles.** Los del catálogo de SAP2000 se llaman como en ETABS («W12X26»), y la búsqueda en IMCA5 es la del libro. De los 289 perfiles W del catálogo AISC 16, encuentra 269, cada uno con su peralte y su peso. Los 20 que IMCA5 no trae son de los más pesados: W14X176, W14X808, W14X873, W18X192, W21X223, W21X248, W21X275, W36X231, ocho W36 de 286 a 925 lb/ft, W40X655, W44X368 y W44X408. El cuadro los dice con su nombre. Un nombre propio, como «IR 305X38.7», tampoco se encuentra: la regla del libro busca «W12X26».
+
+Lo demás es igual: la envolvente, la deflexión, las cargas equivalentes, todo en kgf-cm, y al terminar SAP2000 se queda con sus unidades y con los casos que tenía seleccionados para los resultados. El botón 1 del libro solo lee de ETABS.
+
 **Qué escribe.** Un renglón por viga, el mismo que escribe el botón 1 si seleccionas esas vigas: etiqueta, piso, nombre, sección, perfil de IMCA5, L, Pu, Vu, Mu+ y Mu− con su combinación, la deflexión con la combinación de servicio (relativa a los apoyos, los desplazamientos de los nudos y la absoluta), L/Δ, Δ ≤ L/240 y las cargas uniformes equivalentes wCM, wCM,d y wCV. Usa las mismas celdas que el botón 1:
 - C3: la combinación de servicio para la deflexión;
 - C5: las combinaciones de diseño, según el grupo de C4 (con «*», todas menos la de servicio);
 - Q3 a Q6: los casos de carga muerta y viva para las cargas equivalentes.
 
+A la derecha de lo del botón 1 van las columnas de CadLink:
+
+| Columna | Qué dice |
+|---|---|
+| Y Claro (cm) | el claro de la viga en el modelo, de apoyo a apoyo (abajo) |
+| Z Lb (cm) | la Lb con que se revisa la viga: al leer, su claro; la cambias tú |
+| AC Lb/L | Lb entre el largo de la barra: 1.00 si Lb es su largo, 2.00 en una viga de dos tramos, menos de 1 si escribiste una Lb más corta |
+| AN (oculta) | de qué programa, barra y archivo del modelo son el claro y la Lb, como «ETABS 1174 \| Edificio A.EDB» |
+
 Las combinaciones se buscan sin distinguir espacios ni mayúsculas. Si una combinación de diseño o la de servicio no existe en el modelo, lo dice y no lee nada, como el botón 1. Si falta un caso de Q3 a Q6, lee todo menos las cargas equivalentes y lo dice. En las columnas AA y AB quedan los casos y las combinaciones del modelo, para copiar sus nombres exactos.
 
-Los renglones van del piso más alto al más bajo y, en cada piso, por etiqueta (B2 antes que B10). Todo se lee en kgf-cm. Al terminar, ETABS se queda con sus unidades y con los casos y combinaciones que tenía seleccionados para los resultados, también si algo falla a media lectura. Antes de escribir se borra lo leído antes y el resumen anterior.
+Los renglones van del piso más alto al más bajo y, en cada piso, por etiqueta (B2 antes que B10). Todo se lee en kgf-cm. Al terminar, el programa se queda con sus unidades y con los casos y combinaciones que tenía seleccionados para los resultados, también si algo falla a media lectura. Antes de escribir se borra lo leído antes y el resumen anterior.
 
-**Lo que no lee, contado y con nombre.** Al terminar, un cuadro dice cuántas vigas leyó y de qué secciones. También dice lo que no pudo leer:
-- las vigas de acero cuya sección no es IR (ángulos, tubos, canales, joists): la hoja REVISION DE VIGAS revisa perfiles IR;
-- las vigas IR cuyo perfil no está en la hoja IMCA5. El perfil se busca con la misma regla del botón 1: «W12X26» es «W - 12'' x 26.07 lb/ft». Un nombre como «IR 305X38.7» no lo reconoce esa regla; para esas vigas usa el botón 1 y elige el perfil a mano;
-- las vigas sin resultados en las combinaciones de diseño;
-- las secciones cuya forma o material no se pudo leer en ETABS.
+**El claro y Lb.** La Lb de cada viga es su claro en el modelo, de apoyo a apoyo. Casi siempre es el largo de la barra. Pero si el modelo la parte en tramos en un nudo que no la sostiene, el claro sigue por el tramo que continúa en línea recta hasta un nudo que sí la sostenga. Pasa en un eje sin columna ni viga que llegue, o en una barra dividida para ponerle una carga. Un nudo sostiene la viga si:
+- le llega otra barra: una viga, una columna o un contraviento;
+- otra barra pasa por él sin partirse, como la trabe principal donde se apoyan dos secundarias en línea;
+- tiene un apoyo (una restricción).
 
-Las vigas sin resultados en la combinación de servicio sí se leen, con «sin resultado» en la deflexión, y el cuadro dice cuáles son. Si ETABS está cerrado o el modelo no tiene resultados, lo dice y la hoja no cambia.
+Medir solo el tramo daría una Lb más corta que la de verdad, del lado inseguro. Las losas y los muros no cuentan como apoyos del claro. El cuadro final dice qué vigas están partidas en tramos, en cuántos y su claro. L (columna G) sigue siendo el largo de la barra, como en el botón 1: con ella se revisan las deflexiones.
+
+**Escribe la Lb donde no sea el claro.** En la columna Lb (cm) del renglón va la longitud sin soporte lateral del patín de compresión de esa viga; en la app de la hoja es una casilla. Por ejemplo, 50 cm en una viga cuyo patín de compresión sostiene una losa o una lámina bien conectada. Al volver a leer el mismo modelo, la Lb que escribiste se queda y la que era el claro se vuelve a medir con el modelo nuevo; la que escribiste se reconoce por el programa, el nombre de la barra y el archivo del modelo. El cuadro dice cuántas se quedaron. No se toma la Lb escrita para otro archivo (en un libro copiado de otra obra, la barra «12» es otra viga) ni la de un renglón del botón 1, que no dice de qué modelo es; el cuadro también lo dice.
+
+Un renglón que escribió el botón 1 del libro no trae claro ni Lb: se revisa con Lb = L, o con la Lb que le escribas. Si después de leer con CadLink usas el botón 1, sus renglones nuevos quedan junto a la Lb de las vigas de antes; CALCULAR la reconoce como de otra viga, la borra, revisa esa viga con Lb = L y lo dice.
 
 **Qué calcula.** CALCULAR TODAS LAS VIGAS pasa cada renglón por REVISION DE VIGAS con las reglas del botón 2:
-- escribe la identificación, Mu (|Mu| máx), Vu, L y el perfil;
-- si la viga tiene deflexión de ETABS, escribe «ETABS» como origen de la deflexión y la deflexión relativa;
+- escribe la identificación, con el programa del que viene la viga («B3 / AZOTEA (ETABS 1)» o «101 / Z = 3.50 m (SAP2000 101)»), Mu (|Mu| máx), Vu, L y el perfil;
+- si la viga tiene deflexión del modelo, escribe «ETABS» como origen de la deflexión (la opción de la hoja para la del modelo, también con SAP2000) y la deflexión relativa;
+- escribe la Lb del renglón;
 - lo demás (el acero, E, Cb, las cargas, el tipo de construcción) se queda como lo tiene la hoja, igual para todas las vigas.
 
-**Lb.** El botón 2 tampoco cambia Lb: es la que tenga REVISION DE VIGAS, la misma para todas las vigas. La única excepción es una viga más corta que esa Lb, que se revisa con Lb = L. Lb decide la flexión. Por ejemplo, las 65 vigas W12X14 de 4.47 m que trae la plantilla no cumplen con Lb = 445 cm, por pandeo lateral elástico. Con Lb = 50 cm, que es un patín con soporte lateral continuo de la losa, cumplen todas. Antes de calcular, escribe en REVISION DE VIGAS la Lb que corresponde. Si escribes «=C11», cada viga se revisa con su propio claro (Lb = L).
+La regla de antes, «la Lb de REVISION DE VIGAS para todas, sin pasar de L», ya no existe: cada viga lleva la suya. Lb decide la flexión. Las 65 vigas W12X14 que trae la plantilla, de 4.47 a 4.88 m, se revisan con Lb = L, su claro, y no cumple ninguna: D/C de flexión de 1.85 a 3.08, por pandeo lateral elástico. Con su Lb escrita en el renglón:
+
+| Lb | Cumplen |
+|---|---|
+| L (447 a 488 cm) | 0 de 65 |
+| 300 cm | 6 |
+| 250 cm | 63 |
+| 240 cm | las 65 (la más cargada llega a D/C 0.98) |
+| 50 cm (patín sostenido por la losa) | las 65 |
 
 Cada viga se calcula con el motor de CadLink y su resumen se escribe en la misma hoja, de AD a AM:
 
@@ -1459,32 +1535,91 @@ Cada viga se calcula con el motor de CadLink y su resumen se escribe en la misma
 | AM Observaciones | lo que hay que saber de esa viga (abajo) |
 
 Las observaciones dicen:
-- si se usó Lb = L porque la viga es más corta que la Lb de la hoja;
+- «Lb = L (sin Lb en el renglón)», si el renglón no traía Lb (uno del botón 1);
+- «Lb = L (su Lb era de otra viga)», si la Lb del renglón era de otra viga (arriba);
 - si la viga lleva una carga axial mayor que 0.1·A·Fy. Entonces ya no trabaja solo en flexión (16.1.2.1; en marcos contraventeados las vigas van en flexocompresión, 3.2.1.4). REVISION DE VIGAS no usa Pu, así que esa viga se revisa aparte en flexocompresión (9.1) o flexotensión (9.2);
-- si la viga no tiene deflexión de ETABS. Entonces su deflexión no se revisa, porque la de la hoja sería de otra viga, y no cuenta para el resultado;
+- si la viga no tiene deflexión de ETABS (o de SAP2000). Entonces su deflexión no se revisa, porque la de la hoja sería de otra viga, y no cuenta para el resultado;
 - si los datos del perfil en IMCA5 no son congruentes (la revisión de la hoja).
 
-Al final REVISION DE VIGAS queda como estaba. Un cuadro dice cuántas cumplen y cuáles no, cuáles no tienen deflexión, cuáles llevan carga axial y qué Lb y Cb se usaron. El cálculo es rápido: 150 vigas en menos de un segundo con el modelo de prueba. La barra de estado dice en cuál va. Si «Detener macro» lo para a medias, los resúmenes escritos se quedan y REVISION DE VIGAS queda con la última viga que recibió, como después del botón 2.
+Al final REVISION DE VIGAS queda como estaba. Un cuadro dice cuántas cumplen y cuáles no, cuáles no tienen deflexión, cuáles llevan carga axial, cuáles se revisaron con Lb = L porque su renglón no traía Lb, y qué Cb se usó. El cálculo es rápido: 150 vigas en menos de un segundo con el modelo de prueba. La barra de estado dice en cuál va. Si «Detener macro» lo para a medias, los resúmenes escritos se quedan y REVISION DE VIGAS queda con la última viga que recibió, como después del botón 2.
 
-Para ver una viga con todo detalle, selecciona su renglón y usa el botón 2: REVISION DE VIGAS queda con esa viga, con sus dibujos.
+Para ver una viga con todo detalle, selecciona su renglón y usa el botón 2. REVISION DE VIGAS queda con esa viga y sus dibujos; escribe ahí su Lb, porque el botón 2 no la cambia.
 
-**En la hoja como app** la tabla de vigas sale como tabla, con el resumen a la derecha. Una viga sin deflexión de ETABS sale abajo de la tabla, en un renglón de texto, porque su renglón no tiene fórmulas. Los textos del resumen son cortos a propósito: la app deja fuera de la tabla un renglón con un texto de más de 80 letras.
+**En la hoja como app** la tabla de vigas sale como tabla, con el resumen a la derecha, y Lb (cm) es una casilla en cada renglón. Una viga sin deflexión de ETABS sale abajo de la tabla, en un renglón de texto. Los textos del resumen son cortos a propósito: la app deja fuera de la tabla un renglón con un texto de más de 80 letras.
 
-**Las macros del libro no cambian.** El código de los dos botones son dos módulos de VBA de CadLink (`CadLink.Memorias/Macros/CadLinkAcero.bas` y `CadLinkEtabs.bas`, dentro del ensamblado). CadLink los agrega al libro solo en memoria. El libro se reconoce por su módulo ETABS_Vigas y sus hojas ETABS, REVISION DE VIGAS e IMCA5, no por el nombre del archivo. El libro guardado, y el que entrega «Exportar a Excel», lleva el mismo `xl/vbaProject.bin` de la empresa, con lo leído y lo calculado en la hoja ETABS. En Excel salen solo los botones del libro. Si el libro está abierto en Excel, CadLink no corre los suyos y dice que son de CadLink.
+**Las macros del libro no cambian.** El código de los tres botones son dos módulos de VBA de CadLink (`CadLink.Memorias/Macros/CadLinkAcero.bas` y `CadLinkEtabs.bas`, dentro del ensamblado). CadLink los agrega al libro solo en memoria. El libro se reconoce por su módulo ETABS_Vigas y sus hojas ETABS, REVISION DE VIGAS e IMCA5, no por el nombre del archivo. El libro guardado, y el que entrega «Exportar a Excel», lleva el mismo `xl/vbaProject.bin` de la empresa, con lo leído y lo calculado en la hoja ETABS. En Excel salen solo los botones del libro. Si el libro está abierto en Excel, CadLink no corre los suyos y dice que son de CadLink.
 
-**Un arreglo de CadLink.** Los tres botones del libro que leen las vigas seleccionadas en ETABS se detenían en CadLink con «No coinciden los tipos»: el botón 1 de la hoja ETABS, el de REVISION DE VIGAS y el de VIGAS SECUNDARIAS. El intérprete de VBA de CadLink no entendía `mt.SubMatches(0)` de la búsqueda del perfil en IMCA5. Ya lo entiende, y los tres corren en CadLink sin Excel.
+**Dos arreglos de CadLink.**
+- Los tres botones del libro que leen las vigas seleccionadas en ETABS se detenían en CadLink con «No coinciden los tipos»: el botón 1 de la hoja ETABS, el de REVISION DE VIGAS y el de VIGAS SECUNDARIAS. El intérprete de VBA de CadLink no entendía `mt.SubMatches(0)` de la búsqueda del perfil en IMCA5. Ya lo entiende, y los tres corren en CadLink sin Excel.
+- Las notas de una sección I (las que dicen «VIGA DE ACERO» en un larguero inclinado) se pedían con `PropFrame.GetI`, un nombre que ya no tienen ni ETABS ni SAP2000. Ahora se piden con `PropFrame.GetISection`, el de la API, y con GetI solo si GetISection no está. Con un ETABS de verdad, un larguero inclinado no se leía por su nota.
 
-Comprobado en `tools/prueba-macros-etabs` (`Acero.cs`) con un modelo de prueba de tres pisos:
-- vigas IR de cuatro perfiles (una con lista de selección automática, una con su modificador de I33, un larguero inclinado con la nota);
-- lo que no debe salir: columnas, contravientos y una trabe de concreto;
-- lo que se omite y se dice: un ángulo horizontal, dos perfiles que no están en IMCA5, una viga sin resultados y una sección que no se lee.
+Comprobado en `tools/prueba-macros-etabs` (`Acero.cs`):
+- un modelo de ETABS de tres pisos: vigas IR de cuatro perfiles (una con lista de selección automática, una con su modificador de I33, un larguero inclinado con la nota), lo que no debe salir (columnas, contravientos y una trabe de concreto) y lo que se omite y se dice (un ángulo horizontal, dos perfiles que no están en IMCA5, una viga sin resultados y una sección que no se lee);
+- un piso de ETABS con vigas partidas de varias maneras: en un nudo sin nada (se juntan, 2 y 3 tramos), donde llega otra viga, donde pasa la trabe principal sin partirse, en un apoyo, con un quiebre, donde pasa una columna de corrido y donde pasa una viga en diagonal (no se juntan);
+- la Lb escrita que se queda al volver a leer, la del claro que se vuelve a medir cuando cambia el modelo, la de otra viga después del botón 1, la de un renglón del botón 1 y la de otro archivo;
+- un modelo chico de SAP2000 (en el SAP2000 de prueba, en kip-in): vigas de cuatro perfiles, una partida en un nudo sin nada y otra en un apoyo, un larguero inclinado con la nota y otro sin ella, columnas, un contraviento, una trabe de concreto y un perfil del catálogo que no está en IMCA5;
+- los 289 perfiles W del catálogo AISC 16 en el SAP2000 de prueba.
 
-Cada renglón se compara de dos maneras. Primero, con números calculados aparte de las fuerzas del modelo: la envolvente, y la deflexión y las cargas equivalentes de una viga simplemente apoyada. Después, número por número, con el que da el botón 1 del libro con esas vigas seleccionadas. El resumen de cada viga se compara con el que da REVISION DE VIGAS con esa viga escrita a mano, y con el botón 2 del libro. También se comprueban:
+Cada renglón se compara con números calculados aparte de las fuerzas del modelo (la envolvente, y la deflexión y las cargas equivalentes de una viga simplemente apoyada) y, los de ETABS, número por número con el que da el botón 1 del libro con esas vigas seleccionadas. El resumen de cada viga se compara con el que da REVISION DE VIGAS con esa viga y su Lb escritas a mano, y con el botón 2 del libro. También se comprueban:
 - REVISION DE VIGAS como estaba;
-- las unidades y la selección de ETABS de vuelta;
-- los avisos;
+- las unidades y la selección de ETABS y de SAP2000 de vuelta;
+- los avisos, con ETABS y con SAP2000;
 - la orientación por la geometría si ETABS no la da;
-- Lb = 50 cm y «=C11» con las 65 vigas de la plantilla;
+- las 65 vigas de la plantilla con Lb = L y con su Lb escrita (50, 240, 250 y 300 cm);
 - el `xl/vbaProject.bin` idéntico;
 - los botones solo en este libro;
 - el tiempo con 150 vigas.
+
+## La varilla #2, solo para estribos
+
+Dijiste «la var #2 solo debe ser estribos». En los libros de la empresa, el #2 ya no se ofrece para lo que no es
+estribo, y si alguien lo escribe (o lo pega), una revisión lo marca: **«NO CUMPLE: el #2 es solo para estribos»**. El #2
+de estos libros es el de los estribos (en Rev. Muros, DATOS E19 dice «fy estribos (alambrón ≥ 2100)»), y el refuerzo
+horizontal en las juntas tiene que ser de barras corrugadas o de alambres corrugados laminados en frío
+(NTC-Mampostería 2023, 6.5.3.1.1).
+
+**Rev. Muros.Mampo**
+- **Hojas CS, varillas en las juntas** (6.5.3, el bloque «RESISTENCIA DEL MURO CON VARILLAS EN LAS JUNTAS»): la varilla
+  (BB7) se escoge del #2.5 al #8, y la que trae el libro es la #2.5. Debajo de «REV.», en el renglón de los datos (BH7),
+  está su revisión:
+  - «NO CUMPLE: el #2 es solo para estribos»;
+  - «NO CUMPLE: Ø 7.9 mm > 0.75 hj = 7.5 mm (4.2.2.2.1)» si la varilla no cabe en la junta. NTC-Mampostería 2023,
+    4.2.2.2.1: el diámetro del refuerzo horizontal no será menor que 3.5 mm ni mayor que tres cuartas partes del
+    espesor de la junta. La junta hj es la de DATOS E22;
+  - «CUMPLE».
+
+  La REV. de cada muro con varillas (la del bloque de varillas y la «REV. CUANTÍA» de los muros que llevan ALAMBRE) dice
+  MAL si BH7 no cumple, y RESUMEN la cuenta en «Refuerzo horizontal fuera de norma o requerido».
+- **Ojo con la junta de 1 cm.** Con hj = 1 cm, 0.75 hj = 7.5 mm, y la #2.5 mide 7.9 mm: no cabe, y BH7 lo dice. Con
+  hj = 1.2 cm (9 mm) sí cabe. La norma deja juntas de 10 mm con piezas mecanizadas y de hasta 12 mm si llevan refuerzo
+  horizontal (10.2.4.1.2); con piezas artesanales, de hasta 15 mm (10.2.4.1.3). Si vas a usar varillas en las juntas,
+  escribe en DATOS E22 la junta que vas a especificar en los planos. La #3 (9.5 mm) pide una junta de 12.7 mm o más.
+- **La barra longitudinal del castillo** no puede ser del #2:
+  - DATOS E40 (la de omisión; la usan las dalas de los antepechos) tiene ahora su lista, del #2.5 al #8, y H40 dice
+    NO CUMPLE si es del #2;
+  - en las hojas FC, la barra del castillo de cada muro (K) ya no ofrece el #2, y la «REV. ACERO LONG.» (Z) dice MAL
+    con un #2 aunque el acero alcance el mínimo; RESUMEN la cuenta en «Castillos / refuerzo interior fuera de norma»;
+  - en las hojas AP, la «REV. ACERO DALA» dice MAL si la dala del antepecho lleva #2, y su DECISIÓN, NO PASA.
+- **Las hojas de entrada** (MPB … M9N): la barra del castillo y las de los muros de concreto se escogen del #2.5 en
+  adelante; el ESTRIBO No. sigue ofreciendo el #2.
+- **El dibujo del refuerzo** (en la vista de la hoja, DATOS y CS) sigue a la hoja: dibuja la varilla que tenga, revisa
+  su anclaje en el castillo con ella y, si es del #2, la primera nota lo dice, NO CUMPLE. Con la #2.5 y castillo de
+  15 cm, Ldh = 25.1 cm contra 13.4 cm que da el castillo: el anclaje sigue sin alcanzar, y la hoja sigue sin revisarlo.
+- Una corrección de paso: la «REV. CUANTÍA» del muro del renglón 227 de CS-PB no revisaba «sh ≤ 6 hiladas»
+  (6.5.3.2.1), como los demás. Ya lo revisa.
+
+**6. Cadenas y Castillos**
+- Las varillas longitudinales («Var N°» de las dos cantidades, I y K) se escogen del #2.5 en adelante; la del estribo
+  («# Var Est») sigue con el #2.
+- «¿Cumple? db ≤ mín(t, h)/6 (4.2.2.1.2)» dice primero «NO CUMPLE: el #2 es solo para estribos» si alguna de las dos
+  cantidades de varillas longitudinales es del #2. La segunda cantidad que viene vacía, «0 × #2», no cuenta: así la
+  escribe también el botón que agrega castillos y cadenas.
+
+**Lo que no cambia.** Las macros de los dos libros son las mismas, byte por byte, y ninguna celda se movió: cambiaron
+listas, fórmulas y rótulos en su lugar, y dos celdas que estaban vacías (BH7 de cada hoja CS y H40 de DATOS). Los
+resultados se guardaron con el cálculo de CadLink y Excel recalcula al abrir el libro. El cambio lo hace
+`tools/ntc2023_varilla_estribos.py`.
+
+**Los demás libros.** TRABES DE CONCRETO, LOSA MACIZA, ZAPATA CORRIDA, LOSA DE CIMENTACION y LOSA DE ESCALERA no
+ofrecen el #2 en ninguna lista (empiezan en el #2.5 o en el #3). De los libros «- NTC 2023», solo TRABES DUCTILES deja
+escribir un 2 en las varillas longitudinales, porque se escriben como número, sin lista: queda pendiente.

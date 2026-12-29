@@ -77,7 +77,7 @@ public interface cOAPI
     int ApplicationExit(bool FileSave);
 }
 
-public interface cSapModel
+public partial interface cSapModel
 {
     cFile File { get; }
 
@@ -128,14 +128,14 @@ public interface cDatabaseTables
         ref int NumberRecords, ref string[] TableData);
 }
 
-public interface cPointObj
+public partial interface cPointObj
 {
     int GetNameList(ref int NumberNames, ref string[] MyName);
 
     int GetCoordCartesian(string Name, ref double X, ref double Y, ref double Z, string CSys = "Global");
 }
 
-public interface cFrameObj
+public partial interface cFrameObj
 {
     int GetNameList(ref int NumberNames, ref string[] MyName);
 
@@ -327,7 +327,7 @@ public class wOAPI : cOAPI
     }
 }
 
-public class wSapModel : cSapModel
+public partial class wSapModel : cSapModel
 {
     private readonly wFile _file;
     private readonly wLoadCases _casos = new();
@@ -459,7 +459,7 @@ public class wDatabaseTables : cDatabaseTables
     }
 }
 
-public class wPointObj : cPointObj
+public partial class wPointObj : cPointObj
 {
     int cPointObj.GetNameList(ref int NumberNames, ref string[] MyName)
     {
@@ -483,7 +483,7 @@ public class wPointObj : cPointObj
     }
 }
 
-public class wFrameObj : cFrameObj
+public partial class wFrameObj : cFrameObj
 {
     int cFrameObj.GetNameList(ref int NumberNames, ref string[] MyName)
     {

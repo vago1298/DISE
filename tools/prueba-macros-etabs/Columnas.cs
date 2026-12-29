@@ -28,10 +28,15 @@ using ETABSv1;
 //      estacion, una de gravedad escrita sin espacios en el modelo) y en una que no esta en la lista, con
 //      valores diez veces mayores, para que se note si se usara; tres estaciones por columna.
 //  Lo esperado de cada renglon se calcula aqui de las fuerzas del modelo (Esperado), no con el codigo
-//  del modulo. El resumen de cada columna se compara con el que da COLUMNA con esa columna escrita a
-//  mano en una copia limpia del libro (AMano), con las demandas que arma el motor de CadLink para esa
-//  barra (EnsambleDeColumnas.Combinaciones), y con la revision del motor (RevisionDeColumnas, con el
-//  criterio de Bresler, como lo hace tools/prueba-hojas-ntc con este libro).
+//  del modulo: tambien los estribos y la esbeltez que la lectura pone en cada renglon (los de COLUMNA,
+//  con la lo que pide la norma, escrita aqui aparte, y so y s con el maximo que pide el motor para esa
+//  columna si los de COLUMNA pasan de el) y la nota de donde salio cada dato. El resumen de cada columna
+//  se compara con el que da COLUMNA con esa columna escrita a mano en una copia limpia del libro
+//  (AMano), con las demandas que arma el motor de CadLink para esa barra (EnsambleDeColumnas.
+//  Combinaciones), y con la revision del motor (RevisionDeColumnas, con el criterio de Bresler, como lo
+//  hace tools/prueba-hojas-ntc con este libro), todo con los datos de cada renglon. PorRenglon escribe
+//  a mano una lo que no cumple, una columna no restringida con su k y una restringida, y vuelve a leer:
+//  se queda lo escrito y lo que sale del modelo se vuelve a leer.
 // ============================================================================
 
 internal static class PruebaColumnas
@@ -51,10 +56,19 @@ internal static class PruebaColumnas
     private static readonly string[] Lista = { EnvX, EnvY, Grav, Max };
 
     private const int Fila0 = 15;
-    private const int NDat = 20;      // B..U
-    private const int ColRes = 23;    // W
-    private const int ColCrudo = 33;  // AG
+    private const int NDat = 32;      // B..AG (AG: de dónde salió cada dato, una fórmula que muestra la oculta BB)
+    private const int ColRes = 35;    // AI
+    private const int ColCrudo = 45;  // AS
     private const int NRes = 9;
+    private const int ColNotaCrudo = 54;  // BB
+
+    // Los datos de un renglón de la hoja ETABS, desde 0 (B es el 0): lo que sale del modelo, el armado (del modelo si en ETABS es
+    // para revisar), los estribos y la esbeltez (el modelo no los da), los mayores Pu, Mux y Muy, y de dónde salió cada dato.
+    private const int JB = 3, JH = 4, JL = 5, JHl = 6, JFc = 7, JPb = 8, JTer = 9, JVar = 10, JNb = 11, JNh = 12, JRec = 13, JEst = 14, JGra = 15,
+        JRx = 16, JRy = 17, JSo = 18, JS = 19, JLo = 20, JFyt = 21, JResx = 22, JKx = 23, JFasx = 24, JResy = 25, JKy = 26, JFasy = 27, JPu = 28, JNota = 31;
+
+    /// <summary>La columna de la hoja de un dato del renglón (B es la 2).</summary>
+    private static int Hc(int j) => 2 + j;
 
     /// <summary>Las secciones de frame: nombre, tipo, t3, t2 (cm), material y notas.</summary>
     private static readonly (string Nombre, eFramePropType Tipo, double T3, double T2, string Material, string Notas)[] Secciones =
@@ -143,6 +157,7 @@ internal static class PruebaColumnas
         _check = comprobar;
         var plantilla = Path.Combine(hojas, Libro);
         Leer(plantilla, salida);
+        DuctilidadBaja(plantilla, salida);
         MasDe24(plantilla, salida);
         Avisos(plantilla, salida);
         SoloEnEseLibro(hojas, salida);
@@ -327,22 +342,95 @@ internal static class PruebaColumnas
     private static double Peralte(Col c) =>
         Trabes.Where(t => t.NudoI == c.NudoT || t.NudoJ == c.NudoT).Select(t => Seccion(t.Seccion).T3).DefaultIfEmpty(0).Max();
 
-    /// <summary>El renglón de la hoja ETABS de una columna: B a U.</summary>
-    private static object?[] Esperado(Col c, string[] lista, int extra = 0)
+    /// <summary>Lo de COLUMNA de la plantilla que la lectura pone en los renglones nuevos (las ramas, con las dos del estribo).</summary>
+    private sealed record DeColumna(string Ve, string Vg, double Rx, double Ry, double So, double S, double Lo, double Fyt, string Resx, double Kx,
+        double Fasx, string Resy, double Ky, double Fasy);
+
+    private static DeColumna Plantilla(LibroCalculo l) => new(Txt(l, "co_ve"), Txt(l, "co_vg"), Num(l, "co_gx") + 2, Num(l, "co_gy") + 2, Num(l, "co_so"),
+        Num(l, "co_s"), Num(l, "co_lo"), Num(l, "co_fyt"), Txt(l, "co_resx"), Num(l, "co_kx"), Num(l, "co_fasx"), Txt(l, "co_resy"), Num(l, "co_ky"), Num(l, "co_fasy"));
+
+    /// <summary>Las combinaciones con sismo de la prueba: las envolventes.</summary>
+    private static HashSet<string> Sismo(int extra) => new[] { EnvX, EnvY }.Concat(Enumerable.Range(1, extra).Select(k => $"ENV{k}")).ToHashSet();
+
+    /// <summary>El armado de ETABS de una sección, si se usa (para revisar y con varillas de la hoja); si no, null.</summary>
+    private static ModeloFalsoDeColumnas.ArmadoDeColumna? ArmadoDeEtabs(string seccion) =>
+        ModeloFalsoDeColumnas.Armados.TryGetValue(seccion, out var a) && !a.ParaDisenar && a.Varilla.StartsWith('#') ? a : null;
+
+    /// <summary>Por qué una sección va con el armado de COLUMNA (lo que dice el cuadro de la lectura).</summary>
+    private static string Razon(string seccion) => ModeloFalsoDeColumnas.Armados.TryGetValue(seccion, out var a)
+        ? a.ParaDisenar ? "en ETABS es para diseñar" : $"varilla «{a.Varilla}» que no está en la hoja (#3 a #12)"
+        : "sin armado de columna en ETABS";
+
+    /// <summary>
+    /// La lo que pide la norma para una columna de ductilidad media (la de la plantilla), escrita aquí aparte del módulo, de la hoja y
+    /// del motor: el mayor de H/6, la mayor dimensión y 60 cm, y en planta baja H/2 (7.4.4.2.2).
+    /// </summary>
+    private static double LoQuePide(double alturaLibreM, double b, double h, bool plantaBaja) =>
+        new[] { 100 * alturaLibreM / 6, Math.Max(b, h), 60, plantaBaja ? 100 * alturaLibreM / 2 : 0 }.Max();
+
+    private static double ArribaDe5(double x) => 5 * Math.Ceiling((x / 5) - 1e-6);
+
+    private static double AbajoDe05(double x) => 0.5 * Math.Floor((x / 0.5) + 1e-6);
+
+    /// <summary>Un número en cm para la nota: a centésimas, sin ceros de más.</summary>
+    private static string Cm(double x) => Math.Round(x, 2).ToString("0.##", Inv);
+
+    /// <summary>
+    /// El renglón de la hoja ETABS de una columna recién leída: B a AG. Lo que sale del modelo; el armado de ETABS si es para revisar (si
+    /// no, la varilla, las barras y el recubrimiento vacíos, y el estribo, la grapa y las ramas de COLUMNA); lo demás de los estribos y la
+    /// esbeltez, de COLUMNA, salvo lo, la que pide la norma (LoQuePide) redondeada hacia arriba a 5 cm, y so y s, que si los de COLUMNA pasan
+    /// del máximo que pide el motor de CadLink para esa columna (con sus barras, su estribo y sus grapas) van con él, hacia abajo a 0.5 cm; y
+    /// la nota de dónde salió cada dato.
+    /// </summary>
+    private static object?[] Esperado(Col c, string[] lista, LibroCalculo plant, int extra = 0)
     {
         var s = Seccion(c.Seccion);
         var f = FuerzasEsperadas(c, lista, extra);
         var deAbajo = Columnas.Concat(Otras).Any(x => x.NudoT == c.NudoB);
         var pb = !deAbajo && (Apoyos.Contains(c.NudoB) || c.Zb <= 0 + 10) ? "SI" : "NO";
         var ter = c.Zb < 0 + ((950 - 0) / 3.0) - 1e-6 ? "SI" : "NO";
-        var arm = ModeloFalsoDeColumnas.Armados.TryGetValue(c.Seccion, out var a) && !a.ParaDisenar && a.Varilla.StartsWith('#') ? a : null;
-        return new object?[]
+        var arm = ArmadoDeEtabs(c.Seccion);
+        var p = Plantilla(plant);
+        var hl = (c.Zt - c.Zb - Peralte(c)) / 100;
+        var e = new object?[NDat];
+        (e[0], e[1], e[2], e[JB], e[JH], e[JL], e[JHl], e[JFc], e[JPb], e[JTer]) =
+            (c.Etiqueta, c.Piso, c.Seccion, s.T3, s.T2, (c.Zt - c.Zb) / 100, hl, Fc[s.Material], pb, ter);
+        if (arm is not null)
         {
-            c.Etiqueta, c.Piso, c.Seccion, s.T3, s.T2, (c.Zt - c.Zb) / 100, (c.Zt - c.Zb - Peralte(c)) / 100, Fc[s.Material], pb, ter,
-            arm?.Varilla, arm is null ? null : (double)arm.BarrasR2, arm is null ? null : (double)arm.BarrasR3, arm?.Estribo,
-            arm is null ? null : (double)arm.RamasR2, arm is null ? null : (double)arm.RamasR3, arm?.Recubrimiento,
-            f.Max(x => -(double)x[5]!), f.Max(x => Math.Abs((double)x[9]!)), f.Max(x => Math.Abs((double)x[10]!)),
-        };
+            (e[JVar], e[JNb], e[JNh], e[JRec]) = (arm.Varilla, (double)arm.BarrasR2, (double)arm.BarrasR3, arm.Recubrimiento);
+        }
+
+        (e[JEst], e[JGra], e[JRx], e[JRy]) = arm is null ? (p.Ve, p.Vg, p.Rx, p.Ry) : (arm.Estribo, arm.Estribo, (double)arm.RamasR2, (double)arm.RamasR3);
+        (e[JSo], e[JS], e[JLo], e[JFyt], e[JResx], e[JKx], e[JFasx], e[JResy], e[JKy], e[JFasy]) = (p.So, p.S, p.Lo, p.Fyt, p.Resx, p.Kx, p.Fasx, p.Resy, p.Ky, p.Fasy);
+        (e[JPu], e[JPu + 1], e[JPu + 2]) = (f.Max(x => -(double)x[5]!), f.Max(x => Math.Abs((double)x[9]!)), f.Max(x => Math.Abs((double)x[10]!)));
+
+        // lo, so y s con lo que pide la norma para esta columna; so y s máximos del motor (no dependen de so, s ni lo).
+        var rm = Motor(plant, e, DemandasDelMotor(Barra(c, f), lista, Sismo(extra)));
+        var loReq = LoQuePide(hl, s.T3, s.T2, pb == "SI");
+        var norma = new List<string>();
+        e[JLo] = ArribaDe5(loReq);
+        norma.Add($"lo = {Cm((double)e[JLo]!)} cm (pide ≥ {Cm(loReq)})");
+
+        foreach (var (j, max, nombre) in new[] { (JSo, rm.SeparacionConfinadaMaxima, "so"), (JS, rm.SeparacionCentralMaxima, "s") })
+        {
+            if ((double)e[j]! > max * (1 + 1e-6))
+            {
+                e[j] = AbajoDe05(max);
+                norma.Add($"{nombre} = {Cm((double)e[j]!)} cm (pide ≤ {Cm(max)})");
+            }
+        }
+
+        var partes = new List<string>();
+
+        if (arm is not null)
+        {
+            partes.Add("De ETABS: el armado, el estribo y las ramas");
+        }
+
+        partes.Add("De la norma: " + string.Join("; ", norma));
+        partes.Add("Lo demás, de COLUMNA" + (arm is null ? $" (el armado: {Razon(c.Seccion)})" : string.Empty));
+        e[JNota] = string.Join(" · ", partes);
+        return e;
     }
 
     private static string T(object? v) => v switch
@@ -469,32 +557,41 @@ internal static class PruebaColumnas
     /// <summary>Lo que un renglón de la hoja ETABS le pone a COLUMNA, a mano: lo que trae (lo vacío se queda el de la plantilla).</summary>
     private static void EscribirColumna(LibroCalculo l, object?[] fila)
     {
-        Escribir(l, "co_b", fila[3]);
-        Escribir(l, "co_h", fila[4]);
-        Escribir(l, "co_alt", fila[6]);
+        Escribir(l, "co_b", fila[JB]);
+        Escribir(l, "co_h", fila[JH]);
+        Escribir(l, "co_alt", fila[JHl]);
 
-        if (fila[7] is double fc)
+        if (fila[JFc] is double fc)
         {
             Escribir(l, "co_fc", fc);
         }
 
-        Escribir(l, "co_pb", fila[8]);
-        Escribir(l, "co_ter", fila[9]);
+        Escribir(l, "co_pb", fila[JPb]);
+        Escribir(l, "co_ter", fila[JTer]);
 
-        if (fila[10] is string v)
+        if (fila[JVar] is string v)
         {
             foreach (var n in new[] { "co_vesq", "co_vx", "co_vy" })
             {
                 Escribir(l, n, v);
             }
+        }
 
-            Escribir(l, "co_nx", (double)fila[11]! - 2);
-            Escribir(l, "co_ny", (double)fila[12]! - 2);
-            Escribir(l, "co_ve", fila[13]);
-            Escribir(l, "co_vg", fila[13]);
-            Escribir(l, "co_gx", (double)fila[14]! - 2);
-            Escribir(l, "co_gy", (double)fila[15]! - 2);
-            Escribir(l, "co_rec", fila[16]);
+        foreach (var (j, nombre, menos) in new[] { (JNb, "co_nx", 2.0), (JNh, "co_ny", 2.0), (JRec, "co_rec", 0.0), (JRx, "co_gx", 2.0), (JRy, "co_gy", 2.0) })
+        {
+            if (fila[j] is double x)
+            {
+                Escribir(l, nombre, x - menos);
+            }
+        }
+
+        foreach (var (j, nombre) in new[] { (JEst, "co_ve"), (JGra, "co_vg"), (JSo, "co_so"), (JS, "co_s"), (JLo, "co_lo"), (JFyt, "co_fyt"), (JResx, "co_resx"),
+                     (JKx, "co_kx"), (JFasx, "co_fasx"), (JResy, "co_resy"), (JKy, "co_ky"), (JFasy, "co_fasy") })
+        {
+            if (fila[j] is not null and not "")
+            {
+                Escribir(l, nombre, fila[j]);
+            }
         }
     }
 
@@ -605,27 +702,25 @@ internal static class PruebaColumnas
 
     /// <summary>
     /// La misma columna en el motor de CadLink (como ColumnasDelLibro de tools/prueba-hojas-ntc): lo de la hoja COLUMNA de la
-    /// plantilla, con lo que trae el renglón (b, h, H, f'c, planta baja, tercio inferior y el armado) y las demandas del motor.
+    /// plantilla, con lo que trae el renglón (b, h, H, f'c, planta baja, tercio inferior, el armado, los estribos y la esbeltez; lo vacío,
+    /// lo de la plantilla) y las demandas del motor. El motor toma el fy del longitudinal para los estribos: la prueba deja fyt = fy.
     /// </summary>
     private static ResultadoDeColumna Motor(LibroCalculo l, object?[] fila, IEnumerable<Demanda> demandas)
     {
         bool Si(string n) => Txt(l, n) == "SI";
-        var concreto = new MaterialConcreto(fila[7] is double fc ? fc : Num(l, "co_fc"), ClaseConcreto.Clase1,
-            Txt(l, "co_agr") == "BASALTICO" ? AgregadoGrueso.Basaltico : AgregadoGrueso.Calizo);
+        double N(int j, string n) => fila[j] is double d ? d : Num(l, n);
+        string S(int j, string n) => fila[j] is string t && t.Length > 0 ? t : Txt(l, n);
+        var concreto = new MaterialConcreto(N(JFc, "co_fc"), ClaseConcreto.Clase1, Txt(l, "co_agr") == "BASALTICO" ? AgregadoGrueso.Basaltico : AgregadoGrueso.Calizo);
         var acero = new MaterialAcero(Num(l, "co_fy"));
-        var conArmado = fila[10] is string;
-        var vl = conArmado ? Varilla((string)fila[10]!) : null;
-        var estribo = conArmado ? Varilla((string)fila[13]!) : Varilla(Txt(l, "co_ve"));
-        var armado = conArmado
-            ? ArmadosDeColumna.Rectangular((double)fila[3]!, (double)fila[4]!, vl!, (int)(double)fila[11]! - 2, vl, (int)(double)fila[12]! - 2, vl, concreto, acero,
-                (double)fila[16]!, estribo)
-            : ArmadosDeColumna.Rectangular((double)fila[3]!, (double)fila[4]!, Varilla(Txt(l, "co_vesq")), (int)Num(l, "co_nx"), Varilla(Txt(l, "co_vx")),
-                (int)Num(l, "co_ny"), Varilla(Txt(l, "co_vy")), concreto, acero, Num(l, "co_rec"), estribo);
-        DatosDeEsbeltez Esbeltez(string e) => new()
+        var estribo = Varilla(S(JEst, "co_ve"));
+        var armado = ArmadosDeColumna.Rectangular((double)fila[JB]!, (double)fila[JH]!, Varilla(S(JVar, "co_vesq")),
+            fila[JNb] is double nb ? (int)nb - 2 : (int)Num(l, "co_nx"), Varilla(S(JVar, "co_vx")), fila[JNh] is double nh ? (int)nh - 2 : (int)Num(l, "co_ny"),
+            Varilla(S(JVar, "co_vy")), concreto, acero, N(JRec, "co_rec"), estribo);
+        DatosDeEsbeltez Esbeltez(string e, int jr, int jk, int jf) => new()
         {
-            Restringida = Si("co_res" + e),
-            FactorK = Num(l, "co_k" + e),
-            Fas = Num(l, "co_fas" + e) > 0 ? Num(l, "co_fas" + e) : null,
+            Restringida = S(jr, "co_res" + e) == "SI",
+            FactorK = N(jk, "co_k" + e),
+            Fas = N(jf, "co_fas" + e) > 0 ? N(jf, "co_fas" + e) : null,
             SegundoOrden = Si("co_so2"),
             CargasEntreApoyos = Si("co_cea"),
             BetaDs = Num(l, "co_bds"),
@@ -633,12 +728,12 @@ internal static class PruebaColumnas
         var t = new RefuerzoTransversal
         {
             Estribo = estribo,
-            Grapa = conArmado ? estribo : Varilla(Txt(l, "co_vg")),
-            GrapasParalelasAX = conArmado ? (int)(double)fila[14]! - 2 : (int)Num(l, "co_gx"),
-            GrapasParalelasAY = conArmado ? (int)(double)fila[15]! - 2 : (int)Num(l, "co_gy"),
-            SeparacionConfinada = Num(l, "co_so"),
-            SeparacionCentral = Num(l, "co_s"),
-            LongitudConfinada = Num(l, "co_lo"),
+            Grapa = Varilla(S(JGra, "co_vg")),
+            GrapasParalelasAX = fila[JRx] is double rx ? (int)rx - 2 : (int)Num(l, "co_gx"),
+            GrapasParalelasAY = fila[JRy] is double ry ? (int)ry - 2 : (int)Num(l, "co_gy"),
+            SeparacionConfinada = N(JSo, "co_so"),
+            SeparacionCentral = N(JS, "co_s"),
+            LongitudConfinada = N(JLo, "co_lo"),
             SeparacionEnNudo = Num(l, "co_snu"),
             SeparacionEnTraslape = Num(l, "co_stra"),
         };
@@ -646,15 +741,15 @@ internal static class PruebaColumnas
         {
             Armado = armado,
             Ductilidad = Txt(l, "co_duc") switch { "ALTA" => Ductilidad.Alta, "MEDIA" => Ductilidad.Media, _ => Ductilidad.Baja },
-            AlturaLibre = 100 * (double)fila[6]!,
-            PlantaBaja = (string)fila[8]! == "SI",
+            AlturaLibre = 100 * (double)fila[JHl]!,
+            PlantaBaja = (string)fila[JPb]! == "SI",
             Grupo = Txt(l, "co_grupo") switch { "A" => GrupoDeEstructura.A, "B1" => GrupoDeEstructura.B1, _ => GrupoDeEstructura.B2 },
-            TercioInferior = (string)fila[9]! == "SI",
+            TercioInferior = (string)fila[JTer]! == "SI",
             SistemaDual = Si("co_dual"),
             ApoyaElementosDiscontinuos = Si("co_disc"),
             TamanoAgregado = Num(l, "co_tma"),
-            EsbeltezEnX = Esbeltez("x"),
-            EsbeltezEnY = Esbeltez("y"),
+            EsbeltezEnX = Esbeltez("x", JResx, JKx, JFasx),
+            EsbeltezEnY = Esbeltez("y", JResy, JKy, JFasy),
             Combinaciones = demandas.Select(d => new CombinacionDeColumna
             {
                 Nombre = d.Nombre, ConSismo = d.Sismo, Pu = 1000 * d.Pu,
@@ -690,7 +785,7 @@ internal static class PruebaColumnas
     }
 
     /// <summary>
-    /// Compara el resumen que escribió CALCULAR (AG:AO, y W:AE que lo muestra) de cada renglón con el de COLUMNA a mano y con el motor.
+    /// Compara el resumen que escribió CALCULAR (AS:BA, y AI:AQ que lo muestra) de cada renglón con el de COLUMNA a mano y con el motor.
     /// Devuelve los que no cumplen.
     /// </summary>
     private static List<string> Comparar(LibroCalculo calc, string plantilla, string salida, IReadOnlyList<Col> orden, string[] lista, int extra, string que)
@@ -756,13 +851,52 @@ internal static class PruebaColumnas
         }
 
         Check($"{que}: el resumen de cada columna (cumple, D/C y V/VR con su combinación, esbeltez, confinamiento, la revisión que gobierna y lo que no cumple) "
-              + "es el que da COLUMNA con esa columna y las demandas del motor escritas a mano, y W:AE lo muestran", diferentes.Count == 0, string.Join(" · ", diferentes.Take(4)));
+              + "es el que da COLUMNA con esa columna y las demandas del motor escritas a mano, y AI:AQ lo muestran", diferentes.Count == 0, string.Join(" · ", diferentes.Take(4)));
         Check($"{que}: y es el del motor de columnas de CadLink (CadLink.Diseno): estado, D/C de flexocompresión (la mayor diferencia, {peorDc:P3}), V/VR, estabilidad y confinamiento",
             conElMotor.Count == 0, string.Join(" ‖ ", conElMotor.Take(3)));
         return noCumplen;
     }
 
     // ------------------------------------------------------------------ leer y calcular
+
+    /// <summary>
+    /// Los datos de los renglones (en ese orden, desde Fila0) que no son los de Esperado (una columna recién leída). «Salvo»: los que no
+    /// se comparan en un renglón («C1|N1» → los índices de sus datos).
+    /// </summary>
+    private static List<string> Distintos(LibroCalculo calc, IReadOnlyList<Col> orden, LibroCalculo plant, Dictionary<string, int[]>? salvo = null)
+    {
+        var malos = new List<string>();
+
+        for (var i = 0; i < orden.Count; i++)
+        {
+            var e = Esperado(orden[i], Lista, plant);
+            var no = salvo?.GetValueOrDefault(orden[i].Etiqueta + "|" + orden[i].Piso) ?? Array.Empty<int>();
+
+            for (var j = 0; j < NDat; j++)
+            {
+                if (!no.Contains(j) && !Igual(calc.Valor("ETABS", Fila0 + i, Hc(j)), e[j]))
+                {
+                    malos.Add($"{LibroConFormato.NombreColumna(Hc(j))}{Fila0 + i}: {T(calc.Valor("ETABS", Fila0 + i, Hc(j)))} (se esperaba {T(e[j])})");
+                }
+            }
+        }
+
+        return malos;
+    }
+
+    /// <summary>Un renglón de la hoja ETABS: B a AG.</summary>
+    private static object?[] Renglon(LibroCalculo calc, int fila) => Enumerable.Range(2, NDat).Select(k => calc.Valor("ETABS", fila, k)).ToArray();
+
+    /// <summary>El resumen que escribió CALCULAR en un renglón: AS a BA.</summary>
+    private static object?[] Resumen(LibroCalculo calc, int fila) => Enumerable.Range(ColCrudo, NRes).Select(k => calc.Valor("ETABS", fila, k)).ToArray();
+
+    private static void Poner(LibroCalculo calc, string clave, int j, string texto)
+    {
+        if (!calc.Escribir("ETABS", FilaDe(clave), Hc(j), texto, out var error))
+        {
+            throw new InvalidOperationException($"No se pudo escribir «{texto}» en {clave}: {error}");
+        }
+    }
 
     private static void Leer(string plantilla, string salida)
     {
@@ -773,6 +907,7 @@ internal static class PruebaColumnas
         File.Copy(plantilla, copia, overwrite: true);
         var calc = LibroCalculo.Abrir(copia);
         var fmt = LibroConFormato.Abrir(copia);
+        var plant = LibroCalculo.Abrir(plantilla);
         var columnaAntes = Hoja(calc, "COLUMNA", 400, 8);
         var combAntes = Hoja(calc, "COMBINACIONES", 60, 20);
         var macros = MacrosDelLibro.Leer(copia);
@@ -804,7 +939,7 @@ internal static class PruebaColumnas
             && aviso.Contains("C30X30: 1 · C45X45: 3 · C50X50: 3 · C60X40: 5 · CX: 1", StringComparison.Ordinal)
             && aviso.Contains("Fuerzas: 156 renglones de FrameForce", StringComparison.Ordinal), aviso);
         Check("y de dónde sale el armado: el de ETABS en las secciones para revisar; el de COLUMNA en las demás, con el porqué",
-            aviso.Contains("Con el armado de su sección en ETABS («Reinforcement to be Checked»): C60X40: 5.", StringComparison.Ordinal)
+            aviso.Contains("Con el armado de su sección en ETABS («Reinforcement to be Checked»): C60X40: 5. Sus estribos van con so, s y lo de cada renglón", StringComparison.Ordinal)
             && aviso.Contains("Con el armado de la hoja COLUMNA: C30X30 (sin armado de columna en ETABS): 1 · C45X45 (varilla «25» que no está en la hoja (#3 a #12)): 3 · "
                               + "C50X50 (en ETABS es para diseñar): 3 · CX (sin armado de columna en ETABS): 1.", StringComparison.Ordinal), aviso);
         Check("y cuenta y nombra lo que no se leyó: sin la marca (concreto y acero), la circular, la de notas que no se leen, la inclinada y la sin fuerzas",
@@ -816,7 +951,13 @@ internal static class PruebaColumnas
         Check("las trabes no se mencionan; dice qué combinaciones tienen sismo y qué material no da su f'c",
             !aviso.Contains("V30X60", StringComparison.Ordinal) && !aviso.Contains("V25X50", StringComparison.Ordinal)
             && aviso.Contains("Con sismo, por su definición en ETABS: ENVOL X DIN, ENVOL Y DIN.", StringComparison.Ordinal)
-            && aviso.Contains("Sin f'c en ETABS (se usa el de la hoja COLUMNA): CONCX: 1.", StringComparison.Ordinal), aviso);
+            && aviso.Contains("Sin f'c en ETABS (va el que ya tenía su renglón; vacío, el de la hoja COLUMNA): CONCX: 1.", StringComparison.Ordinal), aviso);
+        Check("y cómo llenó los estribos y la esbeltez de cada renglón: lo, la de la norma; so y s, los de COLUMNA salvo en una columna; lo demás, de COLUMNA",
+            aviso.Contains("Estribos y esbeltez, en el renglón de cada columna: lo, la que pide la norma para ella (redondeada hacia arriba a 5 cm; la de COLUMNA si no "
+                           + "pide extremos confinados); so y s, los de COLUMNA, "
+                           + "salvo en 1 columna, donde pasan del máximo que pide la norma y van con él (hacia abajo, a 0.5 cm); el estribo, la grapa y las ramas (si ETABS no los "
+                           + "da), fyt, si es restringida, k y Fas, los de COLUMNA.", StringComparison.Ordinal)
+            && aviso.Contains("La última columna de cada renglón dice de dónde salió cada dato.", StringComparison.Ordinal) && !aviso.Contains("ya estaba", StringComparison.Ordinal), aviso);
         Check("«Combinaciones con sismo» quedó con las del modelo que tienen espectro", Txt(calc, "co_etsis") == "ENVOL X DIN, ENVOL Y DIN", Txt(calc, "co_etsis"));
 
         // Los renglones: en orden de piso (de arriba hacia abajo) y de etiqueta, y cada uno con lo esperado.
@@ -824,27 +965,51 @@ internal static class PruebaColumnas
         Check($"el orden: N3 C1, C10, C12; N2 C1, C3, C9, C10, C11; N1 C1, C2, C3, C4, C10 ({string.Join(" ", leidos.Take(Orden.Length))})",
             leidos.Take(Orden.Length).SequenceEqual(Orden) && leidos.Skip(Orden.Length).All(x => x == "|"), string.Join(" ", leidos));
         var orden = Orden.Select(o => Columnas.First(x => x.Etiqueta + "|" + x.Piso == o)).ToList();
-        var malos = new List<string>();
-
-        for (var i = 0; i < orden.Count; i++)
-        {
-            var e = Esperado(orden[i], Lista);
-
-            for (var j = 0; j < NDat; j++)
-            {
-                if (!Igual(calc.Valor("ETABS", Fila0 + i, 2 + j), e[j]))
-                {
-                    malos.Add($"{LibroConFormato.NombreColumna(2 + j)}{Fila0 + i}: {T(calc.Valor("ETABS", Fila0 + i, 2 + j))} (se esperaba {T(e[j])})");
-                }
-            }
-        }
-
+        var malos = Distintos(calc, orden, plant);
         Check("cada renglón trae etiqueta, piso, sección, b = t3 y h = t2, L, H (L menos la trabe más peraltada de arriba), f'c (vacío sin f'c), planta baja, "
-              + "tercio inferior, el armado de ETABS (vacío si no es para revisar) y los mayores Pu, Mux y Muy, como salen del modelo", malos.Count == 0, string.Join(" · ", malos.Take(8)));
+              + "tercio inferior, el armado de ETABS (si no es para revisar, la varilla y las barras vacías y el estribo, la grapa y las ramas de COLUMNA), so, s, lo, "
+              + "fyt y la esbeltez de COLUMNA salvo lo (la que pide la norma) y so y s si pasan del máximo, los mayores Pu, Mux y Muy, y de dónde salió cada dato",
+            malos.Count == 0, string.Join(" · ", malos.Take(8)));
         Check("planta baja: las de la base y la que arranca en un apoyo de un piso de arriba (C11, N2); no las que tienen columna abajo ni las que arrancan "
               + "sobre una trabe (C9) o en el aire (C12)",
             T(calc.Valor("ETABS", FilaDe("C11|N2"), 10)) == "SI" && T(calc.Valor("ETABS", FilaDe("C9|N2"), 10)) == "NO" && T(calc.Valor("ETABS", FilaDe("C1|N2"), 10)) == "NO"
             && T(calc.Valor("ETABS", FilaDe("C12|N3"), 10)) == "NO" && Orden.Where(o => o.EndsWith("N1", StringComparison.Ordinal)).All(o => T(calc.Valor("ETABS", FilaDe(o), 10)) == "SI"));
+
+        // lo de cada renglón: la que pide la norma (ductilidad media), la misma que pide el motor, a 5 cm hacia arriba; so y s, los de COLUMNA
+        // (10 y 12.5) salvo so en C12, de 30 × 30: b/4 = 7.5 cm.
+        var loMal = new List<string>();
+        var deLaBase = new List<string>();
+
+        for (var i = 0; i < orden.Count; i++)
+        {
+            var fila = Renglon(calc, Fila0 + i);
+            var c = orden[i];
+            var rm = Motor(plant, fila, DemandasDelMotor(Barra(c, FuerzasEsperadas(c, Lista)), Lista, Sismo(0)));
+            var req = LoQuePide((double)fila[JHl]!, (double)fila[JB]!, (double)fila[JH]!, T(fila[JPb]) == "SI");
+
+            if (Math.Abs(req - rm.LongitudConfinadaRequerida) > 1e-6 || !Igual(fila[JLo], ArribaDe5(req)))
+            {
+                loMal.Add($"{c.Etiqueta} ({c.Piso}): lo = {T(fila[JLo])}, pide {req} (el motor {rm.LongitudConfinadaRequerida})");
+            }
+
+            if (T(fila[JPb]) == "SI")
+            {
+                deLaBase.Add($"{c.Etiqueta} ({c.Piso}) {T(fila[JLo])}");
+            }
+        }
+
+        var enLaBase = string.Join(" · ", deLaBase);
+        Check($"lo de cada renglón es la que pide la norma para esa columna (la misma del motor) redondeada hacia arriba a 5 cm; en planta baja, H/2 ({enLaBase})",
+            loMal.Count == 0 && deLaBase.Count == 6 && deLaBase.All(x => x.EndsWith(" 145", StringComparison.Ordinal) || x.EndsWith(" 150", StringComparison.Ordinal)),
+            string.Join(" · ", loMal));
+        Check("de dónde salió cada dato lo escribe la lectura en BB (oculta) y AG lo muestra con una fórmula",
+            Orden.All(o => calc.EsFormula("ETABS", FilaDe(o), Hc(JNota)) && T(calc.Valor("ETABS", FilaDe(o), ColNotaCrudo)).Length > 20
+                           && T(calc.Valor("ETABS", FilaDe(o), ColNotaCrudo)) == T(calc.Valor("ETABS", FilaDe(o), Hc(JNota))))
+            && calc.Valor("ETABS", Fila0 + Orden.Length, ColNotaCrudo) is null);
+        Check("so de C12 (N3), de 30 × 30: la de COLUMNA (10 cm) pasa de b/4 = 7.5 cm y va con 7.5, y su nota lo dice; las demás, 10 y 12.5 como COLUMNA",
+            Igual(calc.Valor("ETABS", FilaDe("C12|N3"), Hc(JSo)), 7.5) && T(calc.Valor("ETABS", FilaDe("C12|N3"), Hc(JNota))).Contains("so = 7.5 cm (pide ≤ 7.5)", StringComparison.Ordinal)
+            && Orden.Where(o => o != "C12|N3").All(o => Igual(calc.Valor("ETABS", FilaDe(o), Hc(JSo)), 10.0)) && Orden.All(o => Igual(calc.Valor("ETABS", FilaDe(o), Hc(JS)), 12.5)),
+            T(calc.Valor("ETABS", FilaDe("C12|N3"), Hc(JNota))));
 
         var fz = new List<string>();
         var k = 0;
@@ -869,19 +1034,15 @@ internal static class PruebaColumnas
               + "cota, también en la dibujada al revés) y luego arriba, con su paso en las envolventes", fz.Count == 0 && calc.Valor("_FUERZAS", 5 + k, 2) is null, string.Join(" · ", fz.Take(6)));
         Check("la combinación que no está en la lista (CM+CV, diez veces mayor) no se leyó, ni la estación de en medio",
             Enumerable.Range(0, k).All(i => T(calc.Valor("_FUERZAS", 5 + i, 4)) != Servicio) && k == 12 * orden.Count);
+        Check("COLUMNA y COMBINACIONES quedaron como estaban después de leer (la lectura calcula en COLUMNA la lo y so que pide la norma para cada columna)",
+            Diferencias(calc, columnaAntes, combAntes).Count == 0, string.Join(", ", Diferencias(calc, columnaAntes, combAntes).Take(8)));
 
         // CALCULAR TODAS LAS COLUMNAS
         var r2 = macros.Correr(MacrosDeCadLink.CalcularColumnas, calc, fmt, copia, host, "ETABS");
         var cuadro = host.Mensajes.LastOrDefault() ?? string.Empty;
         Check($"CALCULAR terminó ({r2.Estado}, {r2.Pasos} instrucciones, {r2.Tiempo.TotalSeconds:0.00} s)", r2.Estado == EstadoMacro.Terminada,
             $"{r2.Mensaje} en {r2.Donde} · {string.Join(" / ", host.Bitacora.TakeLast(4))}");
-        var columnaDespues = Hoja(calc, "COLUMNA", 400, 8);
-        var combDespues = Hoja(calc, "COMBINACIONES", 60, 20);
-        var cambiadas = columnaAntes.Keys.Union(columnaDespues.Keys).Where(x => !Igual(columnaAntes.GetValueOrDefault(x), columnaDespues.GetValueOrDefault(x)))
-            .Select(x => "COLUMNA!" + LibroConFormato.NombreColumna(x.Columna) + x.Fila)
-            .Concat(combAntes.Keys.Union(combDespues.Keys).Where(x => !Igual(combAntes.GetValueOrDefault(x), combDespues.GetValueOrDefault(x)))
-                .Select(x => "COMBINACIONES!" + LibroConFormato.NombreColumna(x.Columna) + x.Fila))
-            .ToList();
+        var cambiadas = Diferencias(calc, columnaAntes, combAntes);
         Check("COLUMNA y COMBINACIONES quedaron como estaban antes de calcular (todas sus celdas)", cambiadas.Count == 0, string.Join(", ", cambiadas.Take(8)));
 
         var noCumplen = Comparar(calc, plantilla, salida, orden, Lista, 0, "13 columnas");
@@ -889,8 +1050,13 @@ internal static class PruebaColumnas
         Check($"el cuadro dice cuántas cumplen y cuáles no ({cumplen} y {noCumplen.Count})",
             cuadro.StartsWith("13 columnas calculadas con la hoja COLUMNA", StringComparison.Ordinal)
             && cuadro.Contains($"{cumplen} {(cumplen == 1 ? "cumple" : "cumplen")} y {noCumplen.Count} no.", StringComparison.Ordinal)
-            && noCumplen.All(n => cuadro.Contains(n, StringComparison.Ordinal)), cuadro);
+            && noCumplen.All(n => cuadro.Contains(n, StringComparison.Ordinal)) && cuadro.Contains("columnas AI a AQ", StringComparison.Ordinal), cuadro);
         Check("hay columnas que cumplen y columnas que no (la prueba distingue)", noCumplen.Count is > 0 and < 13, string.Join(", ", noCumplen));
+        var deLaBaseOrden = Orden.Where(o => T(calc.Valor("ETABS", FilaDe(o), Hc(JPb))) == "SI").ToList();
+        Check($"ninguna de las {deLaBaseOrden.Count} de planta baja dice que no cumple la longitud de la zona confinada (con la lo de COLUMNA para todas, 60 cm, no "
+              + "cumplía ninguna: piden H/2)", deLaBaseOrden.Count == 6 && deLaBaseOrden.All(o => !T(calc.Valor("ETABS", FilaDe(o), ColCrudo + 8)).Contains("longitud de la zona confinada", StringComparison.Ordinal)
+              && T(calc.Valor("ETABS", FilaDe(o), ColCrudo + 6)).StartsWith("lo ≥ 145 cm", StringComparison.Ordinal) | T(calc.Valor("ETABS", FilaDe(o), ColCrudo + 6)).StartsWith("lo ≥ 150 cm", StringComparison.Ordinal)),
+            string.Join(" | ", deLaBaseOrden.Select(o => $"{o}: {T(calc.Valor("ETABS", FilaDe(o), ColCrudo + 6))}; {T(calc.Valor("ETABS", FilaDe(o), ColCrudo + 8))}")));
         Check("la columna esbelta de doble altura (C12, H = 6 m) sale inestable, y las demás estables",
             T(calc.Valor("ETABS", FilaDe("C12|N3"), ColCrudo + 5)).StartsWith("INESTABLE: Pu/0.75Pc = ", StringComparison.Ordinal)
             && Orden.Where(o => o != "C12|N3").All(o => T(calc.Valor("ETABS", FilaDe(o), ColCrudo + 5)).StartsWith("Estable", StringComparison.Ordinal)),
@@ -905,25 +1071,30 @@ internal static class PruebaColumnas
         Check("guardado (lo que sale con «Exportar a Excel»): sin macros, con las columnas, el resumen, las fuerzas y «Combinaciones con sismo»",
             !TieneMacros(copia) && T(vuelto.Valor("ETABS", Fila0, 2)) == "C1" && T(vuelto.Valor("ETABS", Fila0 + 12, 2)) == "C10" && T(vuelto.Valor("ETABS", Fila0, ColRes)) is "CUMPLE" or "NO CUMPLE"
             && T(vuelto.Valor("ETABS", Fila0, ColCrudo)) == T(vuelto.Valor("ETABS", Fila0, ColRes)) && T(vuelto.Valor("_FUERZAS", 5, 4)) == EnvX && Txt(vuelto, "co_etsis") == "ENVOL X DIN, ENVOL Y DIN");
-        Check("y el área de impresión de la hoja ETABS llega a la última columna (A1:AE27)",
-            Regex.IsMatch(xml, "<definedName name=\"_xlnm.Print_Area\" localSheetId=\"4\">(?:'|&apos;|&#39;)?ETABS(?:'|&apos;|&#39;)?!\\$A\\$1:\\$AE\\$27</definedName>"),
+        Check("y el área de impresión de la hoja ETABS llega a la última columna (A1:AQ27)",
+            Regex.IsMatch(xml, "<definedName name=\"_xlnm.Print_Area\" localSheetId=\"4\">(?:'|&apos;|&#39;)?ETABS(?:'|&apos;|&#39;)?!\\$A\\$1:\\$AQ\\$27</definedName>"),
             Regex.Match(xml, "_xlnm.Print_Area\" localSheetId=\"4\">[^<]*").Value);
         var fv = LibroConFormato.Abrir(copia);
         Check("las hojas visibles siguen siendo COLUMNA, COMBINACIONES, DIAGRAMA, NUDO y ETABS; _FUERZAS va oculta",
             fv.Hojas.Where(h => !h.Oculta).Select(h => h.Nombre).SequenceEqual(new[] { "COLUMNA", "COMBINACIONES", "DIAGRAMA", "NUDO", "ETABS" })
             && fv.Hojas.Any(h => h.Nombre == "_FUERZAS" && h.Oculta));
 
-        // La hoja como app, como la pinta la App después de la macro: una tabla con un renglón por columna; b, h, H, f'c y lo demás en
-        // verde son datos y el resultado sale en verde o en rojo.
+        // La hoja como app, como la pinta la App después de la macro: una tabla con un renglón por columna; b, h, H, los estribos, la esbeltez y
+        // lo demás en verde son datos, de dónde salió cada dato es un texto y el resultado sale en verde o en rojo.
         var botones = BotonesMacro.Leer(copia).GetValueOrDefault("ETABS");
         var app = AppDeHoja.Armar(calc, LibroConFormato.Abrir(copia), "ETABS", "COLUMNAS (2).xlsx", botones);
         var tabla = app.Bloques.SelectMany(b => b.Partes).OfType<TablaApp>().FirstOrDefault();
         var resultados = tabla?.Filas.Select(f => f.OfType<CampoApp>().FirstOrDefault(c => c.Columna == ColRes)).ToList();
         Check($"la hoja ETABS como app: una tabla de 13 renglones con su encabezado ({tabla?.Filas.Count} renglones, {tabla?.Encabezados.Count} columnas)",
-            tabla is not null && tabla.Filas.Count == 13 && tabla.Encabezados.Count >= 28 && tabla.Encabezados.Contains("b (cm)") && tabla.Encabezados.Contains("Resultado"));
-        Check("en cada renglón b, h, H, la planta baja y el tercio inferior son datos (y el armado, si lo trae) y el resultado es un resultado en verde o en rojo",
-            tabla is not null && tabla.Filas.All(f => new[] { 5, 6, 8, 10, 11 }.All(k => f.OfType<CampoApp>().Any(c => c.Columna == k && c.EsDato)))
-            && tabla.Filas.Count(f => new[] { 12, 13, 14, 15, 16, 17, 18 }.All(k => f.OfType<CampoApp>().Any(c => c.Columna == k && c.EsDato))) == 5
+            tabla is not null && tabla.Filas.Count == 13 && tabla.Encabezados.Count >= 40 && tabla.Encabezados.Contains("b (cm)") && tabla.Encabezados.Contains("lo (cm)")
+            && tabla.Encabezados.Contains("k para Mx") && tabla.Encabezados.Contains("Resultado"));
+        var estribosYEsbeltez = Enumerable.Range(Hc(JEst), JFasy - JEst + 1).ToArray();
+        Check("en cada renglón b, h, H, la planta baja, el tercio inferior, el estribo, la grapa, las ramas, so, s, lo, fyt y la esbeltez son datos (la varilla, las "
+              + "barras y el recubrimiento, si los trae), de dónde salen no es un dato y el resultado es un resultado en verde o en rojo",
+            tabla is not null && tabla.Filas.All(f => new[] { 5, 6, 8, 10, 11 }.Concat(estribosYEsbeltez).All(k => f.OfType<CampoApp>().Any(c => c.Columna == k && c.EsDato)))
+            && tabla.Filas.Count(f => Enumerable.Range(Hc(JVar), 4).All(k => f.OfType<CampoApp>().Any(c => c.Columna == k && c.EsDato))) == 5
+            && tabla.Filas.All(f => f.OfType<CampoApp>().FirstOrDefault(c => c.Columna == Hc(JNota)) is { EsDato: false } nota
+                                    && (nota.Texto.StartsWith("De la norma: lo = ", StringComparison.Ordinal) || nota.Texto.StartsWith("De ETABS: ", StringComparison.Ordinal)))
             && resultados!.All(c => c is { EsDato: false } && c.Estado is "cumple" or "no-cumple"),
             string.Join(", ", resultados?.Select(c => c is null ? "—" : $"{c.Texto}:{c.Estado}") ?? Array.Empty<string>()));
         Check("y sus dos botones de CadLink van en el apartado de la lectura", app.Botones.Count(b => MacrosDeCadLink.EsDeCadLink(b.Macro)) == 2
@@ -932,7 +1103,7 @@ internal static class PruebaColumnas
         // Un dato cambiado a mano en la hoja ETABS (el f'c de la primera, y su armado borrado: se queda el de COLUMNA) se usa al calcular.
         vuelto.Escribir("ETABS", Fila0, 9, "350", out _);
 
-        for (var c = 12; c <= 18; c++)
+        for (var c = Hc(JVar); c <= Hc(JRy); c++)
         {
             vuelto.Escribir("ETABS", Fila0, c, string.Empty, out _);
         }
@@ -940,14 +1111,16 @@ internal static class PruebaColumnas
         var fvu = LibroConFormato.Abrir(copia);
         var mv = MacrosDelLibro.Leer(copia);
         mv.Correr(MacrosDeCadLink.CalcularColumnas, vuelto, fvu, copia, new Anfitrion(), "ETABS");
-        var filaA = Enumerable.Range(2, NDat).Select(c => vuelto.Valor("ETABS", Fila0, c)).ToArray();
+        var filaA = Renglon(vuelto, Fila0);
         var c1 = orden[0];
-        var dA = DemandasDelMotor(Barra(c1, FuerzasEsperadas(c1, Lista)), Lista, new HashSet<string> { EnvX, EnvY });
+        var dA = DemandasDelMotor(Barra(c1, FuerzasEsperadas(c1, Lista)), Lista, Sismo(0));
         var eA = AMano(plantilla, salida, filaA, TandasDe(dA));
         Check("un dato cambiado a mano en la hoja ETABS (f'c = 350 en la primera, y su armado borrado: el de COLUMNA) se usa al calcular",
-            Equals(filaA[7], 350.0) && filaA[10] is null && Enumerable.Range(0, NRes).All(j => Igual(vuelto.Valor("ETABS", Fila0, ColCrudo + j), eA[j]))
+            Equals(filaA[JFc], 350.0) && filaA[JVar] is null && filaA[JEst] is null && Enumerable.Range(0, NRes).All(j => Igual(vuelto.Valor("ETABS", Fila0, ColCrudo + j), eA[j]))
             && !Igual(vuelto.Valor("ETABS", Fila0, ColCrudo + 1), dcConEtabs),
             string.Join(" | ", Enumerable.Range(0, NRes).Select(j => $"{T(vuelto.Valor("ETABS", Fila0, ColCrudo + j))} / {T(eA[j])}")));
+
+        PorRenglon(vuelto, fvu, mv, copia, plantilla, salida, orden, plant);
 
         // Otra vez LEER con menos columnas: borra lo leído, las fuerzas y el resumen.
         Modelo(Columnas.Take(2));
@@ -956,6 +1129,159 @@ internal static class PruebaColumnas
             r.Estado == EstadoMacro.Terminada && T(vuelto.Valor("ETABS", Fila0 + 2, 2)).Length == 0 && vuelto.Valor("ETABS", Fila0, ColCrudo) is null
             && vuelto.Valor("ETABS", Fila0 + 3, ColCrudo) is null && T(vuelto.Valor("ETABS", Fila0, ColRes)).Length == 0 && vuelto.Valor("_FUERZAS", 5 + 24, 2) is null
             && vuelto.Valor("_FUERZAS", 5 + 23, 2) is not null, r.Estado + " " + T(vuelto.Valor("ETABS", Fila0 + 2, 2)) + " " + T(vuelto.Valor("ETABS", Fila0, ColCrudo)));
+
+        // Y con todas otra vez: las dos que quedaron se quedan con lo de su renglón (C1 de N1, con su lo escrita a mano); las once que vuelven
+        // son nuevas y se llenan como en la primera lectura.
+        Modelo(Columnas, Otras);
+        var h9 = new Anfitrion();
+        macros.Correr(MacrosDeCadLink.LeerColumnas, vuelto, fv, copia, h9, "ETABS");
+        var m9 = h9.Mensajes.LastOrDefault() ?? string.Empty;
+        var otraVez = Distintos(vuelto, orden, plant, new Dictionary<string, int[]> { ["C1|N1"] = new[] { JLo, JNota } });
+        Check("LEER con todas otra vez: las once nuevas se llenan como en la primera lectura, C10 (N1) queda igual y C1 (N1) se queda con su lo = 60 escrita a mano",
+            otraVez.Count == 0 && Igual(vuelto.Valor("ETABS", FilaDe("C1|N1"), Hc(JLo)), 60.0)
+            && m9.Contains("2 de las columnas ya estaban en la hoja ETABS: se quedaron con lo que tenía su renglón en lo que ETABS no da (distinto de lo de COLUMNA y de la "
+                           + "norma en C1 (N1)).", StringComparison.Ordinal), string.Join(" · ", otraVez.Take(6)) + " ‖ " + m9);
+    }
+
+    /// <summary>Las celdas de COLUMNA y COMBINACIONES que no tienen lo de antes.</summary>
+    private static List<string> Diferencias(LibroCalculo calc, Dictionary<(int Fila, int Columna), object?> columnaAntes, Dictionary<(int Fila, int Columna), object?> combAntes)
+    {
+        var columnaDespues = Hoja(calc, "COLUMNA", 400, 8);
+        var combDespues = Hoja(calc, "COMBINACIONES", 60, 20);
+        return columnaAntes.Keys.Union(columnaDespues.Keys).Where(x => !Igual(columnaAntes.GetValueOrDefault(x), columnaDespues.GetValueOrDefault(x)))
+            .Select(x => "COLUMNA!" + LibroConFormato.NombreColumna(x.Columna) + x.Fila)
+            .Concat(combAntes.Keys.Union(combDespues.Keys).Where(x => !Igual(combAntes.GetValueOrDefault(x), combDespues.GetValueOrDefault(x)))
+                .Select(x => "COMBINACIONES!" + LibroConFormato.NombreColumna(x.Columna) + x.Fila))
+            .ToList();
+    }
+
+    // ------------------------------------------------------------------ por renglón
+
+    /// <summary>
+    /// Los estribos y la esbeltez de cada renglón: una lo escrita a mano que no cumple (C1 de planta baja con 60 cm, la de COLUMNA), una columna
+    /// no restringida con su k (C10 de N2: k = 2 para Mx y Fas estimado con la columna sola) y una restringida (C9 de N2 para My, k = 0.85),
+    /// calculadas y comparadas con la hoja a mano y con el motor; después LEER otra vez con el mismo modelo: se queda lo escrito, lo que sale del
+    /// modelo se vuelve a leer y un dato borrado se vuelve a llenar.
+    /// </summary>
+    private static void PorRenglon(LibroCalculo calc, LibroConFormato fmt, MacrosDelLibro macros, string copia, string plantilla, string salida, IReadOnlyList<Col> orden,
+        LibroCalculo plant)
+    {
+        Console.WriteLine("[columnas] los estribos y la esbeltez por renglón: escritos a mano, calculados y al volver a leer");
+        var antes = Orden.ToDictionary(o => o, o => Resumen(calc, FilaDe(o)));
+        Poner(calc, "C1|N1", JLo, "60");
+        Poner(calc, "C10|N2", JKx, "2");
+        Poner(calc, "C10|N2", JFasx, "0");
+        Poner(calc, "C9|N2", JResy, "SI");
+        Poner(calc, "C9|N2", JKy, "0.85");
+        var r = macros.Correr(MacrosDeCadLink.CalcularColumnas, calc, fmt, copia, new Anfitrion(), "ETABS");
+        Check($"CALCULAR con lo escrito en tres renglones terminó ({r.Estado}, {r.Tiempo.TotalSeconds:0.00} s)", r.Estado == EstadoMacro.Terminada, $"{r.Mensaje} en {r.Donde}");
+        Comparar(calc, plantilla, salida, orden, Lista, 0, "con lo escrito en tres renglones");
+        var c1 = Resumen(calc, FilaDe("C1|N1"));
+        Check("la lo escrita a mano (60 cm en C1 de planta baja) no cumple: NO CUMPLE por «longitud de la zona confinada, lo ≥ lo requerida», que pide 145 cm",
+            T(c1[0]) == "NO CUMPLE" && T(c1[8]).Contains("longitud de la zona confinada, lo ≥ lo requerida", StringComparison.Ordinal)
+            && T(c1[6]).StartsWith("lo ≥ 145 cm", StringComparison.Ordinal) && !T(antes["C1|N1"][8]).Contains("longitud de la zona confinada", StringComparison.Ordinal), T(c1[8]));
+        var c10 = Resumen(calc, FilaDe("C10|N2"));
+        Check($"la no restringida con k = 2 para Mx y Fas estimado con la columna sola: su D/C de flexocompresión sube ({T(antes["C10|N2"][1])} → {T(c10[1])})",
+            c10[1] is double d10 && antes["C10|N2"][1] is double a10 && d10 > a10 * 1.001, T(c10[1]));
+        var c9 = Resumen(calc, FilaDe("C9|N2"));
+        Check($"la restringida para My con k = 0.85 (sin Fas en My): su D/C cambia ({T(antes["C9|N2"][1])} → {T(c9[1])}) y las demás columnas no",
+            !Igual(c9[1], antes["C9|N2"][1]) && Orden.Where(o => o is not ("C1|N1" or "C10|N2" or "C9|N2")).All(o => Enumerable.Range(0, NRes).All(j => Igual(Resumen(calc, FilaDe(o))[j], antes[o][j]))),
+            string.Join(" | ", Orden.Where(o => !Enumerable.Range(0, NRes).All(j => Igual(Resumen(calc, FilaDe(o))[j], antes[o][j])))));
+
+        // Volver a leer con el mismo modelo. Antes, en la hoja: un dato borrado (so de C1, N3: se vuelve a llenar), uno que sale del modelo cambiado
+        // (b de C3, N1: se vuelve a leer) y el armado de una sección para diseñar escrito a mano (C2, N1: se queda).
+        Poner(calc, "C1|N3", JSo, string.Empty);
+        Poner(calc, "C3|N1", JB, "99");
+        Poner(calc, "C2|N1", JVar, "#8");
+        Poner(calc, "C2|N1", JNb, "4");
+        Poner(calc, "C2|N1", JNh, "4");
+        var escritos = Orden.ToDictionary(o => o, o => Renglon(calc, FilaDe(o)));
+        Modelo(Columnas, Otras);
+        var host = new Anfitrion();
+        r = macros.Correr(MacrosDeCadLink.LeerColumnas, calc, fmt, copia, host, "ETABS");
+        var aviso = host.Mensajes.LastOrDefault() ?? string.Empty;
+        string Nota(string o) => T(calc.Valor("ETABS", FilaDe(o), Hc(JNota)));
+        var cambiaron = new List<string>();
+
+        foreach (var o in Orden)
+        {
+            var ahora = Renglon(calc, FilaDe(o));
+            var no = o switch { "C1|N3" => new[] { JFc, JVar, JNb, JNh, JRec, JEst, JGra, JRx, JRy, JSo, JNota }, "C3|N1" => new[] { JB, JNota }, _ => new[] { JNota } };
+
+            for (var j = 0; j < NDat; j++)
+            {
+                if (!no.Contains(j) && !Igual(ahora[j], escritos[o][j]))
+                {
+                    cambiaron.Add($"{o} {LibroConFormato.NombreColumna(Hc(j))}: {T(escritos[o][j])} → {T(ahora[j])}");
+                }
+            }
+        }
+
+        Check("LEER otra vez con el mismo modelo: cada renglón se queda con lo que tenía en lo que ETABS no da (lo = 60 en C1 de N1, k = 2 y Fas = 0 para Mx en C10 de N2, "
+              + "restringida y k = 0.85 para My en C9 de N2, el armado escrito en C2 de N1) y lo que sale del modelo queda igual",
+            r.Estado == EstadoMacro.Terminada && cambiaron.Count == 0 && Igual(calc.Valor("ETABS", FilaDe("C1|N1"), Hc(JLo)), 60.0)
+            && Igual(calc.Valor("ETABS", FilaDe("C10|N2"), Hc(JKx)), 2.0) && Igual(calc.Valor("ETABS", FilaDe("C10|N2"), Hc(JFasx)), 0.0)
+            && T(calc.Valor("ETABS", FilaDe("C9|N2"), Hc(JResy))) == "SI" && T(calc.Valor("ETABS", FilaDe("C2|N1"), Hc(JVar))) == "#8", string.Join(" · ", cambiaron.Take(6)));
+        var e13 = Esperado(orden[0], Lista, plant);
+        var e3 = Esperado(orden[Array.IndexOf(Orden, "C3|N1")], Lista, plant);
+        Check("y lo que sale del modelo se vuelve a leer: el f'c y el armado de ETABS de C1 (N3), cambiados a mano, y b de C3 (N1); el so borrado de C1 (N3) se vuelve a llenar",
+            Enumerable.Range(0, NDat).All(j => Igual(calc.Valor("ETABS", FilaDe("C1|N3"), Hc(j)), e13[j])) && Igual(calc.Valor("ETABS", FilaDe("C3|N1"), Hc(JB)), e3[JB]),
+            string.Join(" | ", Renglon(calc, FilaDe("C1|N3")).Select(T)));
+        Check("el renglón dice de dónde salió cada dato: «Del renglón: lo (la norma pide ≥ 145)» en C1 (N1), «k para Mx, Fas para Mx» en C10 (N2), "
+              + "«restringida para My, k para My» en C9 (N2) y el armado en C2 (N1), sin «(el armado: …)»",
+            Nota("C1|N1") == "De ETABS: el armado, el estribo y las ramas · Del renglón: lo (la norma pide ≥ 145) · Lo demás, de COLUMNA"
+            && Nota("C10|N2") == "De la norma: lo = 60 cm (pide ≥ 60) · Del renglón: k para Mx, Fas para Mx · Lo demás, de COLUMNA (el armado: varilla «25» que no está en la hoja (#3 a #12))"
+            && Nota("C9|N2") == "De la norma: lo = 60 cm (pide ≥ 60) · Del renglón: restringida para My, k para My · Lo demás, de COLUMNA (el armado: en ETABS es para diseñar)"
+            && Nota("C2|N1") == "De la norma: lo = 145 cm (pide ≥ 145) · Del renglón: varilla, barras en cada cara b, barras en cada cara h · Lo demás, de COLUMNA"
+            && Nota("C1|N3") == T(e13[JNota]), $"{Nota("C1|N1")} ‖ {Nota("C10|N2")} ‖ {Nota("C9|N2")} ‖ {Nota("C2|N1")} ‖ {Nota("C1|N3")}");
+        Check("el cuadro dice que las 13 ya estaban, que se quedaron con lo de su renglón y en cuáles es distinto de lo de COLUMNA y de la norma; y el armado de una",
+            aviso.Contains("Las 13 columnas ya estaban en la hoja ETABS: se quedaron con lo que tenía su renglón en lo que ETABS no da (distinto de lo de COLUMNA y de la norma "
+                           + "en C9 (N2), C10 (N2), C1 (N1), C2 (N1)).", StringComparison.Ordinal)
+            && aviso.Contains("Con el armado de la hoja COLUMNA (o el que ya tenía su renglón: 1 columna): ", StringComparison.Ordinal), aviso);
+
+        // Calcular con lo que se quedó: igual a la hoja a mano y al motor con los datos de cada renglón.
+        r = macros.Correr(MacrosDeCadLink.CalcularColumnas, calc, fmt, copia, new Anfitrion(), "ETABS");
+        Comparar(calc, plantilla, salida, orden, Lista, 0, "después de volver a leer");
+        var c2 = Resumen(calc, FilaDe("C2|N1"));
+        Check($"C2 (N1) se calculó con el armado de su renglón: 4 #8 en cada cara (D/C {T(antes["C2|N1"][1])} → {T(c2[1])})",
+            r.Estado == EstadoMacro.Terminada && !Igual(c2[1], antes["C2|N1"][1]), T(c2[8]));
+    }
+
+    // ------------------------------------------------------------------ ductilidad baja
+
+    /// <summary>
+    /// Con ductilidad baja en COLUMNA (y sin sistema dual), la norma pide extremos confinados solo en el tercio inferior (6.4.4.4.2.3): ahí
+    /// lo es la que pide (H/2 en planta baja); arriba la norma no la pide y va la de COLUMNA (60 cm), y la nota lo dice.
+    /// </summary>
+    private static void DuctilidadBaja(string plantilla, string salida)
+    {
+        Console.WriteLine("[columnas] ductilidad baja: lo solo en el tercio inferior");
+        Modelo(Columnas, Otras);
+        var copia = Path.Combine(salida, "columnas-baja.xlsx");
+        File.Copy(plantilla, copia, overwrite: true);
+        var calc = LibroCalculo.Abrir(copia);
+        var fmt = LibroConFormato.Abrir(copia);
+        Escribir(calc, "co_duc", "BAJA");
+        var macros = MacrosDelLibro.Leer(copia);
+        var r = macros.Correr(MacrosDeCadLink.LeerColumnas, calc, fmt, copia, new Anfitrion(), "ETABS");
+        var mal = new List<string>();
+
+        foreach (var o in Orden)
+        {
+            var fila = Renglon(calc, FilaDe(o));
+            var nota = T(calc.Valor("ETABS", FilaDe(o), Hc(JNota)));
+            var abajo = T(fila[JTer]) == "SI";
+            var lo = abajo ? ArribaDe5(LoQuePide((double)fila[JHl]!, (double)fila[JB]!, (double)fila[JH]!, T(fila[JPb]) == "SI")) : 60.0;
+
+            if (!Igual(fila[JLo], lo) || abajo == nota.Contains("De la norma: no pide extremos confinados", StringComparison.Ordinal))
+            {
+                mal.Add($"{o}: lo = {T(fila[JLo])} (se esperaba {lo}); {nota}");
+            }
+        }
+
+        Check("con ductilidad baja, las del tercio inferior llevan la lo que pide la norma (145 o 150 en planta baja) y las de arriba la de COLUMNA "
+              + "(60 cm), con «De la norma: no pide extremos confinados» en su nota", r.Estado == EstadoMacro.Terminada && mal.Count == 0
+              && Orden.Count(o => T(calc.Valor("ETABS", FilaDe(o), Hc(JTer))) == "SI") == 5, string.Join(" · ", mal.Take(4)));
     }
 
     // ------------------------------------------------------------------ más de 24 demandas
@@ -1061,6 +1387,16 @@ internal static class PruebaColumnas
         Check("una columna sin fuerzas en _FUERZAS no se calcula y se dice por qué; las demás sí",
             T(calc.Valor("ETABS", Fila0, ColCrudo)) == "NO SE CALCULÓ" && T(calc.Valor("ETABS", Fila0, ColCrudo + 8)).Contains("_FUERZAS", StringComparison.Ordinal)
             && T(calc.Valor("ETABS", Fila0 + 1, ColCrudo)) is "CUMPLE" or "NO CUMPLE" && m7.Contains("No se calcularon:", StringComparison.Ordinal) && m7.Contains("C99 (N1)", StringComparison.Ordinal), m7);
+
+        // Un dato del renglón que no puede ser cero (so = 0: Vs = Av·fyt·d/so): esa columna no se calcula y se dice por qué.
+        calc.Escribir("ETABS", Fila0 + 1, Hc(JSo), "0", out _);
+        calc.Escribir("ETABS", Fila0 + 1, Hc(JKy), "-1", out _);
+        var h7b = new Anfitrion();
+        macros.Correr(MacrosDeCadLink.CalcularColumnas, calc, fmt, copia, h7b, "ETABS");
+        Check("un renglón con so = 0 y k = −1 no se calcula: «NO SE CALCULÓ», «tienen que ser mayores que cero: so, k para My»",
+            T(calc.Valor("ETABS", Fila0 + 1, ColCrudo)) == "NO SE CALCULÓ" && T(calc.Valor("ETABS", Fila0 + 1, ColCrudo + 8)) == "tienen que ser mayores que cero: so, k para My"
+            && (h7b.Mensajes.LastOrDefault() ?? string.Empty).Contains("C10 (N1): tienen que ser mayores que cero: so, k para My", StringComparison.Ordinal),
+            T(calc.Valor("ETABS", Fila0 + 1, ColCrudo + 8)) + " ‖ " + string.Join(" | ", h7b.Mensajes));
 
         // Una hoja ETABS que cambió (un encabezado distinto): no se escribe nada.
         calc.Escribir("ETABS", 14, 5, "b", out _);

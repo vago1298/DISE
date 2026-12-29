@@ -4,6 +4,7 @@ using CadLink.Memorias.Calculo;
 using CadLink.Memorias.Excel;
 using CadLink.Memorias.Macros;
 using ETABSv1;
+using Sap = SAP2000v1;
 
 // ============================================================================
 //  LOS BOTONES DE CADLINK DEL LIBRO CONEXIONES DE ACERO, CONTRA EL ETABS DE PRUEBA
@@ -42,6 +43,10 @@ internal static class PruebaAcero
     private const string Revision = "REVISION DE VIGAS";
     private const int Fila0 = 10;
     private const int ColRes = 30;   // AD
+    private const int ColClaro = 25; // Y
+    private const int ColLb = 26;    // Z
+    private const int ColLbL = 29;   // AC
+    private const int ColLeida = 40; // AN (oculta)
 
     // Las combinaciones del libro (C3, y C5 con el grupo B de C4) y los casos de Q3 y Q6, como en el modelo.
     private const string EnvX = "ENVOL X DIN";
@@ -59,13 +64,18 @@ internal static class PruebaAcero
     /// <summary>
     /// Una barra del modelo: sus nudos, su carga muerta sin el peso propio, la viva media y la máxima (kgf/cm), el momento de
     /// sismo en los extremos (kgf·cm), la carga axial (kgf), sus estaciones y el desplazamiento vertical de sus nudos en
-    /// servicio (cm). Sin servicio: no tiene fuerzas en la combinación de servicio; sin fuerzas: no tiene ninguna.
+    /// servicio (cm). Sin servicio: no tiene fuerzas en la combinación de servicio; sin fuerzas: no tiene ninguna. Sus nudos se
+    /// llaman «I» y «J» con su nombre, salvo que se den (I y J: dos barras que comparten un nudo).
     /// </summary>
     private sealed record Barra(string Nombre, string Etiqueta, string Piso, string Seccion, double X1, double Y1, double Z1, double X2, double Y2, double Z2,
         double Wd = 0, double Wl = 0, double Wmax = 0, double S = 0, double P = 0, int Estaciones = 11, double U3i = -0.05, double U3j = -0.08,
-        bool ConServicio = true, bool ConFuerzas = true)
+        bool ConServicio = true, bool ConFuerzas = true, string? I = null, string? J = null)
     {
         public double L => Math.Sqrt(Math.Pow(X2 - X1, 2) + Math.Pow(Y2 - Y1, 2) + Math.Pow(Z2 - Z1, 2));
+
+        public string NudoI => I ?? "I" + Nombre;
+
+        public string NudoJ => J ?? "J" + Nombre;
     }
 
     /// <summary>Las secciones: nombre, tipo de ETABS, material, notas, peralte, ancho, área (cm²), I33 (cm⁴) y el perfil de IMCA5 que le toca.</summary>
@@ -82,6 +92,8 @@ internal static class PruebaAcero
         ("IR 305X38.7", 1, "A992Fy50", "", 31.0, 16.5, 49.4, 8491, null),
         ("AUTOW", 12, "", "", 0, 0, 0, 0, null),
         ("T25X50", 8, "CONC250", "TRABE DE CONCRETO", 50, 25, 1250, 260417, null),
+        ("W14X176", 1, "A992Fy50", "", 38.6, 39.6, 335.0, 89_500, null),                                              // del catálogo AISC 16, no está en IMCA5
+        ("W12X26 LARGUERO", 1, "A992Fy50", "Viga de acero (larguero de la cubierta)", 31.0, 16.5, 49.35, 8491, "W - 12'' x 26.07 lb/ft"),
     };
 
     /// <summary>Las vigas que deben salir, en el orden del modelo (no en el de la hoja).</summary>
@@ -130,9 +142,13 @@ internal static class PruebaAcero
         _check = comprobar;
         var plantilla = Path.Combine(hojas, Libro);
         Leer(plantilla, salida);
+        Claros(plantilla, salida);
+        LbQueSeQueda(plantilla, salida);
         Avisos(plantilla, salida);
         SoloEnEseLibro(hojas, salida);
         Cien(plantilla, salida);
+        Sap2000(plantilla, salida);
+        CatalogoDeSap2000(plantilla, salida);
     }
 
     // ------------------------------------------------------------------ el modelo
@@ -142,17 +158,23 @@ internal static class PruebaAcero
     /// <summary>El peso propio de ETABS de una barra (kgf/cm): área por peso volumétrico por los modificadores del peso.</summary>
     private static double PesoPropio(Barra b)
     {
-        var s = Secciones.First(x => x.Nombre == SeccionDeAnalisis(b));
+        var s = DatosDeSeccion(SeccionDeAnalisis(b));
         var fw = (ModificadoresDeBarras.TryGetValue(b.Nombre, out var mb) ? mb[7] : 1) * (ModificadoresDeSecciones.TryGetValue(s.Nombre, out var ms) ? ms[7] : 1);
         return s.A * Gamma * fw;
     }
 
     private static double EI(Barra b)
     {
-        var s = Secciones.First(x => x.Nombre == SeccionDeAnalisis(b));
+        var s = DatosDeSeccion(SeccionDeAnalisis(b));
         var fi = (ModificadoresDeBarras.TryGetValue(b.Nombre, out var mb) ? mb[5] : 1) * (ModificadoresDeSecciones.TryGetValue(s.Nombre, out var ms) ? ms[5] : 1);
         return E * s.I33 * fi;
     }
+
+    /// <summary>Las secciones de un modelo de SAP2000 que no están en Secciones (las del catálogo AISC 16): área e I33.</summary>
+    private static readonly Dictionary<string, (double A, double I33)> OtrasSecciones = new(StringComparer.Ordinal);
+
+    private static (string Nombre, double A, double I33) DatosDeSeccion(string nombre) =>
+        Secciones.Any(x => x.Nombre == nombre) ? Secciones.Where(x => x.Nombre == nombre).Select(x => (x.Nombre, x.A, x.I33)).First() : (nombre, OtrasSecciones[nombre].A, OtrasSecciones[nombre].I33);
 
     private static void Modelo(IEnumerable<Barra> vigas, IEnumerable<Barra>? otras = null)
     {
@@ -160,6 +182,7 @@ internal static class PruebaAcero
         ModeloFalsoDeFuerzas.Reiniciar();
         ModeloFalsoDeMuros.Reiniciar();
         ModeloFalsoDeAcero.Reiniciar();
+        ModeloFalsoDeClaros.Reiniciar();
         Simulador.Bloqueado = true;               // analizado
         Simulador.Unidades = eUnits.Ton_m_C;       // las del usuario: tienen que volver
         ModeloFalsoDeFuerzas.Seleccionados.Add("Modal");   // lo que tenía seleccionado para la salida: tiene que volver
@@ -203,7 +226,7 @@ internal static class PruebaAcero
 
         foreach (var b in vigas.Concat(otras ?? Array.Empty<Barra>()))
         {
-            ModeloFalsoDeFuerzas.Barras.Add(new ModeloFalsoDeFuerzas.Barra(b.Nombre, b.Etiqueta, b.Piso, b.Seccion, "I" + b.Nombre, "J" + b.Nombre, b.X1, b.Y1, b.Z1, b.X2, b.Y2, b.Z2));
+            ModeloFalsoDeFuerzas.Barras.Add(new ModeloFalsoDeFuerzas.Barra(b.Nombre, b.Etiqueta, b.Piso, b.Seccion, b.NudoI, b.NudoJ, b.X1, b.Y1, b.Z1, b.X2, b.Y2, b.Z2));
 
             if (b.Seccion == "AUTOW")
             {
@@ -279,15 +302,24 @@ internal static class PruebaAcero
             ModeloFalsoDeFuerzas.Fuerzas.Add(new(b.Nombre, x, combo, paso, p, v2, 0, 0, 0, m3));
         }
 
+        // Un nudo que comparten dos barras se da una vez (el de la primera).
+        void Desplazar(string nudo, string combo, double u3)
+        {
+            if (ModeloFalsoDeAcero.Desplazamientos.All(d => d.Nudo != nudo || d.Combinacion != combo))
+            {
+                ModeloFalsoDeAcero.Desplazamientos.Add(new(nudo, combo, string.Empty, 0, 0, u3));
+            }
+        }
+
         if (b.ConServicio)
         {
-            ModeloFalsoDeAcero.Desplazamientos.Add(new("I" + b.Nombre, Servicio, string.Empty, 0, 0, b.U3i));
-            ModeloFalsoDeAcero.Desplazamientos.Add(new("J" + b.Nombre, Servicio, string.Empty, 0, 0, b.U3j));
+            Desplazar(b.NudoI, Servicio, b.U3i);
+            Desplazar(b.NudoJ, Servicio, b.U3j);
         }
 
         // Los de los casos (no se usan para U3: la deflexión se mide con la combinación de servicio).
-        ModeloFalsoDeAcero.Desplazamientos.Add(new("I" + b.Nombre, Muerta, string.Empty, 0, 0, 10 * b.U3i));
-        ModeloFalsoDeAcero.Desplazamientos.Add(new("J" + b.Nombre, Muerta, string.Empty, 0, 0, 10 * b.U3j));
+        Desplazar(b.NudoI, Muerta, 10 * b.U3i);
+        Desplazar(b.NudoJ, Muerta, 10 * b.U3j);
     }
 
     // ------------------------------------------------------------------ lo esperado, de las fuerzas
@@ -440,6 +472,30 @@ internal static class PruebaAcero
             malos.Count == 0, string.Join(" · ", malos.Take(8)));
         var e1 = Esperado(Vigas[0]);
         Console.WriteLine($"        AZOTEA B3: Mu {T(e1[10])} ({e1[11]}), Vu {T(e1[7])} ({e1[12]}), Pu {T(e1[6])}, Δ {T(e1[13])}, wCM {T(e1[20])}, wCV {T(e1[22])}");
+
+        // Lo que agrega CadLink a la derecha de cada renglón: el claro (aquí, el largo de cada viga: ninguna está partida en tramos),
+        // Lb = el claro, Lb/L (una fórmula) y de qué programa y barra son.
+        var conLb = new List<string>();
+
+        for (var i = 0; i < orden.Length; i++)
+        {
+            var (l, claro, lb, lbl, leida) = (calc.Valor(Hoja, Fila0 + i, 7), calc.Valor(Hoja, Fila0 + i, ColClaro), calc.Valor(Hoja, Fila0 + i, ColLb),
+                calc.Valor(Hoja, Fila0 + i, ColLbL), T(calc.Valor(Hoja, Fila0 + i, ColLeida)));
+
+            if (!Igual(claro, l) || !Igual(lb, l) || !calc.EsFormula(Hoja, Fila0 + i, ColLbL) || !Igual(lbl, 1.0) || leida != $"ETABS {orden[i]} | {Archivo(Simulador.ModeloDeLaSesion)}")
+            {
+                conLb.Add($"renglón {Fila0 + i}: L {T(l)}, claro {T(claro)}, Lb {T(lb)}, Lb/L {T(lbl)}, «{leida}»");
+            }
+        }
+
+        Check("a la derecha de cada renglón, lo de CadLink: el claro (aquí el largo de cada viga, ninguna está partida en tramos), Lb = el claro, " +
+              "Lb/L (una fórmula: 1.00) y «ETABS», el nombre de la barra y el archivo del modelo; el cuadro dice de dónde sale Lb",
+            conLb.Count == 0 && aviso.Contains("Lb (columna «Lb (cm)»): el claro de cada viga en el modelo, de apoyo a apoyo (columna «Claro (cm)»).", StringComparison.Ordinal)
+            && !aviso.Contains("Vigas partidas en tramos", StringComparison.Ordinal) && !aviso.Contains("ya tenía", StringComparison.Ordinal),
+            string.Join(" · ", conLb.Take(4)) + " " + aviso);
+        Check($"las notas de las secciones I se leen con PropFrame.GetISection, el nombre de la API de ETABS y de SAP2000 ({ModeloFalsoDeClaros.LlamadasDeGetISection} llamadas), " +
+              "y el larguero inclinado se leyó por su nota",
+            ModeloFalsoDeClaros.LlamadasDeGetISection > 0 && aviso.Contains("Inclinadas que se tratan como vigas por la nota", StringComparison.Ordinal));
         Check("las fuerzas de la combinación que no está en C5 (1.1 CM + 1.1 CVINST, diez veces mayores) no se usaron",
             Enumerable.Range(0, 9).All(i => T(calc.Valor(Hoja, Fila0 + i, 13)) != Otra && T(calc.Valor(Hoja, Fila0 + i, 14)) != Otra));
         Check("las fórmulas de L/Δ y Δ ≤ L/240 de la macro, en los renglones con deflexión (y no en el que no la tiene)",
@@ -519,9 +575,10 @@ internal static class PruebaAcero
         var cuadro = host.Mensajes.LastOrDefault() ?? string.Empty;
         Check($"CALCULAR terminó ({r3.Estado}, {r3.Pasos} instrucciones, {r3.Tiempo.TotalSeconds:0.00} s)", r3.Estado == EstadoMacro.Terminada, $"{r3.Mensaje} en {r3.Donde}");
         var encabezados = Enumerable.Range(ColRes, 10).Select(c => T(calc.Valor(Hoja, 9, c))).ToList();
-        Check($"los encabezados en el renglón 9, de AD a AM, con AC vacía ({string.Join(" | ", encabezados)})",
+        Check($"los encabezados en el renglón 9, de AD a AM ({string.Join(" | ", encabezados)}), y los de las columnas de Lb: Y «Claro (cm)», Z «Lb (cm)», AC «Lb/L» y AN «Leída de»",
             encabezados.SequenceEqual(new[] { "Resultado", "No cumple", "D/C flexión", "D/C cortante", "D/C deflexión", "Gobierna", "Sección", "Pandeo lateral", "Lb (cm)", "Observaciones" })
-            && calc.Valor(Hoja, 9, 29) is null && calc.Valor(Hoja, Fila0, 29) is null);
+            && T(calc.Valor(Hoja, 9, ColClaro)) == "Claro (cm)" && T(calc.Valor(Hoja, 9, ColLb)) == "Lb (cm)" && T(calc.Valor(Hoja, 9, ColLbL)) == "Lb/L"
+            && T(calc.Valor(Hoja, 9, ColLeida)) == "Leída de");
 
         var despues = Valores(calc, Revision, 170, 8);
         var cambiadas = antes.Keys.Union(despues.Keys).Where(k => !Igual(antes.GetValueOrDefault(k), despues.GetValueOrDefault(k))).ToList();
@@ -535,7 +592,7 @@ internal static class PruebaAcero
         for (var i = 0; i < orden.Length; i++)
         {
             var fila = Enumerable.Range(2, 23).Select(c => calc.Valor(Hoja, Fila0 + i, c)).ToArray();
-            var esperado = AMano(plantilla, salida, fila);
+            var esperado = AMano(plantilla, salida, fila, (double)calc.Valor(Hoja, Fila0 + i, ColLb)!);
             var hay = Enumerable.Range(ColRes, 10).Select(c => calc.Valor(Hoja, Fila0 + i, c)).ToArray();
 
             for (var j = 0; j < 10; j++)
@@ -560,13 +617,15 @@ internal static class PruebaAcero
         Check("los textos del resumen son de 80 letras o menos (la app de la hoja deja fuera de su tabla un renglón con un texto más largo)", largos.Count == 0,
             string.Join(" | ", largos));
         var cumplen = 9 - noCumplen.Count;
-        Check($"el cuadro dice cuántas cumplen y cuáles no ({cumplen} y {noCumplen.Count}), la que no tiene deflexión, la que lleva carga axial y que Lb y Cb son los de la hoja",
+        Check($"el cuadro dice cuántas cumplen y cuáles no ({cumplen} y {noCumplen.Count}), la que no tiene deflexión, la que lleva carga axial, que Lb es la de cada renglón y Cb el de la hoja",
             cuadro.StartsWith("9 vigas calculadas con la hoja REVISION DE VIGAS", StringComparison.Ordinal)
             && cuadro.Contains($"{cumplen} {(cumplen == 1 ? "cumple" : "cumplen")} y {noCumplen.Count} no.", StringComparison.Ordinal)
             && noCumplen.All(n => cuadro.Contains(n, StringComparison.Ordinal))
             && cuadro.Contains("Sin deflexión de ETABS (no se revisó su deflexión): B2 (N1)", StringComparison.Ordinal)
             && cuadro.Contains("Con carga axial mayor que 0.1·A·Fy (16.1.2.1", StringComparison.Ordinal) && cuadro.Contains("revíselas aparte): B1 (N1).", StringComparison.Ordinal)
-            && cuadro.Contains("Lb = 445 cm (o L, en las vigas más cortas) y el factor Cb («CUATRO MOMENTOS») son los de REVISION DE VIGAS", StringComparison.Ordinal), cuadro);
+            && cuadro.Contains("Lb es la de cada renglón (columna «Lb (cm)» de la hoja ETABS): al leer las vigas con CadLink, su claro en el modelo", StringComparison.Ordinal)
+            && cuadro.Contains("El factor Cb («CUATRO MOMENTOS») es el de REVISION DE VIGAS, el mismo para todas las vigas.", StringComparison.Ordinal)
+            && !cuadro.Contains("Sin Lb en su renglón", StringComparison.Ordinal), cuadro);
         Check("hay vigas que cumplen y vigas que no (la prueba distingue)", noCumplen.Count is > 0 and < 9, string.Join(", ", noCumplen));
 
         // Guardado: las macros del libro tal cual, y lo leído y calculado se queda.
@@ -579,7 +638,10 @@ internal static class PruebaAcero
         var hv = fv.Hoja(Hoja)!;
         var eRes = fv.Estilos.Estilo(hv.EstiloEn(9, ColRes));
         var eX = fv.Estilos.Estilo(hv.EstiloEn(9, 24));
-        Check($"los encabezados nuevos tienen el estilo de los de la tabla (relleno {eRes.Relleno}, negrita {eRes.Negrita})", eRes.Relleno == eX.Relleno && eRes.Negrita == eX.Negrita);
+        Check($"los encabezados nuevos tienen el estilo de los de la tabla (relleno {eRes.Relleno}, negrita {eRes.Negrita})", eRes.Relleno == eX.Relleno && eRes.Negrita == eX.Negrita
+            && fv.Estilos.Estilo(hv.EstiloEn(9, ColLb)).Relleno == eX.Relleno);
+        Check($"la columna AN («Leída de») va oculta (ancho {hv.AnchoColumna(ColLeida):0.##}) y Y, Z y AC se ven", hv.AnchoColumna(ColLeida) <= 0.01
+            && hv.AnchoColumna(ColClaro) > 1 && hv.AnchoColumna(ColLb) > 1 && hv.AnchoColumna(ColLbL) > 1);
 
         // Igual que «2. ENVIAR FILA ACTIVA A REVISION DE VIGAS» del libro, renglón por renglón.
         var conElBoton = new List<string>();
@@ -591,16 +653,11 @@ internal static class PruebaAcero
             var cb = LibroCalculo.Abrir(copiaB);
             var rb = MacrosDelLibro.Leer(copiaB).Correr("EnviarFilaARevision", cb, LibroConFormato.Abrir(copiaB), copiaB, new Anfitrion(), Hoja, (Fila0 + i, 3));
             var fila = Enumerable.Range(2, 23).Select(c => cb.Valor(Hoja, Fila0 + i, c)).ToArray();
-            var acotada = LbAcotada(cb, fila);
 
-            if (acotada)
-            {
-                // Lo que haría el usuario después del botón en una viga más corta que la Lb de la hoja: Lb = L.
-                var rl = Enumerable.Range(5, 396).First(x => (Convert.ToString(cb.Valor(Revision, x, 2), Inv) ?? string.Empty).StartsWith("Longitud sin soporte lateral", StringComparison.Ordinal));
-                cb.Escribir(Revision, rl, 3, ((double)fila[5]!).ToString("R", Inv), out _);
-            }
-
-            var resumen = Resumen(cb, fila, acotada);
+            // Lo que haría el usuario después del botón: escribir en REVISION DE VIGAS la Lb del renglón (el botón 2 no la cambia).
+            var rl = Enumerable.Range(5, 396).First(x => (Convert.ToString(cb.Valor(Revision, x, 2), Inv) ?? string.Empty).StartsWith("Longitud sin soporte lateral", StringComparison.Ordinal));
+            cb.Escribir(Revision, rl, 3, ((double)cb.Valor(Hoja, Fila0 + i, ColLb)!).ToString("R", Inv), out _);
+            var resumen = Resumen(cb, fila);
 
             for (var j = 0; j < 10; j++)
             {
@@ -611,13 +668,15 @@ internal static class PruebaAcero
             }
         }
 
-        Check("y es el mismo que da REVISION DE VIGAS después de «2. ENVIAR FILA ACTIVA A REVISION DE VIGAS» del libro (cuatro renglones: uno sin deflexión y uno más corto que la Lb de la hoja, con Lb = L escrita a mano)",
+        Check("y es el mismo que da REVISION DE VIGAS después de «2. ENVIAR FILA ACTIVA A REVISION DE VIGAS» del libro y la Lb del renglón escrita a mano (cuatro renglones, uno sin deflexión)",
             conElBoton.Count == 0, string.Join(", ", conElBoton.Take(6)));
 
         // La hoja ETABS como app: los botones de CadLink junto a los del libro.
         var botones = BotonesMacro.Leer(copia).GetValueOrDefault(Hoja);
         var app = AppDeHoja.Armar(vuelto, fv, Hoja, "Conexiones de Acero (2).xlsm", botones);
-        Check("en la app de la hoja ETABS salen los dos botones del libro y los dos de CadLink", app.Botones.Count(b => MacrosDeCadLink.EsDeCadLink(b.Macro)) == 2 && app.Botones.Count() == 4,
+        Check("en la app de la hoja ETABS salen los dos botones del libro y los tres de CadLink (leer de ETABS, leer de SAP2000 y calcular)",
+            app.Botones.Count(b => MacrosDeCadLink.EsDeCadLink(b.Macro)) == 3 && app.Botones.Count() == 5
+            && app.Botones.Select(b => b.Macro).Contains(MacrosDeCadLink.LeerVigasDeAceroSap2000),
             string.Join(" · ", app.Botones.Select(b => b.Texto)));
 
         // Otra vez LEER con menos vigas: borra lo leído y los resultados.
@@ -645,10 +704,10 @@ internal static class PruebaAcero
 
     /// <summary>
     /// El resumen que da REVISION DE VIGAS de una copia limpia con esa viga escrita a mano: cada dato en la columna C del
-    /// renglón que lo nombra en la columna B (Identificación, Mu, Vu, L, el perfil y, si la viga tiene deflexión de ETABS, el
-    /// origen ETABS y la deflexión), como se llena en Excel.
+    /// renglón que lo nombra en la columna B (Identificación, Mu, Vu, L, el perfil, Lb y, si la viga tiene deflexión del
+    /// modelo, el origen ETABS y la deflexión), como se llena en Excel. «obsLb»: lo que dice CALCULAR de su Lb, si algo.
     /// </summary>
-    private static object?[] AMano(string plantilla, string salida, object?[] fila)
+    private static object?[] AMano(string plantilla, string salida, object?[] fila, double lb, string programa = "ETABS", string? obsLb = null)
     {
         var copia = Path.Combine(salida, "acero-a-mano.xlsm");
         File.Copy(plantilla, copia, overwrite: true);
@@ -663,7 +722,7 @@ internal static class PruebaAcero
             }
         }
 
-        Poner("Identificación", $"{T(fila[0])} / {T(fila[1])} (ETABS {T(fila[2])})");
+        Poner("Identificación", $"{T(fila[0])} / {T(fila[1])} ({programa} {T(fila[2])})");
         Poner("Momento último de diseño", fila[10]);
         Poner("Cortante último de diseño", fila[7]);
         Poner("Longitud de la viga", fila[5]);
@@ -675,30 +734,17 @@ internal static class PruebaAcero
             Poner("Deflexión total de ETABS", fila[13]);
         }
 
-        // Lb es la de la hoja, salvo en una viga más corta: entonces Lb = L.
-        var acotada = LbAcotada(c, fila);
-
-        if (acotada)
-        {
-            Poner("Longitud sin soporte lateral", fila[5]);
-        }
-
-        return Resumen(c, fila, acotada);
-    }
-
-    /// <summary>Si la Lb de la hoja es mayor que la viga (y entonces se revisa con Lb = L).</summary>
-    private static bool LbAcotada(LibroCalculo c, object?[] fila)
-    {
-        var r = Enumerable.Range(5, 396).First(x => (Convert.ToString(c.Valor(Revision, x, 2), Inv) ?? string.Empty).StartsWith("Longitud sin soporte lateral", StringComparison.Ordinal));
-        return c.Valor(Revision, r, 3) is double lb && fila[5] is double l && lb > l;
+        // Lb es la del renglón.
+        Poner("Longitud sin soporte lateral", lb);
+        return Resumen(c, fila, programa, obsLb);
     }
 
     /// <summary>
     /// El resumen de lo que hay ahora en REVISION DE VIGAS (AD..AM), como lo pide la prueba: las revisiones de la columna D
-    /// (las de deflexión, solo si la viga tiene deflexión de ETABS), las D/C de la columna C de los renglones de flexión,
+    /// (las de deflexión, solo si la viga tiene deflexión del modelo), las D/C de la columna C de los renglones de flexión,
     /// cortante y deflexión, la mayor, el tipo de sección, el comportamiento, Lb y las observaciones.
     /// </summary>
-    private static object?[] Resumen(LibroCalculo c, object?[] fila, bool acotada)
+    private static object?[] Resumen(LibroCalculo c, object?[] fila, string programa = "ETABS", string? obsLb = null)
     {
         int Renglon(string nombre) => Enumerable.Range(5, 396).First(r => (Convert.ToString(c.Valor(Revision, r, 2), Inv) ?? string.Empty).StartsWith(nombre, StringComparison.Ordinal));
         double? N(int r) => c.Valor(Revision, r, 3) is double d ? d : null;
@@ -716,7 +762,7 @@ internal static class PruebaAcero
         var dcV = N(Renglon("Revisión: Cortante"));
         var dcD = conDelta ? revisiones.Skip(3).Select(x => N(Renglon(x.Item1))).Where(x => x is not null).DefaultIfEmpty(null).Max() : null;
         var gob = new[] { ("Flexión", dcM), ("Cortante", dcV), ("Deflexión", dcD) }.Where(x => x.Item2 is not null).OrderByDescending(x => x.Item2).Select(x => x.Item1).FirstOrDefault();
-        var obs = acotada ? "Lb = L: la de la hoja (445 cm) es mayor que L" : null;
+        var obs = obsLb;
 
         // Con carga axial mayor que 0.1·A·Fy (16.1.2.1), con el área y el Fy de la hoja.
         var py10 = 0.1 * (double)c.Valor(Revision, Renglon("Área, A"), 3)! * (double)c.Valor(Revision, Renglon("Esfuerzo de fluencia, Fy"), 3)!;
@@ -729,7 +775,7 @@ internal static class PruebaAcero
 
         if (!conDelta)
         {
-            var sin = "Sin deflexión de ETABS: no se revisó la deflexión";
+            var sin = $"Sin deflexión de {programa}: no se revisó la deflexión";
             obs = obs is null ? sin : obs + " · " + sin;
         }
 
@@ -831,34 +877,50 @@ internal static class PruebaAcero
         Check("CALCULAR con la hoja ETABS sin vigas: dice que hay que leerlas primero", (hc.Mensajes.LastOrDefault() ?? string.Empty).StartsWith("La hoja ETABS no tiene vigas.", StringComparison.Ordinal),
             string.Join(" | ", hc.Mensajes));
 
-        // La plantilla trae 65 vigas de un modelo de verdad (leídas con el botón 1): CALCULAR las revisa sin leer nada de ETABS.
+        // La plantilla trae 65 vigas de un modelo de verdad (leídas con el botón 1, sin Lb en su renglón): CALCULAR las revisa sin
+        // leer nada de ETABS, con Lb = L, su claro (no se sabe si el modelo las partía en tramos).
         var tal = Path.Combine(salida, "acero-plantilla.xlsm");
         File.Copy(plantilla, tal, overwrite: true);
         var ct = LibroCalculo.Abrir(tal);
         var ht = new Anfitrion();
         var rt = MacrosDelLibro.Leer(tal).Correr(MacrosDeCadLink.CalcularVigasDeAcero, ct, LibroConFormato.Abrir(tal), tal, ht, Hoja);
         var cuadro = ht.Mensajes.LastOrDefault() ?? string.Empty;
-        Check($"las 65 vigas que trae la plantilla (de un modelo de verdad) se calculan sin leer de ETABS ({rt.Tiempo.TotalSeconds:0.0} s): {cuadro.Split('\n')[0].Trim()}",
-            rt.Estado == EstadoMacro.Terminada && cuadro.StartsWith("65 vigas calculadas", StringComparison.Ordinal), cuadro);
+        var lbsL = Enumerable.Range(0, 65).All(i => Igual(ct.Valor(Hoja, Fila0 + i, ColRes + 8), ct.Valor(Hoja, Fila0 + i, 7))
+                                                    && T(ct.Valor(Hoja, Fila0 + i, ColRes + 9)).StartsWith("Lb = L (sin Lb en el renglón)", StringComparison.Ordinal));
+        var dcs = Enumerable.Range(0, 65).Select(i => ct.Valor(Hoja, Fila0 + i, ColRes + 2) as double? ?? 0).ToList();
+        Check($"las 65 vigas que trae la plantilla (de un modelo de verdad, W12X14 de 4.47 a 4.88 m) se calculan sin leer de ETABS con Lb = L, su claro " +
+              $"({rt.Tiempo.TotalSeconds:0.0} s): {cuadro.Split('\n')[0].Trim()} D/C de flexión de {dcs.Min():0.00} a {dcs.Max():0.00}",
+            rt.Estado == EstadoMacro.Terminada && cuadro.StartsWith("65 vigas calculadas", StringComparison.Ordinal) && cuadro.Contains(": 0 cumplen y 65 no.", StringComparison.Ordinal)
+            && lbsL && cuadro.Contains("Sin Lb en su renglón (se revisaron con Lb = L, su longitud): B39 (Story5)", StringComparison.Ordinal)
+            && T(ct.Valor(Revision, 12, 3)) == "445" && T(ct.Valor(Hoja, 9, ColLb)) == "Lb (cm)" && ct.EsFormula(Hoja, Fila0, ColLbL), cuadro);
 
-        // Lb decide: la misma corrida con Lb = 50 cm (el patín con soporte lateral continuo) y con «=C11» (Lb = L de cada viga).
+        // Con la Lb escrita en cada renglón (columna Z): con 50 cm (el patín con soporte lateral continuo de la losa) cumplen las 65;
+        // con 240 cm, también (la más cargada, Mu = 5.85 t·m y L = 4.88 m, llega a D/C 0.98); con 250 cm ya no todas.
         var resultados = new List<string>();
 
-        foreach (var lb in new[] { "50", "=C11" })
+        foreach (var lb in new[] { 50, 240, 250, 300 })
         {
             var t2 = Path.Combine(salida, "acero-plantilla-lb.xlsm");
             File.Copy(plantilla, t2, overwrite: true);
             var ct2 = LibroCalculo.Abrir(t2);
-            ct2.Escribir(Revision, 12, 3, lb, out _);
+
+            for (var i = 0; i < 65; i++)
+            {
+                ct2.Escribir(Hoja, Fila0 + i, ColLb, lb.ToString(Inv), out _);
+            }
+
             var ht2 = new Anfitrion();
             MacrosDelLibro.Leer(t2).Correr(MacrosDeCadLink.CalcularVigasDeAcero, ct2, LibroConFormato.Abrir(t2), t2, ht2, Hoja);
-            var lbs = Enumerable.Range(0, 65).All(i => Igual(ct2.Valor(Hoja, Fila0 + i, ColRes + 8), lb == "50" ? 50.0 : ct2.Valor(Hoja, Fila0 + i, 7)));
-            resultados.Add($"{lb}: {(ht2.Mensajes.LastOrDefault() ?? string.Empty).Split('\n')[0].Split(": ").Last().Trim()} (Lb de cada viga {(lbs ? "bien" : "mal")}, la hoja {(ct2.EsFormula(Revision, 12, 3) == (lb != "50") ? "como estaba" : "cambió")})");
+            var lbs = Enumerable.Range(0, 65).All(i => Igual(ct2.Valor(Hoja, Fila0 + i, ColRes + 8), (double)lb) && T(ct2.Valor(Hoja, Fila0 + i, ColRes + 9)).Length == 0);
+            resultados.Add($"{lb}: {(ht2.Mensajes.LastOrDefault() ?? string.Empty).Split('\n')[0].Split(": ").Last().Trim()} (Lb de cada viga {(lbs ? "bien" : "mal")}, " +
+                           $"REVISION DE VIGAS {(T(ct2.Valor(Revision, 12, 3)) == "445" ? "como estaba" : "cambió")})");
         }
 
-        Check($"con Lb = 50 cm en REVISION DE VIGAS cumplen las 65; con «=C11» cada una se revisa con Lb = su L, y la fórmula vuelve ({string.Join(" · ", resultados)})",
-            resultados.Count == 2 && resultados[0] == "50: 65 cumplen y 0 no. (Lb de cada viga bien, la hoja como estaba)"
-            && resultados[1] == "=C11: 0 cumplen y 65 no. (Lb de cada viga bien, la hoja como estaba)", string.Join(" · ", resultados));
+        Check($"con su Lb escrita en el renglón cumplen las 65 con Lb = 50 cm y con 240 cm, y ya no todas con 250 cm ({string.Join(" · ", resultados)})",
+            resultados.Count == 4 && resultados[0] == "50: 65 cumplen y 0 no. (Lb de cada viga bien, REVISION DE VIGAS como estaba)"
+            && resultados[1] == "240: 65 cumplen y 0 no. (Lb de cada viga bien, REVISION DE VIGAS como estaba)"
+            && !resultados[2].StartsWith("250: 65 cumplen", StringComparison.Ordinal) && resultados[2].EndsWith("(Lb de cada viga bien, REVISION DE VIGAS como estaba)", StringComparison.Ordinal),
+            string.Join(" · ", resultados));
     }
 
     // ------------------------------------------------------------------ los botones, solo en ese libro
@@ -893,9 +955,11 @@ internal static class PruebaAcero
         var botones = BotonesMacro.Leer(copia);
         var etabs = botones.GetValueOrDefault(Hoja) ?? new List<BotonMacro>();
         var textos = string.Join(" · ", etabs.Select(x => $"{x.Texto} {LibroConFormato.NombreColumna(x.Columna1)}{x.Fila1}:{LibroConFormato.NombreColumna(x.Columna2)}{x.Fila2}"));
-        Check($"en la copia con otro nombre también, en la hoja ETABS a la derecha de los del libro y a su altura ({textos})",
-            etabs.Count == 4 && etabs[2].Texto == "LEER DE ETABS TODAS LAS VIGAS DE ACERO" && etabs[3].Texto == "CALCULAR TODAS LAS VIGAS"
-            && etabs[2].Fila1 == etabs[1].Fila1 && etabs[2].Columna1 > etabs[1].Columna2 && etabs[3].Columna1 == etabs[2].Columna2
+        Check($"en la copia con otro nombre también, en la hoja ETABS a la derecha de los del libro y a su altura: leer de ETABS, leer de SAP2000 y calcular ({textos})",
+            etabs.Count == 5 && etabs[2].Texto == "LEER DE ETABS TODAS LAS VIGAS DE ACERO" && etabs[3].Texto == "LEER DE SAP2000 TODAS LAS VIGAS DE ACERO"
+            && etabs[4].Texto == "CALCULAR TODAS LAS VIGAS" && etabs[3].Nombre == MacrosDeCadLink.LeerVigasDeAceroSap2000
+            && etabs[2].Fila1 == etabs[1].Fila1 && etabs[3].Fila1 == etabs[1].Fila1 && etabs[2].Columna1 > etabs[1].Columna2
+            && etabs[3].Columna1 == etabs[2].Columna2 && etabs[4].Columna1 == etabs[3].Columna2
             && (botones.GetValueOrDefault(Revision)?.Count ?? 0) == 1);
 
         var f = new FuentesDelLibro();
@@ -941,5 +1005,591 @@ internal static class PruebaAcero
             && host.Mensajes.Any(m => m.StartsWith("150 vigas calculadas", StringComparison.Ordinal)) && ModeloFalsoDeAcero.LlamadasDePropiedades == 3
             && ModeloFalsoDeAcero.LlamadasDeDesplazamientos == 300 && r1.Tiempo.TotalSeconds < 60 && r2.Tiempo.TotalSeconds < 120,
             string.Join(" | ", host.Mensajes.Select(m => m.Split('\n')[0])) + $" · {ModeloFalsoDeAcero.LlamadasDePropiedades} · {ModeloFalsoDeAcero.LlamadasDeDesplazamientos}");
+
+        // Tres pisos con trabes de una pieza (seis por piso, de 30 m, con columnas en sus extremos) y secundarias en línea a través
+        // de ellas (nueve ejes, cinco crujías de 8 m): en cada trabe interior se unen dos secundarias en línea, y la trabe pasa por
+        // ahí sin partirse. Es lo que más busca el claro. Ninguna se junta: las secundarias, 800; las trabes, 3000.
+        var piso = new List<Barra>();
+        string Nd(int p, double x, double y) => string.Create(Inv, $"p{p}_{x:0}_{y:0}");
+
+        for (var p = 0; p < 3; p++)
+        {
+            var z = 350.0 * (p + 1);
+
+            for (var g = 0; g <= 5; g++)
+            {
+                var y = 800.0 * g;
+                piso.Add(new Barra($"T{p}{g}", $"T{g + 1}", pisos[p].Item1, "W16X31", 0, y, z, 3000, y, z, Wd: 3, Wl: 1, Wmax: 2, S: 200_000, I: Nd(p, 0, y), J: Nd(p, 3000, y)));
+
+                foreach (var x in new[] { 0.0, 3000 })
+                {
+                    piso.Add(new Barra($"C{p}{g}{x:0}", $"C{g}", pisos[p].Item1, "W14X90", x, y, z - 350, x, y, z, Wd: 1, Wl: 1, Wmax: 1, I: Nd(p - 1, x, y), J: Nd(p, x, y)));
+                }
+            }
+
+            for (var e = 1; e <= 9; e++)
+            {
+                for (var g = 0; g < 5; g++)
+                {
+                    var (x, y1, y2) = (300.0 * e, 800.0 * g, 800.0 * (g + 1));
+                    piso.Add(new Barra($"S{p}{e}{g}", $"S{e}{g}", pisos[p].Item1, "W12X26", x, y1, z, x, y2, z, Wd: 1.5, Wl: 0.8, Wmax: 1.2, S: 60_000, I: Nd(p, x, y1), J: Nd(p, x, y2)));
+                }
+            }
+        }
+
+        var vigasDelPiso = piso.Where(b => !b.Nombre.StartsWith('C')).ToList();
+        Modelo(vigasDelPiso, piso.Where(b => b.Nombre.StartsWith('C')));
+        var copia2 = Path.Combine(salida, "acero-secundarias.xlsm");
+        File.Copy(plantilla, copia2, overwrite: true);
+        var c2 = LibroCalculo.Abrir(copia2);
+        var h2 = new Anfitrion();
+        var r3 = MacrosDelLibro.Leer(copia2).Correr(MacrosDeCadLink.LeerVigasDeAcero, c2, LibroConFormato.Abrir(copia2), copia2, h2, Hoja);
+        var filas = Renglones(c2);
+        var malos = vigasDelPiso.Where(b => !filas.TryGetValue(b.Nombre, out var f) || !Igual(c2.Valor(Hoja, f, ColClaro), b.Nombre.StartsWith('T') ? 3000.0 : 800.0))
+            .Select(b => b.Nombre).ToList();
+        Console.WriteLine($"        {vigasDelPiso.Count} vigas con secundarias en línea: LEER {r3.Tiempo.TotalSeconds:0.00} s ({r3.Pasos} instrucciones, {ModeloFalsoDeClaros.LlamadasDeGetRestraint} GetRestraint)");
+        Check($"{vigasDelPiso.Count} vigas con secundarias en línea a través de las trabes: LEER en {r3.Tiempo.TotalSeconds:0.00} s, y ninguna se junta (secundarias 800, trabes 3000; " +
+              $"{ModeloFalsoDeClaros.LlamadasDeGetRestraint} nudos donde se unen dos secundarias en línea, uno por uno)",
+            r3.Estado == EstadoMacro.Terminada && filas.Count == vigasDelPiso.Count && malos.Count == 0 && ModeloFalsoDeClaros.LlamadasDeGetRestraint == 3 * 4 * 9
+            && r3.Tiempo.TotalSeconds < 60, string.Join(", ", malos.Take(8)) + " " + (h2.Mensajes.LastOrDefault() ?? string.Empty));
+    }
+
+    // ------------------------------------------------------------------ el claro de cada viga (su Lb al leer)
+
+    /// <summary>
+    /// Un piso con vigas W12X26 partidas en tramos de varias maneras, para el claro de cada una. Los nudos se llaman por su
+    /// lugar («n450_600»), así dos barras que acaban en el mismo punto comparten el nudo. Sin S1, B1 y B2 quedan unidas por
+    /// un nudo sin nada más (la prueba de la Lb que se queda al volver a leer).
+    /// </summary>
+    private static List<Barra> PisoConTramos(bool conS1 = true)
+    {
+        const double z = 350;
+        static string N(double x, double y) => string.Create(Inv, $"n{x:0}_{y:0}");
+        Barra V(string nombre, double xa, double ya, double xb, double yb) =>
+            new(nombre, nombre, "N1", "W12X26", xa, ya, z, xb, yb, z, Wd: 2.0, Wl: 1.0, Wmax: 1.5, S: 50_000, I: N(xa, ya), J: N(xb, yb));
+        var b = new List<Barra>
+        {
+            V("A1", 0, 0, 450, 0), V("A2", 450, 0, 900, 0),                                            // partida en un nudo sin nada: 900
+            V("B1", 0, 600, 450, 600), V("B2", 450, 600, 900, 600),                                    // donde le llega S1: 450 cada una
+            V("G1", 0, 1200, 900, 1200),                                                               // la trabe, de una pieza
+            V("S2", 450, 1200, 450, 1800),                                                             // S1 y S2 en línea; G1 pasa por su nudo
+            V("E1", 0, 2400, 450, 2400), V("E2", 450, 2400, 900, 2400),                                // con un apoyo en medio: 450
+            V("F1", 0, 3000, 450, 3000), V("F2", 450, 3000, 900, 3060),                                // con un quiebre de 7.6°: la suya
+            V("H1", 0, 3600, 300, 3600), V("H2", 300, 3600, 600, 3600), V("H3", 600, 3600, 900, 3600), // tres tramos: 900
+            V("K1", 0, 4200, 450, 4200), V("K2", 450, 4200, 900, 4200),                                // una columna de corrido pasa por su nudo
+            V("M1", 0, 4800, 450, 4800), V("M2", 450, 4800, 900, 4800),                                // una viga en diagonal pasa por su nudo
+            V("DG", 150, 4500, 750, 5100),
+        };
+
+        if (conS1)
+        {
+            b.Add(V("S1", 450, 600, 450, 1200));
+        }
+
+        // Las columnas W14X90: una en cada extremo de A (dos barras en un nudo, pero no en línea) y una de corrido por K (de 0 a
+        // 7 m, sin nudo en el piso).
+        b.Add(new Barra("C1", "C1", "N1", "W14X90", 0, 0, 0, 0, 0, z, Wd: 1, Wl: 1, Wmax: 1, I: "c1b", J: N(0, 0)));
+        b.Add(new Barra("C2", "C2", "N1", "W14X90", 900, 0, 0, 900, 0, z, Wd: 1, Wl: 1, Wmax: 1, I: "c2b", J: N(900, 0)));
+        b.Add(new Barra("CK", "CK", "N1", "W14X90", 450, 4200, 0, 450, 4200, 700, Wd: 1, Wl: 1, Wmax: 1, I: "ckb", J: "ckt"));
+        return b;
+    }
+
+    /// <summary>El claro que debe salir para cada viga de PisoConTramos y de cuántas barras es.</summary>
+    private static readonly Dictionary<string, (double Claro, int Tramos)> ClarosEsperados = new()
+    {
+        ["A1"] = (900, 2), ["A2"] = (900, 2), ["B1"] = (450, 1), ["B2"] = (450, 1), ["G1"] = (900, 1), ["S1"] = (600, 1), ["S2"] = (600, 1),
+        ["E1"] = (450, 1), ["E2"] = (450, 1), ["F1"] = (450, 1), ["F2"] = (Math.Sqrt((450 * 450) + (60 * 60)), 1),
+        ["H1"] = (900, 3), ["H2"] = (900, 3), ["H3"] = (900, 3), ["K1"] = (450, 1), ["K2"] = (450, 1), ["M1"] = (450, 1), ["M2"] = (450, 1),
+        ["DG"] = (Math.Sqrt(2 * 600 * 600), 1),
+    };
+
+    /// <summary>El renglón de la hoja ETABS de cada viga, por su nombre (columna D).</summary>
+    private static Dictionary<string, int> Renglones(LibroCalculo c) =>
+        Enumerable.Range(Fila0, 400).Where(f => T(c.Valor(Hoja, f, 4)).Length > 0).ToDictionary(f => T(c.Valor(Hoja, f, 4)), f => f);
+
+    private static void Claros(string plantilla, string salida)
+    {
+        Console.WriteLine("[acero] el claro de cada viga, su Lb: las partidas en tramos por un nudo sin nada se juntan; por un nudo que la sostiene, no");
+        Modelo(PisoConTramos());
+        ModeloFalsoDeClaros.Apoyos["n450_2400"] = new[] { true, true, true, false, false, false };
+        var copia = Path.Combine(salida, "acero-claros.xlsm");
+        File.Copy(plantilla, copia, overwrite: true);
+        var calc = LibroCalculo.Abrir(copia);
+        var fmt = LibroConFormato.Abrir(copia);
+        var macros = MacrosDelLibro.Leer(copia);
+        var host = new Anfitrion();
+        var r = macros.Correr(MacrosDeCadLink.LeerVigasDeAcero, calc, fmt, copia, host, Hoja);
+        var aviso = host.Mensajes.LastOrDefault() ?? string.Empty;
+        var filas = Renglones(calc);
+        var malos = new List<string>();
+
+        foreach (var (nombre, (claro, _)) in ClarosEsperados)
+        {
+            if (!filas.TryGetValue(nombre, out var f))
+            {
+                malos.Add("falta " + nombre);
+                continue;
+            }
+
+            var l = (double)calc.Valor(Hoja, f, 7)!;
+
+            if (!Igual(calc.Valor(Hoja, f, ColClaro), claro) || !Igual(calc.Valor(Hoja, f, ColLb), claro) || !Igual(calc.Valor(Hoja, f, ColLbL), claro / l))
+            {
+                malos.Add($"{nombre}: L {T(l)}, claro {T(calc.Valor(Hoja, f, ColClaro))} (se esperaba {claro:0.##}), Lb {T(calc.Valor(Hoja, f, ColLb))}, Lb/L {T(calc.Valor(Hoja, f, ColLbL))}");
+            }
+        }
+
+        Check($"LEER terminó con las {ClarosEsperados.Count} vigas del piso ({r.Estado}) y no lee las columnas", r.Estado == EstadoMacro.Terminada && filas.Count == ClarosEsperados.Count
+            && aviso.StartsWith($"{ClarosEsperados.Count} vigas de acero leídas de ETABS", StringComparison.Ordinal) && aviso.Contains("No son vigas (no se leen): 3 columnas", StringComparison.Ordinal), aviso);
+        Check("el claro de cada viga, su Lb y Lb/L: A1 y A2, partidas por un nudo sin nada, 900 (Lb/L 2.00); H1, H2 y H3, tres tramos, 900 (3.00); " +
+              "B1 y B2 (les llega S1), S1 y S2 (pasa la trabe G1), E1 y E2 (un apoyo), F1 y F2 (un quiebre), K1 y K2 (pasa una columna) y M1 y M2 " +
+              "(pasa una viga en diagonal) se quedan con lo suyo", malos.Count == 0, string.Join(" · ", malos));
+        Check("el cuadro dice cuáles vigas están partidas en tramos, con su claro",
+            aviso.Contains("Vigas partidas en tramos en el modelo (su claro suma los tramos que siguen en línea recta por nudos sin apoyo ni otra barra): " +
+                           "A1 (N1): 2 tramos, 900 cm · A2 (N1): 2 tramos, 900 cm · H1 (N1): 3 tramos, 900 cm · H2 (N1): 3 tramos, 900 cm · H3 (N1): 3 tramos, 900 cm.",
+                StringComparison.Ordinal), aviso);
+        Check($"el apoyo se ve con PointObj.GetRestraint, una vez por nudo ({ModeloFalsoDeClaros.LlamadasDeGetRestraint} llamadas: los nudos donde solo se unen dos tramos en línea)",
+            ModeloFalsoDeClaros.LlamadasDeGetRestraint is > 0 and <= 9, ModeloFalsoDeClaros.LlamadasDeGetRestraint.ToString(Inv));
+
+        // CALCULAR con esas Lb: el resumen de A1 es el de REVISION DE VIGAS con Lb = 900 escrita a mano; el de B1, con 450.
+        var r2 = macros.Correr(MacrosDeCadLink.CalcularVigasDeAcero, calc, fmt, copia, host, Hoja);
+        var distintos = new List<string>();
+
+        foreach (var nombre in new[] { "A1", "B1", "H2", "F2" })
+        {
+            var f = filas[nombre];
+            var fila = Enumerable.Range(2, 23).Select(c => calc.Valor(Hoja, f, c)).ToArray();
+            var esperado = AMano(plantilla, salida, fila, ClarosEsperados[nombre].Claro);
+
+            for (var j = 0; j < 10; j++)
+            {
+                if (!Igual(calc.Valor(Hoja, f, ColRes + j), esperado[j]))
+                {
+                    distintos.Add($"{nombre} {LibroConFormato.NombreColumna(ColRes + j)}: «{T(calc.Valor(Hoja, f, ColRes + j))}» y a mano «{T(esperado[j])}»");
+                }
+            }
+        }
+
+        Check($"CALCULAR revisa cada viga con la Lb de su renglón: A1 con 900, B1 con 450, H2 con 900 y F2 con la suya, como a mano ({r2.Estado})",
+            r2.Estado == EstadoMacro.Terminada && distintos.Count == 0 && Igual(calc.Valor(Hoja, filas["A1"], ColRes + 8), 900.0), string.Join(" · ", distintos.Take(4)));
+        calc.Guardar(copia);
+    }
+
+    // ------------------------------------------------------------------ la Lb escrita a mano se queda al volver a leer
+
+    private static void LbQueSeQueda(string plantilla, string salida)
+    {
+        Console.WriteLine("[acero] la Lb escrita a mano se queda al volver a leer; la del claro se vuelve a medir; la de otra viga no se usa");
+        Modelo(PisoConTramos());
+        var copia = Path.Combine(salida, "acero-lb-escrita.xlsm");
+        File.Copy(plantilla, copia, overwrite: true);
+        var calc = LibroCalculo.Abrir(copia);
+        var fmt = LibroConFormato.Abrir(copia);
+        var macros = MacrosDelLibro.Leer(copia);
+        var host = new Anfitrion();
+        macros.Correr(MacrosDeCadLink.LeerVigasDeAcero, calc, fmt, copia, host, Hoja);
+        var filas = Renglones(calc);
+        calc.Escribir(Hoja, filas["A1"], ColLb, "120", out _);
+        calc.Escribir(Hoja, filas["G1"], ColLb, "300", out _);
+
+        // El modelo cambia: sin S1, B1 y B2 se juntan (su claro pasa de 450 a 900).
+        Modelo(PisoConTramos(conS1: false));
+        var h2 = new Anfitrion();
+        var r = macros.Correr(MacrosDeCadLink.LeerVigasDeAcero, calc, fmt, copia, h2, Hoja);
+        var aviso = h2.Mensajes.LastOrDefault() ?? string.Empty;
+        filas = Renglones(calc);
+        double? Z(string nombre) => calc.Valor(Hoja, filas[nombre], ColLb) as double?;
+        double? Y(string nombre) => calc.Valor(Hoja, filas[nombre], ColClaro) as double?;
+        Check($"al volver a leer, la Lb escrita se queda (A1 {Z("A1")}, G1 {Z("G1")}) y la que era el claro se vuelve a medir (B1 {Z("B1")} y B2 {Z("B2")}: sin S1 se juntan; A2 {Z("A2")}), " +
+              "con el claro nuevo en Y; y el cuadro lo dice",
+            r.Estado == EstadoMacro.Terminada && Z("A1") == 120 && Z("G1") == 300 && Y("A1") == 900 && Y("G1") == 900 && Z("B1") == 900 && Z("B2") == 900 && Y("B1") == 900
+            && Z("A2") == 900 && Igual(calc.Valor(Hoja, filas["A1"], ColLbL), 120.0 / 450)
+            && aviso.Contains("2 vigas se quedaron con la Lb que ya tenían escrita en la hoja (por su nombre).", StringComparison.Ordinal), aviso);
+
+        var r2 = macros.Correr(MacrosDeCadLink.CalcularVigasDeAcero, calc, fmt, copia, h2, Hoja);
+        var obsA1 = T(calc.Valor(Hoja, filas["A1"], ColRes + 9));
+        Check($"CALCULAR usa la Lb escrita: A1 con 120 cm y G1 con 300 ({T(calc.Valor(Hoja, filas["A1"], ColRes + 8))} y {T(calc.Valor(Hoja, filas["G1"], ColRes + 8))})",
+            r2.Estado == EstadoMacro.Terminada && Igual(calc.Valor(Hoja, filas["A1"], ColRes + 8), 120.0) && Igual(calc.Valor(Hoja, filas["G1"], ColRes + 8), 300.0)
+            && !obsA1.Contains("Lb", StringComparison.Ordinal), obsA1);
+
+        // El botón 1 del libro cambia las vigas de la hoja (borra B:X y escribe las seleccionadas) y no toca Y, Z ni AN: esa Lb
+        // es de otras vigas. CALCULAR no la usa: la borra, revisa esas vigas con Lb = L y lo dice.
+        ModeloFalsoDeFuerzas.Seleccion.AddRange(new[] { "H1", "K2" });
+        var r3 = macros.Correr("LeerVigasSeleccionadasETABS", calc, fmt, copia, new Anfitrion(), Hoja);
+        ModeloFalsoDeFuerzas.Seleccion.Clear();
+        var ajenas = T(calc.Valor(Hoja, Fila0, 4)) == "H1" && T(calc.Valor(Hoja, Fila0 + 1, 4)) == "K2" && T(calc.Valor(Hoja, Fila0, ColLeida)).StartsWith("ETABS A1 | ", StringComparison.Ordinal)
+                     && calc.Valor(Hoja, Fila0, ColLb) is double;
+        var h3 = new Anfitrion();
+        var r4 = macros.Correr(MacrosDeCadLink.CalcularVigasDeAcero, calc, fmt, copia, h3, Hoja);
+        var cuadro = h3.Mensajes.LastOrDefault() ?? string.Empty;
+        var limpias = Enumerable.Range(Fila0 + 2, 30).All(f => calc.Valor(Hoja, f, ColClaro) is null && calc.Valor(Hoja, f, ColLb) is null && calc.Valor(Hoja, f, ColLbL) is null
+                                                             && calc.Valor(Hoja, f, ColLeida) is null && calc.Valor(Hoja, f, ColRes) is null);
+        Check($"después del botón 1 ({r3.Estado}; los renglones 10 y 11 son H1 y K2 con la Lb de A1 y A2: {ajenas}), CALCULAR no usa esa Lb: la borra, revisa con Lb = L y lo dice; " +
+              "lo de CadLink de los renglones que ya no tienen viga se borra",
+            r3.Estado == EstadoMacro.Terminada && ajenas && r4.Estado == EstadoMacro.Terminada && cuadro.StartsWith("2 vigas calculadas", StringComparison.Ordinal)
+            && Igual(calc.Valor(Hoja, Fila0, ColRes + 8), 300.0) && Igual(calc.Valor(Hoja, Fila0 + 1, ColRes + 8), 450.0)
+            && T(calc.Valor(Hoja, Fila0, ColRes + 9)).StartsWith("Lb = L (su Lb era de otra viga)", StringComparison.Ordinal)
+            && calc.Valor(Hoja, Fila0, ColLb) is null && calc.Valor(Hoja, Fila0, ColLeida) is null && limpias
+            && cuadro.Contains("La Lb de estos renglones era de otras vigas («1. LEER VIGAS SELECCIONADAS EN ETABS» cambió las vigas de la hoja): se borró y se revisaron con Lb = L. " +
+                               "Escriba su Lb o vuelva a leerlas con «LEER DE ETABS TODAS LAS VIGAS DE ACERO»: H1 (N1), K2 (N1).", StringComparison.Ordinal), cuadro);
+
+        // La Lb escrita en un renglón del botón 1 se usa al calcular. Al volver a leer con CadLink no se toma: no se sabe de qué
+        // modelo es ese renglón; el cuadro lo dice.
+        calc.Escribir(Hoja, Fila0, ColLb, "200", out _);
+        macros.Correr(MacrosDeCadLink.CalcularVigasDeAcero, calc, fmt, copia, new Anfitrion(), Hoja);
+        var conLaSuya = Igual(calc.Valor(Hoja, Fila0, ColRes + 8), 200.0) && !T(calc.Valor(Hoja, Fila0, ColRes + 9)).Contains("Lb", StringComparison.Ordinal);
+        var h5 = new Anfitrion();
+        macros.Correr(MacrosDeCadLink.LeerVigasDeAcero, calc, fmt, copia, h5, Hoja);
+        filas = Renglones(calc);
+        const string noSeTomo = "No se tomó la Lb escrita de un renglón que no es de una viga de este modelo (de otro archivo, del botón 1 del libro o de una barra que ya no está)";
+        Check($"la Lb escrita en un renglón del botón 1 (H1, 200 cm) se usa al calcular ({conLaSuya}); al volver a leer con CadLink no se toma (Lb {Z("H1")}, el claro) y se dice",
+            conLaSuya && Z("H1") == 900 && Y("H1") == 900 && (h5.Mensajes.LastOrDefault() ?? string.Empty).Contains(noSeTomo, StringComparison.Ordinal), h5.Mensajes.LastOrDefault() ?? string.Empty);
+
+        // Un libro copiado de otra obra: las barras se llaman igual («A1») pero son de otro modelo. La Lb escrita no se toma.
+        calc.Escribir(Hoja, filas["A1"], ColLb, "120", out _);
+        Simulador.ModeloDeLaSesion = @"C:\Modelos\Otra obra.EDB";
+        var h6 = new Anfitrion();
+        macros.Correr(MacrosDeCadLink.LeerVigasDeAcero, calc, fmt, copia, h6, Hoja);
+        filas = Renglones(calc);
+        Check($"con el modelo de otro archivo (otra obra, con las mismas barras) la Lb escrita no se toma (A1: Lb {Z("A1")}, el claro) y se dice; AN dice el archivo nuevo",
+            Z("A1") == 900 && (h6.Mensajes.LastOrDefault() ?? string.Empty).Contains(noSeTomo, StringComparison.Ordinal)
+            && T(calc.Valor(Hoja, filas["A1"], ColLeida)) == "ETABS A1 | Otra obra.EDB", h6.Mensajes.LastOrDefault() ?? string.Empty);
+    }
+
+    /// <summary>El archivo de una ruta de Windows («C:\Modelos\Edificio.EDB» → «Edificio.EDB»), como lo da GetModelFilename(False).</summary>
+    private static string Archivo(string ruta) => ruta[(ruta.LastIndexOfAny(new[] { '\\', '/' }) + 1)..];
+
+    // ------------------------------------------------------------------ SAP2000
+
+    private const string P1 = "Z = 3.50 m";
+    private const string P2 = "Z = 7.00 m";
+    private const string P3 = "Z = 7.00 a 8.00 m";
+
+    /// <summary>
+    /// Las vigas del modelo chico de SAP2000: en el renglón, la etiqueta es su nombre y el piso su elevación. 103 y 104 están
+    /// partidas en un nudo sin nada (claro 800); 105 y 106, en un nudo con apoyo (cada una lo suyo; 106 sin resultados en la
+    /// combinación de servicio); 109 es un larguero inclinado que se lee por la nota de su sección.
+    /// </summary>
+    private static readonly Barra[] VigasSap =
+    {
+        new("101", "101", P1, "W12X26", 0, 0, 350, 600, 0, 350, Wd: 2.0, Wl: 1.0, Wmax: 1.5, S: 150_000, P: -800, I: "s1", J: "s2"),
+        new("102", "102", P1, "W16X31", 0, 600, 350, 800, 600, 350, Wd: 3.0, Wl: 1.2, Wmax: 2.0, S: 400_000, P: 1200, U3i: -0.06, U3j: -0.06, I: "s3", J: "s4"),
+        new("103", "103", P1, "W10X12", 0, 1200, 350, 400, 1200, 350, Wd: 1.0, Wl: 0.5, Wmax: 0.8, S: 60_000, U3i: -0.05, U3j: -0.10, I: "s5", J: "s6"),
+        new("104", "104", P1, "W10X12", 400, 1200, 350, 800, 1200, 350, Wd: 1.0, Wl: 0.5, Wmax: 0.8, S: 60_000, U3i: -0.10, U3j: -0.05, I: "s6", J: "s7"),
+        new("105", "105", P1, "W10X12", 0, 1800, 350, 400, 1800, 350, Wd: 1.5, Wl: 0.6, Wmax: 1.0, S: 50_000, U3i: -0.05, U3j: 0, I: "s8", J: "s9"),
+        new("106", "106", P1, "W10X12", 400, 1800, 350, 800, 1800, 350, Wd: 1.5, Wl: 0.6, Wmax: 1.0, S: 50_000, U3i: 0, U3j: -0.05, ConServicio: false, I: "s9", J: "s10"),
+        new("108", "108", P2, "W18X50", 0, 0, 700, 900, 0, 700, Wd: 2.0, Wl: 0.5, Wmax: 1.0, S: 300_000, I: "s11", J: "s12"),
+        new("109", "109", P3, "W12X26 LARGUERO", 0, 600, 700, 500, 600, 800, Wd: 0.8, Wl: 0.3, Wmax: 0.5, S: 20_000, I: "s13", J: "s14"),
+    };
+
+    /// <summary>Lo demás del modelo de SAP2000: un perfil que no está en IMCA5, una inclinada sin la nota, columnas, un contraviento y una trabe de concreto.</summary>
+    private static readonly Barra[] OtrasSap =
+    {
+        new("107", "107", P1, "W14X176", 0, 2400, 350, 600, 2400, 350, Wd: 2, Wl: 1, Wmax: 1.5, I: "s15", J: "s16"),
+        new("110", "110", P3, "W12X26", 0, 1200, 700, 500, 1200, 800, Wd: 0.8, Wl: 0.3, Wmax: 0.5, I: "s17", J: "s18"),
+        new("201", "201", "", "W14X90", 0, 0, 0, 0, 0, 350, Wd: 1, Wl: 1, Wmax: 1, I: "s0a", J: "s1"),
+        new("202", "202", "", "W14X90", 600, 0, 0, 600, 0, 350, Wd: 1, Wl: 1, Wmax: 1, I: "s0b", J: "s2"),
+        new("301", "301", "", "HSS6X6X3/8", 0, 0, 0, 600, 0, 350, Wd: 0.1, I: "s0a", J: "s2"),
+        new("401", "401", "", "T25X50", 0, 3000, 350, 600, 3000, 350, Wd: 5, Wl: 2, Wmax: 3, I: "s19", J: "s20"),
+    };
+
+    /// <summary>
+    /// El modelo en el SAP2000 de prueba: los nudos en metros (como los guarda SimuladorSap), las barras con sus secciones, las
+    /// secciones, los materiales, los mismos modificadores, casos y combinaciones que el de ETABS, y las fuerzas y desplazamientos
+    /// de cada barra (las curvas de Curvas). SAP2000 abierto, analizado, en kip-in y con DEAD seleccionado para la salida.
+    /// </summary>
+    private static void ModeloSap(IEnumerable<Barra> barras, IEnumerable<(string Nombre, int Tipo, string Material, string Notas, double D, double B, double A, double I33)>? secciones = null)
+    {
+        Sap.SimuladorSap.Reiniciar();
+        Sap.ModeloSapDeAcero.Reiniciar();
+        Sap.SimuladorSap.Abierto = true;
+        Sap.SimuladorSap.Bloqueado = true;
+        Sap.SimuladorSap.Unidades = Sap.eUnits.kip_in_F;
+        Sap.ModeloSapDeAcero.Seleccionados.Add(Muerta);
+
+        var todas = (secciones ?? Secciones.Select(x => (x.Nombre, x.Tipo, x.Material, x.Notas, x.D, x.B, x.A, x.I33))).ToList();
+        var conArea = todas.Where(x => x.A > 0).Select(x => x.Nombre).ToHashSet(StringComparer.Ordinal);
+        OtrasSecciones.Clear();
+
+        foreach (var s in todas)
+        {
+            Sap.ModeloSapDeAcero.Secciones.Add(new(s.Nombre, (Sap.eFramePropType)s.Tipo, s.Material, s.Notas, s.D, s.B, s.A, s.I33));
+
+            if (Secciones.All(x => x.Nombre != s.Nombre))
+            {
+                OtrasSecciones[s.Nombre] = (s.A, s.I33);
+            }
+        }
+
+        foreach (var (nombre, tipo, peso) in new[] { ("A992Fy50", Sap.eMatType.Steel, Gamma), ("A500GrB", Sap.eMatType.Steel, Gamma), ("A36", Sap.eMatType.Steel, Gamma), ("CONC250", Sap.eMatType.Concrete, 2.4e-3) })
+        {
+            Sap.ModeloSapDeAcero.Materiales.Add(new(nombre, tipo, tipo == Sap.eMatType.Concrete ? 221_359 : E, peso));
+        }
+
+        foreach (var (k, v) in ModificadoresDeBarras)
+        {
+            Sap.ModeloSapDeAcero.ModificadoresDeBarras[k] = v;
+        }
+
+        foreach (var (k, v) in ModificadoresDeSecciones)
+        {
+            Sap.ModeloSapDeAcero.ModificadoresDeSecciones[k] = v;
+        }
+
+        foreach (var (n, t) in new[] { ("MODAL", Sap.eLoadCaseType.Modal), (Muerta, Sap.eLoadCaseType.LinearStatic), (Viva, Sap.eLoadCaseType.LinearStatic), ("VIVAMAX", Sap.eLoadCaseType.LinearStatic) })
+        {
+            Sap.SimuladorSap.Casos.Add((n, t));
+        }
+
+        Sap.ModeloSapDeAcero.Combinaciones.AddRange(new[] { EnvX, EnvY, Grav, CargaMax, Servicio, Otra });
+
+        void Nudo(string nombre, double x, double y, double z)
+        {
+            if (Sap.SimuladorSap.Nudos.All(n => n.Nombre != nombre))
+            {
+                Sap.SimuladorSap.Nudos.Add((nombre, x / 100, y / 100, z / 100));
+            }
+        }
+
+        void Desplazar(string nudo, double u3)
+        {
+            if (Sap.ModeloSapDeAcero.Desplazamientos.All(d => d.Nudo != nudo))
+            {
+                Sap.ModeloSapDeAcero.Desplazamientos.Add(new(nudo, Servicio, u3));
+            }
+        }
+
+        foreach (var b in barras)
+        {
+            Nudo(b.NudoI, b.X1, b.Y1, b.Z1);
+            Nudo(b.NudoJ, b.X2, b.Y2, b.Z2);
+            Sap.SimuladorSap.Barras.Add((b.Nombre, b.NudoI, b.NudoJ));
+            Sap.ModeloSapDeAcero.SeccionDeBarra[b.Nombre] = (SeccionDeAnalisis(b), b.Seccion == "AUTOW" ? "AUTOW" : string.Empty);
+
+            if (b.ConFuerzas && conArea.Contains(SeccionDeAnalisis(b)))
+            {
+                foreach (var (combo, paso, x, p, v2, m3) in Curvas(b))
+                {
+                    Sap.ModeloSapDeAcero.Fuerzas.Add(new(b.Nombre, x, combo, paso, p, v2, m3));
+                }
+
+                if (b.ConServicio)
+                {
+                    Desplazar(b.NudoI, b.U3i);
+                    Desplazar(b.NudoJ, b.U3j);
+                }
+            }
+        }
+    }
+
+    private static void Sap2000(string plantilla, string salida)
+    {
+        Console.WriteLine("[acero] LEER DE SAP2000 TODAS LAS VIGAS DE ACERO y CALCULAR TODAS LAS VIGAS, contra el SAP2000 de prueba");
+        Modelo(Array.Empty<Barra>());
+        Simulador.Cerrado = true;                  // ETABS cerrado: lo que se lee es de SAP2000
+        ModeloSap(VigasSap.Concat(OtrasSap));
+        Sap.ModeloSapDeAcero.Apoyos["s9"] = new[] { false, false, true, false, false, false };
+        var copia = Path.Combine(salida, "acero-sap2000.xlsm");
+        File.Copy(plantilla, copia, overwrite: true);
+        var calc = LibroCalculo.Abrir(copia);
+        var fmt = LibroConFormato.Abrir(copia);
+        var macros = MacrosDelLibro.Leer(copia);
+        Check("MacrosDelLibro.Revisar: CadLink corre «LEER DE SAP2000 TODAS LAS VIGAS DE ACERO» completo", macros.Revisar(MacrosDeCadLink.LeerVigasDeAceroSap2000) is null,
+            macros.Revisar(MacrosDeCadLink.LeerVigasDeAceroSap2000) ?? string.Empty);
+
+        var host = new Anfitrion();
+        var r = macros.Correr(MacrosDeCadLink.LeerVigasDeAceroSap2000, calc, fmt, copia, host, Hoja);
+        var aviso = host.Mensajes.LastOrDefault() ?? string.Empty;
+        Check($"LEER DE SAP2000 terminó ({r.Estado}, {r.Pasos} instrucciones, {r.Tiempo.TotalSeconds:0.00} s), con un solo cuadro", r.Estado == EstadoMacro.Terminada && host.Mensajes.Count == 1,
+            $"{r.Mensaje} en {r.Donde} · {string.Join(" | ", host.Mensajes)} · {string.Join(" / ", host.Bitacora.TakeLast(4))}");
+        var unidadesSap = string.Join(" ", Sap.ModeloSapDeAcero.UnidadesDeLasLlamadas.Distinct());
+        var salidaSap = string.Join(" · ", Sap.ModeloSapDeAcero.Seleccionados);
+        Check("SAP2000 se quedó con sus unidades (kip-in), los resultados y las coordenadas se pidieron en kgf-cm, y su salida volvió a la de antes (DEAD)",
+            Sap.SimuladorSap.Unidades == Sap.eUnits.kip_in_F && Sap.ModeloSapDeAcero.UnidadesDeLasLlamadas.Count > 0
+            && Sap.ModeloSapDeAcero.UnidadesDeLasLlamadas.All(u => u == Sap.eUnits.kgf_cm_C) && Sap.ModeloSapDeAcero.Seleccionados.SetEquals(new[] { Muerta }),
+            $"{Sap.SimuladorSap.Unidades}; {unidadesSap}; {salidaSap}");
+        Check("el cuadro dice cuántas vigas y de qué secciones, el perfil que no está en IMCA5, el larguero por su nota, y las columnas y los contravientos por su inclinación",
+            aviso.StartsWith("8 vigas de acero leídas de SAP2000", StringComparison.Ordinal)
+            && aviso.Contains("W10X12: 4 · W12X26: 1 · W12X26 LARGUERO: 1 · W16X31: 1 · W18X50: 1", StringComparison.Ordinal)
+            && aviso.Contains("1 viga IR cuyo perfil no está en la hoja IMCA5 (W14X176: 1): revísela con su perfil escrito a mano en REVISION DE VIGAS.", StringComparison.Ordinal)
+            && aviso.Contains("Inclinadas que se tratan como vigas por la nota «VIGA DE ACERO» de su sección: W12X26 LARGUERO: 1.", StringComparison.Ordinal)
+            && aviso.Contains("No son vigas (no se leen): 2 columnas y 2 contravientos de acero, por su inclinación (SAP2000 no da la orientación de diseño).", StringComparison.Ordinal)
+            && aviso.Contains("Vigas partidas en tramos en el modelo (su claro suma los tramos que siguen en línea recta por nudos sin apoyo ni otra barra): " +
+                              "103 (Z = 3.50 m): 2 tramos, 800 cm · 104 (Z = 3.50 m): 2 tramos, 800 cm.", StringComparison.Ordinal)
+            && aviso.Contains("Sin deflexión de la combinación de servicio («sin resultado» en la columna O): 106 (Z = 3.50 m)", StringComparison.Ordinal)
+            && !aviso.Contains("T25X50", StringComparison.Ordinal), aviso);
+
+        // Los renglones: del más alto al más bajo (el larguero, el techo y el piso), y en cada uno por nombre; cada uno como sale de las
+        // fuerzas, con la etiqueta = el nombre y el piso = la elevación.
+        var orden = new[] { "109", "108", "101", "102", "103", "104", "105", "106" };
+        var leidos = Enumerable.Range(0, 10).Select(i => T(calc.Valor(Hoja, Fila0 + i, 4))).ToList();
+        Check($"el orden: el larguero (Z = 7.00 a 8.00 m), la del techo (Z = 7.00 m) y las del piso (Z = 3.50 m) por nombre ({string.Join(" ", leidos.Take(8))})",
+            leidos.Take(8).SequenceEqual(orden) && leidos.Skip(8).All(x => x.Length == 0), string.Join(" ", leidos));
+        var malos = new List<string>();
+
+        for (var i = 0; i < orden.Length; i++)
+        {
+            var e = Esperado(VigasSap.First(v => v.Nombre == orden[i]));
+
+            for (var j = 0; j < 23; j++)
+            {
+                if (!Igual(calc.Valor(Hoja, Fila0 + i, 2 + j), e[j]))
+                {
+                    malos.Add($"{LibroConFormato.NombreColumna(2 + j)}{Fila0 + i}: {T(calc.Valor(Hoja, Fila0 + i, 2 + j))} (se esperaba {T(e[j])})");
+                }
+            }
+
+            var claro = orden[i] is "103" or "104" ? 800 : VigasSap.First(v => v.Nombre == orden[i]).L;
+
+            if (!Igual(calc.Valor(Hoja, Fila0 + i, ColClaro), claro) || !Igual(calc.Valor(Hoja, Fila0 + i, ColLb), claro)
+                || T(calc.Valor(Hoja, Fila0 + i, ColLeida)) != $"SAP2000 {orden[i]} | {Archivo(Sap.SimuladorSap.ModeloDeLaSesion)}")
+            {
+                malos.Add($"{orden[i]}: claro {T(calc.Valor(Hoja, Fila0 + i, ColClaro))}, Lb {T(calc.Valor(Hoja, Fila0 + i, ColLb))}, «{T(calc.Valor(Hoja, Fila0 + i, ColLeida))}»");
+            }
+        }
+
+        Check("cada renglón de SAP2000 es como el de ETABS (perfil de IMCA5, L, Pu, Vu, Mu+ y Mu− con sus combinaciones, la deflexión y las cargas equivalentes), con su claro " +
+              "(103 y 104: 800), su Lb y «SAP2000», el nombre de la barra y el archivo", malos.Count == 0, string.Join(" · ", malos.Take(8)));
+
+        // CALCULAR, igual que con los renglones de ETABS.
+        var r2 = macros.Correr(MacrosDeCadLink.CalcularVigasDeAcero, calc, fmt, copia, host, Hoja);
+        var cuadro = host.Mensajes.LastOrDefault() ?? string.Empty;
+        var distintos = new List<string>();
+
+        for (var i = 0; i < orden.Length; i++)
+        {
+            var fila = Enumerable.Range(2, 23).Select(c => calc.Valor(Hoja, Fila0 + i, c)).ToArray();
+            var esperado = AMano(plantilla, salida, fila, (double)calc.Valor(Hoja, Fila0 + i, ColLb)!, "SAP2000");
+
+            for (var j = 0; j < 10; j++)
+            {
+                if (!Igual(calc.Valor(Hoja, Fila0 + i, ColRes + j), esperado[j]))
+                {
+                    distintos.Add($"{orden[i]} {LibroConFormato.NombreColumna(ColRes + j)}: «{T(calc.Valor(Hoja, Fila0 + i, ColRes + j))}» y a mano «{T(esperado[j])}»");
+                }
+            }
+        }
+
+        Check($"CALCULAR revisa los renglones de SAP2000 igual (con su Lb, la que dice SAP2000 en la identificación) y el resumen es el de REVISION DE VIGAS a mano ({r2.Estado})",
+            r2.Estado == EstadoMacro.Terminada && distintos.Count == 0 && cuadro.StartsWith("8 vigas calculadas con la hoja REVISION DE VIGAS", StringComparison.Ordinal)
+            && cuadro.Contains("Sin deflexión de SAP2000 (no se revisó su deflexión): 106 (Z = 3.50 m).", StringComparison.Ordinal)
+            && T(calc.Valor(Hoja, Fila0 + 7, ColRes + 9)).Contains("Sin deflexión de SAP2000: no se revisó la deflexión", StringComparison.Ordinal),
+            string.Join(" · ", distintos.Take(5)) + " " + cuadro);
+        calc.Guardar(copia);
+        Check("con SAP2000 tampoco cambian las macros del libro: el xl/vbaProject.bin guardado es el de la plantilla", Parte(copia, "xl/vbaProject.bin").SequenceEqual(Parte(plantilla, "xl/vbaProject.bin")));
+
+        // Si PropFrame.GetMaterial no contesta, el material de una I sale de sus datos (GetISection): las mismas vigas, los mismos renglones.
+        ModeloSap(VigasSap.Concat(OtrasSap));
+        Sap.ModeloSapDeAcero.Apoyos["s9"] = new[] { false, false, true, false, false, false };
+        Sap.ModeloSapDeAcero.FallarGetMaterial = true;
+        var otra = Path.Combine(salida, "acero-sap2000-material.xlsm");
+        File.Copy(plantilla, otra, overwrite: true);
+        var c2 = LibroCalculo.Abrir(otra);
+        var h2 = new Anfitrion();
+        MacrosDelLibro.Leer(otra).Correr(MacrosDeCadLink.LeerVigasDeAceroSap2000, c2, LibroConFormato.Abrir(otra), otra, h2, Hoja);
+        var iguales = Enumerable.Range(0, 9).All(i => Enumerable.Range(2, 25).All(c => Igual(c2.Valor(Hoja, Fila0 + i, c), calc.Valor(Hoja, Fila0 + i, c))));
+        Check($"si PropFrame.GetMaterial no contesta, el material de cada I sale de GetISection: los mismos renglones ({Sap.ModeloSapDeAcero.LlamadasDeGetISection} llamadas)",
+            iguales && (h2.Mensajes.LastOrDefault() ?? string.Empty).StartsWith("8 vigas de acero leídas de SAP2000", StringComparison.Ordinal), h2.Mensajes.LastOrDefault() ?? string.Empty);
+
+        // Los avisos.
+        var avisos = Path.Combine(salida, "acero-sap2000-avisos.xlsm");
+        File.Copy(plantilla, avisos, overwrite: true);
+        var ca = LibroCalculo.Abrir(avisos);
+        var fa = LibroConFormato.Abrir(avisos);
+        var ma = MacrosDelLibro.Leer(avisos);
+        var original = Valores(ca, Hoja, 80, 40);
+
+        string Correr(Action preparar)
+        {
+            ModeloSap(VigasSap.Concat(OtrasSap));
+            preparar();
+            var h = new Anfitrion();
+            ma.Correr(MacrosDeCadLink.LeerVigasDeAceroSap2000, ca, fa, avisos, h, Hoja);
+            return string.Join(" | ", h.Mensajes);
+        }
+
+        bool SinCambio() => Valores(ca, Hoja, 80, 40).Count == original.Count && Valores(ca, Hoja, 80, 40).All(kv => Igual(kv.Value, original.GetValueOrDefault(kv.Key)));
+        var m1 = Correr(() => Sap.SimuladorSap.Abierto = false);
+        Check("con SAP2000 cerrado: «No se encontró SAP2000 abierto.» y la hoja no cambia", m1 == "No se encontró SAP2000 abierto." && SinCambio(), m1);
+        var m2 = Correr(() => Sap.SimuladorSap.Bloqueado = false);
+        Check("con el modelo de SAP2000 sin analizar: «El modelo no tiene resultados. Corra el análisis en SAP2000.»", m2 == "El modelo no tiene resultados. Corra el análisis en SAP2000." && SinCambio(), m2);
+        var m3 = Correr(() => Sap.ModeloSapDeAcero.Combinaciones.Remove(CargaMax));
+        Check("si una combinación de diseño no existe en SAP2000: lo dice y no lee nada", m3.Contains("1.4 CARGA MAX", StringComparison.Ordinal)
+            && m3.Contains("Revise el nombre en SAP2000 o corrija la celda C5. No se leyó nada.", StringComparison.Ordinal) && SinCambio() && Sap.SimuladorSap.Unidades == Sap.eUnits.kip_in_F, m3);
+        var m4 = Correr(() => Sap.SimuladorSap.Barras.Add(("999", "s1", "nudo-que-no-existe")));
+        Check("si SAP2000 falla a media lectura (una barra con un nudo que no da), lo dice, SAP2000 se queda con sus unidades (kip-in) y su salida, y la hoja no cambia",
+            m4.StartsWith("No se pudo leer el modelo de SAP2000 (error 1004: SAP2000 no dio las coordenadas del nudo nudo-que-no-existe", StringComparison.Ordinal)
+            && Sap.SimuladorSap.Unidades == Sap.eUnits.kip_in_F && Sap.ModeloSapDeAcero.Seleccionados.SetEquals(new[] { Muerta }) && SinCambio(), m4);
+        Simulador.Cerrado = false;
+    }
+
+    /// <summary>Los 289 perfiles W del catálogo AISC 16 (AISC16.xml de SAP2000 y de ETABS), con el nombre que les dan.</summary>
+    private const string CatalogoAisc16 =
+        "W44X408 W44X368 W44X335 W44X290 W44X262 W44X230 W40X655 W40X593 W40X503 W40X431 W40X397 W40X372 W40X362 W40X324 W40X297 W40X277 W40X249 W40X215 " +
+        "W40X199 W40X392 W40X331 W40X327 W40X294 W40X278 W40X264 W40X235 W40X211 W40X183 W40X167 W40X149 W36X925 W36X853 W36X802 W36X723 W36X652 W36X529 " +
+        "W36X487 W36X441 W36X395 W36X361 W36X330 W36X302 W36X282 W36X262 W36X247 W36X231 W36X387 W36X350 W36X318 W36X286 W36X256 W36X232 W36X210 W36X194 " +
+        "W36X182 W36X170 W36X160 W36X150 W36X135 W33X387 W33X354 W33X318 W33X291 W33X263 W33X241 W33X221 W33X201 W33X169 W33X152 W33X141 W33X130 W33X118 " +
+        "W30X391 W30X357 W30X326 W30X292 W30X261 W30X235 W30X211 W30X191 W30X173 W30X148 W30X132 W30X124 W30X116 W30X108 W30X99 W30X90 W27X539 W27X368 W27X336 " +
+        "W27X307 W27X281 W27X258 W27X235 W27X217 W27X194 W27X178 W27X161 W27X146 W27X129 W27X114 W27X102 W27X94 W27X84 W24X370 W24X335 W24X306 W24X279 W24X250 " +
+        "W24X229 W24X207 W24X192 W24X176 W24X162 W24X146 W24X131 W24X117 W24X104 W24X103 W24X94 W24X84 W24X76 W24X68 W24X62 W24X55 W21X275 W21X248 W21X223 " +
+        "W21X201 W21X182 W21X166 W21X147 W21X132 W21X122 W21X111 W21X101 W21X93 W21X83 W21X73 W21X68 W21X62 W21X55 W21X48 W21X57 W21X50 W21X44 W18X311 W18X283 " +
+        "W18X258 W18X234 W18X211 W18X192 W18X175 W18X158 W18X143 W18X130 W18X119 W18X106 W18X97 W18X86 W18X76 W18X71 W18X65 W18X60 W18X55 W18X50 W18X46 W18X40 " +
+        "W18X35 W16X100 W16X89 W16X77 W16X67 W16X57 W16X50 W16X45 W16X40 W16X36 W16X31 W16X26 W14X873 W14X808 W14X730 W14X665 W14X605 W14X550 W14X500 W14X455 " +
+        "W14X426 W14X398 W14X370 W14X342 W14X311 W14X283 W14X257 W14X233 W14X211 W14X193 W14X176 W14X159 W14X145 W14X132 W14X120 W14X109 W14X99 W14X90 W14X82 " +
+        "W14X74 W14X68 W14X61 W14X53 W14X48 W14X43 W14X38 W14X34 W14X30 W14X26 W14X22 W12X336 W12X305 W12X279 W12X252 W12X230 W12X210 W12X190 W12X170 W12X152 " +
+        "W12X136 W12X120 W12X106 W12X96 W12X87 W12X79 W12X72 W12X65 W12X58 W12X53 W12X50 W12X45 W12X40 W12X35 W12X30 W12X26 W12X22 W12X19 W12X16 W12X14 W10X112 " +
+        "W10X100 W10X88 W10X77 W10X68 W10X60 W10X54 W10X49 W10X45 W10X39 W10X33 W10X30 W10X26 W10X22 W10X19 W10X17 W10X15 W10X12 W8X67 W8X58 W8X48 W8X40 W8X35 " +
+        "W8X31 W8X28 W8X24 W8X21 W8X18 W8X15 W8X13 W8X10 W6X25 W6X20 W6X15 W6X16 W6X12 W6X9 W6X8.5 W5X19 W5X16 W4X13";
+
+    /// <summary>
+    /// Los perfiles del catálogo de SAP2000 se llaman como en ETABS: una viga de cada perfil W del catálogo AISC 16 en el SAP2000
+    /// de prueba, y la búsqueda en IMCA5 del libro (PerfilIMCA5, la del botón 1) encuentra cada uno, con el peso que le toca, salvo
+    /// los 20 pesados que IMCA5 no tiene, que se dicen.
+    /// </summary>
+    private static void CatalogoDeSap2000(string plantilla, string salida)
+    {
+        Console.WriteLine("[acero] los perfiles W del catálogo AISC 16 de SAP2000 en IMCA5");
+        var nombres = CatalogoAisc16.Split(' ');
+        var secciones = nombres.Select(n => (n, 1, "A992Fy50", string.Empty, 30.0, 15.0, 50.0, 10_000.0)).ToList();
+        var vigas = nombres.Select((n, k) => new Barra((1001 + k).ToString(Inv), (1001 + k).ToString(Inv), P1, n, 0, 300 * k, 350, 600, 300 * k, 350, Wd: 1, Wl: 0.5, Wmax: 0.8,
+            S: 50_000, Estaciones: 3, I: "a" + k, J: "b" + k)).ToList();
+        Modelo(Array.Empty<Barra>());
+        Simulador.Cerrado = true;
+        ModeloSap(vigas, secciones);
+        var copia = Path.Combine(salida, "acero-catalogo-sap2000.xlsm");
+        File.Copy(plantilla, copia, overwrite: true);
+        var calc = LibroCalculo.Abrir(copia);
+        var host = new Anfitrion();
+        var r = MacrosDelLibro.Leer(copia).Correr(MacrosDeCadLink.LeerVigasDeAceroSap2000, calc, LibroConFormato.Abrir(copia), copia, host, Hoja);
+        var aviso = host.Mensajes.LastOrDefault() ?? string.Empty;
+        var filas = Renglones(calc);
+        var mal = new List<string>();
+
+        foreach (var (nombre, k) in nombres.Select((n, k) => (n, k)))
+        {
+            if (!filas.TryGetValue((1001 + k).ToString(Inv), out var f))
+            {
+                continue;
+            }
+
+            // «W12X26» es «W - 12'' x 26.07 lb/ft»: el mismo peralte y casi el mismo peso.
+            var perfil = T(calc.Valor(Hoja, f, 6));
+            var m = System.Text.RegularExpressions.Regex.Match(nombre, @"^W(\d+)X([\d.]+)$");
+            var p = System.Text.RegularExpressions.Regex.Match(perfil, @"^W - (\d+)'' x ([\d.]+) lb/ft$");
+
+            if (!p.Success || p.Groups[1].Value != m.Groups[1].Value || Math.Abs(double.Parse(p.Groups[2].Value, Inv) - double.Parse(m.Groups[2].Value, Inv)) > 0.6)
+            {
+                mal.Add($"{nombre} → «{perfil}»");
+            }
+        }
+
+        const string faltan = "W14X176: 1 · W14X808: 1 · W14X873: 1 · W18X192: 1 · W21X223: 1 · W21X248: 1 · W21X275: 1 · W36X231: 1 · W36X286: 1 · W36X318: 1 · " +
+                              "W36X350: 1 · W36X387: 1 · W36X441: 1 · W36X723: 1 · W36X802: 1 · W36X853: 1 · W36X925: 1 · W40X655: 1 · W44X368: 1 · W44X408: 1";
+        Check($"de los {nombres.Length} perfiles W del catálogo AISC 16 de SAP2000, la búsqueda en IMCA5 del libro encuentra {filas.Count}, cada uno con su peralte y su peso " +
+              $"({r.Tiempo.TotalSeconds:0.0} s); los 20 que no están en IMCA5 (los más pesados) se dicen con su nombre",
+            r.Estado == EstadoMacro.Terminada && nombres.Length == 289 && filas.Count == 269 && mal.Count == 0
+            && aviso.Contains("20 vigas IR cuyo perfil no está en la hoja IMCA5 (" + faltan + ")", StringComparison.Ordinal),
+            string.Join(" · ", mal.Take(6)) + " " + aviso);
+        Simulador.Cerrado = false;
     }
 }

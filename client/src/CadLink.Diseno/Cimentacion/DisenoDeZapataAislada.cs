@@ -32,6 +32,12 @@ namespace CadLink.Diseno.Cimentacion;
 //  6.7.6.1.2 pide más acero en blosa, se aumenta. Una falla de la franja central no sube el espesor:
 //  se arregla con el armado.
 //
+//  LO QUE FIJA UNA HOJA. Una hoja que revisa muchas zapatas con un mismo dato (la capa de abajo, la
+//  parrilla superior) o con la varilla de su renglón puede fijarlos (DatosDeZapataAislada.XEnLaCapaInferior,
+//  VarillaEnX y VarillaEnY, ParrillaSuperiorFija): la propuesta se elige con eso, para que la hoja la
+//  revise igual que el motor. Sin parrilla superior (o con una que no alcanza), un momento negativo que el
+//  concreto simple no toma (12.5.2.1) se arregla subiendo h.
+//
 //  EL RESULTADO se entrega también como el renglón de la tabla de zapatas aisladas de CadLink
 //  (ancho, largo, desplante, espesor, doble parrilla y las cuatro varillas con su separación).
 //
@@ -99,6 +105,38 @@ public sealed record DatosDeZapataAislada
 
     /// <summary>En una zapata rectangular, poner las varillas cortas de la franja central a su propia separación (9.4.7.8) en lugar de uniformes.</summary>
     public bool FranjaCentralConSeparacionPropia { get; init; }
+
+    // Lo que fija una hoja que revisa todas sus zapatas con un mismo dato (la hoja ETABS de ZAPATA AISLADA - NTC 2023: su
+    // botón «PROPONER LAS ZAPATAS» pide aquí cada zapata y la calcula después con la hoja). Por omisión, Proponer lo elige.
+
+    /// <summary>
+    /// Qué varillas van en la capa de abajo de la parrilla inferior (la exterior, la de más peralte): true las paralelas a x,
+    /// false las paralelas a y. Null (por omisión): las de la dirección con más momento por unidad de ancho.
+    /// </summary>
+    public bool? XEnLaCapaInferior { get; init; }
+
+    /// <summary>
+    /// La varilla de la parrilla inferior paralela a x, si se fija: solo se elige su separación (y si ni a la mínima alcanza,
+    /// sube h). Null (por omisión): la de <see cref="Varillas"/> que da menos acero.
+    /// </summary>
+    public VarillaCorrugada? VarillaEnX { get; init; }
+
+    /// <summary>La varilla de la parrilla inferior paralela a y, si se fija (como <see cref="VarillaEnX"/>).</summary>
+    public VarillaCorrugada? VarillaEnY { get; init; }
+
+    /// <summary>
+    /// La parrilla superior la fija quien pide la propuesta: <see cref="SuperiorX"/> y <see cref="SuperiorY"/> en todas las
+    /// vueltas, o ninguna si no se dan. Si con ella no cumple el momento negativo (sin parrilla, el concreto simple de 12.5.2.1;
+    /// con la dada, su flexión, su acero mínimo o su separación), sube h hasta que el concreto simple lo tome. Por omisión
+    /// (false), Proponer la elige cuando el concreto simple no alcanza.
+    /// </summary>
+    public bool ParrillaSuperiorFija { get; init; }
+
+    /// <summary>La parrilla superior paralela a x, con <see cref="ParrillaSuperiorFija"/>.</summary>
+    public ParrillaDeZapata? SuperiorX { get; init; }
+
+    /// <summary>La parrilla superior paralela a y, con <see cref="ParrillaSuperiorFija"/>.</summary>
+    public ParrillaDeZapata? SuperiorY { get; init; }
 }
 
 /// <summary>El renglón de la tabla de zapatas aisladas de CadLink (ZapataAisladaRow), en sus unidades.</summary>
@@ -322,8 +360,11 @@ public static class DisenoDeZapataAislada
             return prueba;
         }
 
-        // La dirección con más momento por unidad de ancho va abajo.
-        var xAbajo = fx.MuInferior / z.Ly >= fy.MuInferior / z.Lx;
+        // La dirección con más momento por unidad de ancho va abajo, salvo que se fije la capa; la varilla de cada dirección,
+        // la de menos acero de las permitidas o la que se fije.
+        var xAbajo = datos.XEnLaCapaInferior ?? (fx.MuInferior / z.Ly >= fy.MuInferior / z.Lx);
+        IReadOnlyList<VarillaCorrugada> varillasX = datos.VarillaEnX is { } vx ? new[] { vx } : varillas;
+        IReadOnlyList<VarillaCorrugada> varillasY = datos.VarillaEnY is { } vy ? new[] { vy } : varillas;
         var extra = new Dictionary<string, double> { ["x"] = 0, ["y"] = 0 };
         var franja = new Dictionary<string, double> { ["x"] = 1, ["y"] = 1 };
         ArmadoDeZapata armado = prueba;
@@ -335,16 +376,21 @@ public static class DisenoDeZapataAislada
 
             for (var iter = 0; iter < 2; iter++)
             {
-                px = ElegirDireccion("x", fx.MuInferior, z, c, a, sMax, varillas, xAbajo, py?.Varilla.DiametroCm ?? dbOtro, extra["x"], franja["x"], datos);
-                py = ElegirDireccion("y", fy.MuInferior, z, c, a, sMax, varillas, !xAbajo, px?.Varilla.DiametroCm ?? dbOtro, extra["y"], franja["y"], datos);
+                px = ElegirDireccion("x", fx.MuInferior, z, c, a, sMax, varillasX, xAbajo, py?.Varilla.DiametroCm ?? dbOtro, extra["x"], franja["x"], datos);
+                py = ElegirDireccion("y", fy.MuInferior, z, c, a, sMax, varillasY, !xAbajo, px?.Varilla.DiametroCm ?? dbOtro, extra["y"], franja["y"], datos);
             }
 
-            px ??= new ParrillaDeZapata(varillas[^1], ParrillasDeCimentacion.SeparacionMinima);
-            py ??= new ParrillaDeZapata(varillas[^1], ParrillasDeCimentacion.SeparacionMinima);
+            px ??= new ParrillaDeZapata(varillasX[^1], ParrillasDeCimentacion.SeparacionMinima);
+            py ??= new ParrillaDeZapata(varillasY[^1], ParrillasDeCimentacion.SeparacionMinima);
 
             ParrillaDeZapata? sx = null, sy = null;
 
-            if (fx.RequiereParrillaSuperior || fy.RequiereParrillaSuperior)
+            if (datos.ParrillaSuperiorFija)
+            {
+                // La que se dio (o ninguna), haga falta o no: la revisión dice si alcanza y, si no, Proponer sube h.
+                (sx, sy) = (datos.SuperiorX, datos.SuperiorY);
+            }
+            else if (fx.RequiereParrillaSuperior || fy.RequiereParrillaSuperior)
             {
                 // La parrilla superior se pone en las dos direcciones (las varillas se sostienen entre sí).
                 sx = ParrillasDeCimentacion.Elegir(v => Math.Max(

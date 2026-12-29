@@ -29,6 +29,10 @@ using ETABSv1;
 //     ELEM. MECA., LONGITUD DE MUROS, ENTREPISO, las hojas por nivel y RESUMEN como si se hubieran pulsado
 //     los botones 2, 3, 7 y 4 uno por uno, con una sola conexion y un solo cuadro; pregunta solo si el
 //     modelo tiene las combinaciones de los dos grupos (o de los dos analisis); y lo demas.
+//  5. El grupo A y el B (ronda 6: «Es 1.5 CARGA MAX para grupo A y 1.4 CARGA MAX para grupo B»): el grupo que decide el boton
+//     con modelos de cada grupo, de los dos y con solo una de sus combinaciones; el aviso del grupo A mientras las macros del
+//     libro tomen «1.4 CARGA MAX»; y tools/muros_grupo_a.py en una copia: cambia solo esos tres renglones, la macro corregida
+//     corre en CadLink y lee «1.5 CARGA MAX», y el aviso ya no sale.
 // ============================================================================
 
 internal static class PruebaMampo
@@ -70,6 +74,7 @@ internal static class PruebaMampo
         LosCuadrosJuntados();
         LaConexionDeLaCorrida();
         ElBoton(hojas, salida);
+        LosGrupos(hojas, salida);
     }
 
     private static void LasMacrosDelLibro(string hojas, string salida)
@@ -393,9 +398,11 @@ internal static class PruebaMampo
         ("M1Y", 0, 0, 0, 300, "MURO20", 20),
     };
 
-    // Las combinaciones de las cuatro macros ExportarElemMecanicos… (M2 a M5 del libro).
+    // Las combinaciones de las cuatro macros ExportarElemMecanicos… (M2 a M5 del libro), y la «CARGA MAX» del grupo A que dijo el
+    // usuario, que las macros del grupo A del libro no toman (toman la del B, «1.4 CARGA MAX»).
     private const string ComboB = "1.3 CM + 1.5 CVMAX";
     private const string Gravedad = "1.4 CARGA MAX";
+    private const string CargaA = "1.5 CARGA MAX";
     private static readonly string[] Dinamicas = { "ENVOL X DIN", "ENVOL Y DIN" };
     private static readonly string[] Estaticas = { "ENVOL X", "ENVOL Y" };
 
@@ -407,10 +414,12 @@ internal static class PruebaMampo
     private static readonly string[] Niveles = { "PB", "1N", "2N", "3N", "4N", "5N", "6N", "7N", "8N", "9N" };
 
     /// <summary>
-    /// El modelo del boton, con las combinaciones que se pidan (y siempre «1.4 CARGA MAX» y la de servicio, salvo sinGravedad) y las
-    /// notas de la sección de mampostería (las del libro: un material de MATERIALES).
+    /// El modelo del boton, con las combinaciones que se pidan (y siempre «1.4 CARGA MAX» y la de servicio, salvo sinGravedad; «1.5
+    /// CARGA MAX» con cargaA) y las notas de la sección de mampostería (las del libro: un material de MATERIALES). «pGravedad»: la P
+    /// de «1.4 CARGA MAX» en veces la carga del piso (con 1.5 no rige; con más de 1.6 rige la P de todos los muros).
     /// </summary>
-    private static void ModeloDelBoton(bool grupoA, bool grupoB, bool din, bool est, bool casos = true, bool sinGravedad = false, string notas = "TABIQUE")
+    private static void ModeloDelBoton(bool grupoA, bool grupoB, bool din, bool est, bool casos = true, bool sinGravedad = false, string notas = "TABIQUE",
+        bool cargaA = false, double pGravedad = 1.5)
     {
         Simulador.Reiniciar();
         ModeloFalsoDeFuerzas.Reiniciar();
@@ -439,6 +448,11 @@ internal static class PruebaMampo
         if (!sinGravedad)
         {
             combos.Add(Gravedad);
+        }
+
+        if (cargaA)
+        {
+            combos.Add(CargaA);
         }
 
         if (din)
@@ -487,7 +501,7 @@ internal static class PruebaMampo
                 ModeloFalsoDeFuerzas.Puntos[p[2]] = (m.X1, m.Y1, zt);
                 ModeloFalsoDeFuerzas.Puntos[p[3]] = (m.X0, m.Y0, zt);
                 ModeloFalsoDeMuros.Pano($"W{n}", $"W{n}", Pisos3[s].Piso, m.Seccion, m.Pier, "None", p);
-                ModeloFalsoDeFuerzas.FuerzasDePiers.AddRange(FuerzasDelBoton(m.Pier, Pisos3[s].Piso, enX, combos));
+                ModeloFalsoDeFuerzas.FuerzasDePiers.AddRange(FuerzasDelBoton(m.Pier, Pisos3[s].Piso, enX, combos, pGravedad));
             }
         }
 
@@ -509,9 +523,11 @@ internal static class PruebaMampo
     /// <summary>
     /// Las fuerzas de un pier en un piso (kg y kg·cm, P negativa en compresión), arriba y abajo, de las combinaciones del
     /// modelo. La de gravedad del grupo A es la de mayor P, así que «Combo P» dice el grupo: «1.5 CM + 1.7 CVMAX» con el
-    /// grupo A y «1.4 CARGA MAX» con el B. Las envolventes estáticas son 0.8 de las dinámicas: «Combo V2» dice el análisis.
+    /// grupo A y «1.4 CARGA MAX» con el B. «1.5 CARGA MAX» tiene más P que las dos: si la macro la lee, «Combo P» la dice.
+    /// Las envolventes estáticas son 0.8 de las dinámicas: «Combo V2» dice el análisis.
     /// </summary>
-    private static IEnumerable<ModeloFalsoDeFuerzas.RenglonDePier> FuerzasDelBoton(string pier, string piso, bool enX, IReadOnlyCollection<string> combos)
+    private static IEnumerable<ModeloFalsoDeFuerzas.RenglonDePier> FuerzasDelBoton(string pier, string piso, bool enX, IReadOnlyCollection<string> combos,
+        double pGravedad = 1.5)
     {
         var g = (piso == "PB" ? 20_000.0 : piso == "N1" ? 12_000.0 : 6_000.0) * (enX ? 1 : 1.5);
         var (fx, fy) = enX ? (1.0, 0.3) : (0.3, 1.0);
@@ -538,7 +554,10 @@ internal static class PruebaMampo
                         R(c, -1.3 * g, 0.04 * g, 9 * g);
                         break;
                     case Gravedad:
-                        R(c, -1.5 * g, 0.05 * g, 10 * g);
+                        R(c, -pGravedad * g, 0.05 * g, 10 * g);
+                        break;
+                    case CargaA:
+                        R(c, -1.7 * g, 0.055 * g, 11 * g);
                         break;
                     case Servicio:
                         R(c, -1.0 * g, 0.03 * g, 6 * g);
@@ -697,8 +716,9 @@ internal static class PruebaMampo
             Huella(conBoton) == huella && !Contiene(conBoton, MacrosDeCadLink.ModuloMampo) && BotonesMacro.Leer(conBoton)["PANEL"].Count == 17
             && LibroConFormato.Abrir(conBoton).Hojas.Count == LibroConFormato.Abrir(plantilla).Hojas.Count);
 
-        // ---- los dos grupos: pregunta una vez, con el del último encabezado (B) por omisión; «No» es el grupo A
-        ModeloDelBoton(grupoA: true, grupoB: true, din: true, est: false);
+        // ---- los dos grupos (las dos combinaciones de gravedad de cada uno): pregunta una vez, con el del último encabezado (B) por
+        // omisión; «No» es el grupo A
+        ModeloDelBoton(grupoA: true, grupoB: true, din: true, est: false, cargaA: true);
         var dos = Path.Combine(salida, "mampo-dos-grupos.xlsm");
         File.Copy(plantilla, dos, overwrite: true);
         var calc2 = LibroCalculo.Abrir(dos);
@@ -708,13 +728,17 @@ internal static class PruebaMampo
         var pregunta = b2.Host.Cuadros.FirstOrDefault();
         Check("con las combinaciones de los dos grupos pregunta una sola vez, con el grupo B (el del encabezado de la plantilla) por omisión",
             b2.Host.Cuadros.Count == 2 && (pregunta.Botones & 7) == 3 && (pregunta.Botones & 0x70) == 32
-            && pregunta.Texto.Contains("«1.5 CM + 1.7 CVMAX» (grupo A) y «1.3 CM + 1.5 CVMAX» (grupo B)", StringComparison.Ordinal)
+            && pregunta.Texto.Contains("los dos grupos: del grupo A, «1.5 CM + 1.7 CVMAX» y «1.5 CARGA MAX», y del grupo B, «1.3 CM + 1.5 CVMAX» y «1.4 CARGA MAX».", StringComparison.Ordinal)
             && pregunta.Texto.Contains("¿Leo los elementos mecánicos del grupo B?", StringComparison.Ordinal)
             && pregunta.Texto.Contains("No: grupo A", StringComparison.Ordinal), b2.Host.Textos());
         Check("con «No» lee el grupo A: ELEM. MECA. dice GRUPO A, M1X en PB «1.5 CM + 1.7 CVMAX» −32 000 kg, y el cuadro dice que lo elegiste",
             V(calc2, "ELEM. MECA.", 1, 2).Contains("GRUPO A", StringComparison.Ordinal) && V(calc2, "ELEM. MECA.", 6, 3) == GrupoA && V(calc2, "ELEM. MECA.", 6, 4) == "-32000"
             && b2.Host.Cuadros[^1].Texto.Contains("Grupo A (lo elegiste: el modelo tiene las combinaciones de los dos grupos) y análisis dinámico", StringComparison.Ordinal),
             $"{V(calc2, "ELEM. MECA.", 1, 2)} · {V(calc2, "ELEM. MECA.", 6, 3)} {V(calc2, "ELEM. MECA.", 6, 4)}");
+        Check("y como ExportarElemMecanicosA tomó «1.4 CARGA MAX» (lo dice ELEM. MECA. B2), el cuadro trae el aviso del grupo A: entró en los máximos y no rige; «1.5 CARGA MAX» no se leyó",
+            V(calc2, "ELEM. MECA.", 2, 2).Contains("|  1.4 CARGA MAX  |", StringComparison.Ordinal)
+            && b2.Host.Cuadros[^1].Texto.Contains("El modelo tiene «1.4 CARGA MAX»: entró en los máximos de P, V2 y M3 de ELEM. MECA. y no rige en ninguno; «1.5 CARGA MAX», que el modelo también tiene, no se leyó.", StringComparison.Ordinal),
+            b2.Host.Cuadros[^1].Texto);
 
         // ---- los dos análisis (y el grupo A solo): pregunta el análisis, con el del encabezado (dinámico); «No» es el estático
         ModeloDelBoton(grupoA: true, grupoB: false, din: true, est: true);
@@ -733,8 +757,8 @@ internal static class PruebaMampo
             ModeloFalsoDeDerivas.Llamadas == 0 && cuadro3.Contains("Distorsiones: no se leyeron, el análisis es estático", StringComparison.Ordinal)
             && cuadro3.Contains("«DISTORSIONES DESDE ETABS»", StringComparison.Ordinal) && (b3.Host.Cuadros[^1].Botones & 0x70) == 48, cuadro3);
 
-        // ---- «Cancelar»: no lee nada
-        ModeloDelBoton(grupoA: true, grupoB: true, din: true, est: true);
+        // ---- «Cancelar» (en la pregunta del grupo): no lee nada
+        ModeloDelBoton(grupoA: true, grupoB: true, din: true, est: true, cargaA: true);
         ModeloFalsoDeFuerzas.Seleccionados.Add(Servicio);
         var antes = calc2.Valores("ELEM. MECA.", new RangoCeldas(1, 1, 700, 34));
         var antesL = calc2.Valores("LONGITUD DE MUROS", new RangoCeldas(1, 1, 410, 14));
@@ -792,6 +816,254 @@ internal static class PruebaMampo
         ModeloFalsoDeFuerzas.Reiniciar();
         ModeloFalsoDeMuros.Reiniciar();
         ModeloFalsoDeDerivas.Reiniciar();
+    }
+
+    // ================================================================== 5. el grupo A y el B
+
+    /// <summary>Lo que dejó una corrida del botón: el cuadro final, sus botones y el libro calculado.</summary>
+    private sealed record DelBoton(Corrida C, LibroCalculo Calc, string Cuadro)
+    {
+        public int Icono => C.Host.Cuadros.Count > 0 ? C.Host.Cuadros[^1].Botones & 0x70 : -1;
+
+        /// <summary>Lo que quedó en una celda de ELEM. MECA.</summary>
+        public string Em(int fila, int col) => T(Calc.Valor("ELEM. MECA.", fila, col));
+    }
+
+    /// <summary>El botón sobre una copia nueva del libro (con otro nombre cada vez).</summary>
+    private static DelBoton BotonEn(string libro, string salida, string nombre, params int[] respuestas)
+    {
+        var copia = Path.Combine(salida, nombre);
+        File.Copy(libro, copia, overwrite: true);
+        var calc = LibroCalculo.Abrir(copia);
+        var c = Correr(MacrosDelLibro.Leer(copia), calc, LibroConFormato.Abrir(copia), copia, MacrosDeCadLink.LeerTodoMampo, respuestas);
+        return new DelBoton(c, calc, c.Host.Cuadros.LastOrDefault().Texto ?? string.Empty);
+    }
+
+    /// <summary>En cuántos de los máximos de ELEM. MECA. (las columnas Combo P, Combo V2 y Combo M3 de cada piso) rige la combinación.</summary>
+    private static int Rige(LibroCalculo calc, string combo)
+    {
+        var n = 0;
+
+        foreach (var (f0, f1) in new[] { (6, 407), (416, 616) })
+        {
+            for (var f = f0; f <= f1; f++)
+            {
+                for (var piso = 0; piso < 10; piso++)
+                {
+                    n += new[] { 3, 5, 7 }.Count(c => T(calc.Valor("ELEM. MECA.", f, c + (10 * piso))) == combo);
+                }
+            }
+        }
+
+        return n;
+    }
+
+    private const string AvisoA = "Aviso del grupo A: las macros del grupo A del libro (ExportarElemMecanicosA y ExportarElemMecanicosESTA, de los módulos M2 y M4, " +
+                                  "y AgregarAntepechos, de M8) toman «1.4 CARGA MAX», que es la combinación del grupo B, en lugar de «1.5 CARGA MAX». ";
+
+    private const string PermisoA = " Para corregirlo hay que cambiar esas tres macros del libro, y no se cambian sin tu permiso.";
+
+    private static void LosGrupos(string hojas, string salida)
+    {
+        Console.WriteLine($"[{Libro}] el grupo A y el B: lo que decide el botón, el aviso del grupo A y tools/muros_grupo_a.py");
+        var plantilla = Path.Combine(hojas, Libro);
+        var huella = Huella(plantilla);
+        var bytes = File.ReadAllBytes(plantilla);
+
+        // ---- un modelo del grupo A como lo dijo el usuario, con el libro como viene: grupo A sin preguntar, y el aviso
+        ModeloDelBoton(grupoA: true, grupoB: false, din: true, est: false, sinGravedad: true, cargaA: true);
+        var a = BotonEn(plantilla, salida, "mampo-grupo-a.xlsm");
+        Console.WriteLine("        El cuadro final con un modelo del grupo A y el libro como viene:");
+        Console.WriteLine(string.Join("\n", a.Cuadro.Split("\r\n").Select(l => "        │ " + l)));
+        Check("un modelo del grupo A («1.5 CM + 1.7 CVMAX» y «1.5 CARGA MAX») es del grupo A, sin preguntar, por su «CM + CVMAX»",
+            a.C.R.Estado == EstadoMacro.Terminada && a.C.Host.Cuadros.Count == 1
+            && a.Cuadro.Contains("Grupo A (el modelo tiene «1.5 CM + 1.7 CVMAX» y no «1.3 CM + 1.5 CVMAX») y análisis dinámico", StringComparison.Ordinal), a.C.Host.Textos());
+        Check($"ExportarElemMecanicosA, como viene, toma «1.4 CARGA MAX» (ELEM. MECA. B2), lee 3 de 4 y no ve «1.5 CARGA MAX»: «Combo P» de M1X en PB es «{a.Em(6, 3)}» {a.Em(6, 4)}",
+            a.Em(1, 2).Contains("GRUPO A", StringComparison.Ordinal) && a.Em(2, 2).Contains("|  1.4 CARGA MAX  |", StringComparison.Ordinal)
+            && a.Em(6, 3) == GrupoA && a.Em(6, 4) == "-32000" && Rige(a.Calc, CargaA) == 0
+            && a.Cuadro.Contains("· ELEM. MECA. (ExportarElemMecanicosA): «Exportacion completada.", StringComparison.Ordinal)
+            && a.Cuadro.Contains("Combinaciones: 3 de 4", StringComparison.Ordinal), a.Cuadro);
+        Check("el cuadro final lo dice claro, de aviso, antes de los muros: la macro saltó «1.4 CARGA MAX» y «1.5 CARGA MAX» no entró; se corrige con tu permiso",
+            a.Icono == 48 && a.Cuadro.StartsWith("Se leyó todo de ETABS. Lee el aviso del grupo A.", StringComparison.Ordinal)
+            && a.Cuadro.Contains(AvisoA + "El modelo no la tiene: las macros la saltaron sin avisar, y «1.5 CARGA MAX», que el modelo sí tiene, " +
+                                 "no entró en los máximos de P, V2 y M3 de ELEM. MECA." + PermisoA, StringComparison.Ordinal)
+            && a.Cuadro.IndexOf("Aviso del grupo A", StringComparison.Ordinal) < a.Cuadro.IndexOf("Muros por nivel", StringComparison.Ordinal), a.Cuadro);
+        Check("y no pide agregar «1.4 CARGA MAX» al modelo: no hay «Lo que no se pudo»",
+            !a.Cuadro.Contains("Lo que no se pudo", StringComparison.Ordinal) && !a.Cuadro.Contains("el modelo no tiene «1.4 CARGA MAX»", StringComparison.Ordinal), a.Cuadro);
+
+        // ---- un modelo hecho para las macros como vienen («1.5 CM + 1.7 CVMAX» y «1.4 CARGA MAX»): grupo A, y «1.4» entra
+        ModeloDelBoton(grupoA: true, grupoB: false, din: true, est: false);
+        var viejo = BotonEn(plantilla, salida, "mampo-grupo-a-viejo.xlsm");
+        Check("con «1.5 CM + 1.7 CVMAX» y «1.4 CARGA MAX» es del grupo A; «1.4 CARGA MAX» entró en los máximos (4 de 4) y no rige en ninguno",
+            viejo.Cuadro.Contains("Grupo A (el modelo tiene «1.5 CM + 1.7 CVMAX» y no «1.3 CM + 1.5 CVMAX»)", StringComparison.Ordinal)
+            && viejo.Cuadro.Contains("Combinaciones: 4 de 4", StringComparison.Ordinal) && viejo.Icono == 48
+            && viejo.Cuadro.Contains(AvisoA + "El modelo tiene «1.4 CARGA MAX»: entró en los máximos de P, V2 y M3 de ELEM. MECA. y no rige en ninguno." + PermisoA,
+                StringComparison.Ordinal), viejo.Cuadro);
+        ModeloDelBoton(grupoA: true, grupoB: false, din: true, est: false, pGravedad: 1.65);
+        var rige = BotonEn(plantilla, salida, "mampo-grupo-a-rige.xlsm");
+        var n = Rige(rige.Calc, Gravedad);
+        Check($"y si «1.4 CARGA MAX» es la de mayor P, el aviso dice en cuántos máximos rige ({n}: la P de los 3 muros en los 3 pisos)",
+            n == 9 && rige.Em(6, 3) == Gravedad
+            && rige.Cuadro.Contains("El modelo tiene «1.4 CARGA MAX»: entró en los máximos de P, V2 y M3 de ELEM. MECA. y rige en 9 de ellos." + PermisoA, StringComparison.Ordinal),
+            rige.Cuadro);
+
+        // ---- modelos con una sola de las combinaciones de gravedad, o con las dos «CM + CVMAX»: decide la «CARGA MAX»
+        ModeloDelBoton(grupoA: false, grupoB: false, din: true, est: false, sinGravedad: true, cargaA: true);
+        var soloA = BotonEn(plantilla, salida, "mampo-solo-carga-a.xlsm");
+        Check("con solo «1.5 CARGA MAX» es del grupo A, sin preguntar; dice la que le falta (2 de 4) y el aviso",
+            soloA.C.Host.Cuadros.Count == 1 && soloA.Em(1, 2).Contains("GRUPO A", StringComparison.Ordinal)
+            && soloA.Cuadro.Contains("Grupo A (el modelo no tiene «1.5 CM + 1.7 CVMAX» ni «1.3 CM + 1.5 CVMAX», y tiene «1.5 CARGA MAX», la del grupo A, y no «1.4 CARGA MAX»)", StringComparison.Ordinal)
+            && soloA.Cuadro.Contains("· ELEM. MECA.: el modelo no tiene «1.5 CM + 1.7 CVMAX»; ExportarElemMecanicosA lee 2 de sus 4 combinaciones.", StringComparison.Ordinal)
+            && soloA.Cuadro.Contains(AvisoA + "El modelo no la tiene", StringComparison.Ordinal), soloA.Cuadro);
+        ModeloDelBoton(grupoA: false, grupoB: false, din: true, est: false);
+        var soloB = BotonEn(plantilla, salida, "mampo-solo-carga-b.xlsm");
+        Check("con solo «1.4 CARGA MAX» es del grupo B, sin preguntar ni aviso; dice la que le falta (3 de 4)",
+            soloB.C.Host.Cuadros.Count == 1 && soloB.Em(1, 2).Contains("GRUPO B", StringComparison.Ordinal)
+            && soloB.Cuadro.Contains("Grupo B (el modelo no tiene «1.5 CM + 1.7 CVMAX» ni «1.3 CM + 1.5 CVMAX», y tiene «1.4 CARGA MAX», la del grupo B, y no «1.5 CARGA MAX»)", StringComparison.Ordinal)
+            && soloB.Cuadro.Contains("· ELEM. MECA.: el modelo no tiene «1.3 CM + 1.5 CVMAX»; ExportarElemMecanicosB lee 3 de sus 4 combinaciones.", StringComparison.Ordinal)
+            && !soloB.Cuadro.Contains("Aviso del grupo A", StringComparison.Ordinal), soloB.Cuadro);
+        ModeloDelBoton(grupoA: true, grupoB: true, din: true, est: false);
+        var dosCm = BotonEn(plantilla, salida, "mampo-dos-cm.xlsm");
+        Check("con las dos «CM + CVMAX» y solo «1.4 CARGA MAX» es del grupo B, sin preguntar",
+            dosCm.C.Host.Cuadros.Count == 1 && dosCm.Em(1, 2).Contains("GRUPO B", StringComparison.Ordinal) && dosCm.Icono == 64
+            && dosCm.Cuadro.Contains("Grupo B (el modelo tiene «1.5 CM + 1.7 CVMAX» y «1.3 CM + 1.5 CVMAX», y tiene «1.4 CARGA MAX», la del grupo B, y no «1.5 CARGA MAX»)", StringComparison.Ordinal),
+            dosCm.Cuadro);
+        ModeloDelBoton(grupoA: false, grupoB: false, din: true, est: false, sinGravedad: true);
+        var ninguna = BotonEn(plantilla, salida, "mampo-sin-gravedad.xlsm");
+        Check("sin ninguna de las cuatro, el del último encabezado (B en la plantilla), y lo dice",
+            ninguna.Em(1, 2).Contains("GRUPO B", StringComparison.Ordinal)
+            && ninguna.Cuadro.Contains("Grupo B (el del último encabezado de ELEM. MECA.: el modelo no tiene las combinaciones de gravedad de ningún grupo («1.5 CM + 1.7 CVMAX» y «1.5 CARGA MAX» del A, «1.3 CM + 1.5 CVMAX» y «1.4 CARGA MAX» del B))", StringComparison.Ordinal),
+            ninguna.Cuadro);
+
+        // ---- el grupo B, como lo dijo el usuario: sin aviso
+        ModeloDelBoton(grupoA: false, grupoB: true, din: true, est: false);
+        var b = BotonEn(plantilla, salida, "mampo-grupo-b.xlsm");
+        Check("un modelo del grupo B («1.3 CM + 1.5 CVMAX» y «1.4 CARGA MAX») es del grupo B, con 4 de 4 y sin aviso",
+            b.Icono == 64 && b.Cuadro.StartsWith("Se leyó todo de ETABS.\r\n", StringComparison.Ordinal) && !b.Cuadro.Contains("Aviso del grupo A", StringComparison.Ordinal)
+            && b.Cuadro.Contains("Combinaciones: 4 de 4", StringComparison.Ordinal), b.Cuadro);
+
+        // ---- tools/muros_grupo_a.py en una copia
+        var raiz = Path.GetFullPath(Path.Combine(hojas, "..", "..", "..", "..", ".."));
+        var script = Path.Combine(raiz, "tools", "muros_grupo_a.py");
+        var corregido = Path.Combine(salida, "Rev. Muros.Mampo (grupo A corregido).xlsm");
+        File.Delete(corregido);
+        var (codigo, dijo) = Python(script, plantilla, corregido);
+        Check($"tools/muros_grupo_a.py corre en una copia y dice «Listo» ({dijo.Split('\n')[0].Trim()})", codigo == 0 && File.Exists(corregido), dijo);
+
+        if (!File.Exists(corregido))
+        {
+            return;
+        }
+
+        var antes = ProyectoVba.Leer(plantilla).Modulos.ToDictionary(m => m.Nombre, m => m.Codigo);
+        var despues = ProyectoVba.Leer(corregido).Modulos.ToDictionary(m => m.Nombre, m => m.Codigo);
+        var cambiaron = antes.Keys.Where(k => !despues.TryGetValue(k, out var c) || c != antes[k]).OrderBy(k => k, StringComparer.Ordinal).ToList();
+
+        string Renglones(string modulo)
+        {
+            var x = antes[modulo].Split("\r\n");
+            var y = despues[modulo].Split("\r\n");
+            return x.Length != y.Length ? "otro número de renglones"
+                : string.Join(" · ", Enumerable.Range(0, x.Length).Where(k => x[k] != y[k]).Select(k => $"{k + 1}: {y[k].Trim()}"));
+        }
+
+        var renglones = cambiaron.ToDictionary(m => m, Renglones);
+        Check($"cambian solo M2, M4 y M8, y en ellos un renglón; los otros {antes.Count - 3} módulos tienen su código tal cual",
+            cambiaron.SequenceEqual(new[] { "M2_ElemMeca_DIN_A", "M4_ElemMeca_EST_A", "M8_ElemMeca_Antepechos" }) && despues.Count == antes.Count
+            && renglones["M2_ElemMeca_DIN_A"] == "15: combos(1) = \"1.5 CARGA MAX\"" && renglones["M4_ElemMeca_EST_A"] == "15: combos(1) = \"1.5 CARGA MAX\""
+            && renglones["M8_ElemMeca_Antepechos"] == "95: If grupo = \"GRUPO A\" Then combos(1) = \"1.5 CARGA MAX\" Else combos(1) = \"1.4 CARGA MAX\"",
+            string.Join(" | ", renglones.Select(kv => $"{kv.Key} {kv.Value}")));
+        var partesDistintas = PartesDistintas(plantilla, corregido);
+        Check($"y del libro solo cambia xl/vbaProject.bin: las demás partes son iguales byte por byte ({string.Join(", ", partesDistintas)})",
+            partesDistintas.SequenceEqual(new[] { "xl/vbaProject.bin" }));
+        Check("el libro de Plantillas/Hojas no se tocó (el arreglo no se aplica sin el permiso del usuario)",
+            Huella(plantilla) == huella && File.ReadAllBytes(plantilla).AsSpan().SequenceEqual(bytes));
+        var macros = MacrosDelLibro.Leer(corregido);
+        Check("CadLink lee las macros corregidas y corre completas las del grupo A y el botón",
+            new[] { "ExportarElemMecanicosA", "ExportarElemMecanicosESTA", "AgregarAntepechos", MacrosDeCadLink.LeerTodoMampo }.All(m => macros.Revisar(m) is null)
+            && MacrosDeCadLink.EsLibroDeMampo(ProyectoVba.Leer(corregido)),
+            string.Join(" | ", new[] { "ExportarElemMecanicosA", "ExportarElemMecanicosESTA", "AgregarAntepechos" }.Select(m => macros.Revisar(m) ?? "bien")));
+
+        ModeloDelBoton(grupoA: true, grupoB: false, din: true, est: false, sinGravedad: true, cargaA: true);
+        var c1 = BotonEn(corregido, salida, "mampo-grupo-a-corregido.xlsm");
+        Check($"con el libro corregido, el modelo del grupo A lee «1.5 CARGA MAX» (4 de 4): «Combo P» de M1X en PB es «{c1.Em(6, 3)}» {c1.Em(6, 4)}, el de AP1X en el encabezado de los antepechos",
+            c1.Em(2, 2).Contains("|  1.5 CARGA MAX  |", StringComparison.Ordinal) && !c1.Em(2, 2).Contains("1.4 CARGA MAX", StringComparison.Ordinal)
+            && c1.Em(413, 2).Contains("|  1.5 CARGA MAX  |", StringComparison.Ordinal)
+            && c1.Em(6, 3) == CargaA && c1.Em(6, 4) == "-34000" && Rige(c1.Calc, CargaA) == 9
+            && c1.Cuadro.Contains("Combinaciones: 4 de 4", StringComparison.Ordinal), $"{c1.Em(2, 2)} · {c1.Em(413, 2)}");
+        Check("y el aviso del grupo A ya no sale: un cuadro de información, «Se leyó todo de ETABS.»",
+            c1.Icono == 64 && c1.C.Host.Cuadros.Count == 1 && c1.Cuadro.StartsWith("Se leyó todo de ETABS.\r\n", StringComparison.Ordinal)
+            && !c1.Cuadro.Contains("Aviso del grupo A", StringComparison.Ordinal) && !c1.Cuadro.Contains("Lo que no se pudo", StringComparison.Ordinal), c1.Cuadro);
+
+        ModeloDelBoton(grupoA: true, grupoB: false, din: false, est: true, sinGravedad: true, cargaA: true);
+        var c2 = BotonEn(corregido, salida, "mampo-grupo-a-est-corregido.xlsm");
+        Check("ExportarElemMecanicosESTA corregida también lee «1.5 CARGA MAX» (análisis estático)",
+            c2.Cuadro.Contains("· ELEM. MECA. (ExportarElemMecanicosESTA):", StringComparison.Ordinal) && c2.Em(2, 2).Contains("|  1.5 CARGA MAX  |  ENVOL X  |", StringComparison.Ordinal)
+            && c2.Em(6, 3) == CargaA && !c2.Cuadro.Contains("Aviso del grupo A", StringComparison.Ordinal), $"{c2.Em(2, 2)} · {c2.Em(6, 3)}");
+
+        ModeloDelBoton(grupoA: false, grupoB: true, din: true, est: false, cargaA: true);
+        var c3 = BotonEn(corregido, salida, "mampo-grupo-b-corregido.xlsm");
+        Check("y el grupo B sigue con «1.4 CARGA MAX», también en los antepechos (M8 la cambia solo en el grupo A)",
+            c3.Em(1, 2).Contains("GRUPO B", StringComparison.Ordinal) && c3.Em(2, 2).Contains("|  1.4 CARGA MAX  |", StringComparison.Ordinal)
+            && c3.Em(413, 2).Contains("|  1.4 CARGA MAX  |", StringComparison.Ordinal) && Rige(c3.Calc, CargaA) == 0 && c3.Em(6, 3) == Gravedad,
+            $"{c3.Em(2, 2)} · {c3.Em(413, 2)} · {c3.Em(6, 3)}");
+
+        var (otraVez, dijo2) = Python(script, corregido, Path.Combine(salida, "otra.xlsm"));
+        Check("sobre un libro ya corregido el script no escribe nada y dice por qué", otraVez != 0 && dijo2.Contains("ya está corregido", StringComparison.Ordinal)
+            && !File.Exists(Path.Combine(salida, "otra.xlsm")), dijo2);
+
+        Simulador.Reiniciar();
+        ModeloFalsoDeFuerzas.Reiniciar();
+        ModeloFalsoDeMuros.Reiniciar();
+        ModeloFalsoDeDerivas.Reiniciar();
+    }
+
+    /// <summary>Corre un script de tools con python3 (o python): el código de salida y lo que dijo.</summary>
+    private static (int Codigo, string Dijo) Python(string script, params string[] argumentos)
+    {
+        foreach (var exe in new[] { "python3", "python" })
+        {
+            try
+            {
+                var psi = new System.Diagnostics.ProcessStartInfo(exe) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+                psi.ArgumentList.Add(script);
+
+                foreach (var a in argumentos)
+                {
+                    psi.ArgumentList.Add(a);
+                }
+
+                using var p = System.Diagnostics.Process.Start(psi)!;
+                var o = p.StandardOutput.ReadToEndAsync();
+                var e = p.StandardError.ReadToEnd();
+                p.WaitForExit();
+                return (p.ExitCode, o.Result + e);
+            }
+            catch (System.ComponentModel.Win32Exception)
+            {
+                // Sin ese ejecutable: el siguiente.
+            }
+        }
+
+        return (-1, "no encontré python3 ni python");
+    }
+
+    /// <summary>Las partes de dos libros (.xlsm) que no son iguales byte por byte, o que solo tiene uno.</summary>
+    private static List<string> PartesDistintas(string a, string b)
+    {
+        using var za = System.IO.Compression.ZipFile.OpenRead(a);
+        using var zb = System.IO.Compression.ZipFile.OpenRead(b);
+
+        static byte[] Leer(System.IO.Compression.ZipArchiveEntry e)
+        {
+            using var s = e.Open();
+            using var m = new MemoryStream();
+            s.CopyTo(m);
+            return m.ToArray();
+        }
+
+        var nombres = za.Entries.Select(e => e.FullName).Union(zb.Entries.Select(e => e.FullName)).ToList();
+        return nombres.Where(n => za.GetEntry(n) is not { } x || zb.GetEntry(n) is not { } y || !Leer(x).AsSpan().SequenceEqual(Leer(y))).ToList();
     }
 
     /// <summary>

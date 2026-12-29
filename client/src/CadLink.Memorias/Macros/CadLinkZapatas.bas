@@ -43,6 +43,22 @@ Attribute VB_Name = "CadLinkZapatas"
 '       de la hoja ETABS (las de V a AD lo muestran): si cumple, la presión contra la capacidad del
 '       terreno, las D/C de punzonamiento, cortante y flexión, la revisión que gobierna y las que no
 '       cumplen. Al final ZAPATA AISLADA y COMBINACIONES quedan como estaban.
+'   ProponerTodasLasZapatas (hoja ETABS)
+'       Cada renglón que no tiene medidas del usuario pasa por ZAPATA AISLADA como en CALCULAR y le pide su
+'       zapata al dimensionamiento automático de CadLink (CreateObject("CadLink.Diseno"): Proponer de
+'       CadLink.Diseno, Cimentacion/DisenoDeZapataAislada) con todas sus demandas de una vez, las mismas que
+'       CALCULAR escribe en COMBINACIONES: B, L, h y la separación de la varilla de su parrilla inferior. La
+'       varilla es la del renglón (y solo si con ella no hay zapata que cumpla, la que sigue en la lista de la
+'       hoja); la capa de abajo, la parrilla superior y las espigas son las de la hoja para todas. Se escriben
+'       en el renglón (B y L en pasos de 5 cm, h de 5 en 5 cm, las separaciones de 2.5 en 2.5 cm) y el renglón
+'       se calcula como en CALCULAR, para que el resumen diga si cumple con la hoja. Lo que escribe el usuario
+'       manda: un renglón con B, L, h, sx o sy distintas de lo que escribió CadLink (la lectura, con las de la
+'       hoja ZAPATA AISLADA, o una propuesta anterior: la columna oculta AO) no se cambia; se calcula con lo
+'       suyo y el cuadro lo dice. Para que se proponga, se borran su B, L y h. Si el motor no puede (una de
+'       lindero o de esquina que pide más de 1.5 veces el área de la centrada: lleva trabe de liga; la columna
+'       desplazada del centro, x0 o y0, en la hoja; la hoja sin espigas; un dato que no entiende), el renglón
+'       se queda como estaba, se calcula así y se dice por qué. Al final, cuántas se propusieron, cuántas
+'       cumplen con la hoja, cuáles no y por qué, y el volumen de concreto.
 '
 '   Las constantes de abajo son los renglones y columnas de las hojas ETABS y _FUERZAS que escribe
 '   tools/hojas_ntc/zapata_aislada.py (ETB_* y FZA_*); antes de escribir se revisan sus encabezados
@@ -59,6 +75,8 @@ Private Const NDAT As Long = 19           ' columnas de datos de una zapata: B..
 Private Const COL_RES As Long = 22        ' V: el resumen que se ve (fórmulas que leen el oculto)
 Private Const COL_CRUDO As Long = 32      ' AF: el resumen que escribe CALCULAR (columnas ocultas)
 Private Const NRES As Long = 9            ' columnas del resumen: V..AD y AF..AN
+Private Const COL_MARCA As Long = 41      ' AO (oculta): lo que CadLink escribió de B, L, h, sx y sy en el renglón (ETB_COL_MARCA)
+Private Const ENC_MARCA As String = "Medidas que escribió CadLink"
 Private Const NFORM As Long = 1000        ' zapatas con fórmula en V:AD en el libro (ETB_N)
 Private Const FZA_ENC As Long = 4         ' encabezado de _FUERZAS
 Private Const FZA0 As Long = 5            ' primer renglón de _FUERZAS
@@ -156,6 +174,7 @@ Public Sub LeerTodasLasZapatas()
     Dim pos As Variant, bB As Variant, bL As Variant, bH As Variant, nbx As Variant, sx As Variant, nby As Variant, sy As Variant
     Dim listas As Variant, tipos As Variant, li As Long, combo As String, renglones As Variant, cuantas As Long, paso As Long, pu As Variant
     Dim previos As Object, viejos As Variant, suyas As Variant, clave As String, nSuyas As Long
+    Dim marcas() As Variant, marcaDeLaHoja As String
 
     t0 = Timer
     Set we = ThisWorkbook.Worksheets(H_ETB)
@@ -393,6 +412,7 @@ Restaurar:
     ' Lo que tiene ahora la hoja ZAPATA AISLADA: la posición, las medidas y el armado de todas.
     pos = Nombre("za_pos").Value: bB = Nombre("za_B").Value: bL = Nombre("za_L").Value: bH = Nombre("za_h").Value
     nbx = Nombre("za_nbx").Value: sx = Nombre("za_sx").Value: nby = Nombre("za_nby").Value: sy = Nombre("za_sy").Value
+    marcaDeLaHoja = FirmaDe(bB, bL, bH, sx, sy)
 
     ' Los renglones de _FUERZAS de cada zapata: las combinaciones de diseño y luego las de servicio, cada
     ' una en el orden de la lista y sus renglones en el orden de ETABS (numerados en «Paso» si son varios).
@@ -411,6 +431,12 @@ Restaurar:
         Next li
     Next i
     ReDim datos(1 To nZ, 1 To NDAT)
+    ' Lo que CadLink escribe de B, L, h, sx y sy en cada renglón (la columna oculta AO): así «PROPONER LAS ZAPATAS» sabe cuáles
+    ' cambió el usuario. Las nuevas llevan lo de la hoja ZAPATA AISLADA.
+    ReDim marcas(1 To nZ, 1 To 1)
+    For i = 1 To nZ
+        marcas(i, 1) = marcaDeLaHoja
+    Next i
     If nF > 0 Then ReDim fz(1 To nF, 1 To NFZA)
     Set porSeccion = CreateObject("Scripting.Dictionary")
     nF = 0
@@ -497,6 +523,8 @@ Restaurar:
             For j = 0 To UBound(suyas)
                 datos(i, suyas(j)) = viejos(previos(clave), suyas(j))
             Next j
+            ' Y lo que CadLink había escrito en ese renglón, para saber después si esas medidas son suyas o del usuario.
+            marcas(i, 1) = we.Cells(FILA0 + previos(clave) - 1, COL_MARCA).Value
             nSuyas = nSuyas + 1
         End If
     Next i
@@ -505,7 +533,10 @@ Restaurar:
     If ultima < FILA0 + NFORM - 1 Then ultima = FILA0 + NFORM - 1
     we.Range(we.Cells(FILA0, 2), we.Cells(ultima, 1 + NDAT)).ClearContents
     we.Range(we.Cells(FILA0, COL_CRUDO), we.Cells(ultima, COL_CRUDO + NRES - 1)).ClearContents
+    we.Range(we.Cells(FILA0, COL_MARCA), we.Cells(ultima, COL_MARCA)).ClearContents
     we.Range(we.Cells(FILA0, 2), we.Cells(FILA0 + nZ - 1, 1 + NDAT)).Value = datos
+    ColumnaDeMarcas we
+    we.Range(we.Cells(FILA0, COL_MARCA), we.Cells(FILA0 + nZ - 1, COL_MARCA)).Value = marcas
     If nZ > NFORM Then FormulasDelResumen we, FILA0 + NFORM, FILA0 + nZ - 1
     ultima = wf.Cells(wf.Rows.Count, 2).End(xlUp).Row
     If ultima >= FZA0 Then wf.Range(wf.Cells(FZA0, 2), wf.Cells(ultima, 1 + NFZA)).ClearContents
@@ -625,7 +656,11 @@ Private Function SeccionDeColumna(sm As Object, ByVal sec As String) As Variant
     Select Case tipo
         Case 8: ret = sm.PropFrame.GetRectangle(sec, fn, mat, t3, t2, col, notas, guid)
         Case 9: ret = sm.PropFrame.GetCircle(sec, fn, mat, t3, col, notas, guid)
-        Case 1: ret = sm.PropFrame.GetI(sec, fn, mat, t3, t2, tf, tw, t2b, tfb, col, notas, guid)
+        Case 1
+            ' GetISection es el nombre en la API de ETABS (desde 2015) y en la de SAP2000; GetI, el de las
+            ' versiones viejas, solo si ese no está.
+            ret = sm.PropFrame.GetISection(sec, fn, mat, t3, t2, tf, tw, t2b, tfb, col, notas, guid)
+            If Err.Number <> 0 Then Err.Clear: ret = -1: ret = sm.PropFrame.GetI(sec, fn, mat, t3, t2, tf, tw, t2b, tfb, col, notas, guid)
         Case 2: ret = sm.PropFrame.GetChannel(sec, fn, mat, t3, t2, tf, tw, col, notas, guid)
         Case 3: ret = sm.PropFrame.GetTee(sec, fn, mat, t3, t2, tf, tw, col, notas, guid)
         Case 4: ret = sm.PropFrame.GetAngle(sec, fn, mat, t3, t2, tf, tw, col, notas, guid)
@@ -1224,6 +1259,238 @@ Private Function Unir(ByVal lista As String, ByVal uno As String) As String
     Unir = lista & IIf(Len(lista) > 0, " · ", "") & uno
 End Function
 
+'========================================================================== PROPONER TODAS
+Public Sub ProponerTodasLasZapatas()
+    Dim we As Object, wf As Object, wz As Object, t0 As Double, falta As String, ultima As Long, n As Long, i As Long, fila As Long
+    Dim datos As Variant, fzas As Variant, nF As Long, porNudo As Object, sismo As Object, fcs As Object, revisiones As Variant, r As Variant
+    Dim partes As Variant, clave As String, grupoA As Boolean, quien As String, motor As Object, res As Object, deLaHoja As String
+    Dim escritas As String, motivo As String, propuesta As Boolean, prop(1 To 1, 1 To 7) As Variant, k As Long
+    Dim nProp As Long, propCumplen As Long, propNo As Long, nManual As Long, nSin As Long, otrasCumplen As Long, otrasNo As Long, noCalc As Long
+    Dim cualesNo As String, manuales As String, sinPropuesta As String, sinCalc As String, msg As String, nMayor As Long, mayores As String
+    Dim vol As Double, volProp As Double, nVol As Long, v As Double
+
+    t0 = Timer
+    Set we = ThisWorkbook.Worksheets(H_ETB)
+    Set wf = ThisWorkbook.Worksheets(H_FZA)
+    Set wz = ThisWorkbook.Worksheets(H_ZAP)
+    falta = HojasConocidas(we, wf)
+    If Len(falta) > 0 Then MsgBox "La hoja ETABS no es la que conoce CadLink: " & falta & "." & vbCrLf & "No se propuso nada.", vbExclamation: Exit Sub
+    ultima = we.Cells(we.Rows.Count, 1 + D_NUDO).End(xlUp).Row
+    If ultima < FILA0 Then
+        MsgBox "La hoja ETABS no tiene zapatas. Pulse «LEER DE ETABS TODAS LAS ZAPATAS».", vbExclamation
+        Exit Sub
+    End If
+
+    ' El dimensionamiento automático de CadLink (CadLink.Diseno). Solo existe en CadLink: en Excel este módulo no está.
+    On Error Resume Next
+    Set motor = CreateObject("CadLink.Diseno")
+    Err.Clear
+    On Error GoTo 0
+    If motor Is Nothing Then MsgBox "«PROPONER LAS ZAPATAS» necesita el motor de diseño de CadLink: púlselo en CadLink.", vbExclamation: Exit Sub
+
+    ' Las reacciones de cada apoyo (por su nudo), las combinaciones con sismo, el factor de las permanentes y el grupo: lo mismo
+    ' que usa CALCULAR.
+    Set porNudo = CreateObject("Scripting.Dictionary")
+    nF = wf.Cells(wf.Rows.Count, 2).End(xlUp).Row - FZA0 + 1
+    If nF > 0 Then
+        fzas = wf.Range(wf.Cells(FZA0, 2), wf.Cells(FZA0 + nF - 1, 1 + NFZA)).Value
+        For i = 1 To nF
+            clave = UCase(Trim(CStr(fzas(i, F_NUDO))))
+            If porNudo.Exists(clave) Then porNudo(clave) = porNudo(clave) & "," & i Else porNudo.Add clave, CStr(i)
+        Next i
+    End If
+    Set sismo = CreateObject("Scripting.Dictionary")
+    partes = Split(CStr(Nombre("za_etsis").Value), ",")
+    For i = 0 To UBound(partes)
+        clave = CadLinkEtabs.SinEspacios(CStr(partes(i)))
+        If Len(clave) > 0 And Not sismo.Exists(clave) Then sismo.Add clave, True
+    Next i
+    Set fcs = FactoresDeLaHoja(CStr(Nombre("za_etfc").Value))
+    grupoA = (UCase(Trim(CStr(Nombre("za_etgrupo").Value))) = "A")
+
+    ' Lo que escribe la lectura en un renglón nuevo (las medidas y el armado de la hoja ZAPATA AISLADA, ahora), para los renglones
+    ' que no tienen la marca de lo que escribió CadLink; y lo que tienen ZAPATA AISLADA y COMBINACIONES, que vuelve al final.
+    deLaHoja = FirmaDe(Nombre("za_B").Value, Nombre("za_L").Value, Nombre("za_h").Value, Nombre("za_sx").Value, Nombre("za_sy").Value)
+    CadLinkEtabs.Guardar Array(Nombre("za_nombre"), Nombre("za_forma"), Nombre("za_cx"), Nombre("za_cy"), Nombre("za_fcc"), Nombre("za_pos"), _
+                               Nombre("za_B"), Nombre("za_L"), Nombre("za_h"), Nombre("za_nbx"), Nombre("za_sx"), Nombre("za_nby"), Nombre("za_sy"), _
+                               Nombre("za_cd_nombre").Resize(NDIS, 9), Nombre("za_cs_nombre").Resize(NSER, 6))
+    revisiones = CadLinkEtabs.RevisionesDe(wz)
+    ColumnaDeMarcas we
+
+    datos = we.Range(we.Cells(FILA0, 2), we.Cells(ultima, 1 + NDAT)).Value
+    n = ultima - FILA0 + 1
+    For i = 1 To n
+        fila = FILA0 + i - 1
+        If Len(Trim(CStr(datos(i, D_NUDO)))) > 0 Then
+            quien = Trim(CStr(datos(i, D_ZAP)))
+            If Len(quien) = 0 Then quien = "nudo " & Trim(CStr(datos(i, D_NUDO)))
+            propuesta = False
+            motivo = ""
+            escritas = DelUsuario(datos, i, we.Cells(fila, COL_MARCA).Value, deLaHoja)
+            If Len(escritas) = 0 Then
+                motivo = UnaPropuesta(motor, datos, i, fzas, porNudo, sismo, fcs, grupoA, wz, res)
+                If Len(motivo) = 0 Then
+                    ' B, L, h y la parrilla inferior en el renglón (M a S) y lo que escribió CadLink en la columna oculta.
+                    prop(1, 1) = res("B"): prop(1, 2) = res("L"): prop(1, 3) = res("h")
+                    prop(1, 4) = res("VarillaX"): prop(1, 5) = res("SepX"): prop(1, 6) = res("VarillaY"): prop(1, 7) = res("SepY")
+                    we.Range(we.Cells(fila, 1 + D_B), we.Cells(fila, 1 + D_SY)).Value = prop
+                    For k = 1 To 7
+                        datos(i, D_B + k - 1) = prop(1, k)
+                    Next k
+                    we.Cells(fila, COL_MARCA).Value = FirmaDe(prop(1, 1), prop(1, 2), prop(1, 3), prop(1, 5), prop(1, 7))
+                    propuesta = True
+                    nProp = nProp + 1
+                    ' Con la varilla del renglón no había zapata que cumpliera: va una mayor de la lista de la hoja.
+                    If Len(CStr(res("Aviso"))) > 0 Then
+                        nMayor = nMayor + 1
+                        If nMayor <= MAX_NOMBRES Then mayores = mayores & IIf(nMayor > 1, vbCrLf, "") & "  " & quien & ": " & res("Aviso")
+                    End If
+                End If
+            End If
+
+            ' Y se calcula con la hoja, como en CALCULAR: la propuesta y también la que no se propuso, con lo que tiene.
+            r = UnaZapata(datos, i, fzas, porNudo, sismo, fcs, grupoA, wz, revisiones)
+            we.Range(we.Cells(fila, COL_CRUDO), we.Cells(fila, COL_CRUDO + NRES - 1)).Value = r
+            If r(R_EST) = "CUMPLE" Or r(R_EST) = "NO CUMPLE" Then
+                ' El volumen con las medidas que usó la hoja (las del renglón o, si falta una, la de ZAPATA AISLADA).
+                v = Numero(Nombre("za_B").Value) * Numero(Nombre("za_L").Value) * Numero(Nombre("za_h").Value) / 100
+                vol = vol + v
+                nVol = nVol + 1
+                If propuesta Then
+                    volProp = volProp + v
+                    If r(R_EST) = "CUMPLE" Then
+                        propCumplen = propCumplen + 1
+                    Else
+                        propNo = propNo + 1
+                        If propNo <= MAX_NOMBRES Then cualesNo = cualesNo & IIf(propNo > 1, vbCrLf, "") & "  " & quien & ": " & r(R_LIS)
+                    End If
+                Else
+                    If r(R_EST) = "CUMPLE" Then otrasCumplen = otrasCumplen + 1 Else otrasNo = otrasNo + 1
+                    ' La que no se propuso, por qué y cómo quedó con lo suyo.
+                    If Len(escritas) > 0 Then
+                        nManual = nManual + 1
+                        If nManual <= MAX_NOMBRES Then manuales = manuales & IIf(nManual > 1, vbCrLf, "") & "  " & quien & " (" & escritas & "): " & r(R_EST)
+                    Else
+                        nSin = nSin + 1
+                        If nSin <= MAX_NOMBRES Then sinPropuesta = sinPropuesta & IIf(nSin > 1, vbCrLf, "") & "  " & quien & ": " & motivo & " (como estaba: " & r(R_EST) & ")"
+                    End If
+                End If
+            Else
+                ' Sin reacciones o con una medida que no es positiva: ni se propone ni se calcula.
+                noCalc = noCalc + 1
+                If noCalc <= MAX_NOMBRES Then sinCalc = sinCalc & IIf(noCalc > 1, vbCrLf, "") & "  " & quien & ": " & r(R_LIS)
+            End If
+        Else
+            we.Range(we.Cells(fila, COL_CRUDO), we.Cells(fila, COL_CRUDO + NRES - 1)).ClearContents
+        End If
+        If i Mod 5 = 0 Then Application.StatusBar = "Proponiendo la zapata " & i & " de " & n & "…"
+    Next i
+
+    ' ZAPATA AISLADA y COMBINACIONES, como estaban.
+    CadLinkEtabs.Devolver
+    Application.StatusBar = False
+
+    If nProp + nManual + nSin + noCalc = 0 Then MsgBox "La hoja ETABS no tiene zapatas con nudo (columna D).", vbExclamation: Exit Sub
+    If nProp > 0 Then
+        msg = nProp & IIf(nProp = 1, " zapata propuesta", " zapatas propuestas") & " con el dimensionamiento automático de CadLink y " & IIf(nProp = 1, "calculada", "calculadas") & _
+              " con las hojas ZAPATA AISLADA y COMBINACIONES (" & Format(Timer - t0, "0.0") & " s): " & propCumplen & " " & IIf(propCumplen = 1, "cumple", "cumplen") & _
+              " con la hoja y " & propNo & " no."
+    Else
+        msg = "No se propuso ninguna zapata (" & Format(Timer - t0, "0.0") & " s)."
+    End If
+    If propNo > 0 Then msg = msg & vbCrLf & vbCrLf & "Propuestas que no cumplen con la hoja:" & vbCrLf & cualesNo & Mas(propNo)
+    If nMayor > 0 Then msg = msg & vbCrLf & vbCrLf & "Con una varilla mayor que la del renglón:" & vbCrLf & mayores & Mas(nMayor)
+    If nManual > 0 Then
+        msg = msg & vbCrLf & vbCrLf & "No se " & IIf(nManual = 1, "cambió 1 zapata", "cambiaron " & nManual & " zapatas") & " con medidas escritas a mano (se " & _
+              IIf(nManual = 1, "calculó", "calcularon") & " con las suyas; para que se proponga una, borre su B, L y h):" & vbCrLf & manuales & Mas(nManual)
+    End If
+    If nSin > 0 Then msg = msg & vbCrLf & vbCrLf & "No se propusieron (se quedaron como estaban y se calcularon así):" & vbCrLf & sinPropuesta & Mas(nSin)
+    If noCalc > 0 Then msg = msg & vbCrLf & vbCrLf & "No se calcularon:" & vbCrLf & sinCalc & Mas(noCalc)
+    If nManual + nSin > 0 And otrasCumplen + otrasNo > 0 Then
+        msg = msg & vbCrLf & vbCrLf & "De las que no se propusieron, " & otrasCumplen & " " & IIf(otrasCumplen = 1, "cumple", "cumplen") & " con la hoja y " & otrasNo & " no."
+    End If
+    If nVol > 0 Then
+        msg = msg & vbCrLf & vbCrLf & "Volumen de concreto de " & IIf(nVol = 1, "la zapata calculada", "las " & nVol & " zapatas calculadas") & ": " & Format(vol, "0.00") & " m³"
+        If nProp > 0 And nProp < nVol Then msg = msg & " (" & IIf(nProp = 1, "la propuesta", "las " & nProp & " propuestas") & ": " & Format(volProp, "0.00") & " m³)"
+        msg = msg & "."
+    End If
+    msg = msg & vbCrLf & vbCrLf & "B, L, h y la parrilla inferior de cada zapata están en la hoja ETABS (columnas M a S) y su resumen en V a AD; ZAPATA AISLADA y COMBINACIONES quedaron como estaban."
+    MsgBox msg, IIf(propNo + nSin + noCalc > 0, vbExclamation, vbInformation)
+End Sub
+
+' Una zapata de la hoja ETABS por el dimensionamiento automático: sus datos en ZAPATA AISLADA (como CALCULAR) y todas sus demandas
+' de una vez (las mismas que CALCULAR pone en COMBINACIONES, sin tandas: el motor no tiene renglones). La propuesta queda en «res».
+' Vacío si hay propuesta; si no, por qué.
+Private Function UnaPropuesta(motor As Object, datos As Variant, ByVal i As Long, fzas As Variant, porNudo As Object, sismo As Object, fcs As Object, _
+                              ByVal grupoA As Boolean, wz As Object, ByRef res As Object) As String
+    Dim clave As String, filas As Variant, d As Variant, s As Variant, nd As Long, ns As Long, pos As String, cenX As Boolean, cenY As Boolean, malo As String
+
+    clave = UCase(Trim(CStr(datos(i, D_NUDO))))
+    If Not porNudo.Exists(clave) Then UnaPropuesta = "no tiene reacciones en la hoja _FUERZAS (vuelva a leer de ETABS)": Exit Function
+    malo = NoPositivas(datos, i)
+    If Len(malo) > 0 Then UnaPropuesta = "medidas que no son positivas: " & malo: Exit Function
+    filas = Split(porNudo(clave), ",")
+    PonerZapata datos, i
+    pos = UCase(Trim(CStr(Nombre("za_pos").Value)))
+    cenX = (InStr(pos, "X") = 0 And Numero(Nombre("za_x0").Value) = 0)
+    cenY = (InStr(pos, "Y") = 0 And Numero(Nombre("za_y0").Value) = 0)
+    d = Demandas(fzas, filas, "diseño", sismo, fcs, grupoA, cenX, cenY, nd)
+    s = Demandas(fzas, filas, "servicio", sismo, fcs, grupoA, cenX, cenY, ns)
+    If nd = 0 Then UnaPropuesta = "no tiene reacciones de diseño en la hoja _FUERZAS (vuelva a leer de ETABS)": Exit Function
+    Set res = motor.ProponerZapataAislada(wz, d, s)
+    If Not res("Propuesta") Then UnaPropuesta = res("Motivo")
+End Function
+
+' Qué medidas de un renglón escribió el usuario: las de B, L, h, sx y sy que no están vacías y no son lo que escribió CadLink (su
+' marca en la columna oculta AO; sin marca, lo que escribe la lectura: lo de la hoja ZAPATA AISLADA). Vacío si ninguna, y también si
+' B, L y h están vacías: el renglón no tiene medidas y se propone.
+Private Function DelUsuario(datos As Variant, ByVal i As Long, ByVal suMarca As Variant, ByVal deLaHoja As String) As String
+    Dim cols As Variant, nombres As Variant, trozos As Variant, k As Long, v As Variant, r As String, t As String
+
+    If EsVacia(datos(i, D_B)) And EsVacia(datos(i, D_L)) And EsVacia(datos(i, D_H)) Then Exit Function
+    If Not IsError(suMarca) Then t = Trim(CStr(suMarca))
+    trozos = Split(t, "|")
+    If UBound(trozos) <> 4 Then trozos = Split(deLaHoja, "|")
+    cols = Array(D_B, D_L, D_H, D_SX, D_SY)
+    nombres = Array("B", "L", "h", "sx", "sy")
+    For k = 0 To 4
+        v = datos(i, cols(k))
+        If Not EsVacia(v) Then
+            If ParteDeFirma(v) <> CStr(trozos(k)) Then r = r & IIf(Len(r) > 0, ", ", "") & nombres(k)
+        End If
+    Next k
+    DelUsuario = r
+End Function
+
+' B, L, h, sx y sy como los escribe CadLink en la columna oculta AO: «2.3|2.5|60|15|17.5» (cada número con cuatro decimales a lo
+' más y el punto decimal siempre; uno vacío, vacío).
+Private Function FirmaDe(ByVal b As Variant, ByVal l As Variant, ByVal h As Variant, ByVal sepX As Variant, ByVal sepY As Variant) As String
+    FirmaDe = ParteDeFirma(b) & "|" & ParteDeFirma(l) & "|" & ParteDeFirma(h) & "|" & ParteDeFirma(sepX) & "|" & ParteDeFirma(sepY)
+End Function
+
+Private Function ParteDeFirma(ByVal v As Variant) As String
+    If IsError(v) Or IsEmpty(v) Then Exit Function
+    If IsNumeric(v) And Len(Trim(CStr(v))) > 0 Then
+        ParteDeFirma = Trim(Str(Round(CDbl(v), 4)))
+    Else
+        ParteDeFirma = Trim(CStr(v))
+    End If
+End Function
+
+Private Function EsVacia(ByVal v As Variant) As Boolean
+    If IsError(v) Then Exit Function
+    EsVacia = (Len(Trim(CStr(v))) = 0)
+End Function
+
+' La columna oculta AO con lo que escribió CadLink. Un libro de antes no la tiene: se le pone su encabezado, oculta, como en la
+' plantilla.
+Private Sub ColumnaDeMarcas(we As Object)
+    If Len(Trim(CStr(we.Cells(ENC, COL_MARCA).Value))) = 0 Then
+        we.Cells(ENC, COL_MARCA).Value = ENC_MARCA
+        we.Columns(COL_MARCA).ColumnWidth = 0
+    End If
+End Sub
+
 '========================================================================== APOYO
 ' El rango de un nombre definido del libro (resuelve en la hoja que diga el nombre).
 Private Function Nombre(ByVal n As String) As Object
@@ -1247,6 +1514,10 @@ Private Function HojasConocidas(we As Object, wf As Object) As String
         t = Trim(CStr(we.Range(lugares(i)).Value))
         If t <> textos(i) Then HojasConocidas = "en " & lugares(i) & " dice «" & t & "» y se esperaba «" & textos(i) & "»": Exit Function
     Next i
+    ' La columna oculta AO (lo que escribió CadLink en cada renglón): un libro de antes no la tiene y se le pone (ColumnaDeMarcas);
+    ' con otro encabezado, la hoja es otra.
+    t = Trim(CStr(we.Cells(ENC, COL_MARCA).Value))
+    If Len(t) > 0 And t <> ENC_MARCA Then HojasConocidas = "en AO15 dice «" & t & "» y se esperaba «" & ENC_MARCA & "»": Exit Function
     lugares = Array("B4", "C4", "D4", "E4", "F4", "H4", "I4", "K4")
     textos = Array("Nudo", "Combinación", "Tipo", "Paso", "F1 (t)", "F3 (t)", "M1 (t·m)", "M3 (t·m)")
     For i = 0 To UBound(lugares)

@@ -191,6 +191,7 @@ internal static class PruebaRefuerzo
         LasOpciones(rutaM);
         LasHojasCs(rutaM);
         LosDatos(rutaM);
+        ElNumero2(rutaM);
         LoQueNoSeEntiende(rutaM);
         Concreto(rutaC);
         ConcretoConOtrosDatos(rutaC);
@@ -356,8 +357,10 @@ internal static class PruebaRefuerzo
             Cerca(a.Gancho, 12 * m.DbVarilla) && Cerca(a.Requerido, ldh) && Cerca(a.Disponible, disponible) && a.Desarrolla == (disponible >= ldh),
             $"{a.Gancho} · {a.Requerido} · {a.Disponible}");
         var notas = laminas[0].Notas;
-        Check("las notas de las varillas: sh ≤ 6 hiladas y 45 cm, Ø entre 3.5 mm y 0.75 hj, fyh ≤ 6 000 (CUMPLE) y el desarrollo en el castillo (NO CUMPLE con el castillo de 15 cm)",
-            notas.Count(n => n.Estado == "cumple") >= 3 && notas.Count(n => n.Estado == "no-cumple") == (a.Desarrolla ? 0 : 1)
+        var cabe = m.DbVarilla <= (0.75 * m.Junta) + 1e-9;
+        Check($"las notas de las varillas: sh ≤ 6 hiladas y 45 cm, fyh ≤ 6 000 (CUMPLE), Ø entre 3.5 mm y 0.75 hj ({(cabe ? "CUMPLE" : "NO CUMPLE: la #2.5 de 7.9 mm no cabe en la junta de 1 cm")}) y el desarrollo en el castillo (NO CUMPLE con el castillo de 15 cm)",
+            notas.Count(n => n.Estado == "cumple") >= 2 && notas.Count(n => n.Estado == "no-cumple") == (a.Desarrolla ? 0 : 1) + (cabe ? 0 : 1)
+            && notas.Any(n => n.Texto.Contains("4.2.2.2.1", StringComparison.Ordinal) && n.Estado == (cabe ? "cumple" : "no-cumple"))
             && notas.Any(n => n.Texto.Contains("6.5.3.2.1", StringComparison.Ordinal)) && notas.Any(n => n.Texto.Contains("Ldh", StringComparison.Ordinal) && n.Estado == "no-cumple"),
             string.Join(" | ", notas.Select(n => n.Estado + ":" + n.Texto[..Math.Min(40, n.Texto.Length)])));
         Check("la firma de DATOS cambia con la opción (la página se rehace y la nota de E69 dice la nueva); la de CS-PB, no",
@@ -493,6 +496,70 @@ internal static class PruebaRefuerzo
             App(l, "DATOS").Refuerzo!.Huella == antes && App(l, "CS-1N").Refuerzo!.Mamposteria!.Hiladas == 5);
     }
 
+    // ------------------------------------------------------------------ el #2 es solo para estribos
+
+    /// <summary>
+    /// «la var #2 solo debe ser estribos» (ronda 6): el libro trae la #2.5 en las juntas y el dibujo la sigue (su anclaje y si cabe
+    /// en la junta); con un #2 en las juntas o en el castillo, la hoja lo marca y el dibujo lo dice, NO CUMPLE.
+    /// </summary>
+    private static void ElNumero2(string ruta)
+    {
+        var l = Abrir(ruta);
+        Escribir(l, "DATOS", FilaOpcion, ColE, "VARILLAS EN JUNTAS");
+        var p = App(l, "DATOS").Refuerzo!;
+        var m = p.Mamposteria!;
+        var notas = DibujoDeRefuerzo.Laminas(p)[0].Notas;
+        var a = GeometriaDeRefuerzo.Anclaje(m);
+        var ldh = Math.Max(Math.Max(0.075 * m.FyVarillas * 0.79 / Math.Sqrt(m.Fc), 8 * 0.79), 15);
+        Check($"el libro trae la #2.5 en las juntas (CS-PB BB7) y el dibujo la sigue: Ø 7.9 mm, y el anclaje con ella: Ldh = {ldh:0.0} cm contra {a.Disponible:0.0} cm, NO CUMPLE",
+            T(l, "CS-PB", 7, 54) == "2.5" && m.Varilla == "2.5" && Cerca(m.DbVarilla, 0.79) && Cerca(a.Requerido, ldh) && !a.Desarrolla
+            && !notas.Any(n => n.Texto.Contains("es del #2", StringComparison.Ordinal)),
+            $"{T(l, "CS-PB", 7, 54)} · {m.DbVarilla} · {a.Requerido} · {a.Disponible}");
+        Check("la lista de la varilla en las juntas va del #2.5 al #8, sin el #2 (CS-PB BB7: DATOS I14:I19), y la de la barra del castillo de DATOS también",
+            l.Calc.Opciones("CS-PB", 7, 54) is { } o1 && o1.SequenceEqual(new[] { "2.5", "3", "4", "5", "6", "8" })
+            && l.Calc.Opciones("CS-1N", 7, 54) is { } o2 && o2.SequenceEqual(o1) && l.Calc.Opciones("DATOS", 40, ColE) is { } o3 && o3.SequenceEqual(o1),
+            string.Join(",", l.Calc.Opciones("CS-PB", 7, 54) ?? Array.Empty<string>()));
+        Check("con hj = 1 cm la #2.5 no cabe en la junta (4.2.2.2.1): CS-PB BH7 «NO CUMPLE: Ø 7.9 mm > 0.75 hj = 7.5 mm (4.2.2.2.1)» y la nota del dibujo, NO CUMPLE",
+            T(l, "CS-PB", 7, 60) == "NO CUMPLE: Ø 7.9 mm > 0.75 hj = 7.5 mm (4.2.2.2.1)"
+            && notas.Any(n => n.Texto.Contains("4.2.2.2.1", StringComparison.Ordinal) && n.Estado == "no-cumple"), T(l, "CS-PB", 7, 60));
+
+        Escribir(l, "DATOS", 22, ColE, "1.2");
+        var notas12 = DibujoDeRefuerzo.Laminas(App(l, "DATOS").Refuerzo!)[0].Notas;
+        var cumple12 = T(l, "CS-PB", 7, 60);
+        Escribir(l, "CS-PB", 7, 54, "3");
+        Check("con hj = 1.2 cm sí cabe (0.75 hj = 9 mm): BH7 dice CUMPLE y la nota del diámetro, cumple; la #3 (9.5 mm), no",
+            cumple12 == "CUMPLE" && notas12.Any(n => n.Texto.Contains("4.2.2.2.1", StringComparison.Ordinal) && n.Estado == "cumple")
+            && T(l, "CS-PB", 7, 60) == "NO CUMPLE: Ø 9.5 mm > 0.75 hj = 9.0 mm (4.2.2.2.1)", $"{cumple12} · {T(l, "CS-PB", 7, 60)}");
+
+        Escribir(l, "CS-PB", 7, 54, "2");
+        var p2 = App(l, "DATOS").Refuerzo!;
+        var m2 = p2.Mamposteria!;
+        var lamina = DibujoDeRefuerzo.Laminas(p2)[0];
+        var a2 = GeometriaDeRefuerzo.Anclaje(m2);
+        Check("con un #2 en las juntas (CS-PB BB7 = 2): la hoja dice «NO CUMPLE: el #2 es solo para estribos» (BH7) y el dibujo lo dice primero, NO CUMPLE",
+            T(l, "CS-PB", 7, 60) == "NO CUMPLE: el #2 es solo para estribos" && m2.Varilla == "2"
+            && lamina.Notas[0].Estado == "no-cumple" && lamina.Notas[0].Texto.StartsWith("La varilla de las juntas es del #2, y el #2 es solo para estribos", StringComparison.Ordinal)
+            && Recuadro(Pagina(App(l, "DATOS"))) is { } r && r.Contains(WebUtility("es del #2, y el #2 es solo para estribos"), StringComparison.Ordinal),
+            $"{T(l, "CS-PB", 7, 60)} · {lamina.Notas[0].Texto}");
+        Check($"y el dibujo sigue a la #2: Ø 6.4 mm y su anclaje, Ldh = {a2.Requerido:0.0} cm contra {a2.Disponible:0.0} cm (lo de la pregunta: 20.4 contra 13.4)",
+            Cerca(m2.DbVarilla, 0.64) && Math.Round(a2.Requerido, 1) == 20.4 && Math.Round(a2.Disponible, 1) == 13.4, $"{a2.Requerido} · {a2.Disponible}");
+
+        Escribir(l, "CS-PB", 7, 54, "2.5");
+        Escribir(l, "DATOS", FilaOpcion, ColE, "AMBOS");
+        Escribir(l, "DATOS", 40, ColE, "2");
+        var p3 = App(l, "DATOS").Refuerzo!;
+        var laminas3 = DibujoDeRefuerzo.Laminas(p3);
+        const string Castillo = "La barra longitudinal del castillo es del #2, y el #2 es solo para estribos";
+        Check("con un #2 en la barra del castillo (DATOS E40 = 2): DATOS H40 «NO CUMPLE: el #2 es solo para estribos» y las dos láminas lo dicen, NO CUMPLE",
+            T(l, "DATOS", 40, 8) == "NO CUMPLE: el #2 es solo para estribos" && p3.Mamposteria!.BarraCastillo == "#2" && laminas3.Count == 2
+            && laminas3.All(x => x.Notas.Any(n => n.Texto.StartsWith(Castillo, StringComparison.Ordinal) && n.Estado == "no-cumple"))
+            && !laminas3[0].Notas.Any(n => n.Texto.StartsWith("La varilla de las juntas es del #2", StringComparison.Ordinal)),
+            T(l, "DATOS", 40, 8));
+        Escribir(l, "DATOS", 40, ColE, "3");
+        Check("con la #3 de la plantilla, H40 queda vacía y no hay notas del #2", T(l, "DATOS", 40, 8).Length == 0
+            && !DibujoDeRefuerzo.Laminas(App(l, "DATOS").Refuerzo!).Any(x => x.Notas.Any(n => n.Texto.Contains("es del #2", StringComparison.Ordinal))));
+    }
+
     // ------------------------------------------------------------------ lo raro
 
     private static void LoQueNoSeEntiende(string ruta)
@@ -505,7 +572,7 @@ internal static class PruebaRefuerzo
             ("la malla vacía (CS-PB AM7)", "CS-PB", 7, 39, "", "está vacía", m => m.Malla == "6X6-8/8"),
             ("una malla que no es de catálogo (CS-PB AM7 = «MALLA RARA»)", "CS-PB", 7, 39, "MALLA RARA", "No entiendo el nombre de la malla", m => Cerca(m.SeparacionMalla, 15.24)),
             ("0 hiladas (CS-PB BB8)", "CS-PB", 8, 54, "0", "Separación en hiladas", m => m.Hiladas == 3),
-            ("una varilla que no existe (CS-PB BB7 = «x»)", "CS-PB", 7, 54, "x", "no es un número de varilla", m => Cerca(m.DbVarilla, 0.64)),
+            ("una varilla que no existe (CS-PB BB7 = «x»)", "CS-PB", 7, 54, "x", "no es un número de varilla", m => Cerca(m.DbVarilla, 0.79)),
             ("una hilada más chica que la junta (CS-PB BC8 = 0.5)", "CS-PB", 8, 55, "0.5", "no es mayor que la junta", m => m.Hilada > m.Junta),
             ("E69 con otra cosa (DATOS E69 = «OTRA»)", "DATOS", FilaOpcion, ColE, "OTRA", "se dibuja la malla electrosoldada", m => true),
         };

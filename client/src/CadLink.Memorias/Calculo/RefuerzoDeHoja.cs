@@ -126,10 +126,13 @@ public sealed record MuroDeMamposteriaTipico
 
     // ---- las varillas en las juntas (6.5.3)
 
-    /// <summary>«2» (el número de la varilla, sin «#»).</summary>
-    public string Varilla { get; init; } = "2";
+    /// <summary>
+    /// «2.5» (el número de la varilla, sin «#»). La de omisión es la del libro, la más chica de su lista: el #2 es solo
+    /// para estribos (el usuario, ronda 6), y si la hoja lo trae se dibuja con una nota NO CUMPLE.
+    /// </summary>
+    public string Varilla { get; init; } = "2.5";
 
-    public double DbVarilla { get; init; } = 0.64;
+    public double DbVarilla { get; init; } = 0.79;
 
     public int VarillasPorJunta { get; init; } = 1;
 
@@ -614,7 +617,7 @@ internal static class RefuerzoDeHoja
             Material = material.Nombre,
             PiezaHueca = material.Hueca,
             Varilla = varilla,
-            DbVarilla = Diametro(varilla, 0.64, "La varilla de las juntas"),
+            DbVarilla = Diametro(varilla, porOmision.DbVarilla, "La varilla de las juntas"),
             VarillasPorJunta = (int)Math.Clamp(Math.Round(NumCs(cs?.PorJunta, 0, 1, "Varillas por junta", 1)), 1, 4),
             Hiladas = (int)Math.Clamp(Math.Round(NumCs(cs?.Varilla, 1, 3, "Separación en hiladas", 1)), 1, 40),
             FyVarillas = NumCs(cs?.FyVarillas, 0, 6000, "fyh de las varillas"),

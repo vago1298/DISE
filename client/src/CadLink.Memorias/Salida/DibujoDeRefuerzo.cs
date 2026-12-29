@@ -93,7 +93,7 @@ public static partial class DibujoDeRefuerzo
         };
         var a = GeometriaDeRefuerzo.Anclaje(m);
         var sh = m.SeparacionVarillas;
-        var notas = new List<NotaDelRefuerzo>
+        var notas = new List<NotaDelRefuerzo>(NotasDelNumero2(m, juntas: true))
         {
             new($"Varilla #{m.Varilla} (Ø {Mm(m.DbVarilla)} mm), {Cuantas(m.VarillasPorJunta, "por junta")}, cada {m.Hiladas} {(m.Hiladas == 1 ? "hilada" : "hiladas")}: sh = {Cm(sh)} cm; " +
                 "no más de 6 hiladas ni de 45 cm (6.5.3.2.1).", m.Hiladas <= 6 && sh <= 45 + 1e-9 ? "cumple" : "no-cumple"),
@@ -119,7 +119,7 @@ public static partial class DibujoDeRefuerzo
         };
         var s = m.SeparacionMalla;
         var k = GeometriaDeRefuerzo.CadaCuantosAlambres(s);
-        var notas = new List<NotaDelRefuerzo>
+        var notas = new List<NotaDelRefuerzo>(NotasDelNumero2(m, juntas: false))
         {
             new($"Malla {m.Malla}: alambres de Ø {Mm(m.DbAlambre)} mm a {Cm(s)} cm en las dos direcciones, {(m.Caras == 2 ? "en las dos caras" : "en una cara")}" +
                 (m.AreaMalla > 0 ? $", {N2(m.AreaMalla)} cm²/m por cara" : string.Empty) + "; la misma área en las dos direcciones (6.5.4.1.2).",
@@ -135,6 +135,28 @@ public static partial class DibujoDeRefuerzo
         };
         return new LaminaDeRefuerzo("malla", "Refuerzo horizontal con malla electrosoldada recubierta de mortero (NTC-Mampostería 6.5.4)", dibujos, notas);
     }
+
+    /// <summary>
+    /// El #2 es solo para estribos (el usuario, ronda 6; Rev. Muros lo revisa en cada hoja CS y en DATOS): si la varilla de las
+    /// juntas o la barra longitudinal del castillo es del #2, una nota NO CUMPLE, primero. El dibujo la dibuja igual: sigue a los datos.
+    /// </summary>
+    private static IEnumerable<NotaDelRefuerzo> NotasDelNumero2(MuroDeMamposteriaTipico m, bool juntas)
+    {
+        if (juntas && EsDelNumero2(m.Varilla))
+        {
+            yield return new NotaDelRefuerzo("La varilla de las juntas es del #2, y el #2 es solo para estribos: la hoja CS lo marca NO CUMPLE (su lista va del #2.5 en adelante).",
+                "no-cumple");
+        }
+
+        if (EsDelNumero2(m.BarraCastillo))
+        {
+            yield return new NotaDelRefuerzo("La barra longitudinal del castillo es del #2, y el #2 es solo para estribos: DATOS lo marca NO CUMPLE.", "no-cumple");
+        }
+    }
+
+    /// <summary>«2», «#2» o «2.0»: la varilla del #2.</summary>
+    private static bool EsDelNumero2(string varilla) =>
+        double.TryParse(varilla.Trim().TrimStart('#').Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var n) && n == 2;
 
     private static NotaDelRefuerzo NotaDeEstribos(MuroDeMamposteriaTipico m)
     {

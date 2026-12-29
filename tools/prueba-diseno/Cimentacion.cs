@@ -559,6 +559,77 @@ internal static partial class Programa
         Check("lindero: si no cumple, lo dice y sugiere la trabe de liga", lindero.Revision.Cumple || lindero.Pasos.Any(s => s.Contains("trabe de liga", StringComparison.OrdinalIgnoreCase)),
             string.Join(" | ", lindero.Pasos));
     }
+
+    [Seccion(68, "Cimentación: Proponer con lo que fija una hoja (la capa de abajo, la varilla de cada dirección y la parrilla superior)")]
+    private static void CimProponerConLoDeLaHoja()
+    {
+        // Lo que usa el botón «PROPONER LAS ZAPATAS» de la hoja ETABS de ZAPATA AISLADA - NTC 2023: la hoja tiene una sola capa de
+        // abajo y una sola parrilla superior para todas sus zapatas, y la varilla de cada renglón. La propuesta se elige con eso.
+        var cr = new CriteriosDeZapata { PesoDelConcreto = 2400, PesoDelRelleno = 1600, CargaSobreElRelleno = 250 };
+        var datos = new DatosDeZapataAislada
+        {
+            Columna = ElementoSobreZapata.Rectangular(40, 60), Desplante = 150, Concreto = CimConcreto, Espigas = new EspigasDeColumna(10, CatalogoVarillas.Numero(6)),
+        };
+        var u = new[] { CargaEnCimentacion.EnToneladas("1.3CM+1.5CV", 148, 2.1, -1.4, 0.6, -0.4) };
+        var t = TerrenoDeCimentacion.ConResistenciaDeDiseno(3.0);
+        var auto = DisenoDeZapataAislada.Proponer(datos, u, t, cr);
+        Check($"sin fijar nada, las de y van abajo (más momento por metro) y cumple ({auto.Zapata.Lx:0} × {auto.Zapata.Ly:0} × {auto.Zapata.Espesor:0}, {auto.Armado.InferiorX} y {auto.Armado.InferiorY})",
+            !auto.Armado.XEnLaCapaInferior && auto.Revision.Cumple, string.Join("; ", auto.Revision.Fallas));
+
+        foreach (var x in new[] { true, false })
+        {
+            var p = DisenoDeZapataAislada.Proponer(datos with { XEnLaCapaInferior = x }, u, t, cr);
+            Check($"con la capa de abajo fija ({(x ? "x" : "y")}), la propuesta la respeta y cumple ({p.Zapata.Lx:0} × {p.Zapata.Ly:0} × {p.Zapata.Espesor:0}, {p.Armado.InferiorX} y {p.Armado.InferiorY})",
+                p.Armado.XEnLaCapaInferior == x && p.Revision.Cumple, string.Join("; ", p.Revision.Fallas));
+        }
+
+        // La varilla de cada dirección fija: solo se elige la separación, en pasos de 2.5 cm, y es la mayor que cumple (2.5 cm más ya no).
+        var v5 = CatalogoVarillas.Numero(5);
+        var v6 = CatalogoVarillas.Numero(6);
+        var fija = DisenoDeZapataAislada.Proponer(datos with { VarillaEnX = v5, VarillaEnY = v6 }, u, t, cr);
+        Check($"con #5 en x y #6 en y fijas, la propuesta las usa y cumple ({fija.Zapata.Lx:0} × {fija.Zapata.Ly:0} × {fija.Zapata.Espesor:0}, {fija.Armado.InferiorX} y {fija.Armado.InferiorY})",
+            fija.Armado.InferiorX.Varilla == v5 && fija.Armado.InferiorY.Varilla == v6 && fija.Revision.Cumple, string.Join("; ", fija.Revision.Fallas));
+        Check("sus separaciones van en pasos de 2.5 cm", new[] { fija.Armado.InferiorX.Separacion, fija.Armado.InferiorY.Separacion }.All(s => Math.Abs((s / 2.5) - Math.Round(s / 2.5)) < 1e-9));
+        var abiertas = new[]
+        {
+            fija.Armado with { InferiorX = fija.Armado.InferiorX with { Separacion = fija.Armado.InferiorX.Separacion + 2.5 } },
+            fija.Armado with { InferiorY = fija.Armado.InferiorY with { Separacion = fija.Armado.InferiorY.Separacion + 2.5 } },
+        };
+        Check("y con 2.5 cm más de separación en cualquiera de las dos ya no cumple (es la mayor)",
+            abiertas.All(a => !RevisionDeZapataAislada.Revisar(fija.Zapata, a, u, t, cr).Cumple));
+
+        // Con una varilla fija que ni a 10 cm da el acero mínimo (#3), subir h no lo arregla: la propuesta no cumple y lo dice.
+        var v3 = CatalogoVarillas.Numero(3);
+        var chica = DisenoDeZapataAislada.Proponer(datos with { VarillaEnX = v3, VarillaEnY = v3 }, u, t, cr);
+        Check("con #3 fijas no hay propuesta que cumpla (el acero mínimo crece con h) y lo dice",
+            !chica.Revision.Cumple && chica.Revision.Fallas.Any(f => f.Concepto.StartsWith("Acero mínimo por flexión", StringComparison.Ordinal)),
+            string.Join("; ", chica.Revision.Fallas));
+
+        // La parrilla superior: una columna que también trabaja a tensión (60 t con sismo) levanta la zapata y su peso con el del
+        // relleno flexiona los volados hacia arriba. Sin fijar nada, Proponer pone parrilla superior.
+        var dt = datos with { Columna = ElementoSobreZapata.Rectangular(40, 40), Espigas = new EspigasDeColumna(8, CatalogoVarillas.Numero(6)) };
+        var ut = new[]
+        {
+            CargaEnCimentacion.EnToneladas("1.1CM+S", -60, 0, 0) with { ConSismo = true, FactorDePermanentes = 1.1 }, CargaEnCimentacion.EnToneladas("1.3CM+1.5CV", 150, 0, 0),
+        };
+        var tt = TerrenoDeCimentacion.ConResistenciaDeDiseno(2.5);
+        var conSup = DisenoDeZapataAislada.Proponer(dt, ut, tt, cr);
+        Check($"a tensión, sin fijar nada lleva parrilla superior y cumple ({conSup.Zapata.Lx:0} × {conSup.Zapata.Ly:0} × {conSup.Zapata.Espesor:0}, arriba {conSup.Armado.SuperiorX})",
+            conSup.Armado.DobleParrilla && conSup.Revision.Cumple, string.Join("; ", conSup.Revision.Fallas));
+
+        // Sin parrilla superior (la hoja dice «NO»): sube h hasta que el concreto simple toma el momento negativo (12.5.2.1).
+        var sinSup = DisenoDeZapataAislada.Proponer(dt with { ParrillaSuperiorFija = true }, ut, tt, cr);
+        Check($"fija sin parrilla superior: no la lleva, cumple y es más gruesa ({sinSup.Zapata.Espesor:0} > {conSup.Zapata.Espesor:0} cm)",
+            !sinSup.Armado.DobleParrilla && sinSup.Revision.Cumple && sinSup.Zapata.Espesor > conSup.Zapata.Espesor, string.Join("; ", sinSup.Revision.Fallas));
+        Check("y el espesor lo subió el momento negativo sin parrilla (12.5.2.1)",
+            sinSup.Pasos.Any(p => p.Contains("sin parrilla superior lo toma el concreto simple", StringComparison.Ordinal)), string.Join(" | ", sinSup.Pasos));
+
+        // Con la parrilla superior de la hoja (#5 @ 20 en las dos direcciones): esa es la que lleva.
+        var p5 = new ParrillaDeZapata(v5, 20);
+        var laDada = DisenoDeZapataAislada.Proponer(dt with { ParrillaSuperiorFija = true, SuperiorX = p5, SuperiorY = p5 }, ut, tt, cr);
+        Check($"fija con #5 @ 20 arriba: la lleva tal cual y cumple ({laDada.Zapata.Lx:0} × {laDada.Zapata.Ly:0} × {laDada.Zapata.Espesor:0})",
+            laDada.Armado.SuperiorX == p5 && laDada.Armado.SuperiorY == p5 && laDada.Revision.Cumple, string.Join("; ", laDada.Revision.Fallas));
+    }
 }
 
 /// <summary>Atajos de geometría para las pruebas.</summary>

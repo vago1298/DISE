@@ -20,20 +20,31 @@ Attribute VB_Name = "CadLinkMampo"
 '            los casos que lee esa macro (sin ellos la macro pregunta cuáles usar: eso queda para su
 '            botón 7, «DISTORSIONES DESDE ETABS»).
 '         4. Las filas de las hojas por nivel: ActualizarFilasMuros_Silencioso.
-'       Y al final un solo cuadro: el grupo y el análisis que usó y por qué, cuántos muros hay en cada
-'       nivel y qué no cumple (RESUMEN, renglones 8 a 21, columnas C a L; y los muros cuyas revisiones dan
-'       error, que RESUMEN no cuenta), lo que no se pudo y lo que dijo cada macro.
+'       Y al final un solo cuadro: el grupo y el análisis que usó y por qué, el aviso del grupo A (abajo),
+'       cuántos muros hay en cada nivel y qué no cumple (RESUMEN, renglones 8 a 21, columnas C a L; y los
+'       muros cuyas revisiones dan error, que RESUMEN no cuenta), lo que no se pudo y lo que dijo cada macro.
 '
 '   CÓMO ELIGE EL GRUPO Y EL ANÁLISIS. El libro no tiene una celda que los diga: DATOS E16 (el factor de
 '   carga) los saca del encabezado que escribe el botón 3 en ELEM. MECA. Aquí salen de las combinaciones
-'   del modelo, las mismas que selecciona cada macro (M2 a M5 del libro):
-'       grupo A: «1.5 CM + 1.7 CVMAX»        grupo B: «1.3 CM + 1.5 CVMAX»        (las dos: «1.4 CARGA MAX»)
+'   del modelo. Las de gravedad de cada grupo son las que dijo el usuario («Es 1.5 CARGA MAX para grupo A
+'   y 1.4 CARGA MAX para grupo B»), las mismas del PANEL (E7 a E10); las envolventes, las de M2 a M5:
+'       grupo A: «1.5 CM + 1.7 CVMAX» y «1.5 CARGA MAX»      grupo B: «1.3 CM + 1.5 CVMAX» y «1.4 CARGA MAX»
 '       dinámico: «ENVOL X DIN» y «ENVOL Y DIN»        estático: «ENVOL X» y «ENVOL Y»
 '   Una combinación existe si ETABS la acepta para la salida (SetComboSelectedForOutput), que es como la
-'   busca la macro. Si el modelo tiene las de los dos grupos, o los dos pares de envolventes, se
-'   pregunta, con el del último encabezado de ELEM. MECA. por omisión; si no tiene ninguna, se usa el del
-'   encabezado (B y dinámico si no hay encabezado) y el cuadro final lo dice. Un par completo gana a uno
-'   incompleto. Todo se decide antes de leer: «Cancelar» no cambia nada.
+'   busca la macro. El grupo lo decide la «CM + CVMAX», la que usa la macro para la carga de gravedad
+'   (dGrav), si el modelo tiene la de un solo grupo; si tiene las dos o ninguna, la «CARGA MAX». Si tampoco
+'   decide, o el modelo tiene los dos pares de envolventes, se pregunta, con el del último encabezado de
+'   ELEM. MECA. por omisión; si no tiene ninguna, se usa el del encabezado (B y dinámico si no hay
+'   encabezado) y el cuadro final lo dice. Un par de envolventes completo gana a uno incompleto. Todo se
+'   decide antes de leer: «Cancelar» no cambia nada.
+'
+'   EL AVISO DEL GRUPO A. Las macros del grupo A del libro (M2 y M4, renglón 15, y M8, renglón 95) toman
+'   «1.4 CARGA MAX», la del grupo B, en lugar de «1.5 CARGA MAX». Las macros no se tocan sin el permiso del
+'   usuario («DEJA LAS MACROS INTACTAS TODAS»; el arreglo listo es tools/muros_grupo_a.py), así que aquí
+'   solo se dice: qué «CARGA MAX» tomó la macro se lee en el encabezado que escribió (ELEM. MECA. B2) y, si
+'   es la del grupo B, el cuadro final dice qué pasó en este modelo (si no la tiene, se saltó sin aviso y
+'   «1.5 CARGA MAX» no entró en los máximos; si la tiene, entró y en cuántos rige). Con el libro corregido
+'   el encabezado dice «1.5 CARGA MAX» y el aviso ya no sale.
 '
 '   UNA CONEXIÓN Y UN CUADRO. Cada macro del libro hace su propio GetObject: en CadLink todas reciben la
 '   conexión que hizo este módulo al empezar (CadLink.Etabs/ObjetosCsi: una por corrida) y al final ETABS
@@ -57,11 +68,13 @@ Private Const HOJA_LONGITUD As String = "LONGITUD DE MUROS"
 Private Const HOJA_EM As String = "ELEM. MECA."
 Private Const HOJA_RESUMEN As String = "RESUMEN"
 
-' Las combinaciones de ExportarElemMecanicosA, B, ESTA y ESTB (M2 a M5 del libro): la primera dice el
-' grupo y las dos últimas el análisis.
+' Las combinaciones de gravedad de cada grupo (las dos primeras de ExportarElemMecanicosA, B, ESTA y ESTB,
+' M2 a M5 del libro, con la «CARGA MAX» que dijo el usuario) y las envolventes de cada análisis (las dos
+' últimas).
 Private Const COMBO_A As String = "1.5 CM + 1.7 CVMAX"
+Private Const CARGA_A As String = "1.5 CARGA MAX"
 Private Const COMBO_B As String = "1.3 CM + 1.5 CVMAX"
-Private Const COMBO_GRAVEDAD As String = "1.4 CARGA MAX"
+Private Const CARGA_B As String = "1.4 CARGA MAX"
 Private Const ENV_X_DIN As String = "ENVOL X DIN"
 Private Const ENV_Y_DIN As String = "ENVOL Y DIN"
 Private Const ENV_X_EST As String = "ENVOL X"
@@ -86,7 +99,7 @@ Public Sub LeerTodoDeEtabs()
     Dim sm As Object, grupoEnc As String, analisisEnc As String, grupo As String, analisis As String
     Dim porQueGrupo As String, porQueAnalisis As String, tipo As String, macroEM As String
     Dim faltan As String, nCombos As Long, conDerivas As Boolean, dijo As String, hecho As String
-    Dim apX As Long, apY As Long, resumen As String, cuadro As String
+    Dim apX As Long, apY As Long, resumen As String, cuadro As String, carga As String, avisoA As String
 
     mNoSePudo = ""
 
@@ -114,10 +127,6 @@ Public Sub LeerTodoDeEtabs()
     End If
     tipo = analisis & "_" & grupo
     macroEM = MacroDe(tipo)
-    faltan = QueFaltan(sm, tipo, nCombos)
-    If Len(faltan) > 0 Then
-        Anotar "ELEM. MECA.: el modelo no tiene " & faltan & "; " & macroEM & " lee " & nCombos & " de sus 4 combinaciones."
-    End If
     conDerivas = (analisis = "DIN") And ExisteCaso(sm, CASO_X) And ExisteCaso(sm, CASO_Y)
 
     ' Desde aquí los cuadros de las macros del libro se juntan para el final.
@@ -128,9 +137,20 @@ Public Sub LeerTodoDeEtabs()
         hecho = hecho & "   · LONGITUD DE MUROS (Extract_WallLengths_SumByPier): " & Dicho(dijo) & vbCrLf
     End If
 
-    ' ---- 2. ELEM. MECA. y los antepechos
+    ' ---- 2. ELEM. MECA. y los antepechos. La «CARGA MAX» que toma la macro del grupo B es «1.4 CARGA MAX»; la
+    ' del grupo A la dice el encabezado que escribió (CargaQueTomo): «1.4» con las macros como vienen, «1.5»
+    ' con el libro corregido (tools/muros_grupo_a.py). Si la macro del grupo A se detuvo antes de escribirlo,
+    ' no se sabe cuál toma y no se dice qué combinaciones le faltan al modelo (el error ya va en el cuadro).
     If CorrerPaso(2, "2 de 4, ELEM. MECA.", "ELEM. MECA. (" & macroEM & ")", tipo, dijo) Then
         hecho = hecho & "   · ELEM. MECA. (" & macroEM & "): " & Dicho(dijo) & vbCrLf
+        If grupo = "A" Then carga = CargaQueTomo()
+    End If
+    If grupo = "B" Then carga = CARGA_B
+    If Len(carga) > 0 Then
+        faltan = QueFaltan(sm, tipo, carga, nCombos)
+        If Len(faltan) > 0 Then
+            Anotar "ELEM. MECA.: el modelo no tiene " & faltan & "; " & macroEM & " lee " & nCombos & " de sus 4 combinaciones."
+        End If
     End If
     If CorrerPaso(3, "2 de 4, antepechos", "Antepechos (AgregarAntepechos """ & tipo & """)", tipo, dijo) Then
         apX = ContarAntepechos(AP_X_INI, AP_X_FIN)
@@ -163,6 +183,10 @@ Public Sub LeerTodoDeEtabs()
         If Len(dijo) > 0 Then hecho = hecho & "      " & Dicho(dijo) & vbCrLf
     End If
 
+    ' El aviso del grupo A, con lo que quedó en ELEM. MECA. (muros y antepechos): antes de devolver la
+    ' selección para la salida, porque busca combinaciones.
+    If grupo = "A" And carga = CARGA_B Then avisoA = AvisoDelGrupoA(sm)
+
     CadLinkJuntarCuadros False
     CadLinkEtabs.DevolverSalida sm
     Set sm = Nothing
@@ -171,17 +195,20 @@ Public Sub LeerTodoDeEtabs()
 
     ' ---- El cuadro final
     resumen = DelResumen()
-    If Len(mNoSePudo) = 0 Then
-        cuadro = "Se leyó todo de ETABS." & vbCrLf & vbCrLf
-    Else
+    If Len(mNoSePudo) > 0 Then
         cuadro = "Se leyó de ETABS lo que se pudo: revisa «Lo que no se pudo»." & vbCrLf & vbCrLf
+    ElseIf Len(avisoA) > 0 Then
+        cuadro = "Se leyó todo de ETABS. Lee el aviso del grupo A." & vbCrLf & vbCrLf
+    Else
+        cuadro = "Se leyó todo de ETABS." & vbCrLf & vbCrLf
     End If
     cuadro = cuadro & "Grupo " & grupo & " (" & porQueGrupo & ") y análisis " & IIf(analisis = "DIN", "dinámico", "estático") & _
             " (" & porQueAnalisis & ")." & vbCrLf & vbCrLf
+    If Len(avisoA) > 0 Then cuadro = cuadro & "Aviso del grupo A: " & avisoA & vbCrLf & vbCrLf
     cuadro = cuadro & "Muros por nivel (RESUMEN):" & vbCrLf & resumen & vbCrLf
     If Len(mNoSePudo) > 0 Then cuadro = cuadro & "Lo que no se pudo:" & vbCrLf & mNoSePudo & vbCrLf
     If Len(hecho) > 0 Then cuadro = cuadro & "Lo que se hizo:" & vbCrLf & hecho
-    MsgBox CadLinkEtabs.SinSaltoFinal(cuadro), IIf(Len(mNoSePudo) > 0, vbExclamation, vbInformation), TITULO
+    MsgBox CadLinkEtabs.SinSaltoFinal(cuadro), IIf(Len(mNoSePudo) > 0 Or Len(avisoA) > 0, vbExclamation, vbInformation), TITULO
 End Sub
 
 '========================================================================== LOS PASOS
@@ -293,21 +320,33 @@ Private Sub DelEncabezado(ByRef grupo As String, ByRef analisis As String)
 Fin:
 End Sub
 
-' «A» o «B», por la combinación de gravedad de cada grupo; "" si el usuario canceló.
+' «A» o «B», por las combinaciones de gravedad de cada grupo; "" si el usuario canceló. Decide la «CM + CVMAX»
+' si el modelo tiene la de un solo grupo (es la de la carga de gravedad de la macro, dGrav); si tiene las dos o
+' ninguna, la «CARGA MAX». Si tampoco decide: con combinaciones de los dos grupos se pregunta, y sin ninguna va
+' el del último encabezado. Un modelo hecho para las macros como vienen («1.5 CM + 1.7 CVMAX» y «1.4 CARGA
+' MAX») es del grupo A; el aviso del grupo A dice qué pasa con su «1.4 CARGA MAX».
 Private Function ElGrupo(sm As Object, ByVal delEncabezado As String, ByRef porQue As String) As String
-    Dim hayA As Boolean, hayB As Boolean, otro As String, r As Long
+    Dim a1 As Boolean, a2 As Boolean, b1 As Boolean, b2 As Boolean, otro As String, r As Long
 
-    hayA = ExisteCombo(sm, COMBO_A)
-    hayB = ExisteCombo(sm, COMBO_B)
-    If hayA <> hayB Then
-        ElGrupo = IIf(hayA, "A", "B")
-        porQue = "el modelo tiene «" & IIf(hayA, COMBO_A, COMBO_B) & "» y no «" & IIf(hayA, COMBO_B, COMBO_A) & "»"
-    ElseIf Not hayA Then
+    a1 = ExisteCombo(sm, COMBO_A)
+    a2 = ExisteCombo(sm, CARGA_A)
+    b1 = ExisteCombo(sm, COMBO_B)
+    b2 = ExisteCombo(sm, CARGA_B)
+    If a1 <> b1 Then
+        ElGrupo = IIf(a1, "A", "B")
+        porQue = "el modelo tiene «" & IIf(a1, COMBO_A, COMBO_B) & "» y no «" & IIf(a1, COMBO_B, COMBO_A) & "»"
+    ElseIf a2 <> b2 Then
+        ElGrupo = IIf(a2, "A", "B")
+        porQue = "el modelo " & IIf(a1, "tiene «" & COMBO_A & "» y «" & COMBO_B & "»", "no tiene «" & COMBO_A & "» ni «" & COMBO_B & "»") & _
+                 ", y tiene «" & IIf(a2, CARGA_A, CARGA_B) & "», la del grupo " & ElGrupo & ", y no «" & IIf(a2, CARGA_B, CARGA_A) & "»"
+    ElseIf Not (a1 Or a2) Then
         ElGrupo = delEncabezado
-        porQue = "el del último encabezado de ELEM. MECA.: el modelo no tiene «" & COMBO_A & "» ni «" & COMBO_B & "»"
+        porQue = "el del último encabezado de ELEM. MECA.: el modelo no tiene las combinaciones de gravedad de ningún grupo («" & _
+                 COMBO_A & "» y «" & CARGA_A & "» del A, «" & COMBO_B & "» y «" & CARGA_B & "» del B)"
     Else
         otro = IIf(delEncabezado = "A", "B", "A")
-        r = MsgBox("El modelo tiene las combinaciones de los dos grupos: «" & COMBO_A & "» (grupo A) y «" & COMBO_B & "» (grupo B)." & vbCrLf & vbCrLf & _
+        r = MsgBox("El modelo tiene las combinaciones de gravedad de los dos grupos: del grupo A, " & LasQueTiene(a1, a2, COMBO_A, CARGA_A) & _
+                   ", y del grupo B, " & LasQueTiene(b1, b2, COMBO_B, CARGA_B) & "." & vbCrLf & vbCrLf & _
                    "¿Leo los elementos mecánicos del grupo " & delEncabezado & "? Es el del último encabezado de ELEM. MECA." & vbCrLf & vbCrLf & _
                    "Sí: grupo " & delEncabezado & "        No: grupo " & otro & "        Cancelar: no leer nada", _
                    vbYesNoCancel + vbQuestion, TITULO)
@@ -317,6 +356,17 @@ Private Function ElGrupo(sm As Object, ByVal delEncabezado As String, ByRef porQ
             ElGrupo = otro
         End If
         porQue = "lo elegiste: el modelo tiene las combinaciones de los dos grupos"
+    End If
+End Function
+
+' «"1.5 CM + 1.7 CVMAX" y "1.5 CARGA MAX"», o solo la que tenga el modelo: las de un grupo, para la pregunta.
+Private Function LasQueTiene(ByVal tiene1 As Boolean, ByVal tiene2 As Boolean, ByVal c1 As String, ByVal c2 As String) As String
+    If tiene1 And tiene2 Then
+        LasQueTiene = "«" & c1 & "» y «" & c2 & "»"
+    ElseIf tiene1 Then
+        LasQueTiene = "«" & c1 & "»"
+    Else
+        LasQueTiene = "«" & c2 & "»"
     End If
 End Function
 
@@ -365,22 +415,86 @@ Private Function MacroDe(ByVal tipo As String) As String
     End Select
 End Function
 
-' Las combinaciones de la macro de ese tipo que el modelo no tiene («A», «B» y «C»); en «hay», cuántas
-' sí tiene.
-Private Function QueFaltan(sm As Object, ByVal tipo As String, ByRef hay As Long) As String
-    Dim lista As Variant, i As Long, f As String, n As Long
+' Las combinaciones de la macro de ese tipo que el modelo no tiene («A», «B» y «C»), y en «hay» cuántas de sus
+' 4 sí tiene. «carga» es la «CARGA MAX» que toma la macro (CargaQueTomo). Si es la del grupo B en una macro del
+' grupo A, no se dice que falta: de ella habla el aviso del grupo A, y el usuario no tiene que agregarla.
+Private Function QueFaltan(sm As Object, ByVal tipo As String, ByVal carga As String, ByRef hay As Long) As String
+    Dim lista As Variant, i As Long, f As String, n As Long, delAviso As Boolean
 
-    lista = Array(IIf(Right(tipo, 1) = "A", COMBO_A, COMBO_B), COMBO_GRAVEDAD, _
+    delAviso = (Right(tipo, 1) = "A" And carga = CARGA_B)
+    lista = Array(IIf(Right(tipo, 1) = "A", COMBO_A, COMBO_B), carga, _
                   IIf(Left(tipo, 3) = "DIN", ENV_X_DIN, ENV_X_EST), IIf(Left(tipo, 3) = "DIN", ENV_Y_DIN, ENV_Y_EST))
     For i = 0 To 3
         If ExisteCombo(sm, CStr(lista(i))) Then
             n = n + 1
-        Else
+        ElseIf Not (i = 1 And delAviso) Then
             f = f & IIf(Len(f) > 0, ", ", "") & "«" & lista(i) & "»"
         End If
     Next i
     hay = n
     QueFaltan = f
+End Function
+
+' La «CARGA MAX» que tomó la macro de ELEM. MECA. del grupo A: la que dice el encabezado que escribió (B1
+' «… GRUPO A …», B2 «Combos: 1.5 CM + 1.7 CVMAX  |  1.4 CARGA MAX  |  ENVOL X DIN  |  …»), como lee ese
+' encabezado AgregarAntepechos (M8, DetectarTipo). "" si el encabezado no es de una macro del grupo A.
+Private Function CargaQueTomo() As String
+    Dim t1 As String, t2 As String
+
+    On Error GoTo Fin
+    t1 = UCase(CStr(ThisWorkbook.Worksheets(HOJA_EM).Range("B1").Value))
+    t2 = UCase(CStr(ThisWorkbook.Worksheets(HOJA_EM).Range("B2").Value))
+    If InStr(1, t1, "GRUPO A") = 0 Or InStr(1, t2, "COMBOS") = 0 Then Exit Function
+    If InStr(1, t2, CARGA_B) > 0 Then
+        CargaQueTomo = CARGA_B
+    ElseIf InStr(1, t2, CARGA_A) > 0 Then
+        CargaQueTomo = CARGA_A
+    End If
+Fin:
+End Function
+
+' El aviso del grupo A (ver el encabezado del módulo): las macros del grupo A del libro toman «1.4 CARGA MAX»,
+' la del grupo B, y lo que eso hizo con este modelo. Solo cuando la macro de ELEM. MECA. la tomó.
+Private Function AvisoDelGrupoA(sm As Object) As String
+    Dim conB As Boolean, conA As Boolean, n As Long, t As String
+
+    conB = ExisteCombo(sm, CARGA_B)
+    conA = ExisteCombo(sm, CARGA_A)
+    t = "las macros del grupo A del libro (ExportarElemMecanicosA y ExportarElemMecanicosESTA, de los módulos M2 y M4, y " & _
+        "AgregarAntepechos, de M8) toman «" & CARGA_B & "», que es la combinación del grupo B, en lugar de «" & CARGA_A & "». "
+    If conB Then
+        n = CuantasRige(CARGA_B)
+        t = t & "El modelo tiene «" & CARGA_B & "»: entró en los máximos de P, V2 y M3 de ELEM. MECA. y " & _
+            IIf(n = 0, "no rige en ninguno", "rige en " & n & " de ellos")
+        If conA Then t = t & "; «" & CARGA_A & "», que el modelo también tiene, no se leyó"
+        t = t & "."
+    ElseIf conA Then
+        t = t & "El modelo no la tiene: las macros la saltaron sin avisar, y «" & CARGA_A & "», que el modelo sí tiene, " & _
+            "no entró en los máximos de P, V2 y M3 de ELEM. MECA."
+    Else
+        t = t & "El modelo no tiene ninguna de las dos: las macros saltaron «" & CARGA_B & "» sin avisar."
+    End If
+    AvisoDelGrupoA = t & " Para corregirlo hay que cambiar esas tres macros del libro, y no se cambian sin tu permiso."
+End Function
+
+' En cuántos de los máximos de ELEM. MECA. rige esa combinación: las columnas «Combo P», «Combo V2» y «Combo
+' M3» de cada piso (diez columnas por piso desde la B: Pier, Combo P, Pmax, Combo V2, V2max, Combo M3, M3max…),
+' de los muros (renglones 6 a 407) y de los antepechos (416 a 616).
+Private Function CuantasRige(ByVal combo As String) As Long
+    Dim v As Variant, i As Long, j As Long, k As Long, n As Long
+
+    v = ThisWorkbook.Worksheets(HOJA_EM).Range("B6:CW616").Value
+    For j = 1 To UBound(v, 2)
+        k = j Mod 10
+        If k = 2 Or k = 4 Or k = 6 Then
+            For i = 1 To UBound(v, 1)
+                If Not IsError(v(i, j)) Then
+                    If UCase(Trim(CStr(v(i, j)))) = UCase(combo) Then n = n + 1
+                End If
+            Next i
+        End If
+    Next j
+    CuantasRige = n
 End Function
 
 ' Cuántas de las dos combinaciones tiene el modelo.

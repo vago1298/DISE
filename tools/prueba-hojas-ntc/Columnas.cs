@@ -536,28 +536,36 @@ internal static partial class Programa
         // La hoja ETABS: lo que CadLinkColumnas.bas (los botones de CadLink que la llenan) conoce de ella. Si columnas.py la
         // cambia, el módulo tiene que cambiar con ella.
         var enc = new[] { "Columna", "Piso", "Sección", "b (cm)", "h (cm)", "L (m)", "H (m)", "f'c (kg/cm²)", "Planta baja", "Tercio inferior", "Varilla",
-            "Barras en cada cara b", "Barras en cada cara h", "Estribo", "Ramas en x", "Ramas en y", "Recubrimiento (cm)", "Pu máx (t)", "Mux máx (t·m)", "Muy máx (t·m)" };
+            "Barras en cada cara b", "Barras en cada cara h", "Recubrimiento (cm)", "Estribo", "Grapa", "Ramas en x", "Ramas en y", "so (cm)", "s (cm)", "lo (cm)",
+            "fyt (kg/cm²)", "Restringida para Mx", "k para Mx", "Fas para Mx", "Restringida para My", "k para My", "Fas para My", "Pu máx (t)", "Mux máx (t·m)",
+            "Muy máx (t·m)", "De dónde salen los datos (al leer)" };
         var res = new[] { "Resultado", "D/C flexocompresión", "Combinación que gobierna", "V/VR cortante", "Combinación que gobierna", "Esbeltez", "Confinamiento",
             "Revisión que gobierna", "Revisiones que no cumplen" };
         var hojaEtabs = formato.Hoja("ETABS")!;
-        Check("columnas, ETABS: los encabezados de B14 a U14 y de W14 a AE14 (y de AG14 a AO14, ocultas) son los que conoce CadLinkColumnas",
+        Check("columnas, ETABS: los encabezados de B14 a AG14 y de AI14 a AQ14 (y de AS14 a BB14, ocultas) son los que conoce CadLinkColumnas",
             enc.Select((t, j) => Equals(Celda(l, "ETABS", LibroConFormato.NombreColumna(2 + j) + "14"), t)).All(x => x)
-            && res.Select((t, j) => Equals(Celda(l, "ETABS", LibroConFormato.NombreColumna(23 + j) + "14"), t) && Equals(Celda(l, "ETABS", LibroConFormato.NombreColumna(33 + j) + "14"), t)).All(x => x)
-            && Enumerable.Range(33, 9).All(c => hojaEtabs.AnchoColumna(c) < 0.01));
-        Check("columnas, ETABS: W15:AE1014 muestran lo de AG15:AO1014 (mil columnas con fórmula) y el área de impresión llega a la primera (A1:AE15)",
-            Enumerable.Range(0, 9).All(j => l.EsFormula("ETABS", 15, 23 + j) && l.EsFormula("ETABS", 1014, 23 + j)) && !l.EsFormula("ETABS", 1015, 23)
-            && Equals(l.Valor("ETABS", 15, 23), string.Empty) && formato.Info("ETABS")?.AreaDeImpresion.SingleOrDefault().ToString() == "A1:AE15",
+            && res.Select((t, j) => Equals(Celda(l, "ETABS", LibroConFormato.NombreColumna(35 + j) + "14"), t) && Equals(Celda(l, "ETABS", LibroConFormato.NombreColumna(45 + j) + "14"), t)).All(x => x)
+            && Equals(Celda(l, "ETABS", "BB14"), enc[^1]) && Enumerable.Range(45, 10).All(c => hojaEtabs.AnchoColumna(c) < 0.01));
+        Check("columnas, ETABS: AI15:AQ1014 muestran lo de AS15:BA1014 y AG15:AG1014 lo de BB (mil columnas con fórmula), y el área de impresión llega a la primera (A1:AQ15)",
+            Enumerable.Range(0, 9).All(j => l.EsFormula("ETABS", 15, 35 + j) && l.EsFormula("ETABS", 1014, 35 + j)) && !l.EsFormula("ETABS", 1015, 35)
+            && l.EsFormula("ETABS", 15, 33) && l.EsFormula("ETABS", 1014, 33) && !l.EsFormula("ETABS", 1015, 33)
+            && Equals(l.Valor("ETABS", 15, 35), string.Empty) && Equals(l.Valor("ETABS", 15, 33), string.Empty) && formato.Info("ETABS")?.AreaDeImpresion.SingleOrDefault().ToString() == "A1:AQ15",
             string.Join(",", formato.Info("ETABS")?.AreaDeImpresion.Select(a => a.ToString()) ?? Array.Empty<string>()));
         Check("columnas, ETABS: las combinaciones del grupo B se usan por omisión, como en la hoja ETABS de MUROS, y las que tienen sismo son las envolventes",
             Txt(l, "co_etcomb") == "ENVOL X DIN, ENVOL Y DIN, 1.3 CM + 1.5 CVMAX, 1.4 CARGA MAX" && Txt(l, "co_etsis") == "ENVOL X DIN, ENVOL Y DIN", Txt(l, "co_etcomb"));
         var piezas = Enumerable.Range(2, 7).Select(k => k.ToString(CultureInfo.InvariantCulture)).ToArray();
-        Check("columnas, ETABS: planta baja y tercio inferior se eligen de SI/NO, la varilla y el estribo de las listas de COLUMNA, y las barras de cada cara "
-              + "y las ramas de 2 a 8, en los mil renglones (el recubrimiento y las medidas se escriben)",
-            l.Opciones("ETABS", 15, 10)?.SequenceEqual(new[] { "SI", "NO" }) == true && l.Opciones("ETABS", 1014, 11)?.SequenceEqual(new[] { "SI", "NO" }) == true
+        Check("columnas, ETABS: planta baja, tercio inferior y si es restringida para Mx y para My se eligen de SI/NO, la varilla, el estribo y la grapa de las listas "
+              + "de COLUMNA, y las barras de cada cara y las ramas de 2 a 8, en los mil renglones (las medidas, el recubrimiento, so, s, lo, fyt, k y Fas se escriben)",
+            new[] { 10, 11, 24, 27 }.All(c => l.Opciones("ETABS", 15, c)?.SequenceEqual(new[] { "SI", "NO" }) == true && l.Opciones("ETABS", 1014, c)?.SequenceEqual(new[] { "SI", "NO" }) == true)
             && l.Opciones("ETABS", 500, 12)?.SequenceEqual(l.Opciones("COLUMNA", Donde(l, "co_vesq").Fila, 3) ?? Array.Empty<string>()) == true
-            && l.Opciones("ETABS", 15, 15)?.SequenceEqual(l.Opciones("COLUMNA", Donde(l, "co_ve").Fila, 3) ?? Array.Empty<string>()) == true
-            && new[] { 13, 14, 16, 17 }.All(c => l.Opciones("ETABS", 700, c)?.SequenceEqual(piezas) == true)
-            && new[] { 5, 6, 8, 9, 18 }.All(c => l.Opciones("ETABS", 15, c) is null));
+            && new[] { 16, 17 }.All(c => l.Opciones("ETABS", 15, c)?.SequenceEqual(l.Opciones("COLUMNA", Donde(l, "co_ve").Fila, 3) ?? Array.Empty<string>()) == true)
+            && l.Opciones("COLUMNA", Donde(l, "co_vg").Fila, 3)?.SequenceEqual(l.Opciones("COLUMNA", Donde(l, "co_ve").Fila, 3) ?? Array.Empty<string>()) == true
+            && new[] { 13, 14, 18, 19 }.All(c => l.Opciones("ETABS", 700, c)?.SequenceEqual(piezas) == true)
+            && new[] { 5, 6, 8, 9, 15, 20, 21, 22, 23, 25, 26, 28, 29, 30, 33 }.All(c => l.Opciones("ETABS", 15, c) is null));
+        Check("columnas, ETABS: los estribos y la esbeltez que van en cada renglón son datos de COLUMNA (lo que usa CadLinkColumnas para llenarlos, y la lo, so y s que pide la norma)",
+            new[] { "co_ve", "co_vg", "co_gx", "co_gy", "co_so", "co_s", "co_lo", "co_fyt", "co_resx", "co_kx", "co_fasx", "co_resy", "co_ky", "co_fasy" }
+                .All(n => Donde(l, n).Hoja == "COLUMNA" && !l.EsFormula("COLUMNA", Donde(l, n).Fila, Donde(l, n).Columna))
+            && new[] { "co_loreq", "co_somax", "co_scmax" }.All(n => Donde(l, n).Hoja == "COLUMNA" && l.EsFormula("COLUMNA", Donde(l, n).Fila, Donde(l, n).Columna)));
         Check("columnas, _FUERZAS: los encabezados de B4 a L4", new[] { "Columna", "Piso", "Combinación", "Extremo", "Paso", "P (t)", "V2 (t)", "V3 (t)", "T (t·m)", "M2 (t·m)", "M3 (t·m)" }
             .Select((t, j) => Equals(Celda(l, "_FUERZAS", LibroConFormato.NombreColumna(2 + j) + "4"), t)).All(x => x));
         Igual("columnas: el ejemplo cumple todo", Txt(l, "co_estado"), "CUMPLE");

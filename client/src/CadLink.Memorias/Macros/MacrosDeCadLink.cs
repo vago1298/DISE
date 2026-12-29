@@ -26,12 +26,15 @@ namespace CadLink.Memorias.Macros;
 //      COLUMNA y COMBINACIONES): CadLinkColumnas.bas, con CadLinkEtabs.bas. Tambien un .xlsx;
 //    - en la hoja ETABS de ZAPATA AISLADA - NTC 2023, «LEER DE ETABS TODAS LAS ZAPATAS» (los apoyos
 //      donde arranca una columna con «COLUMNA DE CONCRETO» en las notas de su seccion, uno por apoyo,
-//      con sus reacciones) y «CALCULAR TODAS LAS ZAPATAS» (cada renglon por ZAPATA AISLADA y
-//      COMBINACIONES): CadLinkZapatas.bas, tambien con CadLinkEtabs.bas y tambien en un .xlsx;
+//      con sus reacciones), «CALCULAR TODAS LAS ZAPATAS» (cada renglon por ZAPATA AISLADA y
+//      COMBINACIONES) y «PROPONER LAS ZAPATAS» (B, L, h y la parrilla de cada renglon con el
+//      dimensionamiento automatico de CadLink.Diseno, que el modulo pide con CreateObject("CadLink.Diseno"),
+//      y su calculo con las dos hojas): CadLinkZapatas.bas, tambien con CadLinkEtabs.bas y tambien en un .xlsx;
 //    - en la hoja ETABS de Conexiones de Acero, «LEER DE ETABS TODAS LAS VIGAS DE ACERO» (las barras de
 //      acero que ETABS diseña como vigas, con el renglon de «1. LEER VIGAS SELECCIONADAS EN ETABS» del
-//      libro) y «CALCULAR TODAS LAS VIGAS» (cada renglon por REVISION DE VIGAS, con las reglas de «2.
-//      ENVIAR FILA ACTIVA A REVISION DE VIGAS»): CadLinkAcero.bas, con CadLinkEtabs.bas;
+//      libro y su claro como Lb), «LEER DE SAP2000 TODAS LAS VIGAS DE ACERO» (lo mismo con el modelo de
+//      SAP2000) y «CALCULAR TODAS LAS VIGAS» (cada renglon por REVISION DE VIGAS, con las reglas de «2.
+//      ENVIAR FILA ACTIVA A REVISION DE VIGAS» y la Lb del renglon): CadLinkAcero.bas, con CadLinkEtabs.bas;
 //    - en la hoja PANEL de Rev. Muros.Mampo, «LEER TODO DE ETABS»: las macros de ETABS del libro que
 //      hay que correr una por una (longitud de muros, elementos mecanicos del grupo y el analisis que
 //      tenga el modelo, antepechos, distorsiones y actualizar filas), con una sola conexion y un solo
@@ -118,11 +121,17 @@ public static class MacrosDeCadLink
     /// <summary>La macro de «CALCULAR TODAS LAS ZAPATAS».</summary>
     public const string CalcularZapatas = ModuloZapatas + ".CalcularTodasLasZapatas";
 
+    /// <summary>La macro de «PROPONER LAS ZAPATAS» (el dimensionamiento automático de CadLink.Diseno para cada renglón, y su cálculo).</summary>
+    public const string ProponerZapatas = ModuloZapatas + ".ProponerTodasLasZapatas";
+
     /// <summary>El modulo de CadLink para el libro Conexiones de Acero.</summary>
     public const string ModuloAcero = "CadLinkAcero";
 
     /// <summary>La macro de «LEER DE ETABS TODAS LAS VIGAS DE ACERO».</summary>
     public const string LeerVigasDeAcero = ModuloAcero + ".LeerTodasLasVigasDeAcero";
+
+    /// <summary>La macro de «LEER DE SAP2000 TODAS LAS VIGAS DE ACERO».</summary>
+    public const string LeerVigasDeAceroSap2000 = ModuloAcero + ".LeerTodasLasVigasDeAceroDeSap2000";
 
     /// <summary>La macro de «CALCULAR TODAS LAS VIGAS».</summary>
     public const string CalcularVigasDeAcero = ModuloAcero + ".CalcularTodasLasVigas";
@@ -217,15 +226,17 @@ public static class MacrosDeCadLink
 
     /// <summary>
     /// Los nombres definidos del libro de columnas que usa CadLinkColumnas: los datos de COLUMNA que escribe
-    /// cada renglon (la seccion, la altura, el f'c, la ubicacion y el armado), las columnas de COMBINACIONES,
-    /// los resultados que lee y lo de la hoja ETABS.
+    /// cada renglon (la seccion, la altura, el f'c, la ubicacion, el armado, los estribos y la esbeltez), las
+    /// columnas de COMBINACIONES, los resultados que lee (tambien lo, so y s que pide la norma, con los que la
+    /// lectura llena cada renglon) y lo de la hoja ETABS.
     /// </summary>
     private static readonly string[] NombresDeColumnas =
     {
         "co_b", "co_h", "co_alt", "co_fc", "co_pb", "co_ter", "co_vesq", "co_vx", "co_vy", "co_nx", "co_ny", "co_ve", "co_vg", "co_gx", "co_gy",
-        "co_rec", "co_kn", "co_ks", "co_kp", "co_kmxi", "co_kmxs", "co_kmyi", "co_kmys", "co_kvx", "co_kvy", "co_kbd", "co_klxi", "co_klxs",
+        "co_rec", "co_so", "co_s", "co_lo", "co_fyt", "co_resx", "co_kx", "co_fasx", "co_resy", "co_ky", "co_fasy",
+        "co_kn", "co_ks", "co_kp", "co_kmxi", "co_kmxs", "co_kmyi", "co_kmys", "co_kvx", "co_kvy", "co_kbd", "co_klxi", "co_klxs",
         "co_klyi", "co_klys", "co_estado", "co_dcmax", "co_dcnom", "co_dcub", "co_vrx", "co_vry", "co_gvx", "co_gvy", "co_estab", "co_rv_estab",
-        "co_rv_esbx", "co_rv_esby", "co_loreq", "co_somax", "co_etcomb", "co_etsis",
+        "co_rv_esbx", "co_rv_esby", "co_loreq", "co_somax", "co_scmax", "co_etcomb", "co_etsis",
     };
 
     /// <summary>Las hojas del libro de zapatas aisladas que usa CadLinkZapatas.</summary>
@@ -461,18 +472,21 @@ public static class MacrosDeCadLink
 
     /// <summary>
     /// Los botones de la hoja ETABS de zapatas aisladas: junto a lo que se lee de ETABS (las combinaciones, B5:J12),
-    /// a la derecha, de K5 a N8 y de N5 a R8, como en la de muros (la hoja no tiene botones del libro).
+    /// a la derecha, de K5 a N8 y de N5 a R8, como en la de muros (la hoja no tiene botones del libro), y «PROPONER LAS
+    /// ZAPATAS» después, de R5 a V8.
     /// </summary>
     private static IReadOnlyList<BotonMacro> BotonesDeZapatas(IReadOnlyList<BotonMacro>? yaEnLaHoja) => new[]
     {
         new BotonMacro("LEER DE ETABS TODAS LAS ZAPATAS", LeerZapatas, 11, 7.5, 5, 1.5, 14, 0, 8, 0, null, null),
         new BotonMacro("CALCULAR TODAS LAS ZAPATAS", CalcularZapatas, 14, 7.5, 5, 1.5, 18, 0, 8, 0, null, null),
+        new BotonMacro("PROPONER LAS ZAPATAS", ProponerZapatas, 18, 7.5, 5, 1.5, 22, 0, 8, 0, null, null),
     };
 
     /// <summary>
     /// Los botones de la hoja ETABS de Conexiones de Acero: a la derecha de «2. ENVIAR FILA ACTIVA A REVISION
-    /// DE VIGAS» y a su altura (renglon 8), como los de trabes: el de leer en cuatro columnas (H a K) y el de
-    /// calcular en tres (L a N), con el aire de 7.5 pt. Sin botones del libro, desde H8.
+    /// DE VIGAS» y a su altura (renglon 8), como los de trabes: los dos de leer (de ETABS y de SAP2000) en cuatro
+    /// columnas cada uno (H a K y L a O) y el de calcular en tres (P a R), con el aire de 7.5 pt. Sin botones del
+    /// libro, desde H8.
     /// </summary>
     private static IReadOnlyList<BotonMacro> BotonesDeAcero(IReadOnlyList<BotonMacro>? yaEnLaHoja)
     {
@@ -482,7 +496,8 @@ public static class MacrosDeCadLink
         return new[]
         {
             new BotonMacro("LEER DE ETABS TODAS LAS VIGAS DE ACERO", LeerVigasDeAcero, c, 7.5, f1, y1, c + 4, 0, f2, y2, null, null),
-            new BotonMacro("CALCULAR TODAS LAS VIGAS", CalcularVigasDeAcero, c + 4, 7.5, f1, y1, c + 7, 0, f2, y2, null, null),
+            new BotonMacro("LEER DE SAP2000 TODAS LAS VIGAS DE ACERO", LeerVigasDeAceroSap2000, c + 4, 7.5, f1, y1, c + 8, 0, f2, y2, null, null),
+            new BotonMacro("CALCULAR TODAS LAS VIGAS", CalcularVigasDeAcero, c + 8, 7.5, f1, y1, c + 11, 0, f2, y2, null, null),
         };
     }
 

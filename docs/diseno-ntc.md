@@ -175,7 +175,8 @@ tocaron. En cada libro:
   pide a Excel recalcular al abrirse;
 - un script reproducible hace la corrección y comprueba que la fórmula vieja sea la que espera:
   `tools/ntc2023_trabes.py`, `ntc2023_losas.py`, `ntc2023_escalera.py`, `ntc2023_zapata_corrida.py`,
-  `ntc2023_castillos.py` y `ntc2023_muros_mampo.py`.
+  `ntc2023_castillos.py`, `ntc2023_muros_mampo.py` y, para el #2 solo en estribos, `ntc2023_varilla_estribos.py`
+  (Rev. Muros.Mampo y Cadenas y Castillos).
 
 `tools/prueba-memorias`, sección 8, fija cada corrección con el ejemplo del libro.
 
@@ -186,8 +187,8 @@ tocaron. En cada libro:
 | LOSA DE CIMENTACION | El mismo cortante. Presión y tercio medio también con la carga vertical por 0.9 (NTC-Cimentaciones 3.3.2 b). Separación libre mínima. Revisión nueva de sección controlada por tensión, que el armado del ejemplo **no cumple** |
 | LOSA DE ESCALERA | Escalones con γ·P/2 según su material (0.216 t/m² de concreto; eran 150 kg/m² fijos). Flecha con la losa a lo largo de su eje (13.4.3.1). Recubrimiento, β1, cuantía del lecho en tensión, Clase 1B y Ld de la tabla 14.4.2.4. Los coeficientes de momento quedan rotulados como criterio del proyectista, sin el ×0.99: con eso los bastones #4 @ 12 del ejemplo **no cumplen** |
 | ZAPATA_CORRIDA | El relleno con factor de carga 1 (NTC-Cimentaciones 3.3.1): 15.31 → 14.96 t/m, igual que el motor. β1. Revisión nueva del anclaje con gancho (9.4.3 d) |
-| 6. Cadenas y Castillos | H0 = máx(H/6, 40 cm) con la altura libre H como dato nuevo en L7 (6.2.3.2; ya no 2hc), y sin zona extrema en las dalas. Revisión nueva db ≤ mín(t, h)/6 (4.2.2.1.2). La tabla de varillas con el catálogo de CadLink (#2 = 0.3167 cm²) |
-| Rev. Muros.Mampo | La P de VmR es la menor con sismo y sin factor (6.5.2.3), la Pu de flexocompresión la que da el menor MR (6.4.2.2), la distorsión lleva el factor de carga (NTC-Sismo 1.7) y el peso W de σi es la suma de las P de servicio (4.1.12.1). Con eso 12 muros de PB y 14 de 1N del ejemplo quedan a tensión y **no pasan** por cortante |
+| 6. Cadenas y Castillos | H0 = máx(H/6, 40 cm) con la altura libre H como dato nuevo en L7 (6.2.3.2; ya no 2hc), y sin zona extrema en las dalas. Revisión nueva db ≤ mín(t, h)/6 (4.2.2.1.2). La tabla de varillas con el catálogo de CadLink (#2 = 0.3167 cm²). El #2 solo para estribos (el usuario): las varillas longitudinales (I y K) se escogen del #2.5 en adelante y M38:M57 dice «NO CUMPLE: el #2 es solo para estribos» si un grupo con cantidad es del #2 |
+| Rev. Muros.Mampo | La P de VmR es la menor con sismo y sin factor (6.5.2.3), la Pu de flexocompresión la que da el menor MR (6.4.2.2), la distorsión lleva el factor de carga (NTC-Sismo 1.7) y el peso W de σi es la suma de las P de servicio (4.1.12.1). Con eso 12 muros de PB y 14 de 1N del ejemplo quedan a tensión y **no pasan** por cortante. El #2 solo para estribos (el usuario): la varilla en las juntas (CS BB7) va del #2.5 en adelante, 2.5 por omisión, y BH7 revisa además que quepa en la junta, Ø ≤ 0.75 hj (4.2.2.2.1): con hj = 1 cm la #2.5 (7.9 mm) **no cabe** (7.5 mm), con 1.2 cm sí. Esa revisión entra en la REV. de los muros con varillas (BH y AA). La barra del castillo (FC K, DATOS E40) y la de la dala de los antepechos (AP V) tampoco aceptan el #2 |
 
 Lo que no se cambió y queda para decidir (el detalle está en los comentarios de cada script):
 
@@ -245,7 +246,7 @@ como cualquier libro de la empresa. Son `.xlsx`: no llevan macros.
 | TRABES DUCTILES | TRABE DÚCTIL, TABLAS | 4 | Trabes de marcos Q = 3 y 4 (capítulos 7 y 8): geometría, refuerzo mínimo y máximo, MR en paños y claro, Mpr y cortante por capacidad, estribos por zona y torsión |
 | LOSA EN UNA DIRECCION | principal, SECCIONES, FLECHAS, ANALISIS | 3 | Franja continua de hasta cinco claros y dos volados, con la alternancia de la carga viva (ecuación de los tres momentos, 15 casos) o los coeficientes de la tabla 3.3.3.2, flexión, cortante, mínimos, separaciones y flechas |
 | LOSA EN DOS DIRECCIONES | principal, FLECHAS | 3 | Un tablero perimetralmente apoyado, de cualquiera de los 7 tipos de la tabla 3.4.2.1 (y los dos aproximados con bordes opuestos discontinuos), casos I y II: muros sobre el tablero (3.4.4.2), vecinos (3.4.2.1 c y 3.4.3.1), flexión de cada lecho con su peralte, esquinas exteriores (6.7.7.3.1), cortante, recubrimiento, espesor mínimo (tabla 6.7.3.1.2) y flecha (13.4). Su método de coeficientes se escribió desde cero con la NTC-Concreto 2023 |
-| ZAPATA AISLADA | ZAPATA AISLADA, COMBINACIONES, ETABS | 5 | Central, de lindero o de esquina, con hasta 12 combinaciones de diseño y 6 de servicio: capacidad de carga con el área efectiva, método rígido con levantamiento, punzonamiento, cortante, flexión, anclaje y aplastamiento. En ETABS, las zapatas de todas las columnas de concreto del modelo, una por apoyo, con dos botones de CadLink |
+| ZAPATA AISLADA | ZAPATA AISLADA, COMBINACIONES, ETABS | 5 | Central, de lindero o de esquina, con hasta 12 combinaciones de diseño y 6 de servicio: capacidad de carga con el área efectiva, método rígido con levantamiento, punzonamiento, cortante, flexión, anclaje y aplastamiento. En ETABS, las zapatas de todas las columnas de concreto del modelo, una por apoyo, con tres botones de CadLink: leer, calcular y proponer (el dimensionamiento automático del motor) |
 | ZAPATA COMBINADA | ZAPATA COMBINADA, DIAGRAMAS | 5 | Dos columnas sobre el eje: presiones, diagramas de cortante y momento, punzonamiento de cada columna, cortante y flexión longitudinal y transversal |
 | CIMIENTO DE PIEDRA | una | 5 | Cimiento corrido de piedra braza, central o de lindero: escarpio, compresión en la corona (9.3.2.1), presión en el terreno y la tabla 9.4.3 |
 

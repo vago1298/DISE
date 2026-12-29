@@ -238,7 +238,11 @@ Private Function ClaseDeSeccion(sm As Object, ByVal nombre As String) As Long
     Select Case tipo
         Case 8: ret = sm.PropFrame.GetRectangle(nombre, fn, mat, t3, t2, col, notas, guid)
         Case 9: ret = sm.PropFrame.GetCircle(nombre, fn, mat, t3, col, notas, guid)
-        Case 1: ret = sm.PropFrame.GetI(nombre, fn, mat, t3, t2, tf, tw, t2b, tfb, col, notas, guid)
+        Case 1
+            ' GetISection es el nombre en la API de ETABS (desde 2015) y en la de SAP2000; GetI, el de las
+            ' versiones viejas, solo si ese no está.
+            ret = sm.PropFrame.GetISection(nombre, fn, mat, t3, t2, tf, tw, t2b, tfb, col, notas, guid)
+            If Err.Number <> 0 Then Err.Clear: ret = -1: ret = sm.PropFrame.GetI(nombre, fn, mat, t3, t2, tf, tw, t2b, tfb, col, notas, guid)
         Case 2: ret = sm.PropFrame.GetChannel(nombre, fn, mat, t3, t2, tf, tw, col, notas, guid)
         Case 3: ret = sm.PropFrame.GetTee(nombre, fn, mat, t3, t2, tf, tw, col, notas, guid)
         Case 4: ret = sm.PropFrame.GetAngle(nombre, fn, mat, t3, t2, tf, tw, col, notas, guid)

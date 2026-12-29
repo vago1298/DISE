@@ -23,9 +23,10 @@ Attribute VB_Name = "CadLinkColumnas"
 '           6.4.4.4.2.4, 7.4.4.2.2, 8.4.5.1.1) y si arranca en el tercio inferior de la estructura
 '           (6.4.4.4.2.3), como el motor;
 '         - el armado de su sección si en ETABS es para revisar («Reinforcement to be Checked»,
-'           PropFrame.GetRebarColumn): la varilla, las barras en cada cara (con las esquinas), el estribo,
-'           las ramas en x y en y (con las dos del estribo) y el recubrimiento libre al estribo. Si es para
-'           diseñar, o no se entiende, se queda vacío: el de la hoja COLUMNA;
+'           PropFrame.GetRebarColumn): la varilla, las barras en cada cara (con las esquinas), el
+'           recubrimiento libre al estribo, el estribo (también la grapa: ETABS da una varilla para los dos)
+'           y las ramas en x y en y (con las dos del estribo). Si es para diseñar, o no se entiende, la
+'           varilla, las barras y el recubrimiento se quedan vacíos: el armado de la hoja COLUMNA;
 '         - los mayores Pu, Mux y Muy, para dar una idea de cada columna.
 '       Sus fuerzas, los renglones de FrameForce de las combinaciones de la lista de la hoja en sus dos
 '       extremos (la primera y la última estación; abajo es el de menor cota), van a la hoja oculta
@@ -34,23 +35,34 @@ Attribute VB_Name = "CadLinkColumnas"
 '       seleccionado para la salida. Del piso más alto al más bajo y en cada piso por etiqueta (C2 antes
 '       que C10). Lo que no se lee se cuenta y se dice (sin la marca, circulares, de otra forma, notas que
 '       no se leen, barras marcadas que no son verticales, sin resultados).
+'       Lo que ETABS no da va también en el renglón, para cambiarlo columna por columna: los estribos (el
+'       estribo, la grapa y las ramas si la sección no es para revisar; so, s, lo y fyt) y la esbeltez (si es
+'       restringida, k y Fas para Mx y para My). En una columna nueva se llenan con lo de COLUMNA, salvo lo,
+'       que es la que pide la norma para esa columna (co_loreq de COLUMNA con los datos del renglón: el mayor
+'       de H/6, la mayor dimensión y 60 cm, y H/2 en planta baja) redondeada hacia arriba a 5 cm, y so y s,
+'       que si los de COLUMNA pasan del máximo que pide la norma para esa columna (co_somax y co_scmax: b/4,
+'       6db u 8db, 16db, 48 veces el estribo…) son ese máximo redondeado hacia abajo a 0.5 cm. Una columna
+'       que ya estaba en la hoja (por su etiqueta y su piso) se queda con lo que tenga su renglón en lo que
+'       ETABS no da (también el armado y el f'c, si ETABS no los da), salvo lo, so y s que llenó la lectura
+'       anterior y nadie cambió: esos siguen al modelo; lo vacío se llena como en una nueva. De dónde salió
+'       cada dato va en la columna oculta BB (AG la muestra).
 '   CalcularTodasLasColumnas (hoja ETABS)
-'       Cada renglón pasa por COLUMNA (b, h, H, f'c, planta baja, tercio inferior y el armado; un dato
-'       vacío se queda con el de COLUMNA) y COMBINACIONES, como EnsambleDeColumnas.Combinaciones del motor:
-'       Pu = −P, Mux = −M2, Muy = M3, Vux = V2 y Vuy = V3, cada combinación con sus dos extremos; una de un
-'       valor por estación, tal cual (Pu la de abajo; Vux y Vuy, los mayores de los dos extremos); una de
-'       varios valores (una envolvente, un espectro: «Max» y «Min» en el mismo extremo), como las ocho
-'       esquinas de la caja de P, Mux y Muy (los signos más desfavorables, NTC-Sismo 2.5), en los dos
-'       extremos con el mismo juego de signos. Toda la flexión se toma como lateral (Ms de 3.3.5.2.5: lo
+'       Cada renglón pasa por COLUMNA (b, h, H, f'c, planta baja, tercio inferior, el armado, los estribos y
+'       la esbeltez; un dato vacío se queda con el de COLUMNA) y COMBINACIONES, como EnsambleDeColumnas.
+'       Combinaciones del motor: Pu = −P, Mux = −M2, Muy = M3, Vux = V2 y Vuy = V3, cada combinación con sus
+'       dos extremos; una de un valor por estación, tal cual (Pu la de abajo; Vux y Vuy, los mayores de los
+'       dos extremos); una de varios valores (una envolvente, un espectro: «Max» y «Min» en el mismo
+'       extremo), como las ocho esquinas de la caja de P, Mux y Muy (los signos más desfavorables, NTC-Sismo
+'       2.5), en los dos extremos con el mismo juego de signos. Toda la flexión se toma como lateral (Ms de 3.3.5.2.5: lo
 '       amplifica Fas en una columna no restringida, del lado seguro: desde una combinación ya sumada no se
 '       separa). Si no caben en los 24 renglones de COMBINACIONES, van en tandas con las de menor y mayor
 '       Pu con sismo y la de mayor Pu en cada una, y se junta lo peor. Se calcula con el motor de CadLink y
-'       el resumen se escribe en las columnas ocultas AG a AO de la hoja ETABS (las de W a AE lo muestran):
+'       el resumen se escribe en las columnas ocultas AS a BA de la hoja ETABS (las de AI a AQ lo muestran):
 '       si cumple, la D/C de flexocompresión (Bresler) y la de cortante con la combinación que gobierna cada
 '       una, la esbeltez (estable o inestable), el confinamiento que pide la norma (lo y so), la revisión
-'       de mayor D/C y las que no cumplen. Los estribos (so, s y lo), la ductilidad, el grupo, la esbeltez
-'       (k, restringida, Fas) y lo demás de COLUMNA son los de la hoja para todas. Al final COLUMNA y
-'       COMBINACIONES quedan como estaban.
+'       de mayor D/C y las que no cumplen. Lo que no va en el renglón (la ductilidad, el grupo, el fy, la
+'       separación en el nudo y en el traslape, si los momentos ya son de segundo orden, βds…) es lo de
+'       COLUMNA para todas. Al final COLUMNA y COMBINACIONES quedan como estaban.
 '
 '   Las constantes de abajo son los renglones y columnas de las hojas ETABS y _FUERZAS que escribe
 '   tools/hojas_ntc/columnas.py (ETB_* y FZA_*); antes de escribir se revisan sus encabezados
@@ -62,11 +74,13 @@ Private Const H_ETB As String = "ETABS"
 Private Const H_FZA As String = "_FUERZAS"
 Private Const H_COL As String = "COLUMNA"
 Private Const FILA0 As Long = 15          ' primera columna (ETB_PRIMERA); el encabezado va en el 14
-Private Const NDAT As Long = 20           ' columnas de datos de una columna: B..U
-Private Const COL_RES As Long = 23        ' W: el resumen que se ve (fórmulas que leen el oculto)
-Private Const COL_CRUDO As Long = 33      ' AG: el resumen que escribe CALCULAR (columnas ocultas)
-Private Const NRES As Long = 9            ' columnas del resumen: W..AE y AG..AO
-Private Const NFORM As Long = 1000        ' columnas con fórmula en W:AE en el libro (ETB_N)
+Private Const NDAT As Long = 31           ' columnas de datos de una columna: B..AF
+Private Const COL_NOTA As Long = 33       ' AG: de dónde salió cada dato (una fórmula que lee la oculta)
+Private Const COL_NOTA_CRUDO As Long = 54 ' BB: de dónde salió cada dato, como lo escribe la lectura (oculta)
+Private Const COL_RES As Long = 35        ' AI: el resumen que se ve (fórmulas que leen el oculto)
+Private Const COL_CRUDO As Long = 45      ' AS: el resumen que escribe CALCULAR (columnas ocultas)
+Private Const NRES As Long = 9            ' columnas del resumen: AI..AQ y AS..BA
+Private Const NFORM As Long = 1000        ' columnas con fórmula en AI:AQ en el libro (ETB_N)
 Private Const FZA0 As Long = 5            ' primer renglón de _FUERZAS (el encabezado va en el 4)
 Private Const NFZA As Long = 11           ' columnas de _FUERZAS: B..L
 Private Const NCOMB As Long = 24          ' renglones de COMBINACIONES
@@ -76,11 +90,16 @@ Private Const DESPLOME As Double = 1#     ' cm en planta: una barra vertical (Ba
 Private Const DESNIVEL As Double = 5#     ' cm de desnivel: una barra horizontal, una trabe (BarraDelModelo.DesnivelDeViga)
 Private Const TOL_COTA As Double = 10#    ' cm: la misma cota (OpcionesDeEnsamble.ToleranciaDeCota)
 Private Const MISMA_ESTACION As Double = 0.5   ' cm: la misma estación (CombinacionesDelModelo.MismaEstacion)
+Private Const PASO_LO As Double = 5#      ' cm: lo se redondea hacia arriba a 5 cm
+Private Const PASO_S As Double = 0.5      ' cm: so y s, cuando van con el máximo de la norma, hacia abajo a 0.5 cm
+Private Const HOLGURA As Double = 0.000001     ' la de Revision del motor y de las revisiones de la hoja (relativa)
 ' Las varillas de las listas de COLUMNA (columnas.py: VARILLAS y ESTRIBOS).
 Private Const VARILLAS As String = "|#3|#4|#5|#6|#8|#10|#12|"
 Private Const ESTRIBOS As String = "|#2.5|#3|#4|#5|"
 
-' Las columnas de un renglón de la hoja ETABS (desde 1, de B a U).
+' Las columnas de un renglón de la hoja ETABS (desde 1, de B a AF): lo que sale del modelo (de B a K y de AD a AF),
+' el armado (de L a S: del modelo si en ETABS es para revisar) y lo demás de los estribos y la esbeltez (de T a AC: el
+' modelo no lo da). De dónde salió cada dato va aparte, en BB (AG lo muestra).
 Private Const D_COL As Long = 1
 Private Const D_PISO As Long = 2
 Private Const D_SEC As Long = 3
@@ -94,15 +113,26 @@ Private Const D_TER As Long = 10
 Private Const D_VAR As Long = 11
 Private Const D_NB As Long = 12
 Private Const D_NH As Long = 13
-Private Const D_EST As Long = 14
-Private Const D_RX As Long = 15
-Private Const D_RY As Long = 16
-Private Const D_REC As Long = 17
-Private Const D_PU As Long = 18
-Private Const D_MX As Long = 19
-Private Const D_MY As Long = 20
+Private Const D_REC As Long = 14
+Private Const D_EST As Long = 15
+Private Const D_GRA As Long = 16
+Private Const D_RX As Long = 17
+Private Const D_RY As Long = 18
+Private Const D_SO As Long = 19
+Private Const D_S As Long = 20
+Private Const D_LO As Long = 21
+Private Const D_FYT As Long = 22
+Private Const D_RESX As Long = 23
+Private Const D_KX As Long = 24
+Private Const D_FASX As Long = 25
+Private Const D_RESY As Long = 26
+Private Const D_KY As Long = 27
+Private Const D_FASY As Long = 28
+Private Const D_PU As Long = 29
+Private Const D_MX As Long = 30
+Private Const D_MY As Long = 31
 
-' Las columnas del resumen (desde 0, de AG a AO y de W a AE): el resultado, la D/C de flexocompresión y su
+' Las columnas del resumen (desde 0, de AS a BA y de AI a AQ): el resultado, la D/C de flexocompresión y su
 ' combinación, V/VR y su combinación, la esbeltez, el confinamiento, la revisión que gobierna y lo que no
 ' cumple (o por qué no se calculó), al final porque es largo.
 Private Const R_EST As Long = 0
@@ -115,7 +145,7 @@ Private Const R_CONF As Long = 6
 Private Const R_GOB As Long = 7
 Private Const R_LIS As Long = 8
 
-' Los datos que un renglón le pone a COLUMNA (en el orden de CadLinkEtabs.Guardar).
+' Los datos que un renglón le pone a COLUMNA (en el orden de GuardarColumna, el de CadLinkEtabs.Guardar).
 Private Const N_B As Long = 1
 Private Const N_H As Long = 2
 Private Const N_ALT As Long = 3
@@ -132,6 +162,16 @@ Private Const N_VG As Long = 13
 Private Const N_GX As Long = 14
 Private Const N_GY As Long = 15
 Private Const N_REC As Long = 16
+Private Const N_SO As Long = 17
+Private Const N_S As Long = 18
+Private Const N_LO As Long = 19
+Private Const N_FYT As Long = 20
+Private Const N_RESX As Long = 21
+Private Const N_KX As Long = 22
+Private Const N_FASX As Long = 23
+Private Const N_RESY As Long = 24
+Private Const N_KY As Long = 25
+Private Const N_FASY As Long = 26
 
 ' Lo que se lee de ETABS, un elemento por columna (LeerTodasLasColumnasDeConcreto).
 Private cNom() As String, cEtq() As String, cPiso() As String, cSec() As String, cMat() As String, cPtB() As String, cPtT() As String
@@ -163,6 +203,7 @@ Public Sub LeerTodasLasColumnasDeConcreto()
     Dim sMin As Double, sMax As Double, hay As Boolean, ext As Long, posicion As Long
     Dim noLeidos As String, sinRes As String, nSinRes As Long
     Dim pisoZ As Object, claves() As String, orden() As Long, nW As Long, datos() As Variant, fz() As Variant, nF As Long, porSeccion As Object, ultima As Long
+    Dim razon() As String, notas() As String, nYa As Long, nNorma As Long, aMano As String, nAMano As Long, nArmado As Long
 
     t0 = Timer
     Set we = ThisWorkbook.Worksheets(H_ETB)
@@ -457,6 +498,7 @@ Restaurar:
     Next i
     ReDim datos(1 To nW, 1 To NDAT)
     ReDim fz(1 To nF, 1 To NFZA)
+    ReDim razon(1 To nW)
     Set porSeccion = CreateObject("Scripting.Dictionary")
     Set deEtabs = CreateObject("Scripting.Dictionary")
     Set deLaHoja = CreateObject("Scripting.Dictionary")
@@ -465,15 +507,29 @@ Restaurar:
         w = orden(i)
         LlenarColumna datos, i, w, fz, k
         CadLinkEtabs.Contar porSeccion, cSec(w)
-        If IsArray(cArm(w)) Then CadLinkEtabs.Contar deEtabs, cSec(w) Else CadLinkEtabs.Contar deLaHoja, cSec(w) & " (" & CStr(cArm(w)) & ")"
+        If IsArray(cArm(w)) Then
+            CadLinkEtabs.Contar deEtabs, cSec(w)
+        Else
+            CadLinkEtabs.Contar deLaHoja, cSec(w) & " (" & CStr(cArm(w)) & ")"
+            razon(i) = CStr(cArm(w))
+        End If
     Next i
+
+    ' Lo que ETABS no da (los estribos y la esbeltez, y el armado y el f'c si ETABS no los da): lo que ya tenía el renglón
+    ' de las columnas que ya estaban en la hoja; en las nuevas, lo de COLUMNA, con la lo (y so y s, si hace falta) que pide
+    ' la norma para cada una. Lo que pide lo calcula la hoja COLUMNA, que queda como estaba.
+    ReDim notas(1 To nW)
+    nYa = EstribosYEsbeltez(we, datos, nW, razon, notas, nNorma, aMano, nAMano, nArmado)
 
     ' Lo leído antes (y lo calculado) se borra; los encabezados y las fórmulas que lo muestran no.
     ultima = we.Cells(we.Rows.Count, 2).End(xlUp).Row
     If ultima < FILA0 + NFORM - 1 Then ultima = FILA0 + NFORM - 1
     we.Range(we.Cells(FILA0, 2), we.Cells(ultima, 1 + NDAT)).ClearContents
-    we.Range(we.Cells(FILA0, COL_CRUDO), we.Cells(ultima, COL_CRUDO + NRES - 1)).ClearContents
+    we.Range(we.Cells(FILA0, COL_CRUDO), we.Cells(ultima, COL_NOTA_CRUDO)).ClearContents
     we.Range(we.Cells(FILA0, 2), we.Cells(FILA0 + nW - 1, 1 + NDAT)).Value = datos
+    For i = 1 To nW
+        we.Cells(FILA0 + i - 1, COL_NOTA_CRUDO).Value = notas(i)
+    Next i
     If nW > NFORM Then FormulasDelResumen we, FILA0 + NFORM, FILA0 + nW - 1
     ultima = wf.Cells(wf.Rows.Count, 2).End(xlUp).Row
     If ultima >= FZA0 Then wf.Range(wf.Cells(FZA0, 2), wf.Cells(ultima, 1 + NFZA)).ClearContents
@@ -481,19 +537,31 @@ Restaurar:
     Nombre("co_etsis").Value = conSismo
     ' El área de impresión de la hoja ETABS, hasta la última columna (la del libro llega a la primera): así la
     ' memoria y Excel imprimen solo los renglones que hay.
-    we.Names.Add Name:="_xlnm.Print_Area", RefersTo:="='" & H_ETB & "'!$A$1:$AE$" & (FILA0 + nW - 1)
+    we.Names.Add Name:="_xlnm.Print_Area", RefersTo:="='" & H_ETB & "'!$A$1:$AQ$" & (FILA0 + nW - 1)
 
     msg = nW & IIf(nW = 1, " columna de concreto leída", " columnas de concreto leídas") & " de ETABS (" & Format(Timer - t0, "0.0") & " s), una por frame y piso:" & vbCrLf & _
           CadLinkEtabs.PorClave(porSeccion) & vbCrLf & "Fuerzas: " & nF & " renglones de FrameForce (los dos extremos de cada columna) en la hoja oculta _FUERZAS."
     If deEtabs.Count > 0 Then msg = msg & vbCrLf & vbCrLf & "Con el armado de su sección en ETABS («Reinforcement to be Checked»): " & CadLinkEtabs.PorClave(deEtabs) & _
-                                     ". Los estribos van a la separación de la hoja COLUMNA (so, s y lo)."
-    If deLaHoja.Count > 0 Then msg = msg & vbCrLf & vbCrLf & "Con el armado de la hoja COLUMNA: " & CadLinkEtabs.PorClave(deLaHoja) & "."
+                                     ". Sus estribos van con so, s y lo de cada renglón (la separación de ETABS no se usa)."
+    If deLaHoja.Count > 0 Then msg = msg & vbCrLf & vbCrLf & "Con el armado de la hoja COLUMNA" & _
+                                      IIf(nArmado > 0, " (o el que ya tenía su renglón: " & nArmado & IIf(nArmado = 1, " columna)", " columnas)"), "") & ": " & CadLinkEtabs.PorClave(deLaHoja) & "."
+    msg = msg & vbCrLf & vbCrLf & "Estribos y esbeltez, en el renglón de cada columna: lo, la que pide la norma para ella (redondeada hacia arriba a 5 cm; la de COLUMNA si " & _
+          "no pide extremos confinados); so y s, los de COLUMNA" & _
+          IIf(nNorma > 0, ", salvo en " & nNorma & IIf(nNorma = 1, " columna, donde pasan", " columnas, donde pasan") & " del máximo que pide la norma y van con él (hacia abajo, a 0.5 cm)", "") & _
+          "; el estribo, la grapa y las ramas (si ETABS no los da), fyt, si es restringida, k y Fas, los de COLUMNA."
+    If nYa > 0 Then
+        msg = msg & vbCrLf & IIf(nYa = nW, IIf(nW = 1, "La columna ya estaba", "Las " & nW & " columnas ya estaban"), nYa & " de las columnas ya estaban") & _
+              " en la hoja ETABS: se quedaron con lo que tenía su renglón en lo que ETABS no da"
+        If nAMano > 0 Then msg = msg & " (distinto de lo de COLUMNA y de la norma en " & aMano & Mas(nAMano) & ")"
+        msg = msg & "."
+    End If
+    msg = msg & vbCrLf & "La última columna de cada renglón dice de dónde salió cada dato."
     noLeidos = Omitidos(sinMarca, circulares, noRect, ilegibles, nNoVert, noVert, nSinRes, sinRes)
     If Len(noLeidos) > 0 Then msg = msg & vbCrLf & vbCrLf & noLeidos
     If Len(faltan) > 0 Then msg = msg & vbCrLf & vbCrLf & "No existen en el modelo (se omiten):" & vbCrLf & CadLinkEtabs.SinSaltoFinal(faltan)
     msg = msg & vbCrLf & vbCrLf & "Con sismo, por su definición en ETABS: " & IIf(Len(conSismo) > 0, conSismo, "ninguna") & "."
     If Len(sinSaber) > 0 Then msg = msg & vbCrLf & "No se pudo saber si tienen sismo (se toman con sismo; corríjalo en «Combinaciones con sismo»): " & sinSaber & "."
-    If sinFc.Count > 0 Then msg = msg & vbCrLf & vbCrLf & "Sin f'c en ETABS (se usa el de la hoja COLUMNA): " & CadLinkEtabs.PorClave(sinFc) & "."
+    If sinFc.Count > 0 Then msg = msg & vbCrLf & vbCrLf & "Sin f'c en ETABS (va el que ya tenía su renglón; vacío, el de la hoja COLUMNA): " & CadLinkEtabs.PorClave(sinFc) & "."
     msg = msg & vbCrLf & vbCrLf & "Pulse «CALCULAR TODAS LAS COLUMNAS» para revisarlas con la hoja COLUMNA."
     MsgBox msg, vbInformation
     Exit Sub
@@ -522,7 +590,11 @@ Private Function DeSeccion(sm As Object, ByVal nombre As String) As Variant
     Select Case tipoS
         Case 8: ret = sm.PropFrame.GetRectangle(nombre, fn, mat, t3, t2, col, notas, guid)
         Case 9: ret = sm.PropFrame.GetCircle(nombre, fn, mat, t3, col, notas, guid)
-        Case 1: ret = sm.PropFrame.GetI(nombre, fn, mat, t3, t2, tf, tw, t2b, tfb, col, notas, guid)
+        Case 1
+            ' GetISection es el nombre en la API de ETABS (desde 2015) y en la de SAP2000; GetI, el de las
+            ' versiones viejas, solo si ese no está.
+            ret = sm.PropFrame.GetISection(nombre, fn, mat, t3, t2, tf, tw, t2b, tfb, col, notas, guid)
+            If Err.Number <> 0 Then Err.Clear: ret = -1: ret = sm.PropFrame.GetI(nombre, fn, mat, t3, t2, tf, tw, t2b, tfb, col, notas, guid)
         Case 2: ret = sm.PropFrame.GetChannel(nombre, fn, mat, t3, t2, tf, tw, col, notas, guid)
         Case 3: ret = sm.PropFrame.GetTee(nombre, fn, mat, t3, t2, tf, tw, col, notas, guid)
         Case 4: ret = sm.PropFrame.GetAngle(nombre, fn, mat, t3, t2, tf, tw, col, notas, guid)
@@ -664,11 +736,13 @@ Private Sub LlenarColumna(datos() As Variant, ByVal i As Long, ByVal w As Long, 
     datos(i, D_PB) = cPB(w)
     datos(i, D_TER) = cTer(w)
     If IsArray(cArm(w)) Then
+        ' El de ETABS: una varilla para el estribo y las grapas.
         arm = cArm(w)
         datos(i, D_VAR) = arm(0)
         datos(i, D_NB) = arm(1)
         datos(i, D_NH) = arm(2)
         datos(i, D_EST) = arm(3)
+        datos(i, D_GRA) = arm(3)
         datos(i, D_RX) = arm(4)
         datos(i, D_RY) = arm(5)
         datos(i, D_REC) = arm(6)
@@ -697,6 +771,264 @@ Private Sub LlenarColumna(datos() As Variant, ByVal i As Long, ByVal w As Long, 
     datos(i, D_MX) = mx
     datos(i, D_MY) = my
 End Sub
+
+' Lo que ETABS no da de cada columna, en su renglón de datos: los estribos (el estribo, la grapa y las ramas si la sección
+' no es para revisar; so, s, lo y fyt), la esbeltez (si es restringida, k y Fas para Mx y para My), y el armado y el f'c si
+' ETABS no los da. Una columna que ya estaba en la hoja (por su etiqueta y su piso) se queda con lo que tenga su renglón,
+' salvo lo, so y s que llenó la lectura anterior y nadie cambió (los que pedía la norma con los datos de entonces): esos
+' se vuelven a llenar, para que sigan al modelo si cambió (una trabe más peraltada cambia H y H/2). Lo vacío, y todo en
+' una columna nueva, se llena con lo de COLUMNA (el armado longitudinal, el recubrimiento y el f'c se quedan vacíos: los
+' de COLUMNA), salvo lo, so y s, que van con lo que pide la norma para esa columna (NormaDe). Lo que pide la norma lo
+' calcula COLUMNA con los datos del renglón (no depende de las demandas: COMBINACIONES no se toca) y COLUMNA queda como
+' estaba. En notas, de dónde salió cada dato. Devuelve cuántas columnas ya estaban; en conNorma, en cuántas so o s van
+' con el máximo de la norma; en aMano (y nAMano), las que tienen en su renglón algo distinto de lo que se llenaría; en
+' conArmado, las que se quedaron con el armado que tenía su renglón.
+Private Function EstribosYEsbeltez(we As Object, datos() As Variant, ByVal nW As Long, razon() As String, notas() As String, _
+                                   ByRef conNorma As Long, ByRef aMano As String, ByRef nAMano As Long, ByRef conArmado As Long) As Long
+    Dim previos As Object, viejos As Variant, ultima As Long, i As Long, j As Long, f As Long, c As Variant, clave As String
+    Dim deColumna As Variant, llena() As Variant, deNorma() As Boolean, pide() As Variant, suyo() As Boolean, etabs As Boolean, ya As Long
+    Dim antes() As Variant, antesNorma() As Boolean, antesPide() As Variant, cuales As Variant, sinExtremos As Boolean, otra As Boolean
+    Dim norma As String, renglon As String, nota As String, distinto As Boolean, armadoSuyo As Boolean, conMaximo As Boolean, deCol As Boolean
+    Dim errNum As Long, errTxt As String
+
+    ' Lo que tenía la hoja: cada columna por su etiqueta y su piso.
+    Set previos = CreateObject("Scripting.Dictionary")
+    ultima = we.Cells(we.Rows.Count, 2).End(xlUp).Row
+    If ultima >= FILA0 Then
+        viejos = we.Range(we.Cells(FILA0, 2), we.Cells(ultima, 1 + NDAT)).Value
+        For i = 1 To ultima - FILA0 + 1
+            clave = ClaveDe(viejos(i, D_COL), viejos(i, D_PISO))
+            If Len(clave) > 1 And Not previos.Exists(clave) Then previos.Add clave, i
+        Next i
+    End If
+
+    ' Lo de COLUMNA ahora, en el orden de D_EST a D_FASY: el estribo, la grapa, las ramas en x y en y (sus grapas más las
+    ' dos del estribo), so, s, lo, fyt, y si es restringida, k y Fas para Mx y para My.
+    deColumna = Array(Texto(Nombre("co_ve").Value), Texto(Nombre("co_vg").Value), Numero(Nombre("co_gx").Value) + 2, Numero(Nombre("co_gy").Value) + 2, _
+                      Nombre("co_so").Value, Nombre("co_s").Value, Nombre("co_lo").Value, Nombre("co_fyt").Value, Texto(Nombre("co_resx").Value), _
+                      Nombre("co_kx").Value, Nombre("co_fasx").Value, Texto(Nombre("co_resy").Value), Nombre("co_ky").Value, Nombre("co_fasy").Value)
+
+    ' Desde aquí se escribe en COLUMNA: si algo falla, COLUMNA vuelve a como estaba antes de decirlo (Falla).
+    GuardarColumna
+    On Error GoTo Falla
+    For i = 1 To nW
+        etabs = (Len(razon(i)) = 0)
+        ReDim llena(1 To NDAT): ReDim deNorma(1 To NDAT): ReDim pide(1 To NDAT): ReDim suyo(1 To NDAT)
+        For j = D_EST To D_FASY
+            If j > D_RY Or Not etabs Then llena(j) = deColumna(j - D_EST)
+        Next j
+        cuales = SinEtabs(datos, i, etabs)
+
+        ' Lo que tenía su renglón, si ya estaba (lo vacío se llena como en una nueva). lo, so y s, si son los que llenó la
+        ' lectura anterior con lo que pedía la norma entonces, se vuelven a llenar.
+        clave = ClaveDe(datos(i, D_COL), datos(i, D_PISO))
+        f = 0
+        If previos.Exists(clave) Then
+            f = previos(clave)
+            ya = ya + 1
+            For Each c In cuales
+                If Not Vacio(viejos(f, c)) Then suyo(c) = True
+            Next c
+            If suyo(D_LO) Or suyo(D_SO) Or suyo(D_S) Then
+                ReDim antes(1 To NDAT): ReDim antesNorma(1 To NDAT): ReDim antesPide(1 To NDAT)
+                PonerColumna viejos, f
+                NormaDe deColumna, antes, antesNorma, antesPide, otra
+                For Each c In Array(D_LO, D_SO, D_S)
+                    If suyo(c) Then
+                        If Iguales(viejos(f, c), antes(c)) Then suyo(c) = False
+                    End If
+                Next c
+            End If
+        End If
+        For Each c In cuales
+            If suyo(c) Then datos(i, c) = viejos(f, c) Else datos(i, c) = llena(c)
+        Next c
+
+        ' Lo que pide la norma para esta columna: COLUMNA con los datos del renglón.
+        PonerColumna datos, i
+        NormaDe deColumna, llena, deNorma, pide, sinExtremos
+        For Each c In Array(D_LO, D_SO, D_S)
+            If Not suyo(c) Then datos(i, c) = llena(c)
+        Next c
+
+        ' De dónde salió cada dato: de ETABS, de la norma, del renglón (lo distinto de lo que se llenaría) o de COLUMNA.
+        norma = "": renglon = "": nota = "": distinto = False: armadoSuyo = False: conMaximo = False: deCol = False
+        If etabs Then nota = "De ETABS: el armado, el estribo y las ramas"
+        For Each c In cuales
+            If suyo(c) And Not Iguales(datos(i, c), llena(c)) Then
+                distinto = True
+                renglon = Junta(renglon, NombreDe(c) & Falta(c, datos(i, c), pide(c)), ", ")
+                If c >= D_VAR And c <= D_REC Then armadoSuyo = True
+            ElseIf deNorma(c) Then
+                norma = Junta(norma, NombreDe(c) & " = " & Cm(datos(i, c)) & " cm (pide " & IIf(c = D_LO, "≥ ", "≤ ") & Cm(pide(c)) & ")", "; ")
+                If c <> D_LO Then conMaximo = True
+            ElseIf c <> D_FC And (c < D_VAR Or c > D_REC) Then
+                deCol = True
+            End If
+        Next c
+        If sinExtremos Then norma = Junta(norma, "no pide extremos confinados", "; ")
+        If Len(norma) > 0 Then nota = Junta(nota, "De la norma: " & norma, " · ")
+        If Len(renglon) > 0 Then nota = Junta(nota, "Del renglón: " & renglon, " · ")
+        If deCol Then nota = Junta(nota, "Lo demás, de COLUMNA", " · ")
+        If Not etabs And Not armadoSuyo Then nota = nota & IIf(deCol, " (el armado: ", IIf(Len(nota) > 0, " · ", "") & "Armado de COLUMNA (") & razon(i) & ")"
+        notas(i) = nota
+
+        If conMaximo Then conNorma = conNorma + 1
+        If armadoSuyo Then conArmado = conArmado + 1
+        If distinto Then
+            nAMano = nAMano + 1
+            If nAMano <= MAX_NOMBRES Then aMano = aMano & IIf(nAMano > 1, ", ", "") & CStr(datos(i, D_COL)) & " (" & CStr(datos(i, D_PISO)) & ")"
+        End If
+    Next i
+    On Error GoTo 0
+    CadLinkEtabs.Devolver
+    EstribosYEsbeltez = ya
+    Exit Function
+
+Falla:
+    errNum = Err.Number: errTxt = Err.Description
+    On Error Resume Next
+    CadLinkEtabs.Devolver
+    On Error GoTo 0
+    Err.Raise errNum, , errTxt & " (al llenar los estribos y la esbeltez; COLUMNA quedó como estaba)"
+End Function
+
+' lo, so y s con lo que pide la norma para la columna que tiene ahora COLUMNA (co_loreq, co_somax y co_scmax), en llena:
+'   - lo, la que pide (el mayor de H/6, la mayor dimensión y 60 cm, y H/2 en planta baja; 6.4.4.4.2.4, 7.4.4.2.2 y
+'     8.4.5.1) redondeada hacia arriba a 5 cm; la de COLUMNA si la norma no pide extremos confinados (ductilidad baja fuera
+'     del tercio inferior o en un sistema dual: entonces sinExtremos);
+'   - so y s, los de COLUMNA o, si pasan del máximo que pide para esa columna (dependen de sus barras, de su menor dimensión,
+'     del estribo y de las grapas), ese máximo redondeado hacia abajo a 0.5 cm. No se toman los máximos sin más: s también
+'     la pide el cortante (Vs = Av·fyt·d/s), y la de COLUMNA es la que se diseñó.
+' En pide, lo que pide (para la nota); en deNorma, cuáles van con lo que pide.
+Private Sub NormaDe(deColumna As Variant, llena() As Variant, deNorma() As Boolean, pide() As Variant, ByRef sinExtremos As Boolean)
+    Dim req As Variant, c As Variant
+    llena(D_LO) = deColumna(D_LO - D_EST): llena(D_SO) = deColumna(D_SO - D_EST): llena(D_S) = deColumna(D_S - D_EST)
+    sinExtremos = False
+    req = Nombre("co_loreq").Value
+    If EsNumero(req) Then
+        pide(D_LO) = CDbl(req)
+        If CDbl(req) > 0 Then
+            llena(D_LO) = ArribaDe(CDbl(req), PASO_LO): deNorma(D_LO) = True
+        Else
+            sinExtremos = True
+        End If
+    End If
+    For Each c In Array(D_SO, D_S)
+        If c = D_SO Then req = Nombre("co_somax").Value Else req = Nombre("co_scmax").Value
+        If EsNumero(req) Then
+            pide(c) = CDbl(req)
+            If CDbl(req) > 0 And EsNumero(llena(c)) Then
+                If CDbl(llena(c)) > CDbl(req) * (1 + HOLGURA) Then
+                    llena(c) = AbajoDe(CDbl(req), PASO_S): deNorma(c) = True
+                End If
+            End If
+        End If
+    Next c
+End Sub
+
+' Las columnas del renglón i que ETABS no da: el armado (la varilla, las barras, el recubrimiento, el estribo, la grapa y las
+' ramas) si la sección no es para revisar, el f'c si su material no lo da, y siempre lo, so, s, fyt y la esbeltez (en
+' este orden van en la nota de dónde salió cada dato).
+Private Function SinEtabs(datos() As Variant, ByVal i As Long, ByVal etabs As Boolean) As Variant
+    If etabs Then
+        If Vacio(datos(i, D_FC)) Then
+            SinEtabs = Array(D_FC, D_LO, D_SO, D_S, D_FYT, D_RESX, D_KX, D_FASX, D_RESY, D_KY, D_FASY)
+        Else
+            SinEtabs = Array(D_LO, D_SO, D_S, D_FYT, D_RESX, D_KX, D_FASX, D_RESY, D_KY, D_FASY)
+        End If
+    ElseIf Vacio(datos(i, D_FC)) Then
+        SinEtabs = Array(D_FC, D_VAR, D_NB, D_NH, D_REC, D_EST, D_GRA, D_RX, D_RY, D_LO, D_SO, D_S, D_FYT, D_RESX, D_KX, D_FASX, D_RESY, D_KY, D_FASY)
+    Else
+        SinEtabs = Array(D_VAR, D_NB, D_NH, D_REC, D_EST, D_GRA, D_RX, D_RY, D_LO, D_SO, D_S, D_FYT, D_RESX, D_KX, D_FASX, D_RESY, D_KY, D_FASY)
+    End If
+End Function
+
+' El nombre de una columna del renglón, para decir de dónde salió.
+Private Function NombreDe(ByVal c As Long) As String
+    Select Case c
+        Case D_FC: NombreDe = "f'c"
+        Case D_VAR: NombreDe = "varilla"
+        Case D_NB: NombreDe = "barras en cada cara b"
+        Case D_NH: NombreDe = "barras en cada cara h"
+        Case D_REC: NombreDe = "recubrimiento"
+        Case D_EST: NombreDe = "estribo"
+        Case D_GRA: NombreDe = "grapa"
+        Case D_RX: NombreDe = "ramas en x"
+        Case D_RY: NombreDe = "ramas en y"
+        Case D_SO: NombreDe = "so"
+        Case D_S: NombreDe = "s"
+        Case D_LO: NombreDe = "lo"
+        Case D_FYT: NombreDe = "fyt"
+        Case D_RESX: NombreDe = "restringida para Mx"
+        Case D_KX: NombreDe = "k para Mx"
+        Case D_FASX: NombreDe = "Fas para Mx"
+        Case D_RESY: NombreDe = "restringida para My"
+        Case D_KY: NombreDe = "k para My"
+        Case D_FASY: NombreDe = "Fas para My"
+    End Select
+End Function
+
+' Si lo, so o s que tenía el renglón no llegan a lo que pide la norma para esa columna: «(la norma pide ≥ 145)».
+Private Function Falta(ByVal c As Long, ByVal v As Variant, ByVal req As Variant) As String
+    If Not EsNumero(v) Or Not EsNumero(req) Then Exit Function
+    If c = D_LO Then
+        If CDbl(req) > 0 And CDbl(v) < CDbl(req) * (1 - HOLGURA) Then Falta = " (la norma pide ≥ " & Cm(req) & ")"
+    ElseIf c = D_SO Or c = D_S Then
+        If CDbl(req) > 0 And CDbl(v) > CDbl(req) * (1 + HOLGURA) Then Falta = " (la norma pide ≤ " & Cm(req) & ")"
+    End If
+End Function
+
+' La clave de una columna en la hoja: su etiqueta y su piso, sin mayúsculas ni espacios de más.
+Private Function ClaveDe(ByVal etq As Variant, ByVal piso As Variant) As String
+    ClaveDe = UCase(Texto(etq)) & "|" & UCase(Texto(piso))
+End Function
+
+' Una celda vacía (o con un error): se llena como en una columna nueva.
+Private Function Vacio(ByVal v As Variant) As Boolean
+    If IsError(v) Or IsEmpty(v) Then Vacio = True: Exit Function
+    If VarType(v) = vbString Then Vacio = (Len(Trim(v)) = 0)
+End Function
+
+' Si dos datos de un renglón son el mismo: los números con la holgura de las revisiones; los textos sin mayúsculas ni
+' espacios de más (y «SÍ» es «SI»).
+Private Function Iguales(ByVal a As Variant, ByVal b As Variant) As Boolean
+    If Vacio(a) Or Vacio(b) Then Iguales = (Vacio(a) And Vacio(b)): Exit Function
+    If EsNumero(a) And EsNumero(b) Then
+        Iguales = (Abs(CDbl(a) - CDbl(b)) <= HOLGURA * IIf(Abs(CDbl(b)) > 1, Abs(CDbl(b)), 1))
+    Else
+        Iguales = (Replace(UCase(Texto(a)), "Í", "I") = Replace(UCase(Texto(b)), "Í", "I"))
+    End If
+End Function
+
+' x redondeado hacia arriba al múltiplo de paso (lo a 5 cm): 145 → 145, 145.2 → 150. La holgura no deja que un residuo de
+' redondeo (145.0000001) suba un paso.
+Private Function ArribaDe(ByVal x As Double, ByVal paso As Double) As Double
+    ArribaDe = paso * (-Int(-(x / paso - HOLGURA)))
+End Function
+
+' x redondeado hacia abajo al múltiplo de paso (so y s a 0.5 cm): 7.62 → 7.5, 10 → 10. Si no llega a un paso, x a centésimas.
+Private Function AbajoDe(ByVal x As Double, ByVal paso As Double) As Double
+    AbajoDe = paso * Int(x / paso + HOLGURA)
+    If AbajoDe <= 0 Then AbajoDe = Round(x, 2)
+End Function
+
+' Un número en cm para un texto: a centésimas, sin ceros de más (145, 172.5, 7.62).
+Private Function Cm(ByVal v As Variant) As String
+    Dim t As String
+    If Not EsNumero(v) Then Cm = Texto(v): Exit Function
+    t = Format(Round(CDbl(v), 2), "0.00")
+    Do While Right(t, 1) = "0"
+        t = Left(t, Len(t) - 1)
+    Loop
+    If Right(t, 1) = "." Or Right(t, 1) = "," Then t = Left(t, Len(t) - 1)
+    Cm = t
+End Function
+
+' «a» y «uno», con «sep» entre los dos si los dos tienen algo.
+Private Function Junta(ByVal a As String, ByVal uno As String, ByVal sep As String) As String
+    If Len(a) = 0 Then Junta = uno Else Junta = a & sep & uno
+End Function
 
 ' Lo que no se leyó, contado y con nombre: no se omite nada callado.
 Private Function Omitidos(sinMarca As Object, circulares As Object, noRect As Object, ilegibles As Object, ByVal nNoVert As Long, ByVal noVert As String, _
@@ -731,7 +1063,8 @@ Private Function Mas(ByVal n As Long) As String
     If n > MAX_NOMBRES Then Mas = " y " & (n - MAX_NOMBRES) & " más"
 End Function
 
-' Las fórmulas que muestran el resumen (W:AE) en los renglones que no las traen (más de NFORM columnas).
+' Las fórmulas que muestran el resumen (AI:AQ) y de dónde salió cada dato (AG) en los renglones que no las traen (más
+' de NFORM columnas).
 Private Sub FormulasDelResumen(ws As Object, ByVal desde As Long, ByVal hasta As Long)
     Dim f As Long, j As Long, crudo As String
     For f = desde To hasta
@@ -739,6 +1072,8 @@ Private Sub FormulasDelResumen(ws As Object, ByVal desde As Long, ByVal hasta As
             crudo = ws.Cells(f, COL_CRUDO + j).Address(False, False)
             ws.Cells(f, COL_RES + j).Formula = "=IF(" & crudo & "="""",""""," & crudo & ")"
         Next j
+        crudo = ws.Cells(f, COL_NOTA_CRUDO).Address(False, False)
+        ws.Cells(f, COL_NOTA).Formula = "=IF(" & crudo & "="""",""""," & crudo & ")"
     Next f
 End Sub
 
@@ -782,11 +1117,7 @@ Public Sub CalcularTodasLasColumnas()
 
     ' Lo que tienen COLUMNA y COMBINACIONES ahora: es lo que vuelve al final y lo que usa una columna a la que
     ' le falta un dato (un f'c vacío se queda con el de COLUMNA, no con el de la columna anterior).
-    CadLinkEtabs.Guardar Array(Nombre("co_b"), Nombre("co_h"), Nombre("co_alt"), Nombre("co_fc"), Nombre("co_pb"), Nombre("co_ter"), _
-                               Nombre("co_vesq"), Nombre("co_vx"), Nombre("co_vy"), Nombre("co_nx"), Nombre("co_ny"), Nombre("co_ve"), Nombre("co_vg"), _
-                               Nombre("co_gx"), Nombre("co_gy"), Nombre("co_rec"), _
-                               Nombre("co_kn"), Nombre("co_ks"), Nombre("co_kp"), Nombre("co_kmxi"), Nombre("co_kmxs"), Nombre("co_kmyi"), Nombre("co_kmys"), _
-                               Nombre("co_kvx"), Nombre("co_kvy"), Nombre("co_kbd"), Nombre("co_klxi"), Nombre("co_klxs"), Nombre("co_klyi"), Nombre("co_klys"))
+    GuardarColumna
     revisiones = CadLinkEtabs.RevisionesDe(wc)
     esDC = DeRelacion(wc, revisiones)
 
@@ -821,19 +1152,23 @@ Public Sub CalcularTodasLasColumnas()
             cumplen & " " & IIf(cumplen = 1, "cumple", "cumplen") & " y " & noCumplen & " no."
     If noCumplen > 0 Then lista = lista & vbCrLf & vbCrLf & "No cumplen:" & vbCrLf & cuales & Mas(noCumplen)
     If noCalc > 0 Then lista = lista & vbCrLf & vbCrLf & "No se calcularon:" & vbCrLf & sinCalc & Mas(noCalc)
-    lista = lista & vbCrLf & vbCrLf & "El resumen de cada columna está en la hoja ETABS, columnas W a AE; COLUMNA y COMBINACIONES quedaron como estaban."
+    lista = lista & vbCrLf & vbCrLf & "El resumen de cada columna está en la hoja ETABS, columnas AI a AQ; COLUMNA y COMBINACIONES quedaron como estaban."
     MsgBox lista, IIf(noCumplen + noCalc > 0, vbExclamation, vbInformation)
 End Sub
 
-' Una columna de la hoja ETABS por COLUMNA y COMBINACIONES: el resumen de AG a AO (R_EST a R_LIS). Si no se
+' Una columna de la hoja ETABS por COLUMNA y COMBINACIONES: el resumen de AS a BA (R_EST a R_LIS). Si no se
 ' puede calcular, «NO SE CALCULÓ» y por qué (en la columna de lo que no cumple).
 Private Function UnaColumna(datos As Variant, ByVal i As Long, fzas As Variant, porCol As Object, sismo As Object, wc As Object, revisiones As Variant, esDC As Variant) As Variant
     Dim r(0 To 8) As Variant, clave As String, filas As Variant, d As Variant, nd As Long, porTanda As Variant, t As Long, k As Long
     Dim estado As String, lista As String, dc As Double, dcComb As String, dv As Double, dvComb As String, estab As Double, inestable As Boolean, esbelta As Boolean
-    Dim lo As Double, so As Double, gobNom As String, gobVal As Double, x As Variant, malas As Variant, e As Variant, g As Long
+    Dim lo As Double, so As Double, gobNom As String, gobVal As Double, x As Variant, malas As Variant, e As Variant, g As Long, malo As String
 
     If Numero(datos(i, D_B)) <= 0 Or Numero(datos(i, D_H)) <= 0 Then
         r(R_EST) = "NO SE CALCULÓ": r(R_LIS) = "le falta b o h": UnaColumna = r: Exit Function
+    End If
+    malo = NoPositivos(datos, i)
+    If Len(malo) > 0 Then
+        r(R_EST) = "NO SE CALCULÓ": r(R_LIS) = malo: UnaColumna = r: Exit Function
     End If
     clave = UCase(Trim(CStr(datos(i, D_COL)))) & "|" & UCase(Trim(CStr(datos(i, D_PISO))))
     If Not porCol.Exists(clave) Then
@@ -906,6 +1241,19 @@ Private Function UnaColumna(datos As Variant, ByVal i As Long, fzas As Variant, 
     UnaColumna = r
 End Function
 
+' Lo que tienen ahora los datos de COLUMNA que cambia un renglón y COMBINACIONES (CadLinkEtabs.Guardar, en el orden de
+' N_B a N_FASY y luego las columnas de COMBINACIONES): es lo que vuelve al final (CadLinkEtabs.Devolver) y lo que usa un
+' renglón al que le falta un dato (un f'c vacío se queda con el de COLUMNA, no con el de la columna anterior).
+Private Sub GuardarColumna()
+    CadLinkEtabs.Guardar Array(Nombre("co_b"), Nombre("co_h"), Nombre("co_alt"), Nombre("co_fc"), Nombre("co_pb"), Nombre("co_ter"), _
+                               Nombre("co_vesq"), Nombre("co_vx"), Nombre("co_vy"), Nombre("co_nx"), Nombre("co_ny"), Nombre("co_ve"), Nombre("co_vg"), _
+                               Nombre("co_gx"), Nombre("co_gy"), Nombre("co_rec"), _
+                               Nombre("co_so"), Nombre("co_s"), Nombre("co_lo"), Nombre("co_fyt"), Nombre("co_resx"), Nombre("co_kx"), Nombre("co_fasx"), _
+                               Nombre("co_resy"), Nombre("co_ky"), Nombre("co_fasy"), _
+                               Nombre("co_kn"), Nombre("co_ks"), Nombre("co_kp"), Nombre("co_kmxi"), Nombre("co_kmxs"), Nombre("co_kmyi"), Nombre("co_kmys"), _
+                               Nombre("co_kvx"), Nombre("co_kvy"), Nombre("co_kbd"), Nombre("co_klxi"), Nombre("co_klxs"), Nombre("co_klyi"), Nombre("co_klys"))
+End Sub
+
 ' Los datos del renglón en COLUMNA. Uno vacío (o que no se entiende) se queda con lo que tenía COLUMNA antes de
 ' calcular. Las barras y las ramas van como en ETABS (con las esquinas y con las dos del estribo); COLUMNA
 ' pide las intermedias y las grapas: dos menos.
@@ -921,12 +1269,42 @@ Private Sub PonerColumna(datos As Variant, ByVal i As Long)
     PonerVarilla "co_vy", N_VY, datos(i, D_VAR), VARILLAS
     PonerMenosDos "co_nx", N_NX, datos(i, D_NB)
     PonerMenosDos "co_ny", N_NY, datos(i, D_NH)
+    Poner "co_rec", N_REC, datos(i, D_REC)
     PonerVarilla "co_ve", N_VE, datos(i, D_EST), ESTRIBOS
-    PonerVarilla "co_vg", N_VG, datos(i, D_EST), ESTRIBOS
+    PonerVarilla "co_vg", N_VG, datos(i, D_GRA), ESTRIBOS
     PonerMenosDos "co_gx", N_GX, datos(i, D_RX)
     PonerMenosDos "co_gy", N_GY, datos(i, D_RY)
-    Poner "co_rec", N_REC, datos(i, D_REC)
+    Poner "co_so", N_SO, datos(i, D_SO)
+    Poner "co_s", N_S, datos(i, D_S)
+    Poner "co_lo", N_LO, datos(i, D_LO)
+    Poner "co_fyt", N_FYT, datos(i, D_FYT)
+    PonerSiNo "co_resx", N_RESX, datos(i, D_RESX)
+    Poner "co_kx", N_KX, datos(i, D_KX)
+    Poner "co_fasx", N_FASX, datos(i, D_FASX)
+    PonerSiNo "co_resy", N_RESY, datos(i, D_RESY)
+    Poner "co_ky", N_KY, datos(i, D_KY)
+    Poner "co_fasy", N_FASY, datos(i, D_FASY)
 End Sub
+
+' Los datos de un renglón que se escribieron y no pueden ser cero ni negativos: so, s, fyt y k (con ellos la hoja divide
+' entre cero o calcula una columna sin longitud). lo puede ser 0 (sin zona confinada, donde la norma no la pide) y Fas
+' también (0: estimarlo con la columna sola). Vacío si todo está bien; si no, por qué no se calcula.
+Private Function NoPositivos(datos As Variant, ByVal i As Long) As String
+    Dim cols As Variant, k As Long, v As Variant, r As String
+    cols = Array(D_SO, D_S, D_FYT, D_KX, D_KY)
+    For k = 0 To UBound(cols)
+        v = datos(i, cols(k))
+        If EsNumero(v) Then
+            If CDbl(v) <= 0 Then r = Junta(r, NombreDe(cols(k)), ", ")
+        End If
+    Next k
+    If Len(r) > 0 Then r = "tienen que ser mayores que cero: " & r
+    v = datos(i, D_LO)
+    If EsNumero(v) Then
+        If CDbl(v) < 0 Then r = Junta(r, "lo no puede ser negativa", "; ")
+    End If
+    NoPositivos = r
+End Function
 
 Private Sub Poner(ByVal nombreDefinido As String, ByVal k As Long, ByVal v As Variant)
     If EsNumero(v) Then Nombre(nombreDefinido).Value = CDbl(v) Else CadLinkEtabs.DevolverCelda k
@@ -1217,9 +1595,12 @@ End Function
 ' celda no dice lo que debería (una hoja cambiada no recibe renglones en otro lugar).
 Private Function HojasConocidas(we As Object, wf As Object) As String
     Dim lugares As Variant, textos As Variant, i As Long, t As String
-    lugares = Array("B14", "C14", "D14", "E14", "F14", "H14", "I14", "J14", "L14", "M14", "P14", "R14", "U14", "W14", "X14", "Z14", "AE14", "AG14", "AO14")
-    textos = Array("Columna", "Piso", "Sección", "b (cm)", "h (cm)", "H (m)", "f'c (kg/cm²)", "Planta baja", "Varilla", "Barras en cada cara b", "Ramas en x", _
-                   "Recubrimiento (cm)", "Muy máx (t·m)", "Resultado", "D/C flexocompresión", "V/VR cortante", "Revisiones que no cumplen", "Resultado", "Revisiones que no cumplen")
+    lugares = Array("B14", "C14", "D14", "E14", "F14", "H14", "I14", "J14", "L14", "M14", "O14", "P14", "Q14", "R14", "T14", "U14", "V14", "W14", "X14", "Y14", _
+                    "Z14", "AA14", "AC14", "AF14", "AG14", "AI14", "AJ14", "AL14", "AQ14", "AS14", "BA14", "BB14")
+    textos = Array("Columna", "Piso", "Sección", "b (cm)", "h (cm)", "H (m)", "f'c (kg/cm²)", "Planta baja", "Varilla", "Barras en cada cara b", "Recubrimiento (cm)", _
+                   "Estribo", "Grapa", "Ramas en x", "so (cm)", "s (cm)", "lo (cm)", "fyt (kg/cm²)", "Restringida para Mx", "k para Mx", "Fas para Mx", _
+                   "Restringida para My", "Fas para My", "Muy máx (t·m)", "De dónde salen los datos (al leer)", "Resultado", "D/C flexocompresión", "V/VR cortante", _
+                   "Revisiones que no cumplen", "Resultado", "Revisiones que no cumplen", "De dónde salen los datos (al leer)")
     For i = 0 To UBound(lugares)
         t = Trim(CStr(we.Range(lugares(i)).Value))
         If t <> textos(i) Then HojasConocidas = "en " & lugares(i) & " dice «" & t & "» y se esperaba «" & textos(i) & "»": Exit Function

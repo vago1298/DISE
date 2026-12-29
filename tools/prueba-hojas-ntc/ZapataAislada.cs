@@ -523,6 +523,9 @@ internal static partial class Programa
             enc.Select((t, j) => Equals(Celda(l, "ETABS", LibroConFormato.NombreColumna(2 + j) + "15"), t)).All(x => x)
             && res.Select((t, j) => Equals(Celda(l, "ETABS", LibroConFormato.NombreColumna(22 + j) + "15"), t) && Equals(Celda(l, "ETABS", LibroConFormato.NombreColumna(32 + j) + "15"), t)).All(x => x)
             && Enumerable.Range(32, 9).All(c => hojaEtabs.AnchoColumna(c) < 0.01));
+        Check("zapata, ETABS: en AO15, oculta, «Medidas que escribió CadLink» (lo que CadLinkZapatas escribió de B, L, h, sx y sy en cada renglón; «PROPONER LAS ZAPATAS» no toca lo que cambió el usuario)",
+            Equals(Celda(l, "ETABS", "AO15"), "Medidas que escribió CadLink") && hojaEtabs.AnchoColumna(41) < 0.01 && l.Valor("ETABS", 16, 41) is null
+            && l.Valor("ETABS", 15, 42) is null);
         Check("zapata, ETABS: V16:AD1015 muestran lo de AF16:AN1015 (mil zapatas con fórmula) y el área de impresión llega a la primera (A1:AD16)",
             Enumerable.Range(0, 9).All(j => l.EsFormula("ETABS", 16, 22 + j) && l.EsFormula("ETABS", 1015, 22 + j)) && !l.EsFormula("ETABS", 1016, 22)
             && Equals(l.Valor("ETABS", 16, 22), string.Empty) && formato.Info("ETABS")?.AreaDeImpresion.SingleOrDefault().ToString() == "A1:AD16",
@@ -764,7 +767,7 @@ internal static partial class Programa
         Igual("chica y gruesa: la misma sección crítica", Txt(lc, "za_pz_sec"), rc.Punzonamiento?.Seccion.Descripcion);
     }
 
-    [Seccion(36, "ZAPATA AISLADA: la propuesta del motor (DisenoDeZapataAislada.Proponer) revisada en la hoja")]
+    [Seccion(36, "ZAPATA AISLADA: la propuesta del motor (DisenoDeZapataAislada.Proponer) revisada en la hoja, y la que pide «PROPONER LAS ZAPATAS»")]
     private static void ZaProponer()
     {
         // Proponer dimensiona y arma la zapata del ejemplo; la hoja, con esas medidas y ese armado, tiene que dar lo mismo que
@@ -815,6 +818,133 @@ internal static partial class Programa
         EscribirZA(l2, c);
         var r2 = RevisarZA(c);
         Igual("propuesta − 10 cm: la hoja dice lo mismo que el motor", EstadoZA(l2), r2.Cumple ? "CUMPLE" : "NO CUMPLE");
+
+        ZaProponerDeLaHojaEtabs();
+    }
+
+    /// <summary>
+    /// La propuesta que pide «PROPONER LAS ZAPATAS» de la hoja ETABS (CadLink.Memorias, PropuestaDeZapataAislada.Proponer): lee la hoja
+    /// por sus nombres y fija lo que la hoja tiene para todas sus zapatas (la capa de abajo, la parrilla superior, las espigas) y la
+    /// varilla del renglón. Tiene que ser la de DisenoDeZapataAislada.Proponer con los mismos datos armados aquí (como MotorZA), y la
+    /// hoja con ella tiene que decir CUMPLE y dar lo mismo que la revisión de la propuesta. Sin la P con FC = 0.9: la hoja ETABS no la
+    /// escribe.
+    /// </summary>
+    private static void ZaProponerDeLaHojaEtabs()
+    {
+        static CasoZA SinFavorable(CasoZA c)
+        {
+            c.Diseno = c.Diseno.Select(k => k with { PFav = null }).ToList();
+            return c;
+        }
+
+        // De lindero o de esquina con el momento hacia adentro (lleva la resultante al centro): las que el motor sí resuelve.
+        static CasoZA HaciaAdentro(CasoZA c, double mx, double my)
+        {
+            c.Diseno = new List<CombZA> { new("1.3CM+1.5CV", false, 1.3, 90.0, mx, my, 0, 0) };
+            c.Servicio = new List<ServZA> { new("CM+CV", 66.0, mx / 1.35, my / 1.35, 0, 0) };
+            return c;
+        }
+
+        var casos = new (string Titulo, CasoZA Caso)[]
+        {
+            ("el ejemplo", SinFavorable(new CasoZA())),
+            ("circular", SinFavorable(new CasoZA { Forma = "CIRCULAR", Cx = 50 })),
+            ("capa de abajo en y, #6", SinFavorable(new CasoZA { Capa = "Y", Nbx = 6, Nby = 6 })),
+            ("con la parrilla superior de la hoja", SinFavorable(new CasoZA { Sup = true })),
+            ("columna de f'c = 300", SinFavorable(new CasoZA { Fcc = 300 })),
+            ("capacidad neta", SinFavorable(new CasoZA { Terreno = "CAPACIDAD NETA" })),
+            ("parámetros del suelo", SinFavorable(new CasoZA { Terreno = "PARÁMETROS DEL SUELO" })),
+            ("presión admisible", SinFavorable(new CasoZA { Terreno = "PRESIÓN ADMISIBLE" })),
+            ("de lindero +x, el momento hacia adentro", HaciaAdentro(new CasoZA { Posicion = "LINDERO +x" }, 0, -40)),
+            ("de esquina -x -y, los momentos hacia adentro", HaciaAdentro(new CasoZA { Posicion = "ESQUINA -x -y" }, 65, 65)),
+        };
+
+        foreach (var (titulo, c) in casos)
+        {
+            var l = Calculo(LibroZA);
+            EscribirZA(l, c);
+            var p = PropuestaDeZapataAislada.Proponer(n => Valor(l, n), DemandasZA(c), ServicioZA(c));
+            var (_, _, u, t, cr, s) = MotorZA(c);
+            var directa = DisenoDeZapataAislada.Proponer(DatosParaProponerZA(c), u, t, cr, s.Count > 0 ? s : null);
+            var varillaDelCaso = c.Nbx;
+
+            // Si con la varilla del renglón no hay zapata que cumpla, la que sigue en la lista de la hoja (las dos direcciones).
+            while (!directa.Revision.Cumple && c.Nbx < 12)
+            {
+                (c.Nbx, c.Nby) = (new[] { 3, 4, 5, 6, 8, 10, 12 }.First(n => n > c.Nbx), new[] { 3, 4, 5, 6, 8, 10, 12 }.First(n => n > c.Nby));
+                directa = DisenoDeZapataAislada.Proponer(DatosParaProponerZA(c), u, t, cr, s.Count > 0 ? s : null);
+            }
+
+            var (z, a) = (directa.Zapata, directa.Armado);
+            Console.WriteLine($"     {titulo}: {z.Lx:0} × {z.Ly:0} × {z.Espesor:0}, {a.InferiorX} en x y {a.InferiorY} en y{(a.DobleParrilla ? $", arriba {a.SuperiorX}" : "")}"
+                              + (c.Nbx != varillaDelCaso ? $" (con #{varillaDelCaso} no cumplía: va #{c.Nbx}; «{p.Aviso}»)" : ""));
+            Check($"PROPONER, {titulo}: dice si fue con una varilla mayor que la del renglón", (c.Nbx != varillaDelCaso) == (p.Aviso.Length > 0), p.Aviso);
+            Check($"PROPONER, {titulo}: la propuesta de la hoja es la de Proponer con los mismos datos",
+                p.SePropuso && p.Propuesta is { } q && q.Zapata.Lx == z.Lx && q.Zapata.Ly == z.Ly && q.Zapata.Espesor == z.Espesor && q.Armado == a,
+                p.SePropuso ? $"{p.Propuesta!.Zapata.Lx} × {p.Propuesta.Zapata.Ly} × {p.Propuesta.Zapata.Espesor}" : p.Motivo);
+            Check($"PROPONER, {titulo}: con la capa de abajo, la parrilla superior y la varilla de la hoja", a.XEnLaCapaInferior == (c.Capa == "X") && a.DobleParrilla == c.Sup
+                && a.InferiorX.Varilla.Octavos == c.Nbx && a.InferiorY.Varilla.Octavos == c.Nby && directa.Revision.Cumple, string.Join("; ", directa.Revision.Fallas));
+
+            // La hoja con la propuesta: CUMPLE y lo mismo que la revisión de la propuesta.
+            (c.B, c.L, c.H) = (z.Lx / 100, z.Ly / 100, z.Espesor);
+            (c.Sx, c.Sy) = (a.InferiorX.Separacion, a.InferiorY.Separacion);
+            var l2 = Calculo(LibroZA);
+            EscribirZA(l2, c);
+            CompararZA("PROPONER, " + titulo, l2, directa.Revision);
+            Igual($"PROPONER, {titulo}: la hoja dice CUMPLE", EstadoZA(l2), "CUMPLE");
+        }
+
+        // Lo que no se propone, y por qué.
+        string Motivo(CasoZA c)
+        {
+            var l = Calculo(LibroZA);
+            EscribirZA(l, c);
+            var p = PropuestaDeZapataAislada.Proponer(n => Valor(l, n), DemandasZA(c), ServicioZA(c));
+            return p.SePropuso ? "(se propuso)" : p.Motivo;
+        }
+
+        var x0 = Motivo(SinFavorable(new CasoZA { X0 = 10 }));
+        Check("PROPONER no propone con la columna desplazada del centro (x0 = 10 cm): Proponer la pone al centro",
+            x0.StartsWith("la hoja ZAPATA AISLADA tiene la columna desplazada del centro (x0 = 10 cm)", StringComparison.Ordinal), x0);
+        var y0 = Motivo(SinFavorable(new CasoZA { Posicion = "LINDERO +x", Y0 = -5 }));
+        Check("ni de lindero en x con y0 = −5 cm (en y va al centro)", y0.Contains("(y0 = -5 cm)", StringComparison.Ordinal), y0);
+        var sinEsp = Motivo(SinFavorable(new CasoZA { Nesp = 0 }));
+        Check("ni sin espigas (la hoja nunca cumpliría 6.10.3.4.1)", sinEsp.StartsWith("la hoja ZAPATA AISLADA no tiene espigas", StringComparison.Ordinal), sinEsp);
+        var lindero = Motivo(SinFavorable(new CasoZA { Posicion = "LINDERO +x" }));
+        Check("ni la de lindero del ejemplo con sismo: pide más de 1.5 veces el área de la centrada (lleva trabe de liga)",
+            lindero.Contains("de lindero, con 1.5 veces el área de la centrada", StringComparison.Ordinal) && lindero.Contains("trabe de liga", StringComparison.Ordinal), lindero);
+        var terreno = Motivo(SinFavorable(new CasoZA { Terreno = "OTRO" }));
+        Check("ni con un dato que no entiende (el terreno «OTRO»), y lo dice", terreno.StartsWith("datos de la hoja que el motor no entiende", StringComparison.Ordinal)
+            && terreno.Contains("«OTRO»", StringComparison.Ordinal), terreno);
+    }
+
+    /// <summary>Las demandas de diseño de un caso como las pasa la macro (t y t·m, sin la P con FC = 0.9).</summary>
+    private static List<DemandaDeZapata> DemandasZA(CasoZA c) =>
+        c.Diseno.Select(k => new DemandaDeZapata(k.Nombre, k.Sismo, k.FC, k.P, k.Mx, k.My, k.Vx, k.Vy)).ToList();
+
+    private static List<DemandaDeZapata> ServicioZA(CasoZA c) =>
+        c.Servicio.Select(k => new DemandaDeZapata(k.Nombre, false, 1.0, k.P, k.Mx, k.My, k.Vx, k.Vy)).ToList();
+
+    /// <summary>Lo que se le da a Proponer de un caso, armado aquí: los datos de MotorZA y lo que fija la hoja para todas sus zapatas.</summary>
+    private static DatosDeZapataAislada DatosParaProponerZA(CasoZA c)
+    {
+        var columna = c.Circular ? ElementoSobreZapata.DeDiametro(c.Cx) : ElementoSobreZapata.Rectangular(c.Cx, c.Cy);
+
+        if (Math.Abs(c.Fcc - c.Fc) > 1e-9)
+        {
+            columna = columna with { Concreto = new MaterialConcreto(c.Fcc) };
+        }
+
+        var sx = c.Posicion is "LINDERO +x" or "ESQUINA +x +y" or "ESQUINA +x -y" ? 1 : c.Posicion is "LINDERO -x" or "ESQUINA -x +y" or "ESQUINA -x -y" ? -1 : 0;
+        var sy = c.Posicion is "LINDERO +y" or "ESQUINA +x +y" or "ESQUINA -x +y" ? 1 : c.Posicion is "LINDERO -y" or "ESQUINA +x -y" or "ESQUINA -x -y" ? -1 : 0;
+        return new DatosDeZapataAislada
+        {
+            Nombre = "Z-1", Columna = columna, Desplante = c.Df * 100, AlturaDeLasFuerzas = c.Hf, Concreto = new MaterialConcreto(c.Fc), Acero = new MaterialAcero(c.Fy),
+            Recubrimiento = c.Rec, LinderoX = sx, LinderoY = sy, Espigas = c.Nesp > 0 ? new EspigasDeColumna(c.Nesp, CatalogoVarillas.Numero(c.Nbesp)) : null,
+            VarillaEnX = CatalogoVarillas.Numero(c.Nbx), VarillaEnY = CatalogoVarillas.Numero(c.Nby), XEnLaCapaInferior = c.Capa == "X", ParrillaSuperiorFija = true,
+            SuperiorX = c.Sup ? new ParrillaDeZapata(CatalogoVarillas.Numero(c.Nbsx), c.Ssx) : null,
+            SuperiorY = c.Sup ? new ParrillaDeZapata(CatalogoVarillas.Numero(c.Nbsy), c.Ssy) : null,
+        };
     }
 
     [Seccion(37, "ZAPATA AISLADA: el método rígido de la hoja (por casos) contra PresionDeContacto.Lineal")]

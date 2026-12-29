@@ -30,6 +30,8 @@ internal static class PruebaNtc2023
         EscaleraYZapata(carpetaHojas, check);
         Castillos(carpetaHojas, check);
         MurosDeMamposteria(carpetaHojas, check);
+        ElNumero2(carpetaHojas, check);
+        LasMacros(carpetaHojas, check);
     }
 
     private static double N(LibroCalculo l, string hoja, int fila, int columna) => l.Valor(hoja, fila, columna) is double v ? v : double.NaN;
@@ -183,6 +185,200 @@ internal static class PruebaNtc2023
         var db = S(cc, h, 38, 13);
         check("CASTILLOS en CadLink: con fy = 2 100 el E#2 @ 20 en hc = 15 ya no alcanza (0.6349 > 0.6334); H = 300 da H0 = 50; un #8 en 15 × 15 no cumple db ≤ 2.5",
             noAlcanza && h0 == 50 && db == "NO CUMPLE", $"{noAlcanza} · {h0} · {db}");
+
+        // El #2 es solo para estribos (ronda 6): no se ofrece en las varillas longitudinales y la revisión de M38:M57 lo marca.
+        var cc2 = LibroCalculo.Abrir(ruta);
+        var largas = cc2.Opciones(h, 15, 9);
+        var cortas = cc2.Opciones(h, 38, 3);
+        check("CASTILLOS: las varillas longitudinales (I15:I34 y K15:K34) se escogen del #2.5 en adelante; el estribo (C38:C57) sigue con el #2",
+            largas is { Count: > 0 } && largas[0] == "2.5" && !largas.Contains("2") && cc2.Opciones(h, 34, 11) is { } k && k.SequenceEqual(largas)
+            && cortas is { Count: > 0 } && cortas[0] == "2" && cortas.Skip(1).SequenceEqual(largas),
+            $"{string.Join(",", largas ?? Array.Empty<string>())} / {string.Join(",", cortas ?? Array.Empty<string>())}");
+        var vacio = S(cc2, h, 38, 13);
+        cc2.Escribir(h, 15, 9, "2", out _);
+        var conDos = S(cc2, h, 38, 13);
+        cc2.Escribir(h, 15, 9, "3", out _);
+        cc2.Escribir(h, 15, 10, "2", out _);
+        var segundoGrupo = S(cc2, h, 38, 13);
+        check("CASTILLOS: con un #2 longitudinal (I15 = 2, o 2 × #2 en J15/K15) M38 dice «NO CUMPLE: el #2 es solo para estribos»; el «0 × #2» que trae el segundo grupo no cuenta",
+            vacio == "CUMPLE" && conDos == "NO CUMPLE: el #2 es solo para estribos" && segundoGrupo == conDos && S(cc2, h, 37, 13).Contains("solo estribos", StringComparison.Ordinal),
+            $"{vacio} · {conDos} · {segundoGrupo}");
+    }
+
+    /// <summary>
+    /// Rev. Muros.Mampo: el #2 es solo para estribos (ronda 6, tools/ntc2023_varilla_estribos.py). Las listas y las fórmulas se leen
+    /// del XML de cada hoja (las diez de cada tipo); lo que calculan, con lo guardado y con CadLink.
+    /// </summary>
+    private static void ElNumero2(string carpeta, Action<string, bool, string> check)
+    {
+        var ruta = Path.Combine(carpeta, "Rev. Muros.Mampo.xlsm");
+        var partes = PartesDeHojas(ruta);
+        var niveles = new[] { "PB" }.Concat(Enumerable.Range(1, 9).Select(k => $"{k}N")).ToList();
+        string Xml(string hoja) => Encoding.UTF8.GetString(LeerParte(ruta, partes[hoja]));
+        static bool Lista(string xml, string formula, string sqref) =>
+            xml.Contains($"<xm:f>{formula}</xm:f></x14:formula1><xm:sqref>{sqref}</xm:sqref>", StringComparison.Ordinal);
+
+        var malas = new List<string>();
+
+        foreach (var nv in niveles)
+        {
+            var cs = Xml("CS-" + nv);
+            var fc = Xml("FC-" + nv);
+            var ap = Xml("AP-" + nv);
+            var en = Xml(nv == "PB" ? "MPB" : "M" + nv);
+
+            if (!Lista(cs, "DATOS!$I$14:$I$19", "BB7") || !cs.Contains("<c r=\"BB7\" s=\"133\"><v>2.5</v></c>", StringComparison.Ordinal))
+            {
+                malas.Add($"CS-{nv} BB7");
+            }
+
+            // Las maestras de los bloques de 32 renglones (y la de CS-PB AA227): todas con la revisión de la varilla.
+            var aa = System.Text.RegularExpressions.Regex.Matches(cs, "<c r=\"AA\\d+\"[^>]*><f t=\"shared\" ref=[^>]*>([^<]*)</f>").Select(m => m.Groups[1].Value).ToList();
+            var bh = System.Text.RegularExpressions.Regex.Matches(cs, "<c r=\"BH\\d+\"[^>]*><f t=\"shared\" ref=[^>]*>([^<]*)</f>").Select(m => m.Groups[1].Value).ToList();
+            if (aa.Count < 14 || !aa.All(f => f.Contains("OR(S", StringComparison.Ordinal) && f.Contains("=\"MALLA\",AND($BB$8&lt;=6,$BH$7=\"CUMPLE\"))", StringComparison.Ordinal))
+                || bh.Count < 14 || !bh.All(f => f.Contains("BD", StringComparison.Ordinal) && f.Contains("&lt;=6000,$BH$7=\"CUMPLE\")", StringComparison.Ordinal)))
+            {
+                malas.Add($"CS-{nv} AA/BH ({aa.Count}/{bh.Count})");
+            }
+
+            var z = System.Text.RegularExpressions.Regex.Matches(fc, "<c r=\"Z\\d+\"[^>]*><f t=\"shared\" ref=[^>]*>([^<]*)</f>").Select(m => m.Groups[1].Value).ToList();
+            if (!Lista(fc, "DATOS!$I$14:$I$19", "K10:K209 K212:K411") || z.Count != 14 || !z.All(f => f.Contains(")&lt;&gt;2),\"BIEN\",\"MAL\")", StringComparison.Ordinal)))
+            {
+                malas.Add($"FC-{nv} K/Z");
+            }
+
+            var af = System.Text.RegularExpressions.Regex.Matches(ap, "<c r=\"AF\\d+\"[^>]*><f t=\"shared\" ref=[^>]*>([^<]*)</f>").Select(m => m.Groups[1].Value).ToList();
+            if (af.Count != 8 || !af.All(f => f.Contains(")&lt;&gt;2),\"BIEN\",\"MAL\")", StringComparison.Ordinal)))
+            {
+                malas.Add($"AP-{nv} AF");
+            }
+
+            if (!Lista(en, "DATOS!$I$13:$I$19", "V10:V209 V212:V411") || !Lista(en, "DATOS!$I$14:$I$19", "S10:S209 S212:S411 AF10:AF209 AF212:AF411 AH10:AH209 AH212:AH411 AL10:AL209 AL212:AL411"))
+            {
+                malas.Add($"M{nv} listas");
+            }
+        }
+
+        check("MUROS: en las 10 hojas CS la varilla en las juntas se escoge del #2.5 en adelante (BB7, ahora 2.5) y la REV. de los muros con varillas (BH, y AA con ALAMBRE) cuenta la de BH7; " +
+              "en FC la barra del castillo (K) no ofrece el #2 y su REV. (Z) dice MAL con él; en AP, la dala (AF); en las hojas de entrada, solo ESTRIBO No. ofrece el #2",
+            malas.Count == 0, string.Join(" · ", malas));
+
+        var muros = LibroConFormato.Abrir(ruta);
+        string T(string hoja, int f, int c) =>
+            muros.Hoja(hoja) is { } x && x.Celdas.TryGetValue((f, c), out var celda) ? Convert.ToString(celda.Valor, CultureInfo.InvariantCulture) ?? string.Empty : string.Empty;
+        check("MUROS: con hj = 1 cm (DATOS E22) la #2.5 no cabe en la junta (4.2.2.2.1): CS-PB BH7 «NO CUMPLE: Ø 7.9 mm > 0.75 hj = 7.5 mm (4.2.2.2.1)»; DATOS H40 vacía con la #3",
+            T("CS-PB", 7, 60) == "NO CUMPLE: Ø 7.9 mm > 0.75 hj = 7.5 mm (4.2.2.2.1)" && T("CS-9N", 7, 60) == T("CS-PB", 7, 60) && T("DATOS", 40, 8).Length == 0 && T("DATOS", 40, 5) == "3",
+            $"{T("CS-PB", 7, 60)} · «{T("DATOS", 40, 8)}»");
+
+        // La barra del castillo de cada muro se escribe en FC K (y las barras en J) encima de su fórmula por omisión, en Excel: CadLink no
+        // escribe sobre una fórmula del libro, así que se prueba con una copia que ya los trae escritos. M2X de PB con 8 #2 (8 × 0.317 =
+        // 2.53 cm², más que el mínimo de 2.14: solo falla por ser #2) y M3X con 8 #3.
+        var copia = Path.Combine(Path.GetTempPath(), "prueba-memorias-numero2.xlsm");
+        ConCeldas(ruta, copia, partes["FC-PB"], new Dictionary<string, string>
+        {
+            ["J11"] = "8", ["K11"] = "2", ["J12"] = "8", ["K12"] = "3",
+        });
+        var calc = LibroCalculo.Abrir(copia);
+        string V(string hoja, int f, int c) => Convert.ToString(calc.Valor(hoja, f, c), CultureInfo.InvariantCulture) ?? string.Empty;
+        var asDos = calc.Valor("FC-PB", 11, 24) is double x24 && calc.Valor("FC-PB", 11, 25) is double y25 && x24 >= y25;
+        var z11 = V("FC-PB", 11, 26);
+        var z12 = V("FC-PB", 12, 26);
+        var resumen = V("RESUMEN", 16, 3);
+        calc.Escribir("CS-PB", 7, 54, "2", out _);
+        var bh7 = V("CS-PB", 7, 60);
+        calc.Escribir("DATOS", 40, 5, "2", out _);
+        var h40 = V("DATOS", 40, 8);
+        check($"MUROS: 8 #2 en el castillo de M2X (FC-PB J11 y K11) pasan el acero mínimo y la REV. ACERO LONG. dice {z11} (8 #3 en M3X, {z12}), y RESUMEN lo cuenta en castillos ({resumen}); " +
+              "en las juntas (CS-PB BB7) o en DATOS E40, «NO CUMPLE: el #2 es solo para estribos»",
+            asDos && z11 == "MAL" && z12 == "BIEN" && resumen == "1" && bh7 == "NO CUMPLE: el #2 es solo para estribos" && h40 == bh7,
+            $"{asDos} · {z11} · {z12} · {resumen} · {bh7} · {h40}");
+        File.Delete(copia);
+    }
+
+    /// <summary>Una copia del libro con unas celdas de una hoja escritas como valores (como quedan al escribirlas en Excel encima de su fórmula).</summary>
+    private static void ConCeldas(string ruta, string copia, string parte, IReadOnlyDictionary<string, string> valores)
+    {
+        File.Copy(ruta, copia, overwrite: true);
+        using var z = ZipFile.Open(copia, ZipArchiveMode.Update);
+        var e = z.GetEntry(parte)!;
+        string xml;
+
+        using (var r = new StreamReader(e.Open(), Encoding.UTF8))
+        {
+            xml = r.ReadToEnd();
+        }
+
+        foreach (var (celda, valor) in valores)
+        {
+            var antes = xml;
+            xml = System.Text.RegularExpressions.Regex.Replace(xml, "<c r=\"" + celda + "\"( s=\"\\d+\")?[^>]*?(?:/>|>.*?</c>)", m => "<c r=\"" + celda + "\"" + m.Groups[1].Value + "><v>" + valor + "</v></c>",
+                System.Text.RegularExpressions.RegexOptions.Singleline);
+
+            if (xml == antes)
+            {
+                throw new InvalidOperationException("no está la celda " + celda);
+            }
+        }
+
+        e.Delete();
+        using var w = new StreamWriter(z.CreateEntry(parte).Open(), new UTF8Encoding(false));
+        w.Write(xml);
+    }
+
+    /// <summary>Las hojas del libro y su parte del archivo («DATOS» → «xl/worksheets/sheet3.xml»).</summary>
+    private static Dictionary<string, string> PartesDeHojas(string ruta)
+    {
+        var wb = Encoding.UTF8.GetString(LeerParte(ruta, "xl/workbook.xml"));
+        var rels = Encoding.UTF8.GetString(LeerParte(ruta, "xl/_rels/workbook.xml.rels"));
+        var destinos = System.Text.RegularExpressions.Regex.Matches(rels, "<Relationship Id=\"([^\"]+)\" Type=\"[^\"]+/worksheet\" Target=\"([^\"]+)\"")
+            .ToDictionary(m => m.Groups[1].Value, m => "xl/" + m.Groups[2].Value.TrimStart('/').Replace("xl/", string.Empty, StringComparison.Ordinal));
+        return System.Text.RegularExpressions.Regex.Matches(wb, "<sheet name=\"([^\"]+)\" sheetId=\"\\d+\"(?: state=\"\\w+\")? r:id=\"([^\"]+)\"/>")
+            .ToDictionary(m => System.Net.WebUtility.HtmlDecode(m.Groups[1].Value), m => destinos[m.Groups[2].Value]);
+    }
+
+    /// <summary>
+    /// «DEJA LAS MACROS INTACTAS TODAS»: el proyecto de VBA de los diez libros de la empresa, byte por byte (su huella SHA-256), y los
+    /// nueve .xlsx sin macros. Si una huella cambia, alguien tocó las macros: solo con el permiso del usuario (como el arreglo de la
+    /// «CARGA MAX» del grupo A, tools/muros_grupo_a.py, que cambiaría la de Rev. Muros.Mampo).
+    /// </summary>
+    private static void LasMacros(string carpeta, Action<string, bool, string> check)
+    {
+        var huellas = new Dictionary<string, string>
+        {
+            ["1. ANALISIS SISMICO DINAMICO.xlsm"] = "05F65557F6081D686D8F2282F029493B8267122F5CADC56C44826EE8182AC825",
+            ["2. ANALISIS DE CARGAS.xlsm"] = "F0CBEC569F43A22E1ADE180AB289B8CD2A5C053A5DCEE0EDE7CC4007C427380B",
+            ["6. Cadenas y Castillos.xlsm"] = "DF2564BA59762EBEB0843AEBB35D166F78DE8665DA196A7CCE2EE7A2BB03E085",
+            ["Conexiones de Acero.xlsm"] = "40A3DFCFA5FEFD28C905482BA58D52BB0AE2C3C23AB39DED65B94559CEB0AA0D",
+            ["LOSA DE CIMENTACION NTC2023.xlsm"] = "981261D367B86BFA757BD2E50DEB99EB530D5A7626D8977F4F048DA67B92694E",
+            ["LOSA MACIZA - NTC 2023 - FINAL ACTUALIZADO.xlsm"] = "E4960537AC0425E93976110A79336868892E956388398DFE17E1AC4FF3A7F78E",
+            ["MODOS DE VIBRACION.xlsm"] = "28096DB6DA5E427D8154383236502BC2AB004E6B413F777CDB3E980FB174E85F",
+            ["Rev. Muros.Mampo.xlsm"] = "54D60B3EA3549825681CB72AAB1301A29F71D37EE0277C65A14C8253F160C233",
+            ["TRABES DE CONCRETO - NTC 2023 - CORREGIDO.xlsm"] = "66477B50E16A93F7ADFBF5E79E0130A8641F627BF9103B1A265AE66AAE9ED2C9",
+            ["ZAPATA_CORRIDA_NTC2023.xlsm"] = "4B37D00F448A32C2719D6D2ECCEA243B70C4F433DC67E6067C5B22CF7F726E11",
+        };
+        var distintos = new List<string>();
+
+        foreach (var archivo in Directory.GetFiles(carpeta, "*.xls*").OrderBy(f => f, StringComparer.Ordinal))
+        {
+            var nombre = Path.GetFileName(archivo);
+            using var z = ZipFile.OpenRead(archivo);
+            var vba = z.GetEntry("xl/vbaProject.bin");
+            string? huella = null;
+
+            if (vba is not null)
+            {
+                using var e = vba.Open();
+                huella = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(e));
+            }
+
+            if (huellas.GetValueOrDefault(nombre) != huella)
+            {
+                distintos.Add($"{nombre}: {huella ?? "sin macros"}");
+            }
+        }
+
+        check($"las macros de los {huellas.Count} libros de la empresa son las de siempre, byte por byte (su huella), y los demás libros no tienen macros",
+            distintos.Count == 0 && huellas.Keys.All(n => File.Exists(Path.Combine(carpeta, n))), string.Join(" · ", distintos));
     }
 
     /// <summary>Rev. Muros.Mampo (los resultados guardados, que son los de CadLink).</summary>
