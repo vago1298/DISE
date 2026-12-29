@@ -25,10 +25,12 @@ namespace CadLink.Diseno.Cimentacion;
 //  EL ARMADO. En cada dirección, la parrilla de menos acero que da el momento en la cara con el d
 //  de su capa (la dirección de más momento por metro va abajo) y no menos de 0.0018·b·h, con
 //  s ≤ 2h y 45 cm. En una zapata rectangular, las varillas paralelas al lado corto se reparten
-//  uniformes con 2β/(β + 1) veces el acero requerido, que es lo que pone en la franja central de
-//  ancho a1 la fracción 2a1/(a1 + a2) del total que pide 9.4.7.8 (el mismo recurso del original);
-//  o, si se pide, con una separación propia en la franja central. Si 6.7.6.1.2 pide más acero en
-//  blosa, se aumenta.
+//  uniformes y se elige la separación con la que las varillas que caen dentro de la franja central
+//  de ancho a1, contadas una por una, dan la fracción 2a1/(a1 + a2) del total que pide 9.4.7.8 (el
+//  original repartía 2β/(β + 1) veces el acero, que no alcanza cuando las varillas de las orillas
+//  quedan fuera de la franja); o, si se pide, con una separación propia en la franja central. Si
+//  6.7.6.1.2 pide más acero en blosa, se aumenta. Una falla de la franja central no sube el espesor:
+//  se arregla con el armado.
 //
 //  EL RESULTADO se entrega también como el renglón de la tabla de zapatas aisladas de CadLink
 //  (ancho, largo, desplante, espesor, doble parrilla y las cuatro varillas con su separación).
@@ -257,7 +259,7 @@ public static class DisenoDeZapataAislada
             var rev = RevisionDeZapataAislada.Revisar(z, armado, ultimas, terreno, cr, servicio);
             ultima = new ZapataAisladaPropuesta { Zapata = z, Armado = armado, Revision = rev };
 
-            var fallasDelConcreto = rev.Fallas.Where(x => !EsDelTerreno(x)).ToList();
+            var fallasDelConcreto = rev.Fallas.Where(x => !EsDelTerreno(x) && !EsDelArmado(x)).ToList();
 
             if (fallasDelConcreto.Count == 0)
             {
@@ -285,6 +287,13 @@ public static class DisenoDeZapataAislada
         || r.Concepto.StartsWith("Equilibrio", StringComparison.Ordinal)
         || r.Concepto.StartsWith("Excentricidad", StringComparison.Ordinal)
         || r.Concepto.StartsWith("Deslizamiento", StringComparison.Ordinal);
+
+    /// <summary>
+    /// ¿La revisión es del reparto del armado y no la arregla el espesor? La franja central de 9.4.7.8
+    /// se cumple con más varillas en la franja (Armar las elige así); un espesor mayor solo sube el
+    /// acero mínimo 0.0018·b·h y con él lo que pide la franja.
+    /// </summary>
+    private static bool EsDelArmado(Revision r) => r.Clausula.Contains("9.4.7.8", StringComparison.Ordinal);
 
     private static ArmadoDeZapata ArmadoDePrueba(EspigasDeColumna espigas)
     {
@@ -316,6 +325,7 @@ public static class DisenoDeZapataAislada
         // La dirección con más momento por unidad de ancho va abajo.
         var xAbajo = fx.MuInferior / z.Ly >= fy.MuInferior / z.Lx;
         var extra = new Dictionary<string, double> { ["x"] = 0, ["y"] = 0 };
+        var franja = new Dictionary<string, double> { ["x"] = 1, ["y"] = 1 };
         ArmadoDeZapata armado = prueba;
 
         for (var vuelta = 0; vuelta < 4; vuelta++)
@@ -325,8 +335,8 @@ public static class DisenoDeZapataAislada
 
             for (var iter = 0; iter < 2; iter++)
             {
-                px = ElegirDireccion("x", fx.MuInferior, z, c, a, sMax, varillas, xAbajo, py?.Varilla.DiametroCm ?? dbOtro, extra["x"], datos);
-                py = ElegirDireccion("y", fy.MuInferior, z, c, a, sMax, varillas, !xAbajo, px?.Varilla.DiametroCm ?? dbOtro, extra["y"], datos);
+                px = ElegirDireccion("x", fx.MuInferior, z, c, a, sMax, varillas, xAbajo, py?.Varilla.DiametroCm ?? dbOtro, extra["x"], franja["x"], datos);
+                py = ElegirDireccion("y", fy.MuInferior, z, c, a, sMax, varillas, !xAbajo, px?.Varilla.DiametroCm ?? dbOtro, extra["y"], franja["y"], datos);
             }
 
             px ??= new ParrillaDeZapata(varillas[^1], ParrillasDeCimentacion.SeparacionMinima);
@@ -356,10 +366,13 @@ public static class DisenoDeZapataAislada
             };
 
             // 6.7.6.1.2: si pide más acero en blosa, se aumenta el de esa dirección y se vuelve a elegir.
+            // 9.4.7.8: la franja se eligió con el d de la otra capa de la vuelta anterior; si con el
+            // armado final todavía le falta, se le pide un poco más y se vuelve a elegir.
             var rev = RevisionDeZapataAislada.Revisar(z, armado, ultimas, terreno, cr, servicio);
             var faltas = rev.Fallas.Where(f => f.Clausula.Contains("6.7.6.1.2", StringComparison.Ordinal)).ToList();
+            var faltasFranja = rev.Fallas.Where(EsDelArmado).ToList();
 
-            if (faltas.Count == 0)
+            if (faltas.Count == 0 && faltasFranja.Count == 0)
             {
                 break;
             }
@@ -369,40 +382,59 @@ public static class DisenoDeZapataAislada
                 var dir = f.Concepto.EndsWith("en x", StringComparison.Ordinal) ? "x" : "y";
                 extra[dir] = Math.Max(extra[dir], 1) * (f.Limite / Math.Max(f.Valor, 1e-6)) * 1.02;
             }
+
+            foreach (var f in faltasFranja)
+            {
+                var dir = f.Concepto.Contains("en x)", StringComparison.Ordinal) ? "x" : "y";
+                franja[dir] *= f.Limite / Math.Max(f.Valor, 1e-6) * 1.02;
+            }
         }
 
         return armado;
     }
 
     /// <summary>La parrilla inferior de una dirección: As por flexión con el d de su capa, el mínimo y la franja central.</summary>
+    /// <param name="factorExtra">Cuántas veces el acero requerido pide 6.7.6.1.2 en blosa (1: nada más).</param>
+    /// <param name="factorFranja">Cuántas veces 2a1/(a1 + a2) del total pide la franja central (1, salvo el ajuste de Armar).</param>
     private static ParrillaDeZapata? ElegirDireccion(
         string dir, double mu, ZapataAislada z, MaterialConcreto c, MaterialAcero a, double sMax,
-        IReadOnlyList<VarillaCorrugada> varillas, bool abajo, double dbOtra, double factorExtra, DatosDeZapataAislada datos)
+        IReadOnlyList<VarillaCorrugada> varillas, bool abajo, double dbOtra, double factorExtra, double factorFranja, DatosDeZapataAislada datos)
     {
         var ancho = dir == "x" ? z.Ly : z.Lx;
         var h = z.Espesor;
         var a1 = Math.Min(z.Lx, z.Ly);
         var a2 = Math.Max(z.Lx, z.Ly);
+        var gamma = 2 * a1 / (a1 + a2);
 
         // Varillas paralelas al lado corto (repartidas en el largo): 9.4.7.8.
         var paraleloAlCorto = Math.Abs(z.Lx - z.Ly) > 1e-6 && Math.Abs(ancho - a2) < 1e-6;
-        var factorFranja = paraleloAlCorto && !datos.FranjaCentralConSeparacionPropia ? 2 * a2 / (a1 + a2) : 1.0;
 
-        double? Requerido(VarillaCorrugada v)
+        // El total que pide la flexión en la cara con el d de su capa, y no menos de 0.0018·b·h.
+        double? Total(VarillaCorrugada v)
         {
             var d = abajo ? h - z.Recubrimiento - (v.DiametroCm / 2) : h - z.Recubrimiento - dbOtra - (v.DiametroCm / 2);
             var asFlex = Flexion.AceroRequerido(mu, SeccionDeViga.Rectangular(ancho, h), d, c, a);
-
-            if (asFlex is null)
-            {
-                return null;
-            }
-
-            var total = Math.Max(asFlex.Value, 0.0018 * ancho * h);
-            return Math.Max(total * factorFranja, total * Math.Max(1, factorExtra));
+            return asFlex is null ? null : Math.Max(asFlex.Value, 0.0018 * ancho * h);
         }
 
-        var p = ParrillasDeCimentacion.Elegir(Requerido, ancho, z.Recubrimiento, sMax, varillas);
+        double? Requerido(VarillaCorrugada v) => Total(v) is double t ? t * Math.Max(1, factorExtra) : null;
+
+        // 9.4.7.8 con la parrilla uniforme: las varillas que caen dentro de la franja central de ancho a1,
+        // contadas una por una como las cuenta la revisión (RevisarFranjaCentral), deben dar 2a1/(a1 + a2)
+        // del total. Antes se repartían 2a2/(a1 + a2) veces el total suponiendo que la franja se lleva la
+        // fracción a1/a2 de las varillas; con pocas varillas, las dos de las orillas (a r del borde) caen
+        // fuera de la franja y la cuenta no alcanzaba: Proponer subía el espesor (de 60 a 115 cm en el
+        // ejemplo de la hoja ZAPATA AISLADA) por una falla que se arregla con una varilla más.
+        var centro = dir == "x" ? z.PosicionY : z.PosicionX;
+        var medio = a1 / 2;
+        var c0 = Math.Clamp(centro, (-a2 / 2) + medio, (a2 / 2) - medio);
+
+        bool Franja(ParrillaDeZapata p) =>
+            ParrillasDeCimentacion.AceroEnFranja(p, a2, z.Recubrimiento, c0 - medio, c0 + medio, centro, a1)
+            >= (gamma * (Total(p.Varilla) ?? double.PositiveInfinity) * Math.Max(1, factorFranja)) - 1e-9;
+
+        var uniforme = paraleloAlCorto && !datos.FranjaCentralConSeparacionPropia;
+        var p = ParrillasDeCimentacion.Elegir(Requerido, ancho, z.Recubrimiento, sMax, varillas, uniforme ? Franja : null);
 
         if (p is null || !paraleloAlCorto || !datos.FranjaCentralConSeparacionPropia)
         {
@@ -411,7 +443,6 @@ public static class DisenoDeZapataAislada
 
         // Franja central de ancho a1 con 2a1/(a1 + a2) del total; el resto, con la separación general.
         var req = Requerido(p.Varilla) ?? 0;
-        var gamma = 2 * a1 / (a1 + a2);
         var sCentral = Math.Floor(Math.Min(sMax, p.Varilla.AreaCm2 * a1 / Math.Max(gamma * req, 1e-9)) / ParrillasDeCimentacion.PasoDeSeparacion) * ParrillasDeCimentacion.PasoDeSeparacion;
         var sResto = Math.Floor(Math.Min(sMax, p.Varilla.AreaCm2 * (a2 - a1) / Math.Max((1 - gamma) * req, 1e-9)) / ParrillasDeCimentacion.PasoDeSeparacion) * ParrillasDeCimentacion.PasoDeSeparacion;
         return new ParrillaDeZapata(p.Varilla, Math.Max(ParrillasDeCimentacion.SeparacionMinima, sResto))

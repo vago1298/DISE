@@ -118,7 +118,17 @@ public sealed class ResultadoDeZapataCombinada : ResultadoDeRevision
 
     /// <summary>Mu transversal en la franja que rige, kg-cm.</summary>
     public double MuTransversal { get; set; }
+
+    /// <summary>
+    /// El cortante y el momento del cuerpo libre en el extremo derecho de la zapata (x = Lx/2), por
+    /// combinación: la comprobación de los diagramas, que deben cerrar en cero porque la reacción
+    /// equilibra las cargas.
+    /// </summary>
+    public List<CierreDelCuerpoLibre> Cierres { get; } = new();
 }
+
+/// <summary>V y M en el extremo derecho de una zapata combinada para una combinación, kg y kg-cm (deben ser cero).</summary>
+public sealed record CierreDelCuerpoLibre(string Combinacion, double Cortante, double Momento);
 
 /// <summary>La revisión de zapatas combinadas.</summary>
 public static class RevisionDeZapataCombinada
@@ -152,7 +162,18 @@ public static class RevisionDeZapataCombinada
         r.Agregar(Revision.Minimo("Recubrimiento libre", Ntc + "9.2.2.2 (tabla 9.2.2.2)", z.Recubrimiento, 7.5, "cm"));
         r.Agregar(Revision.Minimo("Peralte efectivo de la zapata", Ntc + "9.4.6.1", Math.Min(dl, dt), 15.0, "cm"));
 
-        var estados = new List<(string Nombre, bool Sismo, PresionDeContacto Diseno, double W)>();
+        // EL RELLENO NO ESTÁ ENCIMA DE LAS COLUMNAS: ΣQ·FC lo cuenta en A − ΣAc y el cuerpo libre resta
+        // w = FC·γc·h + γr·(Df − h) en toda el área, así que cada columna entra con su carga menos el
+        // relleno que desplaza su huella, P − Δ con Δ = γr·(Df − h)·Ac: en la excentricidad, en los
+        // diagramas y en el punzonamiento. Antes w restaba también el relleno sobre las columnas y el
+        // cuerpo libre no cerraba: en el extremo derecho quedaban V = −γr·(Df − h)·ΣAc y M = V·L/2
+        // (−0.29 t y −0.74 t·m en el ejemplo de la hoja ZAPATA COMBINADA); ahora V = M = 0.
+        var factorHueco = areaCol > area && areaCol > 0 ? area / areaCol : 1.0;
+        var huecos = z.Columnas.Select(col => gr * relleno * col.Seccion.Area * factorHueco).ToList();
+
+        // Las combinaciones con equilibrio, con su índice en las cargas de las columnas (las que no
+        // tienen equilibrio no entran, y sin el índice los diagramas tomarían las cargas de otra).
+        var estados = new List<(string Nombre, bool Sismo, PresionDeContacto Diseno, double W, int K)>();
         Revision? peorCarga = null;
 
         for (var k = 0; k < n; k++)
@@ -162,8 +183,8 @@ public static class RevisionDeZapataCombinada
             var sismo = cargas.Any(q => q.ConSismo);
             var fc = cargas.Max(q => q.FactorDePermanentes);
             var total = cargas.Sum(q => q.P) + (fc * gc * h * area) + (gr * relleno * Math.Max(0, area - areaCol));
-            var mx = z.Columnas.Zip(cargas).Sum(t => t.Second.Mx + (t.Second.Vy * (h + t.First.AlturaDeLasFuerzas)) + (t.Second.P * t.First.PosicionY));
-            var my = z.Columnas.Zip(cargas).Sum(t => t.Second.My + (t.Second.Vx * (h + t.First.AlturaDeLasFuerzas)) + (t.Second.P * t.First.PosicionX));
+            var mx = z.Columnas.Select((col, i) => cargas[i].Mx + (cargas[i].Vy * (h + col.AlturaDeLasFuerzas)) + ((cargas[i].P - huecos[i]) * col.PosicionY)).Sum();
+            var my = z.Columnas.Select((col, i) => cargas[i].My + (cargas[i].Vx * (h + col.AlturaDeLasFuerzas)) + ((cargas[i].P - huecos[i]) * col.PosicionX)).Sum();
             var ex = total > 0 ? my / total : 0;
             var ey = total > 0 ? mx / total : 0;
             var bp = z.Lx - (2 * Math.Abs(ex));
@@ -209,7 +230,7 @@ public static class RevisionDeZapataCombinada
 
             var w = (fc * gc * h) + (gr * relleno);
             var diseno = PresionDeContacto.Calcular(cr.Distribucion, z.Lx, z.Ly, total, ex, ey);
-            estados.Add((nombre, sismo, diseno, w));
+            estados.Add((nombre, sismo, diseno, w, k));
 
             // Punzonamiento de cada columna con su carga.
             for (var i = 0; i < z.Columnas.Count; i++)
@@ -221,7 +242,7 @@ public static class RevisionDeZapataCombinada
 
                 foreach (var s in CortanteEnDosDirecciones.Secciones(huella, zapata, (dl + dt) / 2))
                 {
-                    var p = CortanteEnDosDirecciones.Revisar(s, nombre, diseno, w, q.P, col.PosicionX, col.PosicionY,
+                    var p = CortanteEnDosDirecciones.Revisar(s, nombre, diseno, w, q.P - huecos[i], col.PosicionX, col.PosicionY,
                         q.Mx + (q.Vy * brazo), q.My + (q.Vx * brazo), c, q.ConSismo, huella.Beta, cr.DespreciarFactorDeTamano);
 
                     if (r.Punzonamientos.Count <= i)
@@ -283,7 +304,7 @@ public static class RevisionDeZapataCombinada
 
             for (var k = 0; k < estados.Count; k++)
             {
-                var m = MomentoLongitudinal(z, estados[k].Diseno, estados[k].W, k, x);
+                var m = MomentoLongitudinal(z, estados[k].Diseno, estados[k].W, huecos, estados[k].K, x);
                 envMax = Math.Max(envMax, m);
                 envMin = Math.Min(envMin, m);
 
@@ -305,6 +326,13 @@ public static class RevisionDeZapataCombinada
 
         r.MuPositivo = muMax;
         r.MuNegativo = -muMin;
+
+        for (var k = 0; k < estados.Count; k++)
+        {
+            r.Cierres.Add(new CierreDelCuerpoLibre(estados[k].Nombre,
+                CortanteLongitudinal(z, estados[k].Diseno, estados[k].W, huecos, estados[k].K, z.Lx / 2),
+                MomentoLongitudinal(z, estados[k].Diseno, estados[k].W, huecos, estados[k].K, z.Lx / 2)));
+        }
 
         // Flexión longitudinal.
         var seccion = SeccionDeViga.Rectangular(z.Ly, h);
@@ -361,7 +389,7 @@ public static class RevisionDeZapataCombinada
 
             for (var k = 0; k < estados.Count; k++)
             {
-                var v = Math.Abs(CortanteLongitudinal(z, estados[k].Diseno, estados[k].W, k, x));
+                var v = Math.Abs(CortanteLongitudinal(z, estados[k].Diseno, estados[k].W, huecos, estados[k].K, x));
 
                 if (v > vu)
                 {
@@ -374,9 +402,11 @@ public static class RevisionDeZapataCombinada
             $"{cV}: b = {z.Ly:0} cm, d = {dl:0.0} cm; {vc.Ecuacion}"));
 
         // Transversal: franja de ancho c + d bajo cada columna con la carga de la columna repartida en Ly.
+        // Se revisa la franja de cada columna: cada una tiene su ancho, su carga y su volado, y la de
+        // menos momento puede tener más D/C si su franja es más angosta (antes solo se revisaba la de
+        // mayor momento).
         double muT = 0;
-        var cT = "";
-        var anchoFranja = 0.0;
+        var paso = armado.FranjaTransversal;
 
         foreach (var col in z.Columnas)
         {
@@ -384,31 +414,36 @@ public static class RevisionDeZapataCombinada
             var (hx, _) = col.Seccion.MedioAnchoDeCaja();
             var bt = Math.Min(z.Lx, (2 * hx) + dt);
             var volado = Math.Max((z.Ly / 2) - (col.PosicionY + hy), (col.PosicionY - hy) + (z.Ly / 2));
+            double muCol = 0;
+            var cCol = "";
 
             for (var k = 0; k < estados.Count; k++)
             {
-                var p = col.Cargas[k].P;
+                var p = col.Cargas[estados[k].K].P;
                 var m = p / z.Ly * volado * volado / 2;
 
-                if (m > muT)
+                if (m > muCol)
                 {
-                    (muT, cT, anchoFranja) = (m, $"{estados[k].Nombre} en {col.Nombre}", bt);
+                    (muCol, cCol) = (m, estados[k].Nombre);
                 }
             }
+
+            muT = Math.Max(muT, muCol);
+
+            if (bt <= 0)
+            {
+                continue;
+            }
+
+            var nF = (int)Math.Floor((bt / paso.Separacion) + 1e-9) + 1;
+            var asF = nF * paso.Varilla.AreaCm2;
+            var resF = Flexion.Resistencia(SeccionDeViga.Rectangular(bt, h), new[] { new CapaDeAcero(asF, dt) }, c, a);
+            r.Agregar(Revision.Resistencia($"Flexión transversal en la franja bajo {col.Nombre} (ancho c + d)", Ntc + "9.4.7.2 y 5.2", muCol, resF.MR, "kg-cm",
+                $"{(cCol.Length > 0 ? cCol : "sin carga")}: P/Ly repartida en el voladizo desde la cara; {nF}{paso.Varilla.Nombre} en {bt:0} cm (criterio de franja c + d)"));
+            r.Agregar(Revision.Minimo($"Acero mínimo en la franja transversal de {col.Nombre}", Ntc + "6.7.6.1.1", asF, 0.0018 * bt * h, "cm²"));
         }
 
         r.MuTransversal = muT;
-
-        if (anchoFranja > 0)
-        {
-            var paso = armado.FranjaTransversal;
-            var nF = (int)Math.Floor((anchoFranja / paso.Separacion) + 1e-9) + 1;
-            var asF = nF * paso.Varilla.AreaCm2;
-            var resF = Flexion.Resistencia(SeccionDeViga.Rectangular(anchoFranja, h), new[] { new CapaDeAcero(asF, dt) }, c, a);
-            r.Agregar(Revision.Resistencia("Flexión transversal en la franja bajo la columna (ancho c + d)", Ntc + "9.4.7.2 y 5.2", muT, resF.MR, "kg-cm",
-                $"{cT}: P/Ly repartida en el voladizo desde la cara; {nF}{paso.Varilla.Nombre} en {anchoFranja:0} cm (criterio de franja c + d)"));
-            r.Agregar(Revision.Minimo("Acero mínimo en la franja transversal", Ntc + "6.7.6.1.1", asF, 0.0018 * anchoFranja * h, "cm²"));
-        }
 
         var asT = armado.InferiorTransversal.Varilla.AreaCm2 / armado.InferiorTransversal.Separacion;
         r.Agregar(Revision.Minimo("Acero transversal fuera de las franjas, por cm", Ntc + "6.7.6.1.1 y 13.8.2.1.1", asT, 0.0018 * h, "cm²/cm"));
@@ -420,7 +455,8 @@ public static class RevisionDeZapataCombinada
     /// M(x) por el cuerpo libre a la izquierda de x: reacción neta, cargas y momentos de las columnas
     /// a la izquierda. Positivo con tensión abajo.
     /// </summary>
-    private static double MomentoLongitudinal(ZapataCombinada z, PresionDeContacto p, double w, int k, double x)
+    /// <param name="huecos">El relleno que desplaza la huella de cada columna, kg: la columna entra con P − Δ.</param>
+    private static double MomentoLongitudinal(ZapataCombinada z, PresionDeContacto p, double w, IReadOnlyList<double> huecos, int k, double x)
     {
         var izquierda = PoligonosConvexos.Rectangulo(-z.Lx / 2, -z.Ly / 2, x, z.Ly / 2);
         var integral = p.Integrar(izquierda, x);
@@ -429,21 +465,29 @@ public static class RevisionDeZapataCombinada
         // ∫(q − w)(x − x') dA = −∫(q − w)(x' − x) dA.
         var reaccion = -(integral.MomentoEnX - (w * (m.Sx - (x * m.A))));
 
-        foreach (var col in z.Columnas.Where(col => col.PosicionX < x))
+        for (var i = 0; i < z.Columnas.Count; i++)
         {
+            var col = z.Columnas[i];
+
+            if (col.PosicionX >= x)
+            {
+                continue;
+            }
+
             var q = col.Cargas[k];
-            reaccion -= q.P * (x - col.PosicionX);
+            reaccion -= (q.P - huecos[i]) * (x - col.PosicionX);
             reaccion += q.My + (q.Vx * (z.Espesor + col.AlturaDeLasFuerzas));
         }
 
         return reaccion;
     }
 
-    /// <summary>V(x) del cuerpo libre a la izquierda de x: reacción neta menos las cargas de las columnas a la izquierda.</summary>
-    private static double CortanteLongitudinal(ZapataCombinada z, PresionDeContacto p, double w, int k, double x)
+    /// <summary>V(x) del cuerpo libre a la izquierda de x: reacción neta menos las cargas netas (P − Δ) de las columnas a la izquierda.</summary>
+    private static double CortanteLongitudinal(ZapataCombinada z, PresionDeContacto p, double w, IReadOnlyList<double> huecos, int k, double x)
     {
         var izquierda = PoligonosConvexos.Rectangulo(-z.Lx / 2, -z.Ly / 2, x, z.Ly / 2);
         var v = p.Integrar(izquierda).Fuerza - (w * PoligonosConvexos.Area(izquierda));
-        return v - z.Columnas.Where(col => col.PosicionX < x).Sum(col => col.Cargas[k].P);
+        return v - z.Columnas.Select((col, i) => col.PosicionX < x ? col.Cargas[k].P - huecos[i] : 0).Sum();
     }
+
 }

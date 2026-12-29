@@ -4,9 +4,17 @@ using System.Reflection;
 namespace CadLink.Etabs;
 
 /// <summary>
-/// Localiza y carga <c>ETABSv1.dll</c>, la librería de la API de ETABS.
+/// Localiza y carga la librería de la API de CSI: <c>ETABSv1.dll</c> o <c>SAP2000v1.dll</c> (el modo
+/// «ETABS 21», el de siempre) o <c>CSiAPIv1.dll</c>, la común de CSI (el modo «ETABS 22+»).
 /// </summary>
 /// <remarks>
+/// <para>
+/// <b>Las dos librerías.</b> <see cref="Modo"/> es el que eligió el usuario con el botón de la barra de
+/// arriba; <see cref="Libreria"/>, la que carga <see cref="Cargar"/> ahora. La conexión empieza por la
+/// del modo y, si no está o no conecta, pone la del otro (EtabsConnection.Conectar). Las dos se buscan
+/// en los mismos lugares, y cada búsqueda se anota (<see cref="UltimaBusqueda"/>) para que el mensaje
+/// diga qué archivos se buscaron y dónde. Ver ModoConexion.cs.
+/// </para>
 /// <para>
 /// <b>Por qué hace falta esta librería.</b> El primer intento fue conectarse solo
 /// por enlace tardío, como hace VBA con <c>CreateObject</c>, para no depender de
@@ -59,14 +67,34 @@ public static class EtabsAssembly
     /// </remarks>
     public static bool ParaSap2000 { get; set; }
 
-    private static string NombreDll => ParaSap2000 ? "SAP2000v1.dll" : "ETABSv1.dll";
+    /// <summary>
+    /// El modo que eligió el usuario (el botón «ETABS 21» / «ETABS 22+» de la barra de arriba): con qué
+    /// librería se prueba primero. Por omisión, ETABS 21: ETABSv1.dll y SAP2000v1.dll, lo de siempre.
+    /// Lo lee la App al arrancar (PreferenciaDeConexion).
+    /// </summary>
+    public static ModoConexion Modo { get; set; } = ModoConexion.Etabs21;
+
+    /// <summary>
+    /// La librería que carga <see cref="Cargar"/> ahora: la del modo ETABS 21 (la del programa,
+    /// ETABSv1.dll o SAP2000v1.dll) o la del modo ETABS 22 (la común, CSiAPIv1.dll). La pone la
+    /// conexión, empezando por <see cref="Modo"/>; sus interfaces son las que le hablan al programa.
+    /// </summary>
+    public static ModoConexion Libreria { get; set; } = ModoConexion.Etabs21;
+
+    // La común es la misma para los dos programas; la de cada programa, la suya.
+    private static string NombreDll => Libreria == ModoConexion.Etabs22 ? LibreriasCsi.DllComun : ParaSap2000 ? "SAP2000v1.dll" : "ETABSv1.dll";
 
     /// <summary>Trozo del nombre de la carpeta de instalación que hay que buscar.</summary>
     private static string CarpetaClave => ParaSap2000 ? "sap2000" : "etabs";
 
     private static Assembly? _cargado;
     private static bool _cargadoParaSap;
+    private static ModoConexion _cargadoLibreria;
     private static string _rutaCargada = string.Empty;
+    private static string _versionCargada = string.Empty;
+
+    // Lo que se buscó de cada librería, por programa: para decir qué archivos se buscaron y dónde.
+    private static readonly Dictionary<(bool Sap, ModoConexion Libreria), BusquedaDeLibreria> Busquedas = new();
 
     /// <summary>Ruta indicada a mano en la configuración. Tiene prioridad.</summary>
     public static string? RutaConfigurada { get; set; }
@@ -74,39 +102,72 @@ public static class EtabsAssembly
     /// <summary>De dónde se cargó la librería. Vacío si no se ha cargado.</summary>
     public static string RutaCargada => _rutaCargada;
 
+    /// <summary>La versión del archivo de la librería cargada (la de Windows, o la del ensamblado). Vacío si no se sabe.</summary>
+    public static string VersionCargada => _versionCargada;
+
+    /// <summary>El archivo de la librería que se carga ahora (ETABSv1.dll, SAP2000v1.dll o CSiAPIv1.dll).</summary>
+    public static string ArchivoDeLaLibreria => NombreDll;
+
     /// <summary>Lo que se intentó al buscar la librería, para poder diagnosticar.</summary>
     public static List<string> Bitacora { get; } = new();
 
     /// <summary>
-    /// Carga <c>ETABSv1.dll</c>, o devuelve <c>null</c> si no se encuentra.
+    /// Lo que se buscó la última vez de una librería para un programa (dónde se buscó y dónde se
+    /// encontró), o null si todavía no se ha buscado.
+    /// </summary>
+    public static BusquedaDeLibreria? UltimaBusqueda(EtabsConnection.ProgramaCsi programa, ModoConexion libreria)
+    {
+        lock (Busquedas)
+        {
+            return Busquedas.GetValueOrDefault((programa == EtabsConnection.ProgramaCsi.Sap2000, libreria));
+        }
+    }
+
+    /// <summary>
+    /// Carga la librería del programa (<see cref="ParaSap2000"/>) y del modo (<see cref="Libreria"/>), o
+    /// devuelve <c>null</c> si no se encuentra.
     /// </summary>
     public static Assembly? Cargar()
     {
         // La cache se lleva TAMBIEN el programa: si no, leer ETABS y despues SAP2000 en
         // la misma sesion devolvia la libreria de ETABS la segunda vez, que es justo el
-        // fallo que se estaba arreglando.
-        if (_cargado is not null && _cargadoParaSap == ParaSap2000)
+        // fallo que se estaba arreglando. Y la libreria (la del programa o la comun), por lo
+        // mismo. Si el archivo ya no esta (se desinstalo el programa), se vuelve a buscar.
+        if (_cargado is not null && _cargadoParaSap == ParaSap2000 && _cargadoLibreria == Libreria
+            && EtabsConnection.Sistema.ExisteArchivo(_rutaCargada))
         {
             return _cargado;
         }
 
         _cargado = null;
         _rutaCargada = string.Empty;
+        _versionCargada = string.Empty;
+        var buscadas = new List<string>();
 
         foreach (var ruta in Candidatas())
         {
+            buscadas.Add(ruta);
+
             try
             {
-                if (!File.Exists(ruta))
+                if (!EtabsConnection.Sistema.ExisteArchivo(ruta))
                 {
                     continue;
                 }
 
-                _cargado = Assembly.LoadFrom(ruta);
+                var asm = Assembly.LoadFrom(ruta);
+                _cargado = asm;
                 _cargadoParaSap = ParaSap2000;
-                _rutaCargada = ruta;
+                _cargadoLibreria = Libreria;
+
+                // Si la misma librería ya estaba cargada desde otra carpeta, .NET da esa: se dice la
+                // que de verdad se usa.
+                _rutaCargada = string.IsNullOrEmpty(asm.Location) ? ruta : asm.Location;
+                _versionCargada = VersionDe(asm, _rutaCargada);
                 Bitacora.Add(
-                    $"Librería de {(ParaSap2000 ? "SAP2000" : "ETABS")} cargada: {ruta}");
+                    $"Librería de {(ParaSap2000 ? "SAP2000" : "ETABS")} cargada: {ruta}" +
+                    (string.Equals(_rutaCargada, ruta, StringComparison.OrdinalIgnoreCase) ? string.Empty : $" (ya estaba cargada desde {_rutaCargada}: se usa esa)"));
+                Anotar(buscadas, _rutaCargada);
                 return _cargado;
             }
             catch (Exception ex)
@@ -115,7 +176,63 @@ public static class EtabsAssembly
             }
         }
 
+        Bitacora.Add($"No se encontró {NombreDll}.");
+        Anotar(buscadas, null);
         return null;
+    }
+
+    private static void Anotar(List<string> buscadas, string? encontrada)
+    {
+        lock (Busquedas)
+        {
+            Busquedas[(ParaSap2000, Libreria)] = new BusquedaDeLibreria(Libreria, NombreDll, buscadas, encontrada);
+        }
+    }
+
+    /// <summary>La versión del archivo (la que ve Windows en sus propiedades) o, si no trae, la del ensamblado.</summary>
+    private static string VersionDe(Assembly asm, string ruta)
+    {
+        try
+        {
+            var v = FileVersionInfo.GetVersionInfo(ruta).FileVersion;
+
+            if (!string.IsNullOrWhiteSpace(v))
+            {
+                return v.Trim();
+            }
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or ArgumentException or IOException)
+        {
+            // Sin versión del archivo, la del ensamblado.
+        }
+
+        return asm.GetName().Version?.ToString() ?? string.Empty;
+    }
+
+    /// <summary>
+    /// Guarda el programa y la librería de ahora, y al terminar los regresa y vuelve a cargar esa
+    /// librería: para quien cambia de librería un momento (las macros), sin dejarle otra a la lectura
+    /// de modelos de CadLink.
+    /// </summary>
+    public static IDisposable Conservar() => new Conservado(ParaSap2000, Libreria);
+
+    private sealed class Conservado : IDisposable
+    {
+        private readonly bool _sap;
+        private readonly ModoConexion _libreria;
+
+        public Conservado(bool sap, ModoConexion libreria)
+        {
+            _sap = sap;
+            _libreria = libreria;
+        }
+
+        public void Dispose()
+        {
+            ParaSap2000 = _sap;
+            Libreria = _libreria;
+            Cargar();
+        }
     }
 
     /// <summary>
@@ -210,17 +327,19 @@ public static class EtabsAssembly
         {
             var p = RutaConfigurada.Trim();
 
-            // Se admite tanto la carpeta como el archivo. El archivo de la librería del OTRO
-            // programa (la de ETABS cuando se busca la de SAP2000) solo dice la carpeta: sin esto,
-            // con «rutaLibreriaEtabs» apuntando a ETABSv1.dll, SAP2000 se leía con la de ETABS.
-            var otra = ParaSap2000 ? "ETABSv1.dll" : "SAP2000v1.dll";
+            // Se admite tanto la carpeta como el archivo. El archivo de OTRA librería de CSI (la de
+            // ETABS cuando se busca la de SAP2000, o la del programa cuando se busca la común) solo
+            // dice la carpeta: sin esto, con «rutaLibreriaEtabs» apuntando a ETABSv1.dll, SAP2000 se
+            // leía con la de ETABS.
+            var esOtra = LibreriasCsi.Archivos.Any(a =>
+                !string.Equals(a, NombreDll, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(Path.GetFileName(p), a, StringComparison.OrdinalIgnoreCase));
 
             if (Directory.Exists(p))
             {
                 p = Path.Combine(p, NombreDll);
             }
-            else if (string.Equals(Path.GetFileName(p), otra, StringComparison.OrdinalIgnoreCase)
-                     && Path.GetDirectoryName(p) is { Length: > 0 } carpeta)
+            else if (esOtra && Path.GetDirectoryName(p) is { Length: > 0 } carpeta)
             {
                 p = Path.Combine(carpeta, NombreDll);
             }
@@ -406,18 +525,17 @@ public static class EtabsAssembly
         }
     }
 
-    /// <summary>Mensaje para el usuario cuando no se encuentra la librería.</summary>
+    /// <summary>
+    /// Mensaje para el usuario cuando no se encuentra ninguna de las dos librerías del programa: qué
+    /// archivos se buscaron (los del modo y los del otro) y dónde.
+    /// </summary>
     public static string MensajeNoEncontrada() =>
-        "No encontré la librería de la API de " +
-        (ParaSap2000 ? "SAP2000" : "ETABS") + " (" + NombreDll + ").\n\n" +
-        "Es la misma que tu macro de Excel tiene como referencia. Sin ella no se\n" +
-        "puede leer el modelo: la API de ETABS no se deja usar a ciegas.\n\n" +
-        "Busqué:\n" +
-        "  - Junto al ETABS que está abierto ahora.\n" +
-        "  - En la carpeta de esta aplicación.\n" +
-        "  - En Program Files\\Computers and Structures\\ETABS ...\n\n" +
-        "Solución: abre ETABS antes de conectar. Si aun así falla, busca\n" +
-        NombreDll + " en la carpeta donde instalaste ETABS y escribe esa ruta\n" +
-        "en cadlink.config.json, en la clave \"rutaLibreriaEtabs\".\n\n" +
-        "Detalle:\n" + string.Join(Environment.NewLine, Bitacora);
+        LibreriasCsi.MensajeSinLibreria(
+            ParaSap2000 ? EtabsConnection.ProgramaCsi.Sap2000 : EtabsConnection.ProgramaCsi.Etabs, Modo, Bitacora);
 }
+
+/// <summary>
+/// Lo que se buscó de una librería de la API: de qué modo es, el archivo, las rutas donde se buscó (en
+/// orden) y dónde se encontró (null: en ninguna).
+/// </summary>
+public sealed record BusquedaDeLibreria(ModoConexion Libreria, string Dll, IReadOnlyList<string> Rutas, string? Encontrada);

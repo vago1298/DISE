@@ -13,7 +13,8 @@ namespace CadLink.Diseno.Cimentacion;
 //      permanentes de la combinación, y el relleno con factor unitario (NTC-Cimentaciones 3.3.1);
 //    - los momentos en el fondo de la zapata: los de la columna, MÁS el cortante por el brazo H
 //      desde donde se dan las fuerzas hasta el fondo (el «cortante de la base» que el programa
-//      original descartaba), MÁS la carga por su excentricidad respecto al centro de la zapata.
+//      original descartaba), MÁS la carga por su excentricidad respecto al centro de la zapata
+//      (menos el relleno que la huella de la columna desplaza: el relleno no está sobre ella).
 //
 //  Con eso se revisa, en el orden de una memoria:
 //
@@ -37,7 +38,8 @@ namespace CadLink.Diseno.Cimentacion;
 //  LA REACCIÓN PARA DISEÑAR EL CONCRETO es la uniforme sobre el área efectiva que pide 9.3.2.4
 //  (por omisión) o la lineal del método rígido (comentario de 9.3.2.5, zona I), a elección. A la
 //  presión se le resta el peso factorizado de la zapata y del relleno que gravita sobre el mismo
-//  punto (9.4.7.6: la reacción y todas las fuerzas que actúan en el área).
+//  punto (9.4.7.6: la reacción y todas las fuerzas que actúan en el área); sobre la huella de la
+//  columna no hay relleno, y por eso en el punzonamiento la columna entra con P − Δ.
 //
 //  LAS SECCIONES CRÍTICAS (tabla 9.4.7.4): en la cara de la columna (o del dado); en una columna
 //  circular, a un décimo del diámetro hacia adentro del plano tangente (a 0.4D del centro); en una
@@ -447,9 +449,13 @@ public static class RevisionDeZapataAislada
 
     private const string NtcCim = "NTC-Cimentaciones 2023, ";
 
-    /// <summary>El estado de una combinación: la carga total, los momentos en el fondo y la reacción.</summary>
+    /// <summary>
+    /// El estado de una combinación: la carga total, los momentos en el fondo y la reacción. CargaNeta
+    /// es la que baja por el elemento menos el relleno y la carga sobre el relleno que su huella
+    /// desplaza (P − Δ), la que acompaña al peso uniforme PesoUniforme en toda el área.
+    /// </summary>
     private sealed record Estado(
-        CargaEnCimentacion Carga, double PTotal, double Mx, double My, double PorElemento, double MxSuperior, double MySuperior,
+        CargaEnCimentacion Carga, double PTotal, double Mx, double My, double CargaNeta, double MxSuperior, double MySuperior,
         PresionDeContacto Diseno, PresionDeContacto Rigida, double PesoUniforme);
 
     /// <summary>
@@ -517,6 +523,16 @@ public static class RevisionDeZapataAislada
     }
 
     /// <summary>La carga total, los momentos en el fondo y las dos reacciones de una combinación.</summary>
+    /// <remarks>
+    /// EL RELLENO Y LA CARGA SOBRE EL RELLENO NO ESTÁN ENCIMA DE LA COLUMNA: ΣQ·FC los cuenta en A − Ac.
+    /// Las cuentas del concreto restan un peso uniforme w en toda el área (lo que gravita en cada
+    /// punto fuera de la columna), así que la columna entra con su carga menos lo que su huella
+    /// desplaza, P − Δ con Δ = (γr·(Df − h) + FC·wp)·Ac: en los momentos en el fondo (el relleno no
+    /// está centrado en la zapata cuando la columna no lo está) y en el punzonamiento, cuya sección
+    /// encierra la huella. Así el cuerpo libre es el mismo en todas las revisiones; antes el
+    /// punzonamiento restaba un relleno que no existe sobre la columna (Vu mayor en Δ) y la
+    /// excentricidad de una zapata de lindero o de esquina salía un poco mayor.
+    /// </remarks>
     private static Estado Calcular(ZapataAislada z, CargaEnCimentacion u, CriteriosDeZapata cr)
     {
         var gc = cr.PesoDelConcreto / 1e6;
@@ -534,9 +550,14 @@ public static class RevisionDeZapataAislada
         var porElemento = u.P + (fc * wDado);
         var total = porElemento + (fc * (wZapata + wPiso)) + wRelleno;
 
-        // Momentos en el fondo: los de la columna, el cortante por su brazo y la carga por su posición.
-        var mx = u.Mx + (u.Vy * z.Brazo) + (porElemento * z.PosicionY);
-        var my = u.My + (u.Vx * z.Brazo) + (porElemento * z.PosicionX);
+        // Lo que la huella del elemento desplaza del relleno y de la carga sobre el relleno.
+        var hueco = ((gr * relleno) + (fc * cr.CargaSobreElRelleno / 1e4)) * Math.Min(area, areaApoyo);
+        var neta = porElemento - hueco;
+
+        // Momentos en el fondo: los de la columna, el cortante por su brazo y la carga por su posición
+        // (con los pesos uniformes centrados en la zapata, la columna con P − Δ).
+        var mx = u.Mx + (u.Vy * z.Brazo) + (neta * z.PosicionY);
+        var my = u.My + (u.Vx * z.Brazo) + (neta * z.PosicionX);
 
         // Momentos en la cara superior de la zapata (para el punzonamiento): el brazo menos el espesor.
         var brazoArriba = Math.Max(0, z.Brazo - z.Espesor);
@@ -550,7 +571,7 @@ public static class RevisionDeZapataAislada
 
         // Lo que gravita sobre cada punto de la zapata y se resta a la presión para el diseño.
         var uniforme = (fc * gc * z.Espesor) + (gr * relleno) + (fc * cr.CargaSobreElRelleno / 1e4);
-        return new Estado(u, total, mx, my, porElemento, mxs, mys, diseno, rigida, uniforme);
+        return new Estado(u, total, mx, my, neta, mxs, mys, diseno, rigida, uniforme);
     }
 
     private static void RequisitosGenerales(ResultadoDeZapataAislada r, ZapataAislada z, double dx, double dy)
@@ -634,8 +655,11 @@ public static class RevisionDeZapataAislada
                 var wr = gr * Math.Max(0, z.Desplante - z.Espesor) * Math.Max(0, area - z.Apoyo.Area);
                 var porElemento = pf + (0.9 * wd);
                 var total = porElemento + (0.9 * wz) + wr;
-                var mx = e.Carga.Mx + (e.Carga.Vy * z.Brazo) + (porElemento * z.PosicionY);
-                var my = e.Carga.My + (e.Carga.Vx * z.Brazo) + (porElemento * z.PosicionX);
+
+                // La columna con su carga menos el relleno que desplaza su huella (ver Calcular).
+                var neta = porElemento - (gr * Math.Max(0, z.Desplante - z.Espesor) * Math.Min(area, z.Apoyo.Area));
+                var mx = e.Carga.Mx + (e.Carga.Vy * z.Brazo) + (neta * z.PosicionY);
+                var my = e.Carga.My + (e.Carga.Vx * z.Brazo) + (neta * z.PosicionX);
                 var bpf = z.Lx - (2 * Math.Abs(my / total));
                 var lpf = z.Ly - (2 * Math.Abs(mx / total));
 
@@ -794,7 +818,7 @@ public static class RevisionDeZapataAislada
         {
             foreach (var s in secciones)
             {
-                var rev = CortanteEnDosDirecciones.Revisar(s, e.Carga.Nombre, e.Diseno, e.PesoUniforme, e.PorElemento,
+                var rev = CortanteEnDosDirecciones.Revisar(s, e.Carga.Nombre, e.Diseno, e.PesoUniforme, e.CargaNeta,
                     z.PosicionX, z.PosicionY, e.MxSuperior, e.MySuperior, z.Concreto, e.Carga.ConSismo, huella.Beta, cr.DespreciarFactorDeTamano);
 
                 if (peor is null || rev.EsfuerzoMaximo / rev.Resistencia > peor.EsfuerzoMaximo / peor.Resistencia)
@@ -841,8 +865,12 @@ public static class RevisionDeZapataAislada
                 continue;
             }
 
+            // Cuando blosa llega a todo el lado, (−lado/2 + medio) puede quedar un pelo arriba de (lado/2 − medio)
+            // por el redondeo y Math.Clamp lanzaría ArgumentException: entonces la franja es todo el lado.
             var medio = blosa / 2;
-            var centroFranja = Math.Clamp(centro, (-lado / 2) + medio, (lado / 2) - medio);
+            var desde = (-lado / 2) + medio;
+            var hasta = (lado / 2) - medio;
+            var centroFranja = desde < hasta ? Math.Clamp(centro, desde, hasta) : 0;
             var colocado = ParrillasDeCimentacion.AceroEnFranja(parrilla, lado, z.Recubrimiento, centroFranja - medio, centroFranja + medio, centro, (lado == z.Ly ? z.Lx : z.Ly));
             r.Agregar(Revision.Minimo($"Acero en blosa por cortante en dos direcciones, varillas en {dir}", Ntc + "6.7.6.1.2 (por 9.4.7.2)",
                 colocado, req, "cm²",
@@ -897,23 +925,35 @@ public static class RevisionDeZapataAislada
         return e.Diseno.Integrar(region).Fuerza - (e.PesoUniforme * PoligonosConvexos.Area(region));
     }
 
-    /// <summary>Las secciones críticas de flexión en una dirección: (posición, lado, volado disponible).</summary>
+    /// <summary>
+    /// Las secciones críticas de flexión en una dirección: (posición, lado, volado disponible). Hay
+    /// sección de un lado solo si la zapata sale más allá de la cara (el plano tangente) del elemento.
+    /// </summary>
+    /// <remarks>
+    /// En una columna circular la sección está a 0.1D hacia adentro del plano tangente (tabla
+    /// 9.4.7.4), pero lo que decide si hay volado es la cara: con la columna al ras de un borde no
+    /// hay volado de ese lado, igual que con una rectangular. Antes se decidía con la sección a 0.4D,
+    /// y la circular al ras dejaba un «volado» de 0.1D debajo de la propia columna, sin momento, cuyo
+    /// anclaje (9.2.5.4) no cumplía nunca.
+    /// </remarks>
     private static List<(double Seccion, int Lado, double Volado)> SeccionesCriticas(ZapataAislada z, string dir)
     {
         var (sx, sy) = z.Apoyo.DistanciaASeccionCritica();
+        var (cx, cy) = z.Apoyo.MedioAnchoDeCaja();
         var centro = dir == "x" ? z.PosicionX : z.PosicionY;
         var dist = dir == "x" ? sx : sy;
+        var cara = dir == "x" ? cx : cy;
         var lado = dir == "x" ? z.Lx : z.Ly;
         var salida = new List<(double, int, double)>();
         var mas = centro + dist;
         var menos = centro - dist;
 
-        if (mas < (lado / 2) - 1e-6)
+        if (centro + cara < (lado / 2) - 1e-6 && mas < (lado / 2) - 1e-6)
         {
             salida.Add((mas, 1, (lado / 2) - mas));
         }
 
-        if (menos > (-lado / 2) + 1e-6)
+        if (centro - cara > (-lado / 2) + 1e-6 && menos > (-lado / 2) + 1e-6)
         {
             salida.Add((menos, -1, menos + (lado / 2)));
         }

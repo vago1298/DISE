@@ -75,6 +75,40 @@ internal static partial class Programa
         // Fuera de la zapata no hay equilibrio.
         Check("e = Lx/2: sin equilibrio (se voltea)", !PresionDeContacto.Lineal(200, 200, 100_000, 100, 0).HayEquilibrio);
 
+        // Con la resultante cerca del borde la presión es 10 a 100 veces la media P/A. Antes el criterio de convergencia era
+        // relativo a P/A y el redondeo no lo dejaba bajar: daba «sin equilibrio» (240 × 300, P = 100 t, ex/B = 0.45 y otros
+        // 14 de los 90 casos de la prueba de la hoja ZAPATA AISLADA).
+        // Triángulo: ex = 0.45·240 = 108 cm, contacto 3(120 − 108) = 36 cm (15 %), qmáx = 2P/(3·Ly·(Lx/2 − e))
+        // = 200 000/(3·300·12) = 18.5185 kg/cm².
+        var borde = PresionDeContacto.Lineal(240, 300, 100_000, 108, 0);
+        Check("ex/B = 0.45: hay equilibrio (antes «sin equilibrio»)", borde.HayEquilibrio);
+        CasiRel("ex/B = 0.45: qmáx = 2P/(3·Ly·(Lx/2 − e)) = 18.5185 kg/cm²", borde.Maxima, 200_000.0 / (3 * 300 * 12), 1e-9);
+        CasiRel("ex/B = 0.45: 15 % en contacto", borde.FraccionEnContacto, 0.15, 1e-9);
+        // Esquina: la resultante a s·Lx = 0.05·240 = 12 cm y t·Ly = 0.05·300 = 15 cm de dos bordes (s, t ≤ 1/4): el contacto
+        // es un triángulo de catetos 4s·Lx = 48 y 4t·Ly = 60 cm, con la presión máxima en la esquina y el centroide de la
+        // pirámide a un cuarto de cada cateto: P = qmáx·48·60/6 → qmáx = 6P/(16·s·t·Lx·Ly) = 208.333 kg/cm².
+        var esquina = PresionDeContacto.Lineal(240, 300, 100_000, 120 - 12, 150 - 15);
+        Check("esquina con s = t = 0.05: hay equilibrio", esquina.HayEquilibrio);
+        CasiRel("esquina: qmáx = 6P/(16·s·t·Lx·Ly) = 208.333 kg/cm²", esquina.Maxima, 6 * 100_000.0 / (16 * 0.05 * 0.05 * 240 * 300), 1e-9);
+        CasiRel("esquina: área en contacto = 48·60/2 = 1 440 cm²", esquina.AreaEnContacto, 1_440, 1e-9);
+        var ige = esquina.Integrar(PoligonosAux.Rect(-120, -150, 120, 150));
+        CasiRel("esquina: ∫q dA = P", ige.Fuerza, 100_000, 1e-9);
+        CasiRel("esquina: ∫q·x dA = P·ex", ige.MomentoEnX, 100_000 * 108.0, 1e-9);
+        // Y una malla de 400 excentricidades hasta 0.495 del lado: todas con equilibrio y la fuerza exacta.
+        var malas = 0;
+
+        for (var i = 0; i < 20; i++)
+        {
+            for (var j = 0; j < 20; j++)
+            {
+                var pm = PresionDeContacto.Lineal(240, 300, 100_000, 0.495 * 240 * i / 19, 0.495 * 300 * j / 19);
+                var igm = pm.HayEquilibrio ? pm.Integrar(PoligonosAux.Rect(-120, -150, 120, 150)).Fuerza : 0;
+                malas += pm.HayEquilibrio && Math.Abs(igm - 100_000) <= 1e-6 * 100_000 ? 0 : 1;
+            }
+        }
+
+        Igual("400 excentricidades hasta 0.495 del lado: todas con equilibrio", malas, 0);
+
         // Área efectiva: B' = 200 − 2·20 = 160, q = 100 000/(160·200) = 3.125.
         var ef = PresionDeContacto.ConAreaEfectiva(200, 200, 100_000, 20, 0);
         Casi("área efectiva: q = P/(B'·L') = 3.125 kg/cm²", ef.Maxima, 3.125, 1e-9);
@@ -140,24 +174,35 @@ internal static partial class Programa
         Check("el cortante en una dirección en x NO cumple (λs y ρ^(1/3) de la NTC 2023)", !CimRev(r, "Cortante en una dirección a d de la cara, sección perpendicular a x").Cumple);
 
         // Punzonamiento: b1 = 40 + 50.9125 = 90.9125, bo = 363.65 cm, área interior 8 265.08 cm² (dentro del área efectiva).
-        // Vu = 150 000 − (3.40914 − 0.2832)·8 265.08 = 124 163.8 kg.
-        // 0.2·Vu·d = 1 264 298 kg-cm: My = 2 000 000 lo pasa (se transmite), Mx = 1 000 000 no (6.7.4.4.2.2).
+        // Sobre la huella de la columna no hay relleno: con w en toda el área, la columna entra con
+        // P − Δ, Δ = γr·(Df − h)·Ac = 0.0016·60·1 600 = 153.6 kg (antes se restaba también ese relleno, que no existe).
+        // Vu = 150 000 − 153.6 − (3.40914 − 0.2832)·8 265.08 = 124 010.2 kg.
+        // 0.2·Vu·d = 1 262 734 kg-cm: My = 2 000 000 lo pasa (se transmite), Mx = 1 000 000 no (6.7.4.4.2.2).
         // γv = 1 − 1/(1 + 2/3) = 0.4; Jc = d·b1³/6 + b1·d³/6 + d·b1·b1²/2 = 27 503 357 cm⁴;
-        // vu = 124 163.8/(363.65·50.9125) + 0.4·2 000 000·45.45625/27 503 357 = 6.70636 + 1.32221 = 8.02857 kg/cm².
+        // vu = 124 010.2/(363.65·50.9125) + 0.4·2 000 000·45.45625/27 503 357 = 6.69807 + 1.32221 = 8.02028 kg/cm².
         // vcR: λs(50.9125) = 0.811574; a) 0.75·0.811574·15.8114 = 9.62409 (rige), b) 14.436, c) 19.749.
         var pz = r.Punzonamiento!;
-        CasiRel("Vu de punzonamiento = 124 163.8 kg", pz.Vu, 124_163.84, 1e-6);
+        CasiRel("Vu de punzonamiento = P − Δ − reacción neta dentro = 124 010.2 kg", pz.Vu, 124_010.241, 1e-6);
         Casi("bo = 4(40 + d) = 363.65 cm", pz.Seccion.Bo, 363.65, 1e-6);
-        CasiRel("vu = Vu/(bo·d) + γv·Msc·c/Jc = 8.02857 kg/cm² (6.7.4.4.2)", pz.EsfuerzoMaximo, 8.0285664, 1e-6);
+        CasiRel("vu = Vu/(bo·d) + γv·Msc·c/Jc = 8.02028 kg/cm² (6.7.4.4.2)", pz.EsfuerzoMaximo, 8.0202778, 1e-6);
         CasiRel("vcR = FR·λs·√f'c = 9.62409 kg/cm² (tabla 5.6.2.1.1 a)", pz.Resistencia, 9.6240888, 1e-6);
         Igual("rige la expresión a) de la tabla 5.6.2.1.1", pz.Expresion, "a");
         Casi("γv = 0.4 en columna cuadrada (ec. 6.7.4.4.2.3)", pz.GammaV1, 0.4, 1e-12);
         Check("el punzonamiento cumple", CimRev(r, "punzonamiento").Cumple);
 
-        // 6.7.6.1.2: vuv = 6.70636 > 0.5·0.75·λs·√f'c = 4.81204 → As,mín = 5·vuv·blosa·bo/(FR·αs·fy), blosa = 40 + 2·90 = 220:
-        // 5·6.70636·220·363.65/(0.75·40·4 200) = 21.291 cm²; en los 220 cm caben 14#5 = 27.71 cm².
-        CasiRel("As,mín en blosa por punzonamiento = 21.291 cm² (6.7.6.1.2)", CimRev(r, "Acero en blosa por cortante en dos direcciones, varillas en x").Limite, 21.290843, 1e-6);
+        // 6.7.6.1.2: vuv = 6.69807 > 0.5·0.75·λs·√f'c = 4.81204 → As,mín = 5·vuv·blosa·bo/(FR·αs·fy), blosa = 40 + 2·90 = 220:
+        // 5·6.69807·220·363.65/(0.75·40·4 200) = 21.265 cm²; en los 220 cm caben 14#5 = 27.71 cm².
+        CasiRel("As,mín en blosa por punzonamiento = 21.265 cm² (6.7.6.1.2)", CimRev(r, "Acero en blosa por cortante en dos direcciones, varillas en x").Limite, 21.2645045, 1e-6);
         CasiRel("14#5 dentro de blosa = 27.711 cm²", CimRev(r, "Acero en blosa por cortante en dos direcciones, varillas en x").Valor, 14 * 1.979326, 1e-6);
+
+        // Cuando blosa llega a todo el lado (la columna más 1.5h a cada lado cubre la zapata), la franja es todo el lado.
+        // Con las medidas pasadas de metros, (2.3 − 0.1)·100 = 219.99999999999997: el redondeo dejaba el inicio de la franja
+        // un pelo después de su final y Math.Clamp lanzaba ArgumentException (le pasó a la prueba de la hoja con la propuesta
+        // de Proponer menos 10 cm). Ahora la franja es el ancho completo: las 15#5 de Lx = 220 cm, 29.690 cm².
+        var justa = new ZapataAislada { Lx = (2.3 - 0.1) * 100, Ly = (2.5 - 0.1) * 100, Espesor = 60, Desplante = 150, Columna = ElementoSobreZapata.Rectangular(40, 60), Concreto = CimConcreto };
+        var rj = RevisionDeZapataAislada.Revisar(justa, CimArmado240() with { Espigas = null }, new[] { CargaEnCimentacion.EnToneladas("1.3CM+1.5CV", 148, 2.1, -1.4, 0.6, -0.4) },
+            TerrenoDeCimentacion.ConResistenciaDeDiseno(4.0));
+        CasiRel("blosa = todo el lado (220 cm): las 15#5 = 29.690 cm², sin excepción", CimRev(rj, "Acero en blosa por cortante en dos direcciones, varillas en y").Valor, 15 * 1.979326, 1e-6);
 
         // Aplastamiento (5.9.1.1): A1 = 1 600, A2 = (40 + 2·100)² = 57 600 (e = mín(2h = 120, 100)): √(A2/A1) = 6 → 2.
         // BR de la zapata = 0.65·2·0.85·250·1 600 = 442 000; de la columna 0.65·0.85·250·1 600 = 221 000 kg (rige, 6.10.3.3.4).
@@ -248,16 +293,18 @@ internal static partial class Programa
         var p = r.Presiones[0];
 
         Igual("se reconoce como zapata de lindero", r.Tipo, TipoDeZapataAislada.Lindero);
-        // ΣQFc = 60 000 + 1.3·4 500 + 0.0016·50·(37 500 − 1 600) = 68 722 kg; ex = 60 000·55/68 722 = 48.0196 cm > Lx/6 = 25.
+        // ΣQFc = 60 000 + 1.3·4 500 + 0.0016·50·(37 500 − 1 600) = 68 722 kg. El relleno está en A − Ac: no está centrado
+        // en la zapata, le falta la huella de la columna, Δ = 0.0016·50·1 600 = 128 kg en x = 55. Con los pesos centrados
+        // y la columna con P − Δ: ex = (60 000 − 128)·55/68 722 = 47.9171 cm > Lx/6 = 25 (antes 48.0196, sin el hueco).
         Casi("ΣQFc = 68 722 kg", p.CargaTotal, 68_722, 1e-6);
-        CasiRel("ex = P·55/ΣQ = 48.0196 cm (la excentricidad de la columna)", p.Ex, 48.019557, 1e-6);
-        // Método rígido: contacto 3(75 − 48.0196) = 80.94 cm (54 %), qmax = 2ΣQ/(3·Ly·(Lx/2 − e)) = 6.7923 kg/cm².
-        CasiRel("solo el 54 % en contacto: 3(Lx/2 − e)/Lx = 0.53961", p.FraccionEnContacto, 0.53960886, 1e-6);
-        CasiRel("qmax = 6.7923 kg/cm²", p.PresionMaximaLineal, 6.7922779, 1e-6);
-        // Área efectiva: B' = 150 − 96.039 = 53.961; q = 68 722/(53.961·250) = 5.0942 > r = 2.5: NO CUMPLE.
-        CasiRel("ΣQFc/A' = 5.0942 kg/cm²", p.PresionEfectiva, 5.0942084, 1e-6);
-        Check("NO cumple la capacidad de carga (5.09 > 2.5)", !CimRev(r, "Capacidad de carga").Cumple);
-        CasiRel("NO cumple el tercio medio: ex/(Lx/6) = 1.9208 (9.4.5, elemento aislado)", CimRev(r, "Excentricidad de la resultante").Valor, 48.019557 / 25, 1e-6);
+        CasiRel("ex = (P − Δ)·55/ΣQ = 47.9171 cm (la excentricidad de la columna y del relleno)", p.Ex, 47.9171153, 1e-6);
+        // Método rígido: contacto 3(75 − 47.9171) = 81.25 cm (54 %), qmax = 2ΣQ/(3·Ly·(Lx/2 − e)) = 6.7666 kg/cm².
+        CasiRel("solo el 54 % en contacto: 3(Lx/2 − e)/Lx = 0.54166", p.FraccionEnContacto, 0.54165769, 1e-6);
+        CasiRel("qmax = 6.7666 kg/cm²", p.PresionMaximaLineal, 6.7665859, 1e-6);
+        // Área efectiva: B' = 150 − 95.834 = 54.166; q = 68 722/(54.166·250) = 5.0749 > r = 2.5: NO CUMPLE.
+        CasiRel("ΣQFc/A' = 5.0749 kg/cm²", p.PresionEfectiva, 5.0749395, 1e-6);
+        Check("NO cumple la capacidad de carga (5.07 > 2.5)", !CimRev(r, "Capacidad de carga").Cumple);
+        CasiRel("NO cumple el tercio medio: ex/(Lx/6) = 1.9167 (9.4.5, elemento aislado)", CimRev(r, "Excentricidad de la resultante").Valor, 47.9171153 / 25, 1e-6);
         Check("el resultado avisa la pérdida de contacto", r.Avisos.Any(a => a.Contains("en contacto", StringComparison.Ordinal)));
 
         // La salida: trabe de liga a la columna interior (P2 = 100 t, a 500 cm): R1 = P1·L/(L − e) = 67 415.7 kg,
@@ -309,27 +356,74 @@ internal static partial class Programa
         // Reacción neta por cm: (2.38180 − 0.2512)·150 = 319.5904 kg/cm.
         // Cara exterior (80 cm de volado): M = 319.5904·80²/2 = 1 022 689 kg-cm (tensión abajo).
         CasiRel("M+ en la cara exterior = 1 022 689 kg-cm", r.MuPositivo, 1_022_689.28, 1e-6);
-        // Al centro: M = 319.5904·250²/2 − 80 000·150 = −2 012 800 kg-cm (tensión arriba: lleva lecho superior).
-        CasiRel("M− al centro = 2 012 800 kg-cm", r.MuNegativo, 2_012_800, 1e-5);
+        // Al centro: la columna entra con P − Δ, Δ = γr·(Df − h)·Ac = 0.0016·40·1 600 = 102.4 kg (el relleno no está sobre
+        // ella; antes w lo restaba también ahí y el cuerpo libre no cerraba): M = 319.5904·250²/2 − 79 897.6·150
+        // = −1 997 440 kg-cm (tensión arriba: lleva lecho superior; antes 2 012 800).
+        CasiRel("M− al centro = 1 997 440 kg-cm", r.MuNegativo, 1_997_439.84, 1e-5);
+        // El cuerpo libre cierra: en el extremo derecho V = 2.38180·75 000 − 178 635.2 = 0 y M = 0.
+        Check("el cuerpo libre cierra en el extremo: V = 0 y M = 0", r.Cierres.Count == 1 && Math.Abs(r.Cierres[0].Cortante) < 1e-6 && Math.Abs(r.Cierres[0].Momento) < 1e-3,
+            string.Join("; ", r.Cierres));
         // 10#6 = 28.5023 cm² en 150 cm, d = 51.5475: MR = 5 351 348 kg-cm.
         CasiRel("MR del lecho superior = 5 351 348 kg-cm", CimRev(r, "Flexión longitudinal, lecho superior").Limite, 5_351_347.98, 1e-6);
-        // Cortante a d de la cara interior (x = −130 + 51.5475): V = 319.5904·171.5475 − 80 000 = −25 175.1 kg;
+        // Cortante a d de la cara interior (x = −130 + 51.5475): V = 319.5904·171.5475 − 79 897.6 = −25 072.7 kg;
         // VcR = 0.75·2λsρ^(1/3)√f'c·b·d con λs = 0.80820, ρ = 0.0036862: 22 895.0 kg < Vu: NO CUMPLE.
-        CasiRel("Vu longitudinal a d de la cara interior = 25 175.1 kg", CimRev(r, "Cortante longitudinal").Valor, 25_175.066, 1e-6);
+        CasiRel("Vu longitudinal a d de la cara interior = 25 072.7 kg", CimRev(r, "Cortante longitudinal").Valor, 25_072.665, 1e-6);
         CasiRel("VcR = 22 895.0 kg", CimRev(r, "Cortante longitudinal").Limite, 22_894.963, 1e-6);
         Check("NO cumple el cortante longitudinal", !CimRev(r, "Cortante longitudinal").Cumple);
-        // Punzonamiento: d = 50.674, b1 = 90.674: Vu = 80 000 − 2.13060·8 221.84 = 62 482.5 kg; vu = 3.3996 ≤ 9.6392.
-        CasiRel("Vu de punzonamiento de C-1 = 62 482.5 kg", r.Punzonamientos[0].Vu, 62_482.521, 1e-6);
+        // Punzonamiento: d = 50.674, b1 = 90.674: Vu = 80 000 − 102.4 − 2.13060·8 221.84 = 62 380.1 kg; vu = 3.3940 ≤ 9.6392.
+        CasiRel("Vu de punzonamiento de C-1 = 62 380.1 kg", r.Punzonamientos[0].Vu, 62_380.121, 1e-6);
         CasiRel("vcR = 0.75·λs·√f'c = 9.6392 kg/cm²", r.Punzonamientos[0].Resistencia, 9.6392190, 1e-6);
         // Transversal: franja c + d = 89.80 cm; M = (80 000/150)·55²/2 = 806 666.7 kg-cm; 6#5 dan MR = 2 176 965.
         CasiRel("Mu transversal en la franja = 806 666.7 kg-cm", r.MuTransversal, 806_666.67, 1e-6);
         CasiRel("MR de la franja (6#5 en 89.8 cm) = 2 176 965 kg-cm", CimRev(r, "Flexión transversal").Limite, 2_176_964.91, 1e-6);
         Check("solo falla el cortante longitudinal", r.Fallas.All(f => f.Concepto.StartsWith("Cortante longitudinal", StringComparison.Ordinal)), string.Join("; ", r.Fallas));
 
-        // Sin lecho superior: el concreto simple da 0.60·1.33·√250·150·55²/6 = 954 198 kg-cm < 2 012 800: NO CUMPLE.
+        // Sin lecho superior: el concreto simple da 0.60·1.33·√250·150·55²/6 = 954 198 kg-cm < 1 997 440: NO CUMPLE.
         var sin = RevisionDeZapataCombinada.Revisar(z, armado with { SuperiorLongitudinal = null }, TerrenoDeCimentacion.ConResistenciaDeDiseno(3.0));
         CasiRel("sin lecho superior: MR del concreto simple = 954 198 kg-cm (12.5.2.1)", CimRev(sin, "Flexión longitudinal negativa sin lecho superior").Limite, 954_197.52, 1e-6);
         Check("sin lecho superior NO cumple", !CimRev(sin, "Flexión longitudinal negativa sin lecho superior").Cumple);
+
+        // Una combinación sin equilibrio (la resultante fuera de la zapata) antes de la que rige: no entra a los diagramas,
+        // y las demás deben usar sus propias cargas. Antes los diagramas tomaban las cargas por la posición en la lista de
+        // las que sí tienen equilibrio: la segunda combinación se calculaba con las cargas de la primera (Mu+ de 1 011 t·m en
+        // el ejemplo de la hoja). Ahora da lo mismo que la combinación sola.
+        var volteo = CargaEnCimentacion.EnToneladas("volteo", 5, 0, 300) with { FactorDePermanentes = 0.9 };
+        var conVolteo = z with
+        {
+            Columnas = z.Columnas.Select(col => col with { Cargas = new[] { volteo, u } }).ToList()
+        };
+        var rv = RevisionDeZapataCombinada.Revisar(conVolteo, armado, TerrenoDeCimentacion.ConResistenciaDeDiseno(3.0));
+        Check("con la combinación de volteo: NO cumple el equilibrio", !CimRev(rv, "Equilibrio").Cumple);
+        CasiRel("y los diagramas son los de la combinación sola: M− = 1 997 440 kg-cm", rv.MuNegativo, 1_997_439.84, 1e-5);
+        CasiRel("M+ = 1 022 689 kg-cm", rv.MuPositivo, 1_022_689.28, 1e-6);
+        CasiRel("Mu transversal = 806 666.7 kg-cm", rv.MuTransversal, 806_666.67, 1e-6);
+        Check("un solo cierre (la combinación con equilibrio), en cero", rv.Cierres.Count == 1 && rv.Cierres[0].Combinacion == "1.3CM+1.5CV" && Math.Abs(rv.Cierres[0].Cortante) < 1e-6);
+
+        // Se revisa la franja transversal de cada columna (antes solo la de mayor momento). C-1 de 60 × 60 con 140 t y C-2 de
+        // 30 × 30 con 75 t; dT = 60 − 7.5 − 1.905 − 0.79375 = 49.80125 cm.
+        // C-1: bF = 60 + dT = 109.80 cm, 8#5 = 15.8346 cm², volado (150 − 60)/2 = 45: MuT = (140 000/150)·45²/2 = 945 000 kg-cm;
+        //      a = 15.8346·4 200/(212.5·109.80) = 2.8503, MR = 0.9·15.8346·4 200(49.80125 − 1.42515) = 2 895 543 → D/C 0.3264.
+        // C-2: bF = 79.80 cm, 6#5 = 11.8760 cm², volado 60: MuT = (75 000/150)·60²/2 = 900 000 kg-cm (menos que C-1);
+        //      a = 2.9414, MR = 0.9·11.8760·4 200(49.80125 − 1.47068) = 2 169 613 → D/C 0.4148: rige la de C-2, que antes no se revisaba.
+        var dispar = new ZapataCombinada
+        {
+            Lx = 500, Ly = 150, Espesor = 60, Desplante = 100, Concreto = CimConcreto,
+            Columnas = new[]
+            {
+                new ColumnaDeZapataCombinada("C-1", ElementoSobreZapata.Rectangular(60, 60), -150, new[] { CargaEnCimentacion.EnToneladas("1.3CM+1.5CV", 140, 0, 0) }),
+                new ColumnaDeZapataCombinada("C-2", ElementoSobreZapata.Rectangular(30, 30), 150, new[] { CargaEnCimentacion.EnToneladas("1.3CM+1.5CV", 75, 0, 0) })
+            }
+        };
+        var rd = RevisionDeZapataCombinada.Revisar(dispar, armado, TerrenoDeCimentacion.ConResistenciaDeDiseno(3.0));
+        var f1 = CimRev(rd, "Flexión transversal en la franja bajo C-1");
+        var f2 = CimRev(rd, "Flexión transversal en la franja bajo C-2");
+        CasiRel("franja de C-1: MuT = 945 000 kg-cm", f1.Valor, 945_000, 1e-9);
+        CasiRel("franja de C-1: MR (8#5 en 109.8 cm) = 2 895 543 kg-cm", f1.Limite, 2_895_542.84, 1e-6);
+        CasiRel("franja de C-2: MuT = 900 000 kg-cm (menor)", f2.Valor, 900_000, 1e-9);
+        CasiRel("franja de C-2: MR (6#5 en 79.8 cm) = 2 169 613 kg-cm", f2.Limite, 2_169_613.05, 1e-6);
+        Check("la de C-2 tiene la D/C mayor (0.415 > 0.326) y se revisa", f2.Indice > f1.Indice);
+        Check("cada franja con su acero mínimo", CimHay(rd, "Acero mínimo en la franja transversal de C-1") && CimHay(rd, "Acero mínimo en la franja transversal de C-2"));
+        CasiRel("Mu transversal que rige (el mayor momento) = 945 000 kg-cm", rd.MuTransversal, 945_000, 1e-9);
     }
 
     [Seccion(65, "Cimentación: capacidad de carga con parámetros del suelo, capacidad neta y presión admisible (NTC-Cim 3.3.3, 3.4.2.3)")]
@@ -366,6 +460,19 @@ internal static partial class Programa
             null, new[] { CargaEnCimentacion.EnToneladas("CM+CV", 110, 0, 0) with { FactorDePermanentes = 1.0 } });
         Check("y la zapata lo avisa", rz.Avisos.Any(a => a.Contains("presión admisible", StringComparison.Ordinal)));
         Check("la presión de servicio se compara con la admisible", CimHay(rz, "Presión de contacto de servicio"));
+
+        // Con r del estudio el asentamiento se revisa con el límite de la zona del predio (tabla 3.1.1.2.2.3): 5 cm en la
+        // zona I y 30 cm en la II. Antes r fijaba la zona I. La zapata de 240 con 110 t de servicio sobre E = 50 kg/cm²:
+        // q0 = (110 000 + 8 294.4 + 5 376)/57 600 = 2.14705 kg/cm²; δ = 0.95·240·(1 − 0.35²)·2.14705/50 = 8.5911 cm.
+        var servicio = new[] { CargaEnCimentacion.EnToneladas("CM+CV", 110, 0, 0) with { FactorDePermanentes = 1.0 } };
+        var blando = new CriteriosDeZapata { ModuloDelSuelo = 50 };
+        var enI = RevisionDeZapataAislada.Revisar(CimZapata240(), CimArmado240(), new[] { CargaEnCimentacion.EnToneladas("1.3CM+1.5CV", 150, 0, 0) },
+            TerrenoDeCimentacion.ConResistenciaDeDiseno(4.0), blando, servicio);
+        var enII = RevisionDeZapataAislada.Revisar(CimZapata240(), CimArmado240(), new[] { CargaEnCimentacion.EnToneladas("1.3CM+1.5CV", 150, 0, 0) },
+            TerrenoDeCimentacion.ConResistenciaDeDiseno(4.0, zona: ZonaGeotecnica.II), blando, servicio);
+        CasiRel("asentamiento δ = αe·B(1 − ν²)q0/E = 8.5911 cm", enII.Asentamiento ?? double.NaN, 0.95 * 240 * (1 - (0.35 * 0.35)) * (123_670.4 / 57_600) / 50, 1e-9);
+        Check("en la zona I NO cumple (8.59 > 5 cm)", !CimRev(enI, "Asentamiento").Cumple);
+        Check("en la zona II cumple (8.59 ≤ 30 cm)", CimRev(enII, "Asentamiento").Cumple && Math.Abs(CimRev(enII, "Asentamiento").Limite - 30) < 1e-12);
     }
 
     [Seccion(66, "Cimentación: columna girada 45° y columna circular (secciones críticas de la tabla 9.4.7.4)")]
@@ -380,15 +487,30 @@ internal static partial class Programa
         // Mu = 2.60150·240·(120 − 28.284)²/2 = 2 625 988 kg-cm.
         var girada = RevisionDeZapataAislada.Revisar(CimZapata240() with { Columna = ElementoSobreZapata.Rectangular(40, 40, 45) }, armado, new[] { u }, terreno);
         CasiRel("girada: Mu en el plano tangente = 2 625 988 kg-cm", girada.FlexionEnX!.MuInferior, 2_625_987.89, 1e-6);
-        // Punzonamiento con el contorno real girado: bo = 4(40 + d) = 363.65 y Vu = 150 000 − 2.6015·90.9125² = 128 498.4 kg.
+        // Punzonamiento con el contorno real girado: bo = 4(40 + d) = 363.65 y Vu = 150 000 − 153.6 − 2.6015·90.9125²
+        // = 128 344.8 kg (Δ = 0.0016·60·1 600 = 153.6 kg: el relleno que no hay sobre la columna).
         CasiRel("girada: bo del contorno real = 363.65 cm", girada.Punzonamiento!.Seccion.Bo, 363.65, 1e-6);
-        CasiRel("girada: Vu de punzonamiento = 128 498.4 kg", girada.Punzonamiento.Vu, 128_498.387, 1e-6);
+        CasiRel("girada: Vu de punzonamiento = 128 344.8 kg", girada.Punzonamiento.Vu, 128_344.787, 1e-6);
 
         // Circular D = 45: sección de flexión a 0.4D = 18 cm del centro: Mu = 2.6015·240·102²/2 = 3 247 921 kg-cm;
         // punzonamiento con el cuadrado de igual área (lado 39.880): bo = 4(39.880 + 50.9125) = 363.171 cm.
         var circular = RevisionDeZapataAislada.Revisar(CimZapata240() with { Columna = ElementoSobreZapata.DeDiametro(45) }, armado, new[] { u }, terreno);
         CasiRel("circular: Mu a 0.4D del centro = 3 247 921 kg-cm", circular.FlexionEnX!.MuInferior, 3_247_920.72, 1e-5);
         CasiRel("circular: bo con el cuadrado de igual área = 363.171 cm", circular.Punzonamiento!.Seccion.Bo, 363.17085, 1e-6);
+
+        // Circular D = 50 al ras del borde +x de una zapata de 220 × 260 (centro en x = 110 − 25 = 85): del lado +x no hay
+        // volado (la cara está en el borde), así que no hay sección crítica de ese lado, como con una columna rectangular.
+        // Antes la sección a 0.4D (x = 105) dejaba un «volado» de 0.1D = 5 cm bajo la propia columna, con un momento de casi
+        // cero, y su anclaje no cumplía nunca (5 − 7.5 = −2.5 cm disponibles contra Ldh = 22.1 cm). Queda la sección del
+        // lado −x, a 85 − 20 = 65 cm del centro: volado de 65 + 110 = 175 cm y 175 − 7.5 = 167.5 cm para anclar ≥ Ld.
+        // (Con P = 90 t y My = −60 t·m, que lleva la reacción hacia el volado interior y le da momento positivo.)
+        var alRas = RevisionDeZapataAislada.Revisar(
+            new ZapataAislada { Lx = 220, Ly = 260, Espesor = 60, Desplante = 150, PosicionX = 85, Columna = ElementoSobreZapata.DeDiametro(50), Concreto = CimConcreto },
+            armado, new[] { CargaEnCimentacion.EnToneladas("1.1CM+S", 90, 0, -60) }, TerrenoDeCimentacion.ConResistenciaDeDiseno(4.0));
+        var anclajeX = alRas.Revisiones.Where(x => x.Concepto.StartsWith("Longitud para desarrollar", StringComparison.Ordinal) && x.Concepto.EndsWith("en x", StringComparison.Ordinal)).ToList();
+        Check("circular al ras: un solo anclaje en x y cumple", anclajeX.Count == 1 && anclajeX[0].Cumple, string.Join("; ", anclajeX));
+        Casi("circular al ras: disponible = 175 − 7.5 = 167.5 cm (el volado del lado −x)", anclajeX.Count == 1 ? anclajeX[0].Valor : double.NaN, 167.5, 1e-9);
+        Check("circular al ras: con Ld recta (cabe)", anclajeX.Count == 1 && anclajeX[0].Concepto.Contains("recta", StringComparison.Ordinal));
     }
 
     [Seccion(67, "Cimentación: dimensionamiento automático de la zapata aislada (Proponer) y su renglón de la tabla")]
@@ -407,6 +529,28 @@ internal static partial class Programa
         var chica = prop.Zapata with { Lx = prop.Zapata.Lx - 10, Ly = prop.Zapata.Ly - 10 };
         var rc = RevisionDeZapataAislada.Revisar(chica, prop.Armado, new[] { u }, TerrenoDeCimentacion.ConResistenciaDeDiseno(4.0));
         Check("10 cm menos por lado ya no cumple (la propuesta es mínima)", !rc.Cumple);
+
+        // Rectangular (columna de 40 × 60): las varillas paralelas al lado corto llevan la franja central de 9.4.7.8. Se eligen
+        // contando una por una las que caen en la franja de ancho a1, como la revisión, y una falla de la franja no sube el
+        // espesor. Antes se repartían 2a2/(a1 + a2) veces el acero suponiendo que la franja se lleva a1/a2 de las varillas;
+        // con pocas varillas las dos de las orillas caen fuera de la franja: con el ejemplo de la hoja ZAPATA AISLADA,
+        // Proponer subía h de 60 a 115 cm (240 × 260 × 115 en lugar de 230 × 250 × 60).
+        // A mano, la cuenta que fallaba: #6 @ 27.5 en Ly = 250 cm → ⌈235/27.5⌉ + 1 = 10 varillas cada 26.11 cm desde −117.5;
+        // en la franja de a1 = 230 cm (±115) caen 8: 8·2.85023 = 22.80 cm² < 0.958·27.0 = 25.875 cm² (con As,mín = 27.0).
+        var p6 = new ParrillaDeZapata(CatalogoVarillas.Numero(6), 27.5);
+        Casi("#6 @ 27.5 en 250 cm: 8 de las 10 varillas en la franja de 230 cm = 22.802 cm²",
+            ParrillasDeCimentacion.AceroEnFranja(p6, 250, 7.5, -115, 115, 0, 230), 8 * CatalogoVarillas.Numero(6).AreaCm2, 1e-9);
+        var rect = DisenoDeZapataAislada.Proponer(datos with { Columna = ElementoSobreZapata.Rectangular(40, 60), Desplante = 150 },
+            new[] { CargaEnCimentacion.EnToneladas("1.3CM+1.5CV", 148, 2.1, -1.4, 0.6, -0.4) }, TerrenoDeCimentacion.ConResistenciaDeDiseno(3.0));
+        Check($"rectangular: la propuesta cumple ({rect.Zapata.Lx:0} × {rect.Zapata.Ly:0} × {rect.Zapata.Espesor:0}), con la franja central",
+            rect.Revision.Cumple && CimHay(rect.Revision, "franja central"), string.Join("; ", rect.Revision.Fallas));
+        Check("rectangular: ningún paso sube h por la franja central", rect.Pasos.All(p => !p.Contains("franja central", StringComparison.Ordinal)), string.Join(" | ", rect.Pasos));
+        // Y el espesor es el mínimo: con 5 cm menos (y la misma planta y armado) falla algo del concreto que no es la franja.
+        var delgada = RevisionDeZapataAislada.Revisar(rect.Zapata with { Espesor = rect.Zapata.Espesor - 5, BrazoDeLasFuerzas = rect.Zapata.Espesor - 5 }, rect.Armado,
+            new[] { CargaEnCimentacion.EnToneladas("1.3CM+1.5CV", 148, 2.1, -1.4, 0.6, -0.4) }, TerrenoDeCimentacion.ConResistenciaDeDiseno(3.0));
+        Check("rectangular: con 5 cm menos de espesor falla el concreto (h es el mínimo)",
+            delgada.Fallas.Any(f => !f.Clausula.StartsWith("NTC-Cimentaciones", StringComparison.Ordinal) && !f.Clausula.Contains("9.4.7.8", StringComparison.Ordinal)),
+            string.Join("; ", delgada.Fallas));
 
         // De lindero con una carga grande: la propuesta no se resuelve sola y sugiere la trabe de liga o la combinada.
         var lindero = DisenoDeZapataAislada.Proponer(datos with { LinderoX = 1 }, new[] { CargaEnCimentacion.EnToneladas("1.3CM+1.5CV", 150, 0, 0) },

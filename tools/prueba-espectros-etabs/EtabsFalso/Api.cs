@@ -1,4 +1,10 @@
+// El mismo ETABS de prueba sirve de librería común de CSI (CSiAPIv1, la del modo «ETABS 22+»):
+// tools/prueba-macros-etabs/CsiApiFalso lo compila con CSIAPIV1 (ver los #if de este archivo).
+#if CSIAPIV1
+namespace CSiAPIv1;
+#else
 namespace ETABSv1;
+#endif
 
 // ============================================================================
 //  UN ETABS DE PRUEBA (ver ETABSv1.csproj)
@@ -72,7 +78,7 @@ public interface cFile
     int Save(string FileName = "");
 }
 
-public interface cSapModel
+public partial interface cSapModel
 {
     cFunction Func { get; }
 
@@ -190,9 +196,23 @@ public static class Simulador
 
     /// <summary>
     /// ETABS cerrado: el Helper se crea (la libreria esta instalada) pero GetObject no encuentra un
-    /// ETABS abierto y falla, como en Windows sin ETABS corriendo.
+    /// ETABS abierto y falla, como en Windows sin ETABS corriendo. La libreria comun de prueba arranca
+    /// CERRADA, como el SAP2000 de prueba: las pruebas de siempre (modo ETABS 21) ven lo mismo aunque
+    /// CadLink tambien la pruebe cuando la suya no conecta; las del modo ETABS 22+ la abren.
     /// </summary>
-    public static bool Cerrado { get; set; }
+    public static bool Cerrado { get; set; } = CerradoAlReiniciar;
+
+#if CSIAPIV1
+    private const bool CerradoAlReiniciar = true;
+
+    /// <summary>Lo que dice GetProgramInfo: la libreria comun es la de ETABS 22.</summary>
+    public const string VersionDelPrograma = "22.0.0";
+#else
+    private const bool CerradoAlReiniciar = false;
+
+    /// <summary>Lo que dice GetProgramInfo.</summary>
+    public const string VersionDelPrograma = "21.0.0";
+#endif
 
     /// <summary>Para probar la segunda vuelta: el programa pide el amortiguamiento en todos los renglones.</summary>
     public static bool ExigirAmortiguamientoEnCadaRenglon { get; set; }
@@ -245,7 +265,10 @@ public static class Simulador
     public static void Reiniciar()
     {
         Bloqueado = false;
-        Cerrado = false;
+        Cerrado = CerradoAlReiniciar;
+#if CSIAPIV1
+        SimuladorComun.Reiniciar();
+#endif
         ExigirAmortiguamientoEnCadaRenglon = false;
         NombreDeLaTabla = Tabla;
         Funciones.Clear();
@@ -271,20 +294,35 @@ public class Helper : cHelper
 {
     private const string ProgId = "CSI.ETABS.API.ETABSObject";
 
+#if CSIAPIV1
+    // La libreria comun es la misma para todos los programas de CSI: con el ProgID de SAP2000 su Helper
+    // entrega SAP2000 (SimuladorComun, en tools/prueba-macros-etabs/CsiApiFalso/Comun.cs).
+    private static bool Abierto(string typeName) => typeName == ProgId ? !Simulador.Cerrado : SimuladorComun.Atiende(typeName);
+
+    private static cOAPI Sesion(string typeName) => typeName == ProgId ? new wOAPI() : SimuladorComun.Sesion();
+#else
+    private static bool Abierto(string typeName) => typeName == ProgId && !Simulador.Cerrado;
+
+    private static cOAPI Sesion(string typeName) => new wOAPI();
+#endif
+
     cOAPI cHelper.GetObject(string typeName)
     {
-        if (typeName != ProgId || Simulador.Cerrado)
+#if CSIAPIV1
+        SimuladorComun.Pedidos.Add(typeName);
+#endif
+        if (!Abierto(typeName))
         {
             throw new InvalidOperationException("No hay " + typeName);
         }
 
         // Como ETABS cuando la ROT no lo entrega: «Operation unavailable» (MK_E_UNAVAILABLE).
-        return Simulador.GetObjectFalla ? throw new System.Runtime.InteropServices.COMException("Operation unavailable", unchecked((int)0x800401E3)) : new wOAPI();
+        return Simulador.GetObjectFalla ? throw new System.Runtime.InteropServices.COMException("Operation unavailable", unchecked((int)0x800401E3)) : Sesion(typeName);
     }
 
     cOAPI cHelper.GetObjectProcess(string typeName, int pid) =>
-        typeName == ProgId && !Simulador.Cerrado && Simulador.ProcesosQueEntregan.Contains(pid)
-            ? new wOAPI()
+        Abierto(typeName) && Simulador.ProcesosQueEntregan.Contains(pid)
+            ? Sesion(typeName)
             : throw new System.Runtime.InteropServices.COMException($"No hay {typeName} en el proceso {pid}", unchecked((int)0x800401E3));
 
     cOAPI cHelper.CreateObject(string fullPath)
@@ -316,6 +354,12 @@ public class wOAPI : cOAPI
     public wOAPI(bool deLaApi)
     {
         _modelo = new wSapModel(deLaApi ? string.Empty : Simulador.ModeloDeLaSesion);
+    }
+
+    /// <summary>Una sesion con su modelo (la de SAP2000 de la libreria comun).</summary>
+    internal wOAPI(wSapModel modelo)
+    {
+        _modelo = modelo;
     }
 
     cSapModel cOAPI.SapModel => _cerrada ? throw new InvalidOperationException("Esta ventana de ETABS ya se cerró.") : _modelo;
@@ -364,7 +408,7 @@ public class wFile : cFile
     }
 }
 
-public class wSapModel : cSapModel
+public partial class wSapModel : cSapModel
 {
     private readonly wFunction _func = new();
     private readonly wDatabaseTables _tablas = new();
@@ -387,6 +431,11 @@ public class wSapModel : cSapModel
 
     /// <summary>Su ventana se cerro (ApplicationExit): ya no contesta.</summary>
     internal bool Cerrada { get; set; }
+
+    /// <summary>Lo que dice GetProgramInfo: el ETABS de prueba (la libreria comun tambien da SAP2000).</summary>
+    internal string NombreDelPrograma { get; init; } = "ETABS (prueba)";
+
+    internal string VersionDelPrograma { get; init; } = Simulador.VersionDelPrograma;
 
     cFunction cSapModel.Func => _func;
 
@@ -444,8 +493,8 @@ public class wSapModel : cSapModel
 
     int cSapModel.GetProgramInfo(ref string ProgramName, ref string ProgramVersion, ref string ProgramLevel)
     {
-        ProgramName = "ETABS (prueba)";
-        ProgramVersion = "21.0.0";
+        ProgramName = NombreDelPrograma;
+        ProgramVersion = VersionDelPrograma;
         ProgramLevel = "Ultimate";
         return 0;
     }
@@ -461,13 +510,19 @@ public class wStory : cStory
     int cStory.GetStories(ref int NumberStories, ref string[] StoryNames, ref double[] StoryElevations, ref double[] StoryHeights, ref bool[] IsMasterStory,
         ref string[] SimilarToStory, ref bool[] SpliceAbove, ref double[] SpliceHeight)
     {
-        // Como ETABS: la base va primero (elevacion 0, altura 0) y luego los pisos de abajo hacia arriba.
+        // Como ETABS: la base va primero (elevacion 0, altura 0) y luego los pisos de abajo hacia arriba;
+        // los arreglos traen un renglon mas que NumberStories, que no cuenta la base (la documentacion de
+        // la API lo dice de SetStories, «This array has length (Number of stories + 1)»). Asi lo suponen
+        // las macros de Rev. Muros.Mampo (M1 a M5 recorren de 0 a NumberStories); las demas recorren
+        // hasta UBound y no dependen de esto. Las elevaciones (guardadas en m) salen en las unidades
+        // actuales, como todo lo demas (M3 pide kgf-cm y M6 kgf-m).
         var pisos = new List<(string Nombre, double Elevacion, double Altura)> { ("Base", 0, 0) };
         pisos.AddRange(Simulador.Pisos);
-        NumberStories = pisos.Count;
+        var l = 100 * ModeloFalsoDeFuerzas.L;
+        NumberStories = pisos.Count - 1;
         StoryNames = pisos.Select(p => p.Nombre).ToArray();
-        StoryElevations = pisos.Select(p => p.Elevacion).ToArray();
-        StoryHeights = pisos.Select(p => p.Altura).ToArray();
+        StoryElevations = pisos.Select(p => p.Elevacion * l).ToArray();
+        StoryHeights = pisos.Select(p => p.Altura * l).ToArray();
         IsMasterStory = pisos.Select(_ => true).ToArray();
         SimilarToStory = pisos.Select(_ => "None").ToArray();
         SpliceAbove = pisos.Select(_ => false).ToArray();

@@ -129,6 +129,16 @@ foreach (var bloqueado in new[] { false, true })
 // concreto y calcularlas todas con la hoja TRABE (Trabes.cs).
 PruebaTrabes.Todo(hojas, salida, Check);
 
+// ---------------------------------------------------------------- muros de concreto
+// Los botones que CadLink le agrega al libro MUROS DE CONCRETO ARMADO - NTC 2023 (un .xlsx sin
+// macros): leer del modelo todos los muros de concreto (piers) y calcularlos todos con MURO (Muros.cs).
+PruebaMuros.Todo(hojas, salida, Check);
+
+// ---------------------------------------------------------------- Rev. Muros.Mampo
+// Las macros de ETABS del libro de la empresa (longitud de muros y elementos mecánicos del grupo B),
+// sin tocarlas, corridas por el intérprete de CadLink (Mampo.cs).
+PruebaMampo.Todo(hojas, salida, Check);
+
 // ---------------------------------------------------------------- la conexion
 // La secuencia de conexion de STRUCTURAL DESIGN, para los lectores y para las macros, con ETABS y
 // SAP2000 de prueba y lo de Windows puesto por la prueba (Conexion.cs).
@@ -138,6 +148,11 @@ PruebaConexion.Todo(hojas, salida, Check);
 // MODOS DE VIBRACION: la extraccion de ETABS del libro y la de SAP2000 de CadLink, con la misma
 // forma en MODOS y _DATOS (Modos.cs).
 PruebaModos.Todo(hojas, salida, Check);
+
+// ---------------------------------------------------------------- el modo de conexion
+// «ETABS 21» (ETABSv1.dll y SAP2000v1.dll, por omision) o «ETABS 22+» (CSiAPIv1.dll, la libreria comun
+// de CSI), para los lectores y las macros, con la del otro modo de respaldo (ModoDeConexion.cs).
+PruebaModoDeConexion.Todo(hojas, salida, Check);
 
 Console.WriteLine();
 Console.WriteLine(new string('=', 60));

@@ -308,7 +308,11 @@ public static class ReglasDeLosas
     /// Revisa a flexión un metro de losa con su malla: MR (5.2), el mínimo y la sección controlada por
     /// tensión. Devuelve MR, kg-cm.
     /// </summary>
-    public static double RevisarFlexion(ResultadoDeRevision r, string donde, double mu, MallaDeLosa malla, double h, double d, MaterialConcreto c, MaterialAcero a, double separacionMaxima, string incisoSeparacion)
+    /// <param name="incisoTension">
+    /// El inciso de «controlada por tensión»: 6.6.3.3.1 en losas en una dirección, 6.7.3.3.1 en dos
+    /// direcciones (las dos remiten a la tabla 3.8.2.2).
+    /// </param>
+    public static double RevisarFlexion(ResultadoDeRevision r, string donde, double mu, MallaDeLosa malla, double h, double d, MaterialConcreto c, MaterialAcero a, double separacionMaxima, string incisoSeparacion, string incisoTension = "6.6.3.3.1")
     {
         var seccion = SeccionDeViga.Rectangular(100, h);
         var res = Flexion.Resistencia(seccion, new[] { new CapaDeAcero(malla.AceroPorMetro, d) }, c, a);
@@ -318,7 +322,7 @@ public static class ReglasDeLosas
 
         if (mu > 0)
         {
-            r.Agregar(Revision.Minimo($"Sección controlada por tensión, {donde}", Inciso("6.6.3.3.1 y tabla 3.8.2.2"), res.Et, a.Ety + 0.003, "", $"εt = {res.Et:0.0000}"));
+            r.Agregar(Revision.Minimo($"Sección controlada por tensión, {donde}", Inciso(incisoTension + " y tabla 3.8.2.2"), res.Et, a.Ety + 0.003, "", $"εt = {res.Et:0.0000}"));
         }
 
         return res.MR;

@@ -36,8 +36,10 @@ namespace CadLink.App;
 /// <para>
 /// Los botones de CadLink (CadLink.Memorias/Macros/MacrosDeCadLink: «LEER DE ETABS TODAS LAS
 /// TRABES DE CONCRETO» y «CALCULAR TODAS LAS TRABES» en TRABES, «Conectar SAP2000» y «Extraer modos
-/// de SAP2000» en MODOS DE VIBRACION) llegan aqui como los del libro y los corre CadLink igual; Excel
-/// no los tiene, asi que nunca se le mandan (AvisarSiEsBotonDeCadLink).
+/// de SAP2000» en MODOS DE VIBRACION, «LEER DE ETABS TODOS LOS MUROS DE CONCRETO» y «CALCULAR TODOS
+/// LOS MUROS» en MUROS DE CONCRETO ARMADO) llegan aqui como los del libro y los corre CadLink igual;
+/// Excel no los tiene, asi que nunca se le mandan (AvisarSiEsBotonDeCadLink). El de muros es un .xlsx
+/// sin proyecto de VBA: sus unicas macros son las de CadLink, y MacrosDe las lee igual.
 /// </para>
 /// <para>
 /// Las macros se conectan a ETABS y SAP2000 con la misma secuencia que los lectores de CadLink (la de
@@ -96,14 +98,31 @@ public partial class MainWindow
 
             using (var zip = new ZipArchive(fs, ZipArchiveMode.Read, leaveOpen: true))
             {
-                if (zip.GetEntry("xl/vbaProject.bin") is not { } e)
+                if (zip.GetEntry("xl/vbaProject.bin") is { } e)
+                {
+                    using var s = e.Open();
+                    huella = Convert.ToHexString(SHA256.HashData(s));
+                }
+                else
+                {
+                    huella = string.Empty;
+                }
+            }
+
+            // Un libro sin macros (.xlsx) solo tiene las que CadLink le agrega en memoria
+            // (MacrosDeCadLink: los botones de la hoja ETABS de MUROS DE CONCRETO ARMADO); si no le
+            // toca ninguna, no tiene macros. Su huella no cambia al guardarlo: el interprete se queda.
+            if (huella.Length == 0)
+            {
+                fs.Position = 0;
+
+                if (!MacrosDeCadLink.AgregaModulos(fs))
                 {
                     _macrosDeLibros[ruta] = null;
                     return null;
                 }
 
-                using var s = e.Open();
-                huella = Convert.ToHexString(SHA256.HashData(s));
+                huella = "sin proyecto de VBA";
             }
 
             // Guardar el libro (los valores) no cambia sus macros: se queda el mismo interprete.
@@ -262,8 +281,9 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// Los botones de CadLink (MacrosDeCadLink: los de la hoja ETABS de TRABES) no estan en las
-    /// macros del libro, asi que Excel no los tiene. Si un camino los iba a mandar a Excel (el libro
+    /// Los botones de CadLink (MacrosDeCadLink: los de las hojas ETABS de TRABES y de MUROS DE
+    /// CONCRETO ARMADO, los de SAP2000 de MODOS) no estan en las macros del libro, asi que Excel no
+    /// los tiene. Si un camino los iba a mandar a Excel (el libro
     /// abierto en Excel, o CadLink no pudo empezar), se dice que el boton es de CadLink y por que no
     /// corrio, en vez de pedirle a Excel una macro que no existe. True si era uno de esos.
     /// </summary>

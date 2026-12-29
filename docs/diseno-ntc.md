@@ -293,13 +293,26 @@ CUMPLE y NO CUMPLE siguen en verde y rojo, como en las hojas de la empresa (2E9D
   direcciones;
 - el diseño automático (proponer armados o dimensiones): las hojas revisan lo que se escribe.
 
-**Lo que se encontró en el motor al compararlo con las hojas** (no se cambió):
+**Lo que se encontró en el motor al compararlo con las hojas** (corregido; las hojas que lo copiaban, también):
 
-- `PresionDeContacto.Lineal` (zapata aislada, método rígido) no converge cuando la resultante queda a menos de
-  ~15 % del borde: su tolerancia de 1e-13 es relativa a la presión media, y con excentricidades grandes el
-  redondeo no baja de ahí. Dice «sin equilibrio» en 15 de 90 casos de la prueba, entre ellos el triángulo de
-  presiones de toda la vida (ex/B = 0.45); la hoja sí da la presión.
-- `DisenoDeZapataAislada.Proponer` sube el peralte de 60 a 115 cm en el ejemplo porque falla la franja central
-  (9.4.7.8), que se arregla con una varilla más y no con espesor.
-- Zapata combinada: `w` resta el relleno también sobre las columnas, pero ΣQ·FC no; el diagrama no cierra en el
-  extremo (−0.29 t y −0.74 t·m en el ejemplo). La hoja lo copia para dar lo mismo que el motor y lo dice.
+- `PresionDeContacto.Lineal` (método rígido) no convergía con la resultante a menos de ~15 % del borde: su
+  tolerancia era relativa a la presión media P/A y no a la de la iteración. Decía «sin equilibrio» en 15 de 90
+  casos de la prueba (ex/B = 0.45 entre ellos), y la zapata de esquina o de lindero perdía la revisión de
+  capacidad. Ahora itera con el origen en la resultante y acepta el plano que equilibra la carga: converge en los
+  90 y da lo mismo que la hoja (1e-10).
+- `DisenoDeZapataAislada.Proponer` subía el peralte de 60 a 115 cm en el ejemplo por la franja central (9.4.7.8):
+  ahora elige la separación contando las varillas que caen en la franja, como la revisión, y una falla de la
+  franja ya no sube el espesor (230 × 250 × 60 en lugar de 240 × 260 × 115).
+- Zapatas aislada y combinada: el relleno (y en la aislada el piso) no está encima de la columna. Cada columna entra
+  al cuerpo libre con P − Δ, Δ = γr·(Df − h)·Ac (+ FC·wp·Ac): en la excentricidad, en el punzonamiento y en los
+  diagramas de la combinada, que ahora cierran en cero (antes −0.29 t y −0.74 t·m en el extremo del ejemplo, y
+  Mu+ 2.9 % menor). Las hojas ZAPATA AISLADA y ZAPATA COMBINADA hacen lo mismo.
+- Zapata combinada: se revisa la franja transversal de cada columna (antes solo la de mayor momento), y una
+  combinación sin equilibrio ya no cambia las cargas de las demás en los diagramas (los tomaba por posición).
+- Columna circular al ras de un borde: ya no hay sección crítica detrás de la columna (el anclaje no cumplía
+  nunca); `ConResistenciaDeDiseno` y `ConPresionAdmisible` aceptan la zona (el asentamiento máximo de la zona II
+  o III); el acero en blosa que ocupa todo el lado ya no lanza una excepción por el redondeo.
+- Columnas no restringidas: con Fas infinito (Pu ≥ 0.75Pc de la columna sola) la columna es inestable y lo dice,
+  en lugar de quedar «estable» con momentos infinitos.
+- Losa en dos direcciones: a1 > a2 es una revisión que no cumple (antes una excepción); sin cargas no da NaN; la
+  sección controlada por tensión cita 6.7.3.3.1.

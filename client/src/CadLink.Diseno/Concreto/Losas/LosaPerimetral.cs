@@ -254,6 +254,13 @@ public static class DisenoDeLosaPerimetral
     /// <param name="momentos">Momentos de un análisis externo; null: la tabla 3.4.2.1.</param>
     public static ResultadoDeLosaPerimetral Disenar(TableroPerimetral t, MomentosDeTablero? momentos = null, IReadOnlyList<VarillaCorrugada>? varillas = null)
     {
+        if (ClarosInvertidos(t))
+        {
+            // Con a1 > a2 no hay mallas que proponer: Revisar dice qué falta en los datos.
+            var m5 = new MallaDeLosa(CatalogoVarillas.Numero(5), ReglasDeLosas.SeparacionMinima);
+            return Revisar(t, new ArmadoDeLosaPerimetral { InferiorCorto = m5, InferiorLargo = m5 }, momentos);
+        }
+
         var mom = ConVecinos(t, momentos ?? CoeficientesDeTablero.Momentos(t), null);
         var h = t.Espesor;
         var rec = t.Recubrimiento;
@@ -319,9 +326,22 @@ public static class DisenoDeLosaPerimetral
     /// <param name="momentos">Momentos de un análisis externo; null: la tabla 3.4.2.1.</param>
     public static ResultadoDeLosaPerimetral Revisar(TableroPerimetral t, ArmadoDeLosaPerimetral armado, MomentosDeTablero? momentos = null)
     {
-        if (t.ClaroCorto > t.ClaroLargo + 1e-9)
+        if (ClarosInvertidos(t))
         {
-            throw new ArgumentException($"El claro corto ({t.ClaroCorto:0} cm) es mayor que el largo ({t.ClaroLargo:0} cm): capture a1 como el menor.", nameof(t));
+            // a1 es el claro corto (3.4.2.1 y tabla 3.4.2.1) y los bordes se nombran por su largo: con
+            // a1 > a2 no se sabe cuáles bordes son los largos, así que no se adivina. Es un dato que no
+            // cumple, como en la hoja LOSA EN DOS DIRECCIONES (antes era una excepción que detenía todo).
+            var inv = new ResultadoDeLosaPerimetral
+            {
+                Momentos = momentos ?? CoeficientesDeTablero.Momentos(t),
+                Armado = armado,
+                DCortoInferior = t.Espesor - t.Recubrimiento - (armado.InferiorCorto.Varilla.DiametroCm / 2),
+                DLargoInferior = t.Espesor - t.Recubrimiento - armado.InferiorCorto.Varilla.DiametroCm - (armado.InferiorLargo.Varilla.DiametroCm / 2)
+            };
+            inv.Agregar(Revision.Maximo("Claro corto no mayor que el claro largo, a1 ≤ a2", ReglasDeLosas.Inciso("3.4.2.1 y tabla 3.4.2.1"),
+                t.ClaroCorto, t.ClaroLargo, "cm", "a1 es el claro corto: capture a1 como el menor y nombre los bordes según su largo"));
+            inv.Avisos.Add($"El claro corto ({t.ClaroCorto:0} cm) es mayor que el largo ({t.ClaroLargo:0} cm): no se revisó lo demás.");
+            return inv;
         }
 
         var c = t.Concreto;
@@ -352,8 +372,10 @@ public static class DisenoDeLosaPerimetral
         if (deTabla)
         {
             var limite = t.Monolitico ? 2.5 : 1.5;
+            // Sin carga muerta (un peso volumétrico de cero) la relación es infinita si hay viva y cero si no hay nada.
+            var relacion = t.CargaMuertaTotal > 0 ? t.CargaViva / t.CargaMuertaTotal : t.CargaViva > 0 ? double.PositiveInfinity : 0;
             r.Agregar(Revision.Maximo("Relación carga viva / carga muerta para usar la tabla 3.4.2.1", ReglasDeLosas.Inciso("3.4.2.1 d)"),
-                t.CargaViva / t.CargaMuertaTotal, limite, "", t.Monolitico ? "losa monolítica con sus apoyos" : "losa no monolítica"));
+                relacion, limite, "", t.Monolitico ? "losa monolítica con sus apoyos" : "losa no monolítica"));
 
             if (t.Muros.Count > 0)
             {
@@ -377,9 +399,9 @@ public static class DisenoDeLosaPerimetral
 
         // 3. Flexión, franja central (las secciones de momento máximo son críticas: s ≤ 2h y 45 cm).
         var sMax = ReglasDeLosas.SeparacionMaximaDosDirecciones(h, seccionCritica: true);
-        var mrC = ReglasDeLosas.RevisarFlexion(r, "positivo corto (lecho inferior)", mom.PositivoCorto, armado.InferiorCorto, h, dCortoInf, c, a, sMax, "6.7.7.2.2");
+        var mrC = ReglasDeLosas.RevisarFlexion(r, "positivo corto (lecho inferior)", mom.PositivoCorto, armado.InferiorCorto, h, dCortoInf, c, a, sMax, "6.7.7.2.2", "6.7.3.3.1");
         r.Secciones.Add(new SeccionDeLosa("positivo corto", mom.PositivoCorto, mrC, armado.InferiorCorto));
-        var mrL = ReglasDeLosas.RevisarFlexion(r, "positivo largo (lecho inferior)", mom.PositivoLargo, armado.InferiorLargo, h, dLargoInf, c, a, sMax, "6.7.7.2.2");
+        var mrL = ReglasDeLosas.RevisarFlexion(r, "positivo largo (lecho inferior)", mom.PositivoLargo, armado.InferiorLargo, h, dLargoInf, c, a, sMax, "6.7.7.2.2", "6.7.3.3.1");
         r.Secciones.Add(new SeccionDeLosa("positivo largo", mom.PositivoLargo, mrL, armado.InferiorLargo));
 
         foreach (var b in Bordes)
@@ -400,7 +422,7 @@ public static class DisenoDeLosaPerimetral
                 continue;
             }
 
-            var mr = ReglasDeLosas.RevisarFlexion(r, donde + " (lecho superior)", mu, malla, h, DSuperior(b, malla), c, a, sMax, "6.7.7.2.2");
+            var mr = ReglasDeLosas.RevisarFlexion(r, donde + " (lecho superior)", mu, malla, h, DSuperior(b, malla), c, a, sMax, "6.7.7.2.2", "6.7.3.3.1");
             r.Secciones.Add(new SeccionDeLosa(donde, mu, mr, malla));
         }
 
@@ -460,6 +482,9 @@ public static class DisenoDeLosaPerimetral
         Deflexiones(r, t, armado, mom, dCortoInf);
         return r;
     }
+
+    /// <summary>¿El claro «corto» que se dio es mayor que el largo?</summary>
+    private static bool ClarosInvertidos(TableroPerimetral t) => t.ClaroCorto > t.ClaroLargo + 1e-9;
 
     /// <summary>Cuántas esquinas exteriores restringidas hay (dos bordes adyacentes discontinuos).</summary>
     public static int EsquinasExteriores(TableroPerimetral t)
@@ -553,8 +578,9 @@ public static class DisenoDeLosaPerimetral
         // Momentos de servicio: los de diseño escalados de wu a la carga de servicio (la misma distribución).
         var wTotal = t.CargaMuertaTotal + t.CargaViva;
         var wSost = t.CargaMuertaTotal + t.CargaVivaMedia;
-        var kT = wTotal / mom.CargaUltima;
-        var kS = wSost / mom.CargaUltima;
+        // Sin carga (wu = 0) no hay momentos ni flecha: antes 0/0 daba NaN y la flecha no cumplía.
+        var kT = mom.CargaUltima > 0 ? wTotal / mom.CargaUltima : 0;
+        var kS = mom.CargaUltima > 0 ? wSost / mom.CargaUltima : 0;
         var ec = c.Ec;
         var nMod = a.Es / ec;
         var ig = 100 * h * h * h / 12;

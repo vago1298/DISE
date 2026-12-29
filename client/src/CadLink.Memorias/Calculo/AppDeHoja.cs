@@ -122,6 +122,13 @@ public sealed class BloqueApp
 
 public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueApp> Bloques)
 {
+    /// <summary>
+    /// «¿De donde sale?»: la formula en palabras de cada resultado, lo que mueve cada dato y la D/C de
+    /// cada revision (ExplicacionDeHoja). No entra en la firma: la pagina la recibe entera y sus
+    /// valores van con los de las celdas.
+    /// </summary>
+    public ExplicacionDeHoja Explicacion { get; init; } = ExplicacionDeHoja.Vacia;
+
     public IEnumerable<CampoApp> Celdas => Bloques.SelectMany(b => b.Partes).SelectMany(p => p switch
     {
         RenglonApp r => r.Valores,
@@ -324,7 +331,7 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
         PonerDibujos(lector.Bloques, DibujosEnVivo(calc, formato, hf, valores, vivos), hueco, area.Fila1);
         PonerFigura(lector.Bloques, FiguraDeHoja.Leer(calc, formato, hf, vivos), hueco, area.Fila1);
         PonerModos(lector.Bloques, modos, hueco, area.Fila1);
-        return new AppDeHoja(libro, hf.Nombre, lector.Bloques);
+        return new AppDeHoja(libro, hf.Nombre, lector.Bloques) { Explicacion = ExplicacionDeHoja.Leer(calc, formato, hf, lector.Bloques, vivos is not null) };
     }
 
     // ---------------------------------------------------------------- los modos de vibrar animados

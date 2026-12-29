@@ -3,7 +3,7 @@
 CadLink tiene ahora tres pestañas nuevas, las primeras de la tira:
 
 - **Memorias de cálculo**: arma la memoria con las hojas de cálculo de la empresa, la muestra mientras se trabaja en Excel y la exporta a Word (editable) y a Excel.
-- **Hojas de cálculo**: las 9 hojas de la empresa, para calcular desde CadLink. Eliges una y pulsas «Calcular en Excel»: se abre tu copia de trabajo en Excel, con sus fórmulas y macros, y en la pestaña se ve la hoja con los valores en vivo. Con una memoria abierta, la copia es la de la memoria y entra sola en su capítulo; sin memoria, va a `Documentos\CadLink\Hojas de cálculo`. Desde aquí también se exporta el libro a Excel. MDOC Viento está en la misma lista y lleva a su pestaña.
+- **Hojas de cálculo**: las 9 hojas de la empresa, para calcular desde CadLink. Eliges una y pulsas «Calcular en Excel»: se abre tu copia de trabajo en Excel, con sus fórmulas y macros, y en la pestaña se ve la hoja con los valores en vivo. Con una memoria abierta, la copia es la de la memoria y entra sola en su capítulo; sin memoria, va a `Documentos\CadLink\Hojas de cálculo`. Desde aquí también se exporta el libro a Excel. Los cálculos van ordenados por apartados (análisis, sistema de piso, muros estructurales, concreto, acero y cimentación; ver «Los apartados de la pestaña Hojas de cálculo»); MDOC Viento está en el de análisis y lleva a su pestaña.
 - **Viento (CFE 2020)**: el programa MDOC Viento 2020, el mismo de siempre, dentro de CadLink. Su reporte en Excel entra solo a la memoria abierta.
 
 El cálculo de las hojas lo hace Excel, con los libros tal como están: no se reescribieron, para no perder nada de lo que ya está revisado. Por eso cada PC necesita Microsoft Excel instalado.
@@ -197,7 +197,7 @@ Los renglones sin ID, o con ID pero sin t o h (K-7 a K-11 en el ejemplo), no sal
 
 ## Pestaña «Hojas de cálculo»: lo que está en la memoria, sus hojas y sus dibujos
 
-- **En verde claro, lo que ya está en la memoria abierta.** El libro se marca en la lista con «· en la memoria». Debajo de cada libro salen sus hojas (pestañas visibles), y van en verde las que entran en la memoria. Al pulsar una hoja, se muestra a la derecha. La lista se pone al día al entrar a la pestaña y al hacer una copia nueva.
+- **En verde claro, lo que ya está en la memoria abierta.** El cálculo se marca en el panel con «· en la memoria», y el encabezado de su apartado dice cuántos de los suyos hay. Debajo de cada cálculo salen sus hojas (las pestañas visibles del libro; en los de acero, las suyas), y van en verde las que entran en la memoria. Al pulsar una hoja, se muestra a la derecha. El panel se pone al día al entrar a la pestaña y al hacer una copia nueva.
 - **Las imágenes y dibujos de Excel se ven en la hoja**, donde están en Excel: los cuadros de texto con fórmulas, los croquis hechos con formas, las gráficas y las imágenes pegadas. Van encima de las celdas, pero sin tapar los clics, así que se puede seguir escribiendo en la celda de abajo.
   - Las imágenes PNG o JPG pegadas salen directo del libro (`ImagenesDeHoja`).
   - Las formas, los grupos y los cuadros de texto los dibuja Excel si está en la PC (`ExcelMotor.ImagenesDeFormas`), como antes. Los que Excel no dibuja (no hay Excel, o no dio la imagen) los dibuja CadLink él mismo, en SVG, en el lugar de su ancla (`DibujosDeHoja`, ver «Los dibujos de la hoja» en «La hoja como app»). Sus textos ligados a una celda dicen lo que guardó el libro.
@@ -387,14 +387,14 @@ Cada hoja de cálculo se ve como una aplicación y no como la cuadrícula de Exc
 **Las gráficas, en vivo.** Las gráficas de la hoja (los espectros ER y EPR, el del cortante basal, los de la NTC 2023...) salen en la app dibujadas por CadLink, con los valores que calcula al momento: al cambiar la zona, el suelo o Q, la gráfica cambia enseguida, como en Excel. CadLink lee cómo es cada gráfica en el libro (`xl/charts/chartN.xml`, `GraficasDeHoja`): tipo, título, de qué celdas sale cada serie, sus colores (con los del tema del libro), los ejes con sus títulos, mínimo y máximo, y la leyenda. No usa la imagen de Excel ni los valores que la gráfica guardó la última vez. Al pasar el ratón muestra el valor de cada serie en ese punto. Cada gráfica va en el apartado donde está en la hoja, antes de la tabla de donde sale.
 
 **Los dibujos de la hoja.** Los croquis de los libros (la zapata con su armado y sus cotas, el tablero de la losa, la escalera, las conexiones de acero, el castillo), sus cuadros de texto, las ecuaciones de Office (la de Mo de los momentos torsionantes) y las imágenes pegadas salen en la app, dibujados por CadLink sin Excel (`CadLink.Memorias/Excel/DibujosDeHoja.cs`, que lee el dibujo de la hoja en DrawingML y lo pasa a SVG):
-- Los dibujos que se tocan o se enciman en la hoja (por su caja, con las anchuras de columna y las alturas de renglón del libro) son una figura. Cada figura va en el apartado donde está en la hoja, como las gráficas, a su tamaño (como Excel al 100 %) sin pasar del ancho de la tarjeta.
+- Los dibujos que se tocan o se enciman en la hoja (por su caja, con las anchuras de columna y las alturas de renglón del libro) son una figura. Cada figura va en el apartado donde está en la hoja, como las gráficas, a su tamaño (como Excel al 100 %) sin pasar del ancho de la tarjeta. Un croquis de buen tamaño va a un lado de los datos de su apartado y se queda a la vista mientras se recorre («La hoja como app, más interactiva»).
 - El dibujo es papel: sale en blanco también en el tema oscuro, con los colores del libro y un borde del color del tema.
 - Los **textos ligados** a una celda (la cota que dice «S1 = 6.5 cm» sale de `=C365`) dicen lo que calcula CadLink en ese momento, con el formato de número de la celda: al escribir un dato cambian como un resultado (parpadean en amarillo), sin volver a cargar la página.
 - No salen en la app los botones de macro (ya están arriba de su apartado), las formas ocultas ni los controles de formulario. Tampoco las figuras que solo traen marcos o líneas sueltas (una o dos formas sin texto, sin imagen y sin relleno de color): enmarcan o señalan celdas, y en la app las celdas no están donde las dibujó la hoja. Las gráficas salen en vivo, aparte («Las gráficas, en vivo»).
 - Qué se dibuja: grupos (también uno dentro de otro), rectángulos, elipses, rectángulos redondeados, líneas, conectores y otras figuras de Office comunes, y los trazos propios; rellenos y líneas con su grueso, color, transparencia y guiones; puntas de flecha (triángulo, óvalo, rombo, abierta) en su extremo y de su tamaño; los colores del tema del libro; giro y espejo; imágenes con su recorte; y el texto con sus márgenes, su alineación, su anclaje, negritas, cursivas, color, letra, subíndices y superíndices. Las ecuaciones se pasan a HTML: fracciones, índices, llaves y paréntesis que crecen, arreglos, raíces y sumatorias.
 - El dibujo de cada hoja se hace una vez y se guarda (por libro, hoja y la huella del dibujo y de la rejilla); al escribir datos solo cambian los textos ligados. Conexiones de Acero, la hoja más cargada (411 formas en UNIÓN VIGA-COLUMNA), se dibuja en unos 30 ms la primera vez.
 
-**Cómo se usa.** Escribe un dato y pulsa Enter o cambia de caja: CadLink calcula y cambian solo los valores, sin volver a cargar la página (los que cambiaron parpadean en amarillo). En una caja también se puede escribir una fórmula («=3.7+0.15»); se calcula y la caja la conserva. «Ver como hoja» cambia a la hoja de Excel tal como sale en la memoria, y «Ver como app» regresa.
+**Cómo se usa.** Escribe un dato y pulsa Enter o cambia de caja: CadLink calcula y cambian solo los valores, sin volver a cargar la página (los que cambiaron destellan y, con el ratón encima, dicen cuánto valían). Pulsa un resultado para ver de dónde sale («La hoja como app, más interactiva»). En una caja también se puede escribir una fórmula («=3.7+0.15»); se calcula y la caja la conserva. «Ver como hoja» cambia a la hoja de Excel tal como sale en la memoria, y «Ver como app» regresa.
 
 **Sirve para los libros que subas después.** Nada está escrito para un libro en particular: la app sale de la hoja misma (`AppDeHoja.cs`):
 - un **dato** es una celda sin fórmula que usan las fórmulas, que tiene lista, o un número con el color de los datos de la hoja (el relleno de casi todas las celdas que usan las fórmulas: «celdas verdes = datos»);
@@ -452,8 +452,8 @@ se escriben y cómo se prueban está en [`diseno-ntc.md`](diseno-ntc.md#las-hoja
 
 En la vista de la hoja, los de columnas y muros de concreto armado dibujan el diagrama de interacción 3D en su
 apartado (bloque `CadLink_3D`), con botones para girarlo y para pasar de una demanda a otra. Las gráficas de los ocho
-cambian de color con el tema de la app (`CadLink_Colores`), y la página de la vista usa en los dos temas la paleta de
-STRUCTURAL DESIGN. En la memoria y en Excel van siempre los colores del tema claro.
+cambian de color con el tema de la app (`CadLink_Colores`), y la página de la vista, como toda la ventana, usa en los dos temas la
+paleta de STRUCTURAL DESIGN. En la memoria y en Excel van siempre los colores del tema claro.
 
 Comprobado en `tools/prueba-memorias`: en el apartado 3, los ocho en una memoria, cada uno en su capítulo, con sus
 tablas, sin errores de Excel y sin las celdas de la vista 3D, y el Word; en el 5, CadLink da en cada uno lo mismo que
@@ -463,7 +463,7 @@ quedó guardado; en el 6, la paleta de los dos temas; en el 9, el diagrama 3D de
 
 En la hoja ETABS del libro de trabes («TRABES DE CONCRETO - NTC 2023», y sus copias con otro nombre, como «TRABES (2).xlsm») hay dos botones más, junto a «Leer trabes seleccionadas» y «Enviar renglón activo a TRABE»: **LEER DE ETABS TODAS LAS TRABES DE CONCRETO** y **CALCULAR TODAS LAS TRABES**. Son de CadLink: salen en la app de la hoja y en la vista como hoja como los demás botones, y los corre CadLink, sin Excel. Sirven para revisar de un jalón todas las trabes del modelo en lugar de mandarlas una por una a la hoja TRABE.
 
-**Cómo se marcan las trabes en ETABS.** En Define → Section Properties → Frame Sections, elige la sección y en sus notas (Notes) escribe «TRABE DE CONCRETO». No importan las mayúsculas, los acentos ni los espacios de más, y puede llevar algo después: «trabe de concreto (eje B)» también cuenta. Se busca como palabras completas: «CONTRATRABE DE CONCRETO» no entra. Basta con marcar la sección: entran todos los frames que la usan.
+**Cómo se marcan las trabes en ETABS.** En Define → Section Properties → Frame Sections, elige la sección y en sus notas (Notes) escribe «TRABE DE CONCRETO». No importan las mayúsculas, los acentos ni los espacios de más, y puede llevar algo después: «trabe de concreto (eje B)» también cuenta. Se busca como palabras completas. Las contratrabes no entran aunque digan «TRABE DE CONCRETO»: ni «CONTRATRABE DE CONCRETO», ni «CONTRA TRABE DE CONCRETO», ni «Contra-trabe de concreto», ni ninguna nota con CONTRATRABE o con CONTRA antes de TRABE. Se diseñan en su propio módulo, y el cuadro final dice cuántas se saltaron y de qué secciones. Basta con marcar la sección: entran todos los frames que la usan.
 
 **Qué lee.** Con ETABS abierto y el modelo analizado, LEER DE ETABS TODAS LAS TRABES DE CONCRETO:
 - toma todos los frames del modelo cuya sección diga «TRABE DE CONCRETO» en sus notas, sin tener que seleccionarlos en ETABS;
@@ -495,7 +495,7 @@ Cada trabe parte de la hoja TRABE como estaba: un dato que el renglón no trae (
 
 **El libro y sus macros no cambian.** El código de los dos botones es un módulo de VBA de CadLink (`CadLink.Memorias/Macros/CadLinkTrabes.bas`, dentro del ensamblado) que CadLink agrega a las macros del libro solo en memoria, al leerlas (`MacrosDeCadLink`); nunca se escribe en el archivo. El libro se reconoce por sus macros (el módulo ModTrabesETABS con las hojas TRABE y ETABS), no por el nombre del archivo. El libro guardado, y el que entrega «Exportar a Excel» como siempre, llevan en la hoja ETABS lo leído y lo calculado, y sus macros tal cual (el mismo `xl/vbaProject.bin`, byte por byte): en Excel salen sus botones de siempre y no estos dos, que solo existen en CadLink. Si el libro está abierto en Excel, CadLink no corre estos botones y dice que son de CadLink, porque Excel no los tiene. No hace falta otro botón para exportar.
 
-Comprobado en `tools/prueba-macros-etabs` (`Trabes.cs`), con un modelo de prueba de tres pisos: trabes de dos secciones (una con las notas «  trabe  de concreto (eje B) ») y lo que no debe salir (una columna con notas «COLUMNA», un frame sin notas, una viga de acero, una contratrabe); los renglones, comparados con los números calculados aparte de las fuerzas del modelo y con lo que da «Leer trabes seleccionadas» del libro; el orden; lo que se omite y se dice; el resumen de cada trabe, igual al que da la hoja TRABE con esa trabe escrita a mano y al que da después de «Enviar renglón activo a TRABE»; la hoja TRABE como estaba; el `xl/vbaProject.bin` idéntico al de la plantilla; los botones solo en este libro (también en su copia con otro nombre); y el tiempo con 100 trabes.
+Comprobado en `tools/prueba-macros-etabs` (`Trabes.cs`), con un modelo de prueba de tres pisos: trabes de dos secciones (una con las notas «  trabe  de concreto (eje B) ») y lo que no debe salir (una columna con notas «COLUMNA», un frame sin notas, una viga de acero y tres contratrabes, que el cuadro cuenta); los renglones, comparados con los números calculados aparte de las fuerzas del modelo y con lo que da «Leer trabes seleccionadas» del libro; el orden; lo que se omite y se dice; el resumen de cada trabe, igual al que da la hoja TRABE con esa trabe escrita a mano y al que da después de «Enviar renglón activo a TRABE»; la hoja TRABE como estaba; el `xl/vbaProject.bin` idéntico al de la plantilla; los botones solo en este libro (también en su copia con otro nombre); y el tiempo con 100 trabes.
 
 ## El diagrama de interacción en la memoria
 
@@ -591,7 +591,8 @@ está en `CadLink.Etabs/EtabsConnection.cs`; las macros llegan a ella por `Objet
 **En qué orden.** Cada paso cuenta solo si entrega el modelo (el `SapModel`); si no, se pasa al siguiente:
 
 1. El Helper de la API de CSI, la librería del programa (`ETABSv1.dll` o `SAP2000v1.dll`, la que está junto al
-   programa abierto): `GetObject("CSI.ETABS.API.ETABSObject")` (en SAP2000, `CSI.SAP2000.API.SapObject`). Si la
+   programa abierto; en el modo «ETABS 22+», la común `CSiAPIv1.dll`, ver «El modo de conexión: ETABS 21 o
+   ETABS 22+»): `GetObject("CSI.ETABS.API.ETABSObject")` (en SAP2000, `CSI.SAP2000.API.SapObject`). Si la
    librería no trae su Helper, el registrado en Windows.
 2. El objeto activo: lo que da `GetObject(, "CSI.ETABS.API.ETABSObject")` en VBA.
 3. Con varios ETABS abiertos, o si los dos primeros no responden: `GetObjectProcess` con cada proceso de ETABS (o de
@@ -631,7 +632,8 @@ ventana», o que no se encontró la librería de la API. Qué revisar en la PC:
   administrador, una vez por instalación.
 - Si CadLink no encuentra la librería, `rutaLibreriaEtabs` en `cadlink.config.json` puede ser la carpeta del programa
   o el archivo `ETABSv1.dll`. Con la ruta de `ETABSv1.dll`, para SAP2000 se busca `SAP2000v1.dll` en esa carpeta y
-  después en la del SAP2000 abierto. Antes se cargaba la de ETABS, y SAP2000 no se podía leer.
+  después en la del SAP2000 abierto. Antes se cargaba la de ETABS, y SAP2000 no se podía leer. En el modo
+  «ETABS 22+» se busca `CSiAPIv1.dll` en esa misma carpeta.
 - Para que el último recurso encuentre el modelo, abrir el modelo con doble clic en el archivo. Si se abre desde
   ETABS, su línea de comandos no lo dice.
 
@@ -710,3 +712,444 @@ En el libro MODOS DE VIBRACION, «Extraer Modos» trae de ETABS (o de SAP2000) l
 **Cómo está hecho.** `CadLink.Memorias/Calculo/ModosDeHoja.cs` lee la hoja auxiliar (con LibroCalculo, o con los valores de Excel si el libro está abierto en Excel) y arma la parte `ModosApp`; `AppDeHoja` la pone en su apartado en lugar de la gráfica, que ya ni se lee. `CadLink.Memorias/Salida/ModosHtml.cs` escribe el recuadro, sus colores y el script que la anima en un lienzo (canvas 2D). Se eligió el lienzo y no SVG porque cada cuadro mueve todos los nudos: en SVG son miles de nodos con sus atributos cambiados 60 veces por segundo. Medido en Chromium con los mismos elementos: con 2 100, los dos van a 60 cuadros por segundo, pero el script del SVG tarda 2.8 ms por cuadro y el del lienzo 0.6 (con la plantilla, 0.3); con 19 000, el SVG da 1 cuadro por segundo y el lienzo 29. El pintor ordena los muros y las losas por profundidad con la estructura sin deformar, para que no parpadeen al oscilar, y una barra que es borde de un área va justo después de ella, para que el relleno no la tape a medias. En un modelo de miles de elementos, si no se alcanzan 25 cuadros por segundo (en Chromium sin tarjeta de video pasó con 19 000), mientras anima los muros y las losas van sin relleno, y la página lo dice.
 
 Comprobado en `tools/prueba-memorias`, apartado 12 (`ModosEnLaHoja.cs`; solo, con `dotnet run -- modos`; las páginas de ejemplo con `dotnet run -- modos-demo`): la parte en su apartado con los nudos, barras, muros, losas y modos que se leen aparte del XML del libro; los desplazamientos de cada modo en la página contra DAT_DESPL, nudo por nudo; que cambiar _DATOS, extraer otro modelo o correr una macro del libro cambia la firma y la página; los parámetros de la hoja en los valores; los botones; los avisos; el modelo grande; y que las hojas de los demás libros quedan como antes. Con node (`js/pagina.js --modos`): la página carga sin errores, anima y pausa, gira con las flechas y con el ratón, acerca, cambia de modo, de factor y de velocidad, en planta el modo 1 se traslada en Y, el 2 en X y el 3 gira, y ningún botón manda nada a la ventana. Lo que no se pudo probar sin Windows: la animación dentro del WebView2 de CadLink (se vio en Chromium sin pantalla), con la tarjeta de video de la máquina.
+
+## Los apartados de la pestaña Hojas de cálculo
+
+A la izquierda de la pestaña «Hojas de cálculo», los cálculos ya no van en una sola lista: van en apartados, en este
+orden.
+
+| Apartado | Cálculos | Pendientes (falta su libro) |
+|---|---|---|
+| ANÁLISIS DE LA ESTRUCTURA | Análisis de cargas, Viento (MDOC Viento, lleva a su pestaña), Sismo dinámico (MDOC CFE 2015), Modos de vibrar | — |
+| SISTEMA DE PISO | Losa maciza (de la empresa), Losa maciza en una dirección, Losa maciza en dos direcciones, Losa de escalera | Losa aligerada, Vigueta y bovedilla, Losacero |
+| MUROS ESTRUCTURALES | Muros de carga (Rev. Muros: mampostería y muros de concreto de ductilidad baja), Muros de concreto armado, Cadenas y castillos | — |
+| CONCRETO | Trabes de concreto, Trabes dúctiles (Q = 3 y 4), Columnas de concreto | Muros de contención, Ménsulas de trabes |
+| ACERO | Vigas de acero, Placa base, Contraventeos, Conexiones ► (subpágina) | Columnas de acero |
+| CIMENTACIÓN | Zapata corrida, Zapata aislada, Zapata combinada, Cimiento de piedra, Losa de cimentación | Pilas y pilotes |
+
+Las contratrabes no están: se diseñan en su propio módulo. Un apartado más, «OTROS LIBROS», sale solo si subes un libro
+cuyo nombre no dice a qué apartado va (ver abajo).
+
+**Cómo se usa.**
+- Pulsa el encabezado de un apartado para abrirlo o cerrarlo (► cerrado, ▼ abierto). Pueden estar abiertos varios a la
+  vez. Debajo de su nombre dice cuántos cálculos tiene, cuántos pendientes y cuántos están en la memoria abierta.
+- Pulsa un cálculo para abrir su libro, como antes, en su hoja. Debajo de cada cálculo salen los botones de sus hojas;
+  pulsa uno para ir a esa hoja. El cálculo elegido lleva una raya azul a la izquierda, y en verde claro va lo que ya
+  está en la memoria abierta (el cálculo y sus hojas).
+- Al pasar el ratón por un cálculo, el globo dice qué revisa, de qué libro es y a qué capítulo de la memoria va. El
+  apartado es para encontrarlo; el capítulo de la memoria es el de siempre: «Análisis de cargas» se elige en ANÁLISIS
+  y va al capítulo 1, y la losa de escalera va al capítulo 3, Sistema de piso, como en la memoria modelo.
+- Los pendientes van en gris, con un borde punteado, y dicen «Falta su libro de Excel: cuando lo subas a
+  Plantillas/Hojas aparece aquí». Pulsarlos solo dice, abajo, qué palabra tiene que llevar el nombre del libro.
+- «Editar en CadLink» en una sección de la memoria abre la pestaña con su libro, abre el apartado donde está y marca su
+  cálculo.
+
+### Acero y la subpágina de conexiones
+
+Todo lo de acero sale de un solo libro, «Conexiones de Acero.xlsm»: cada cálculo del apartado abre su hoja. Los nombres
+y los globos de ayuda resumen lo que dice la hoja PORTADA del libro.
+
+- **Vigas de acero**: REVISION DE VIGAS, VIGAS SECUNDARIAS, VIBRACIONES y ATIESADORES.
+- **Placa base**: PLACA BASE.
+- **Contraventeos**: CONTRAVENTEO, CONTRAVENTEO X, CONTRAVENTEO V-K y CONTRAVENTEO EXCENTRICO 1 a 3.
+- **Conexiones ►** abre una subpágina en el mismo panel, con «◄ Acero» arriba para regresar:
+  - **A momento**: Viga–columna con placas en los patines (UNION VIGA-COLUMNA), Viga de sección reducida (RBS),
+    Placa de extremo 4E, 4ES y 8ES, Patines y alma soldados (WUF-W), Viga IR a columna OR con diafragmas, y Viga–viga
+    soldada a momento.
+  - **A cortante**: Viga secundaria a viga primaria con placa simple (CONEXION CORTANTE).
+  - **Placas gusset de contraventeos**: las cuatro hojas PLACA GUSSET (una por placa; las cuatro toman sus fuerzas de
+    CONTRAVENTEO).
+
+Varias de estas hojas están ocultas en el libro (las conexiones precalificadas, VIBRACIONES, ATIESADORES): desde el
+panel se abren igual, y en la lista de hojas de la app aparece la que estás viendo. RESUMEN, ETABS, ACEROS, IMCA5 y
+PORTADA siguen en el selector «Hoja». Si eliges otra hoja en el selector o en la lista de la app, el panel marca su
+cálculo. Al agregar el libro de acero a la memoria desde cualquiera de sus cálculos entra como siempre: «Diseño de viga
+de acero» con REVISION DE VIGAS y RESUMEN, y «Diseño de placa base» con PLACA BASE; las demás hojas (una conexión) se
+eligen en su sección de la memoria.
+
+### Cuando subas un libro nuevo
+
+Copia el libro (.xlsx o .xlsm) a `client/src/CadLink.App/Plantillas/Hojas`. Al compilar se copia junto al programa y
+entra en el instalador; no hay que tocar nada más. Al abrir la pestaña, CadLink lo pone solo en su lugar por las
+palabras de su nombre de archivo (en mayúsculas o minúsculas, con o sin acentos, también en plural):
+
+1. **En el lugar de su pendiente**, con el nombre del pendiente:
+
+   | Pendiente | Palabras del nombre |
+   |---|---|
+   | Losa aligerada | ALIGERADA, NERVADA o RETICULAR |
+   | Vigueta y bovedilla | VIGUETA o BOVEDILLA |
+   | Losacero | LOSACERO, LOSA y ACERO, o STEEL y DECK |
+   | Muros de contención | CONTENCION |
+   | Ménsulas de trabes | MENSULA |
+   | Columnas de acero | COLUMNA y ACERO |
+   | Pilas y pilotes | PILA o PILOTE |
+
+   Si dos libros llenan el mismo pendiente, el segundo va justo después del primero, con su nombre de archivo.
+2. Si no llena un pendiente, **al final del apartado que dicen sus palabras**, revisadas en este orden (el primero que
+   coincide gana: «LOSA DE CIMENTACION» va a cimentación y no a sistema de piso, «VIGAS DE ACERO» a acero y no a
+   concreto, «MUROS DE CONCRETO» a muros):
+
+   | Apartado | Palabras |
+   |---|---|
+   | CIMENTACIÓN | ZAPATA, CIMENTACION, CIMIENTO, PILA, PILOTE, CONTRATRABE, DADO |
+   | ACERO | ACERO, CONEXION, SOLDADURA, TORNILLO, GUSSET, CONTRAVENTEO, ATIESADOR, ARMADURA, IR, HSS, PTR, MONTEN |
+   | MUROS ESTRUCTURALES | MURO, MAMPOSTERIA, CASTILLO, CADENA, DALA, TABIQUE, BLOCK |
+   | SISTEMA DE PISO | LOSA, LOSACERO, VIGUETA, BOVEDILLA, ALIGERADA, NERVADA, RETICULAR, ESCALERA |
+   | CONCRETO | TRABE, VIGA, COLUMNA, MENSULA, CONTENCION, CONCRETO |
+   | ANÁLISIS DE LA ESTRUCTURA | CARGA, SISMO, SISMICO, VIENTO, ESPECTRO, MODO, MODAL, DINAMICO, ANALISIS |
+
+3. Si no dice nada de eso, en **OTROS LIBROS**.
+
+Los archivos temporales que deja Excel al abrir un libro («~$...») no cuentan.
+
+El libro nuevo se abre, se ve como app, se calcula sin Excel, se abre en Excel y se exporta a Excel como los demás. Con
+una memoria abierta, al escribir un dato o con «Copia nueva» su copia entra al final de su capítulo: sistema de piso al
+3; muros, concreto, acero y otros libros al 4; cimentación al 5; análisis al 2. Su sección lleva el título del
+pendiente («DISEÑO DE LOSACERO») o el nombre del archivo, y las hojas visibles del libro. También sale en «Agregar
+hoja» de la memoria, marcado «libro nuevo». Lo que ya estaba en la memoria no se mueve.
+
+Para que un libro nuevo tenga su lugar en la memoria modelo, sus hojas por omisión y su texto, hay que darle su entrada
+en el catálogo (`CadLink.Memorias/Proyecto/Catalogo.cs`) y ponerla en su apartado
+(`CadLink.Memorias/Proyecto/Apartados.cs`), como los demás libros.
+
+Comprobado en `tools/prueba-memorias` (apartado 13, `ApartadosDeHojas.cs`; `dotnet run -- apartados` lo corre solo):
+los 20 libros del catálogo tienen su lugar (el de acero en 11 cálculos, uno por hoja); las 22 hojas nombradas existen en
+el libro de acero y todas las del libro se alcanzan, salvo las cinco del selector; los pendientes no tienen libro; 20
+nombres de ejemplo caen donde deben; un libro nuevo copiado a una carpeta de prueba entra en el lugar de «Losacero», va
+al final del capítulo 3 sin mover lo demás, sale en verde y se ve como app; el catálogo de la memoria no cambió. `dotnet
+run -- apartados-demo` escribe una maqueta del panel en HTML con los colores de la ventana.
+
+## La paleta de STRUCTURAL DESIGN en toda la ventana
+
+La ventana de CadLink usa ahora, en sus dos temas, los colores de STRUCTURAL DESIGN, los mismos de la página de la hoja
+como app: el fondo de la ventana (`--sb-app`), las superficies y las cajas (`--sb-bg`), las tarjetas (`--sb-panel`), las
+pestañas sin elegir y la barra de totales (`--sb-chrome`), los bordes (`--sb-border`), el texto y el texto apagado
+(`--sb-text`, `--sb-text-dim`), el resalte al pasar el ratón (`--sb-hover-ui`) y lo elegido (`--sb-select-ui`), y el azul
+marino de marca (`--sb-brand`) en los botones principales, el foco y la pestaña elegida. En el tema oscuro los títulos van
+en el azul claro con que STRUCTURAL DESIGN escribe sobre su barra de título (`--sb-titlebar-dim`). Cambia con el botón
+«Tema oscuro» / «Tema claro» de siempre, que se recuerda para la próxima vez.
+
+Se quedan como estaban, a propósito:
+- los colores con significado: el rojo, el ámbar y el verde de errores, avisos y CUMPLE en la ventana (son texto
+  normal y así se leen bien sobre los fondos; la página usa el verde #2e9d4a y el rojo #dc2626 en negritas), el verde
+  claro de lo que está en la memoria y el aviso amarillo de arriba;
+- la cuadrícula de captura: sus colores de columna, su tinta oscura y, en el tema oscuro, su gris intermedio;
+- el lienzo de las vistas previas, claro en los dos temas (el dibujo va en tinta oscura).
+
+El botón principal, al pasar el ratón, se oscurece en los dos temas. Antes, en el tema oscuro, se aclaraba y su texto
+blanco casi no se leía.
+
+El contraste se revisa con `python3 tools/contraste_tema.py` (WCAG: el texto a 4.5:1 o más, el texto apagado a 3:1 o
+más); con `--antes OTRO/Tema.cs --html muestras.html` compara con otra versión y escribe una página con las muestras
+de color y una ventana chica en cada tema. Todo el texto de la ventana pasa, salvo cuatro casos que ya estaban así y
+uno que es el mismo de STRUCTURAL DESIGN: el texto blanco del botón principal en el tema oscuro (3.7:1, antes 3.0:1); el
+ámbar de los avisos sobre el fondo claro (3.6:1); y, en el tema oscuro, la tinta oscura de las cuadrículas sin colores de
+columna (losas, planos, piers, ETABS y formas especiales) sobre su gris, y la de la celda elegida de cualquier cuadrícula
+(1.5 a 2.0:1).
+
+## La hoja como app, más interactiva
+
+Para que la hoja se entienda sin abrir Excel, la vista como app explica cada resultado, marca lo que mueve cada dato y
+dice cuánto le falta a cada revisión para no cumplir. Todo sale de las fórmulas del libro, igual en los libros de la
+empresa, en los NTC 2023 y en los que subas después. Nada cambia en Excel ni en la memoria: «Exportar a Excel» entrega
+tu libro como siempre.
+
+**¿De dónde sale?** Pulsa un resultado (un número en negritas) o una revisión (CUMPLE / NO CUMPLE). Abajo a la derecha
+se abre un panel con:
+- la fórmula en palabras, con el nombre corto de cada renglón que usa: «q = Carga vertical de diseño al desplante /
+  (B / 100)»;
+- la misma fórmula con los valores de ahora: «= 6.167 / (80 / 100)»;
+- el resultado con su unidad: «= 7.71 t/m²»;
+- la nota del renglón (el inciso de la norma que trae la hoja);
+- «Lo que usa»: cada dato con su valor y «ir al dato», y cada resultado con «¿de dónde sale?» para seguir la cuenta
+  hacia atrás. Con «‹» regresas al resultado anterior;
+- «Depende de N datos de esta hoja», también los que usa de forma indirecta. Pulsa uno para ir a él.
+
+Cómo se escribe la fórmula:
+- El nombre corto sale de la etiqueta del renglón: «Ancho de la base (desplante), B» se llama «B»; «Carga última, Pu =
+  FCM·(CM + dala) + FCV·CV» se llama «Pu». Si la etiqueta no trae símbolo, va su principio («Peso de la dala»). Los
+  nombres definidos del libro (cp_B, za_c_q…) se cambian por el renglón al que apuntan.
+- Una celda que no está en la app (otra hoja, una hoja oculta como _AUX, una columna oculta) sale como «Hoja!Celda»,
+  con su valor en la fórmula con valores. En una tabla, una celda de otro renglón lleva el nombre de su renglón entre
+  corchetes.
+- Las funciones van con su nombre del Excel en español, el de la barra de fórmulas: SI, Y, O, MAX, MIN, RAIZ,
+  BUSCARV, INDICE, CONTAR.SI, REDONDEAR.MAS… Los signos van como se escriben a mano: «·» para multiplicar, «−»,
+  «≤», «≥», «≠» y «²».
+- Una fórmula larga se parte: los argumentos de un SI, uno abajo del otro; una suma larga sigue en el renglón de
+  abajo con su signo.
+
+Mientras el panel está abierto, el resultado va con un marco y lo que usa con un marco punteado. Si cambias un dato, el
+panel se pone al día solo y dice cuánto valía antes. Pulsa el encabezado del panel para plegarlo y «×» (o Esc) para
+cerrarlo.
+
+**Lo que mueve cada dato.** Pon el cursor en un dato: se marcan en azul los resultados y las revisiones que dependen
+de él (también los que dependen de forma indirecta), la barra de arriba dice cuántos son («B mueve 31 resultados y 4
+revisiones de esta hoja») y en el índice de la izquierda se marcan con un punto los apartados donde están. Si ningún
+resultado de la hoja depende de ese dato, la barra lo dice.
+
+**Lo que cambió con el último dato.** Al escribir un dato, los valores que cambiaron destellan un momento y se quedan
+subrayados con puntos hasta el dato siguiente. Con el ratón encima dicen cuánto valían: «antes: 7.71 t/m² · cambió
+con «B»».
+
+**La D/C de cada revisión.** Junto a cada CUMPLE / NO CUMPLE va una barra con su D/C (demanda entre capacidad). La raya
+fina marca el 1.00. Los colores:
+- verde hasta 0.90;
+- ámbar de 0.90 a 1.00: cumple, pero con menos de 10 % de margen; un cambio chico de cargas o de medidas lo voltea
+  (los colores de D/C del diseño de ETABS también cortan en 0.90);
+- rojo arriba de 1.00, o si la hoja dice que no cumple.
+
+La D/C sale de la comparación que decide la revisión: «SI(q ≤ r; "CUMPLE"; "NO CUMPLE")» da q/r; «a ≥ b» da b/a; con
+Y, la mayor; con O, la menor. Así sale también en las revisiones de la empresa («<=OK», «=>2 lechos o paquetes») y en
+las tablas de muros (PASA / NO PASA, una raya chica bajo cada uno). Una revisión que da justo 1.00 y cumple es un
+requisito que se cumple justo (f'c = 250 contra 250, recubrimiento de 7.5 cm contra 7.5, toda la zapata en contacto):
+va en verde y no cuenta para la que gobierna. Una revisión que compara textos («N/A», un tipo de cimiento) no lleva barra.
+
+**La barra de estado.** Arriba, fija al bajar: CUMPLE o NO CUMPLE, cuántas revisiones no cumplen («1 de 27 revisiones
+no cumplen») y la que gobierna con su D/C. Gobierna la que no cumple con mayor D/C; si todas cumplen, la de mayor D/C.
+Pulsa CUMPLE / NO CUMPLE para ir a la primera revisión que no cumple (o a la que gobierna). «Revisiones» despliega la
+lista de todas: primero las que no cumplen y luego de mayor a menor D/C, con su apartado. Pulsa una para ir a su
+renglón. El «Estado global» de la hoja no se cuenta dos veces: es el resumen de las demás. En el bloque RESULTADO de
+la hoja se agrega el renglón «Revisión que gobierna», salvo que la hoja ya lo traiga, como ZAPATA AISLADA.
+
+**El índice de los apartados.** A la izquierda, bajo la hoja elegida, van sus apartados con cuántas revisiones cumplen
+(en verde) y cuántas no (en rojo). Pulsa uno para ir a él. Al bajar por la hoja se resalta el apartado que estás viendo.
+
+**El croquis junto a sus datos.** Un croquis de buen tamaño (la planta del tablero de la losa, las elevaciones de las
+conexiones de acero) va a un lado de los datos de su apartado y se queda a la vista mientras recorres ese apartado,
+hasta la mitad del ancho de la tarjeta. En una ventana angosta (menos de 1180 px) va arriba de los datos. Las
+ecuaciones y los cuadros de texto chicos siguen en su lugar.
+
+**Lo que hay que saber.**
+- Con el libro abierto en tu Excel (ahí calcula Excel), el panel no da los valores de otras hojas y las revisiones van
+  sin barra: los valores de CadLink podrían no ser los de Excel.
+- Una función que elige su rango al calcular (DESREF, INDIRECTO) cuenta solo lo que tiene escrito. Lo que mueve el dato
+  puede quedarse corto en esas celdas.
+- En las tablas sin encabezado (las de cortante de Rev. Muros) el nombre corto es la letra de la columna («N ≤ AY»).
+- Lo que no cambia con los datos (los nombres, las fórmulas en palabras, la red de qué depende de qué) se saca la
+  primera vez que abres la hoja: de 1 ms a 0.2 s, según la hoja. Al escribir un dato solo se ponen al día los valores y
+  las D/C, en menos de 40 ms en las hojas más grandes (Rev. Muros, el análisis sísmico, el diagrama de columnas).
+
+Comprobado en `tools/prueba-memorias` (apartado 13, `InteractivaEnLaHoja.cs`), con los libros de Plantillas/Hojas:
+nombres cortos, funciones en español, fórmulas en palabras de casos conocidos (CIMIENTO DE PIEDRA, TRABES, el diagrama
+de COLUMNAS con celdas de otra hoja, ZAPATA AISLADA con la hoja _AUX), la red de dependencias, la D/C de las revisiones
+(también las de las tablas), los valores que van con cada cálculo y el tiempo en los libros grandes. El script de la
+página se prueba con node (`js/pagina.js --interactiva` y el DOM de `js/dom.js`): pulsar un resultado, ir al dato,
+el foco, el destello y el «antes», la barra de estado, la lista de revisiones y el índice.
+
+## Muros de concreto armado: todos los muros del modelo de ETABS
+
+El libro «MUROS DE CONCRETO ARMADO - NTC 2023» revisa un muro a la vez en las hojas MURO y COMBINACIONES. Su hoja **ETABS** sirve para revisar de un jalón todos los muros de concreto del modelo. Tiene dos botones: **LEER DE ETABS TODOS LOS MUROS DE CONCRETO** y **CALCULAR TODOS LOS MUROS**. Son de CadLink: salen en la app de la hoja y en la vista como hoja, junto a las combinaciones que se leen, y los corre CadLink, sin Excel. También funcionan en las copias del libro con otro nombre, como «MUROS (2).xlsx».
+
+**Cómo se marcan los muros en ETABS.** Los muros se leen por pier, así que primero cada muro tiene que tener su pier (Assign → Shell → Pier Label). Después, en Define → Section Properties → Wall Sections, elige la sección del muro, pulsa Modify/Show Property y escribe «MURO DE CONCRETO» en sus notas (Notes). No importan las mayúsculas, los acentos ni los espacios de más, y puede llevar algo después: «muro de concreto (eje 3)» también cuenta. También cuenta una sección cuyas notas dicen solo «CONCRETO», que es la nota con que Rev. Muros.Mampo separa los muros de concreto de los de mampostería; así un modelo preparado para ese libro sirve sin cambiarlo. «BLOCK DE CONCRETO» no cuenta, porque es mampostería. Basta con marcar la sección: entran todos los paños que la usan.
+
+**Qué lee.** Con ETABS abierto y el modelo analizado, LEER DE ETABS TODOS LOS MUROS DE CONCRETO escribe un renglón por pier y por piso:
+- Pier, piso, Lw y t (los de abajo del pier en ese piso, de ETABS), H (la altura del pier en ese piso), Hm (la altura del muro, del pie del pier en su piso más bajo a su punta en el más alto), f'c (el del material de la sección; si ETABS no lo da, queda vacío y se usa el de la hoja MURO), sección y material;
+- Pu máx, Vu máx y Mu máx en el plano y fuera del plano, para darse una idea de cada muro;
+- Nu: la menor compresión del muro abajo (sin tensión), para la fricción en la junta de colado. Es conservadora: la norma pide la compresión permanente con el factor que dé la menor (5.7.2.4).
+
+Las fuerzas de cada muro (P, V2, V3, T, M2 y M3 abajo y arriba del pier en cada combinación, como las da ETABS) van a la hoja oculta «_FUERZAS». Se leen las combinaciones de «Combinaciones que se usan», como en la hoja ETABS de TRABES: las del grupo B o las del grupo A, según «Grupo de la estructura». Las que no existen en el modelo se dicen y se omiten. La lectura también escribe «Combinaciones con sismo», con lo que tiene cada combinación en ETABS (un espectro de respuesta, una historia en el tiempo o un patrón de sismo, nunca por su nombre). Se puede corregir a mano antes de calcular.
+
+Los renglones van del piso más alto al más bajo y, en cada piso, por pier (M2 antes que M10). Todo se lee en kgf-cm; al terminar, ETABS se queda con sus unidades y con los casos y combinaciones que tenía seleccionados para los resultados, también si algo falla a media lectura. Antes de escribir se borra lo leído antes y el resumen anterior.
+
+Al terminar, un cuadro dice cuántos muros leyó y de qué secciones, y lo que no leyó, contado y con nombre:
+- los muros sin la marca (de mampostería, o de concreto sin marcar);
+- los piers con áreas de secciones distintas (otro espesor u otro material, o unas con la marca y otras sin ella), porque la hoja MURO es de sección rectangular;
+- los paños marcados sin pier (los de un spandrel se ignoran);
+- los piers con barras (frames) asignadas al pier;
+- los piers cuya sección cambia de abajo a arriba en su piso;
+- los muros sin resultados en las combinaciones.
+
+Si ETABS está cerrado o el modelo no tiene resultados, lo dice y la hoja no cambia. Si ningún pier tiene un área marcada, dice dónde se marcan.
+
+**Qué calcula.** CALCULAR TODOS LOS MUROS pasa cada renglón por las hojas MURO y COMBINACIONES, como lo haría uno a mano:
+- en MURO pone Lw, t, H, Hm, f'c y Nu; un dato vacío se queda con el de MURO. El armado (malla y elementos de borde), la ductilidad, Q, R', el desplazamiento de la punta y lo demás de MURO son los mismos para todos los muros;
+- en COMBINACIONES pone cada combinación abajo y arriba del pier, con los signos de la hoja: Pu = −P, Vu = V2, Mu en el plano = M3 y Mu fuera del plano = −M2. Una combinación de varios valores (una envolvente, un espectro: ETABS da dos renglones en el mismo lugar) entra como dos, la de mayor y la de menor compresión, cada una con los mayores |V2|, |M3| y |M2| de ese lugar. Se llaman como «ENVOL X DIN (abajo, Pmáx)». «Vu por sismo» queda vacío: en ductilidad alta se amplifica todo Vu, que es lo conservador;
+- si las combinaciones no caben en los 24 renglones de COMBINACIONES, abajo y arriba se calculan por separado y se junta lo peor de las dos.
+
+El resumen de cada muro se escribe en la misma hoja, de Q a W:
+
+| Columna | Qué dice |
+|---|---|
+| Q Resultado | CUMPLE o NO CUMPLE (el estado global de MURO), o NO SE CALCULÓ |
+| R D/C flexocompresión | la mayor D/C de flexocompresión |
+| S Combinación que gobierna | la de esa D/C, como «ENVOL X DIN (abajo, Pmín)» |
+| T Ve/VR | la mayor relación de cortante |
+| U Combinación que gobierna | la de ese cortante |
+| V Elementos de borde | «En los dos extremos», «En el extremo +x», «No se requieren»… y el criterio (por desplazamientos o por esfuerzos) |
+| W Revisiones que no cumplen | el nombre de cada revisión de MURO que dice NO CUMPLE, o por qué no se calculó |
+
+Al final MURO y COMBINACIONES quedan como estaban, y un cuadro dice cuántos cumplen y cuáles no. Cada muro tarda unos 0.25 s en el motor de CadLink: 100 muros, menos de medio minuto. La barra de estado dice en cuál va. Si «Detener macro» la para a medias, los resúmenes que alcanzó a escribir se quedan y MURO queda con el último muro que recibió.
+
+Para revisar un muro con detalle (o cambiarle el armado), se pasan sus datos y sus combinaciones a MURO y COMBINACIONES a mano: los números están en su renglón y en «_FUERZAS».
+
+**En la hoja como app** la tabla de muros sale como tabla: Lw, t, H, Hm, f'c y Nu son datos que se pueden cambiar antes de calcular, y el resultado sale en verde o en rojo. Para no imprimir mil renglones vacíos, la lectura lleva el área de impresión de la hoja ETABS hasta el último muro.
+
+**El libro sigue sin macros.** El código de los dos botones son dos módulos de VBA de CadLink (`CadLink.Memorias/Macros/CadLinkMuros.bas` y `CadLinkEtabs.bas`, dentro del ensamblado) que CadLink agrega al libro solo en memoria. El libro se reconoce por sus hojas y sus nombres definidos, no por el nombre del archivo. El libro guardado, y el que entrega «Exportar a Excel», es el mismo .xlsx con lo leído y lo calculado: en Excel se ve la hoja ETABS con su resumen (y la hoja oculta _FUERZAS), sin estos botones, que solo existen en CadLink. Si el libro está abierto en Excel, CadLink no los corre y dice que son de CadLink.
+
+Comprobado en `tools/prueba-macros-etabs` (`Muros.cs`) con un modelo de prueba de tres pisos: muros de dos espesores y dos concretos, uno con dos secciones iguales y piers desordenados, y lo que no debe salir (mampostería, concreto sin la marca, secciones distintas, un pier con una barra, uno que cambia de sección, uno sin fuerzas, un paño sin pier, un spandrel y las losas). Cada renglón y cada fuerza se comparan con números calculados aparte de las fuerzas del modelo. El resumen de cada muro se compara con el que da MURO con ese muro escrito a mano y con el motor de muros de CadLink (CadLink.Diseno). También se comprueban MURO y COMBINACIONES como estaban, las unidades y la selección de ETABS de vuelta, los avisos, más de 24 combinaciones, el libro guardado sin macros, la tabla en la app y el tiempo con 40 muros.
+
+## El modo de conexión: ETABS 21 o ETABS 22+
+
+CadLink le habla a ETABS y a SAP2000 por la librería de la API de CSI, la misma que tus macros de Excel tienen como
+referencia. Hay dos librerías, y el modo dice con cuál empieza CadLink:
+
+| Modo | Librería | Para |
+|---|---|---|
+| **ETABS 21** (por omisión) | `ETABSv1.dll` con ETABS y `SAP2000v1.dll` con SAP2000: la de cada programa, la de siempre | ETABS 21 o anterior, SAP2000 25 o anterior |
+| **ETABS 22+** | `CSiAPIv1.dll`: la librería común de CSI, la misma para ETABS y SAP2000, en la carpeta del programa (por ejemplo `C:\Program Files\Computers and Structures\ETABS 22\`) | ETABS 22 o más reciente, SAP2000 26 o más reciente |
+
+**Qué modo usar.** Con ETABS 21, deja «ETABS 21». Con ETABS 22 o 23, usa «ETABS 22+». No hay que acertarle: si la
+librería del modo no está o no conecta, CadLink prueba la otra y te dice con cuál se conectó.
+
+**Dónde se cambia.**
+
+- En la barra de arriba, junto a «Tema oscuro», hay un botón que dice el modo en que estás: «ETABS 21» o «ETABS 22+».
+  Un clic lo cambia al otro y la barra de estado de abajo dice el modo nuevo. Al pasar el ratón encima, el globo
+  explica cada modo.
+- En el menú **ETABS / SAP2000**, al final, están las dos opciones («Modo ETABS 21 o anterior» y «Modo ETABS 22 o más
+  reciente»), con la palomita en la de ahora.
+
+CadLink recuerda el modo para la próxima vez. Lo guarda en `conexion-csi.json`, en la misma carpeta que
+`preferencias.json` (la del tema): `%LOCALAPPDATA%\CadLink`. Es de tu PC, no del trabajo: abrir el archivo .clk de un
+compañero no te cambia el modo.
+
+**A qué le aplica.** A todo lo que se conecta a ETABS o SAP2000:
+
+- leer el modelo, las plantas, los piers, las fuerzas y los espectros;
+- las macros de los libros que corre CadLink, como «Conectar ETABS» y «Extraer Modos» de MODOS DE VIBRACION, o «LLENAR
+  NIVELES» de ZAPATA CORRIDA.
+
+Las macros no cambian: lo que escriben con la librería de ETABS (`New ETABSv1.Helper`, `ETABSv1.cSapModel`…) CadLink lo
+resuelve con la librería del modo. «Exportar a Excel» sigue entregando el libro con sus macros de siempre.
+
+**Probar conexión** (menú ETABS / SAP2000 o el botón de la pestaña) dice:
+
+- el modo;
+- la librería que se usó, con su archivo, su versión y su carpeta;
+- el programa con su versión, si la API la da;
+- el modelo abierto y por dónde se conectó.
+
+Si CadLink tuvo que usar la librería del otro modo, también lo dice, por ejemplo: «No se encontró CSiAPIv1.dll, la
+librería del modo ETABS 22 o más reciente: CadLink se conectó con la de ETABS 21 o anterior (ETABSv1.dll)». Ese mismo
+aviso sale arriba del resumen de «Leer modelo» y en la bitácora de la macro. Si te sale siempre, cambia el modo con el
+botón de la barra para que empiece por la librería que sí conecta.
+
+**Si no conecta.** El mensaje dice qué librerías se probaron y dónde está cada una. Si no encontró ninguna, dice qué
+archivos buscó y en qué carpetas. Qué hacer:
+
+1. Si no encontró ninguna librería: abre ETABS (o SAP2000) antes de conectar, porque CadLink busca la librería junto al
+   programa abierto. Si aun así no la encuentra, escribe la carpeta del programa en `cadlink.config.json`, en la clave
+   `rutaLibreriaEtabs` (por ejemplo `C:\Program Files\Computers and Structures\ETABS 22`). En esa carpeta CadLink busca
+   la librería de los dos modos.
+2. Si encontró las librerías pero no se conectó, revisa lo de siempre:
+   - el programa abierto, con el modelo y sin ningún cuadro esperando respuesta;
+   - ETABS y CadLink corriendo igual: los dos como administrador o los dos normales;
+   - la API registrada con `RegisterETABS.exe` (o `RegisterSAP2000.exe`), en la carpeta del programa, como
+     administrador.
+
+   Ver «La conexión con ETABS y SAP2000, como STRUCTURAL DESIGN».
+3. Cambiar de modo no hace falta para que CadLink pruebe la otra librería: ya prueba las dos. El modo solo decide con
+   cuál empieza.
+
+Se probó en `tools/prueba-macros-etabs` (`ModoDeConexion.cs`) con un ETABS, un SAP2000 y una librería común de prueba.
+No se probó con un ETABS 22 de verdad: el nombre interno de los tipos de `CSiAPIv1.dll` no viene en la documentación
+pública de CSI, así que CadLink los busca también por su nombre corto.
+
+## Correcciones al diseño de CadLink (motor NTC 2023)
+
+Al comparar el motor de diseño de CadLink con las hojas de cálculo NTC 2023 aparecieron fallas en el motor.
+Aquí está qué estaba mal, qué cambia en los resultados y qué se hizo en las hojas que lo copiaban. Las
+cuentas siguen siendo las de las NTC 2023 y cada cambio cita su inciso en el código.
+
+### Zapatas de esquina y de lindero que salían «sin equilibrio»
+
+El método rígido (zapata rígida sobre un suelo que no toma tensiones) no llegaba a su tolerancia cuando la
+resultante quedaba cerca de un borde, a menos de ~15 % del lado. Esa tolerancia se medía contra la presión
+media P/A, que en esos casos es 10 a 100 veces menor que la presión real. La zapata salía «sin equilibrio»
+aunque la resultante estuviera dentro, y sin revisión de capacidad de carga en esa combinación. Le pasaba
+al triángulo de presiones de toda la vida (ex/B = 0.45) y a 15 de los 90 casos de la prueba de la hoja.
+
+Ahora el cálculo se hace con el origen en la resultante y se acepta la presión que equilibra la carga. Hay
+equilibrio siempre que la resultante cae dentro de la zapata, y la presión es la de las fórmulas cerradas:
+2P/(3·L·(B/2 − e)) en el triángulo y 6P/(16·s·t·B·L) en la esquina. Ejemplo: zapata de esquina de
+2.0 × 2.0 m con 40 t y 8 t·m en cada dirección. Antes decía «sin equilibrio»; ahora qmáx = 507 t/m², y lo
+que no cumple es la capacidad de carga.
+
+### El dimensionamiento automático de la zapata aislada ya no engorda la zapata
+
+Proponer subía el espesor cuando fallaba la franja central de 9.4.7.8. Esa falla se arregla con más
+varillas en la franja, no con espesor. Con el ejemplo de la hoja ZAPATA AISLADA proponía
+240 × 260 × 115 cm (7.2 m³). El problema estaba en el conteo: suponía que la franja central se lleva la
+fracción a1/a2 de las varillas, y con pocas varillas las dos de las orillas caen fuera de la franja. Ahora
+cuenta una por una las varillas que caen en la franja, como la revisión, y una falla de la franja ya no
+sube el espesor. El mismo ejemplo da 230 × 250 × 60 cm (3.5 m³); el espesor lo pide el cortante.
+
+### El relleno no está encima de la columna (zapatas aisladas y combinadas)
+
+ΣQ·FC contaba el relleno (y el firme o piso sobre él) solo fuera de la columna. Las cuentas del concreto,
+en cambio, lo restaban en toda el área, también bajo la columna. Ahora cada columna entra al cuerpo libre
+con su carga menos lo que su huella desplaza: P − Δ, con Δ = γr·(Df − h)·Ac, más FC·wp·Ac en la aislada.
+
+- **Zapata combinada:** los diagramas de cortante y momento no cerraban. En el extremo derecho quedaban
+  V = −0.29 t y M = −0.74 t·m en el ejemplo, y el error crecía hacia la derecha: el momento positivo en
+  el paño derecho de C-2 salía 2.9 % bajo (15.70 → 16.15 t·m). Ahora V = M = 0 en el extremo. En el
+  ejemplo, Mu− pasa de 17.09 a 16.91 t·m y el cortante de 26.23 a 26.36 t.
+- **Punzonamiento (aislada y combinada):** Vu baja en Δ. En el ejemplo de la aislada pasa de 99.67 a
+  99.26 t (D/C 0.688 → 0.686).
+- **Excentricidad de zapatas de lindero o de esquina:** el relleno ya no se supone centrado. La resultante
+  se acerca un poco al centro: en la zapata de lindero de la prueba, ex pasa de 48.02 a 47.92 cm y
+  ΣQ·FC/A' de 50.94 a 50.75 t/m².
+
+Las hojas ZAPATA AISLADA y ZAPATA COMBINADA hacen lo mismo. En DIAGRAMAS, el renglón «En el extremo
+derecho» ahora dice 0.00 t y 0.00 t·m.
+
+### Zapata combinada: las dos franjas transversales y las combinaciones sin equilibrio
+
+- Se revisa la franja transversal de cada columna (flexión y acero mínimo). Antes solo se revisaba la de
+  mayor momento, aunque la otra, más angosta, podía tener más D/C. Ejemplo: una columna de 60 × 60 con
+  140 t y otra de 30 × 30 con 75 t. La de 30 × 30 tiene menos momento (9.0 contra 9.45 t·m) pero más D/C
+  (0.41 contra 0.33), y antes no se revisaba.
+- Si una combinación no tenía equilibrio, los diagramas de las siguientes tomaban las cargas de la
+  combinación equivocada. En una prueba, Mu+ salía de 1 011 t·m en lugar de 16.2 t·m. Ahora cada
+  combinación usa sus cargas.
+
+### Columna circular al ras de un borde de la zapata
+
+La sección crítica de una columna circular está a 0.1D hacia adentro del plano tangente (tabla 9.4.7.4).
+Con la columna al ras de un borde, esa sección dejaba un «volado» de 0.1D debajo de la propia columna. Su
+anclaje no cumplía nunca: no había espacio, −2.5 cm disponibles. Ahora, igual que con una columna
+rectangular, del lado del borde no hay volado ni sección crítica. En la hoja también.
+
+### Asentamiento con la capacidad de carga dada por el estudio
+
+Con r (o una presión admisible) del estudio, el motor fijaba la zona I, y el asentamiento se revisaba con
+5 cm aunque el predio estuviera en la zona II o III (30 cm, tabla 3.1.1.2.2.3). Ahora se da la zona, como
+en la hoja. Ejemplo: δ = 8.0 cm en la zona II. Antes no cumplía; ahora cumple.
+
+### Columnas no restringidas que son inestables
+
+Sin los datos del entrepiso, Fas se estima con la columna sola. Si Pu ≥ 0.75Pc, ese Fas es infinito
+(3.3.5.2.5.2). El motor la daba por «estable», con momentos infinitos, y sin revisión de estabilidad en
+ese eje. Ahora dice que es inestable, con D/C = Pu/0.75Pc. En la hoja ya era así (D/C 99).
+
+### Losa en dos direcciones
+
+- Si el claro corto que se captura es mayor que el largo, ahora sale NO CUMPLE en «a1 ≤ a2», como en la
+  hoja. Antes el cálculo se detenía con un error.
+- Sin ninguna carga ya no salen resultados indefinidos.
+- La sección controlada por tensión cita 6.7.3.3.1, la de losas en dos direcciones.
+
+### Un error que detenía el cálculo de algunas zapatas
+
+En zapatas donde el acero en blosa (6.7.6.1.2) ocupa todo el lado, el redondeo de medidas dadas en metros
+podía detener la revisión con un error, por ejemplo en 2.2 × 2.4 m. Ya no pasa.
+
+### Lo que queda para decidir
+
+- **Cimiento de piedra:** el motor y la hoja no suman el relleno sobre los escarpios a la presión en el
+  terreno. 3.4.2.1 pide todas las acciones verticales al nivel de desplante, y en las zapatas sí se suma.
+  En el ejemplo serían unos 0.45 t/m (q de 7.7 a ~8.3 t/m²). Tampoco revisan el cortante de 9.3.2.2.
+- **Zapata corrida de lindero:** su excentricidad todavía supone el relleno centrado, como la hoja ZAPATA
+  LINDERO de la empresa («centrado en la zapata»). Es del lado seguro: sin contratrabe que tome el momento, q
+  sale unos 5 % mayor; con la contratrabe no cambia nada.

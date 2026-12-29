@@ -551,6 +551,48 @@ internal static partial class Programa
             new DatosDeEsbeltez { Restringida = false, FactorK = 1.2 }, 400);
         CasiRel("Fas estimado con la columna sola = 1.454486", sinDatos.Fas, 1.4544859, 1e-6);
 
+        // Y si con la columna sola Pu ≥ 0.75Pc (200 000 ≥ 0.75·256 023.1 = 192 017.3 kg), Fas = 1/(1 − Pu/0.75Pc) es
+        // infinito (ec. 3.3.5.2.5.2.b): la columna es inestable. Antes salía «estable», con los momentos de los extremos
+        // infinitos (NaN si la parte lateral era cero) y sin revisión de estabilidad en ese eje.
+        var sinDatosInestable = EsbeltezDeColumnas.Amplificar(s, EjeDeFlexion.X, 200_000, 200_000, -200_000, 150_000, -150_000, 0.6,
+            new DatosDeEsbeltez { Restringida = false, FactorK = 1.2 }, 400);
+        Check("Fas infinito con la columna sola: inestable", !sinDatosInestable.Estable && double.IsPositiveInfinity(sinDatosInestable.Fas));
+        CasiRel("con la Pc de la columna sola = 256 023.1 kg", sinDatosInestable.Pc, 256_023.1, 1e-6);
+        Check("y los momentos sin amplificar, finitos", sinDatosInestable.MomentoInferior == 200_000 && sinDatosInestable.MomentoSuperior == -200_000);
+        var noRestringida = new ColumnaDeConcreto
+        {
+            Armado = ArmadosDeColumna.Rectangular(30, 30, ColumnasN8, 0, null, 0, null, ColumnasConcreto, ColumnasAcero),
+            Ductilidad = Ductilidad.Baja, AlturaLibre = 400, EsbeltezEnX = new DatosDeEsbeltez { Restringida = false, FactorK = 1.2 },
+            Combinaciones = new[]
+            {
+                new CombinacionDeColumna
+                {
+                    Nombre = "sismo", Pu = 200_000, MuxInferior = 200_000, MuxSuperior = -200_000, MuxInferiorLateral = 150_000, MuxSuperiorLateral = -150_000, BetaDns = 0.6
+                }
+            }
+        };
+        var ri = RevisionDeColumnas.Revisar(noRestringida, new RefuerzoTransversal { Estribo = ColumnasN3, SeparacionConfinada = 7.5, SeparacionCentral = 15, LongitudConfinada = 70 });
+        var estX = ri.Revisiones.First(x => x.Concepto.StartsWith("Estabilidad de la columna (Mx)", StringComparison.Ordinal));
+        CasiRel("la revisión de estabilidad en x: Pu/0.75Pc = 200 000/192 017.3 = 1.04157 (3.3.5.2.5.2)", estX.Indice, 200_000 / (0.75 * 256_023.1), 1e-6);
+        Check("y no cumple, como la flexocompresión", !estX.Cumple && !ColumnasRev(ri, "Flexocompresión: sismo").Cumple);
+
+        // Fas infinito que viene del entrepiso (λest ≥ 1): no hay Pc de la columna sola que comparar; la revisión dice inestable.
+        var entrepiso = EsbeltezDeColumnas.Amplificar(s, EjeDeFlexion.X, 60_000, 200_000, -200_000, 150_000, -150_000, 0.6,
+            new DatosDeEsbeltez { Restringida = false, FactorK = 1.2, Fas = EsbeltezDeColumnas.FasPorIndiceDeEstabilidad(1.1) }, 400);
+        Check("Fas del entrepiso infinito (λest = 1.1): inestable, Pc = 0", !entrepiso.Estable && entrepiso.Pc == 0);
+        var re = RevisionDeColumnas.Revisar(noRestringida with
+        {
+            EsbeltezEnX = new DatosDeEsbeltez { Restringida = false, FactorK = 1.2, Fas = EsbeltezDeColumnas.FasPorIndiceDeEstabilidad(1.1) },
+            Combinaciones = new[]
+            {
+                new CombinacionDeColumna
+                {
+                    Nombre = "sismo", Pu = 60_000, MuxInferior = 200_000, MuxSuperior = -200_000, MuxInferiorLateral = 150_000, MuxSuperiorLateral = -150_000, BetaDns = 0.6
+                }
+            }
+        }, new RefuerzoTransversal { Estribo = ColumnasN3, SeparacionConfinada = 7.5, SeparacionCentral = 15, LongitudConfinada = 70 });
+        Check("y su revisión no cumple (1 = estable)", !re.Revisiones.First(x => x.Concepto.StartsWith("Estabilidad de la columna (Mx)", StringComparison.Ordinal)).Cumple);
+
         // El criterio de 3.3.5.1.2.b: Q·δ/h = 4·1.2/300 = 0.016 > 0.08·V/Wu = 0.08·50/400 = 0.01 → no restringida.
         Check("Q·δ/h = 0.016 > 0.01: no restringida (3.3.5.1.2.b)", !EsbeltezDeColumnas.EsRestringida(4, 1.2, 300, 50_000, 400_000));
         Check("con δ = 0.6 cm: 0.008 ≤ 0.01, restringida", EsbeltezDeColumnas.EsRestringida(4, 0.6, 300, 50_000, 400_000));

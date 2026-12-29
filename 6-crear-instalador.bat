@@ -13,7 +13,7 @@ echo   Esto hace dos cosas:
 echo.
 echo     1. Publica la aplicacion AUTOCONTENIDA. El cliente no
 echo        necesita instalar .NET ni Python: todo va dentro.
-echo     2. Empaqueta un solo  CadLink-Setup-1.0.0.exe  que se
+echo     2. Empaqueta un solo  CadLink-Setup-VERSION.exe  que se
 echo        abre con doble clic.
 echo.
 echo   Tarda varios minutos la primera vez.

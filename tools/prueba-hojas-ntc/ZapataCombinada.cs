@@ -21,8 +21,12 @@ namespace CadLink.Pruebas.HojasNtc;
 //
 //  Lo que la hoja revisa además del motor (y por eso su estado global puede ser NO CUMPLE con el
 //  motor en CUMPLE): las columnas dentro de la zapata, el tercio medio (3.4.2.3.10), la presión de
-//  servicio con presión admisible, la franja transversal de la columna con menos momento y el
-//  anclaje. Si el motor no cumple, la hoja tampoco.
+//  servicio con presión admisible y el anclaje. Si el motor no cumple, la hoja tampoco. Las dos
+//  franjas transversales las revisan los dos (antes el motor revisaba solo la de mayor momento).
+//
+//  El relleno no está sobre las columnas: los dos restan w en toda el área y cada columna entra con
+//  Pu − Δ, Δ = γr·(Df − h)·Ac, y el cuerpo libre cierra (V = M = 0 en el extremo derecho). Antes los
+//  dos restaban también el relleno sobre las columnas y quedaban V(L) = −γr·(Df − h)·ΣAc y M = V·L/2.
 // ============================================================================
 
 internal static partial class Programa
@@ -122,7 +126,6 @@ internal static partial class Programa
     private static string? ZbNombreDe(LibroCalculo l, Revision rv)
     {
         var c = rv.Concepto;
-        var franja = ZbN(l, "MT2") > ZbN(l, "MT1") ? 2 : 1;   // el motor revisa la franja de mayor momento (en empate, la primera)
 
         return c switch
         {
@@ -142,8 +145,10 @@ internal static partial class Programa
             _ when c.StartsWith("Acero mínimo longitudinal superior", StringComparison.Ordinal) => "zb_rv_ams",
             _ when c.StartsWith("Separación de las varillas longitudinales superiores", StringComparison.Ordinal) => "zb_rv_ss",
             _ when c.StartsWith("Cortante longitudinal", StringComparison.Ordinal) => "zb_rv_v",
-            _ when c.StartsWith("Flexión transversal", StringComparison.Ordinal) => $"zb_rv_ft{franja}",
-            _ when c.StartsWith("Acero mínimo en la franja transversal", StringComparison.Ordinal) => $"zb_rv_af{franja}",
+            _ when c.StartsWith("Flexión transversal en la franja bajo " + ZbT(l, "n1") + " ", StringComparison.Ordinal) => "zb_rv_ft1",
+            _ when c.StartsWith("Flexión transversal en la franja bajo " + ZbT(l, "n2") + " ", StringComparison.Ordinal) => "zb_rv_ft2",
+            _ when c == "Acero mínimo en la franja transversal de " + ZbT(l, "n1") => "zb_rv_af1",
+            _ when c == "Acero mínimo en la franja transversal de " + ZbT(l, "n2") => "zb_rv_af2",
             _ when c.StartsWith("Acero transversal fuera de las franjas", StringComparison.Ordinal) => "zb_rv_at",
             _ when c.StartsWith("Separación de las varillas transversales", StringComparison.Ordinal) => "zb_rv_st",
             _ => null,
@@ -258,10 +263,26 @@ internal static partial class Programa
                 CasiRel($"{caso}: MR del concreto simple = {cs.Limite / 1e5:0.000} t·m", ZbN(l, "MRcs"), cs.Limite / 1e5, 1e-9);
             }
 
-            if (ZbRev(r, "Flexión transversal") is { } ft)
+            for (var franja = 1; franja <= 2; franja++)
             {
-                var franja = ZbN(l, "MT2") > ZbN(l, "MT1") ? 2 : 1;
-                CasiRel($"{caso}: MR de la franja de C-{franja} = {ft.Limite / 1e5:0.000} t·m", ZbN(l, $"MRf{franja}"), ft.Limite / 1e5, 1e-6);
+                if (ZbRev(r, $"Flexión transversal en la franja bajo {ZbT(l, $"n{franja}")} ") is { } ft)
+                {
+                    CasiRel($"{caso}: MR de la franja de C-{franja} = {ft.Limite / 1e5:0.000} t·m", ZbN(l, $"MRf{franja}"), ft.Limite / 1e5, 1e-6);
+                    ZbCasi($"{caso}: MuT de la franja de C-{franja} = {ft.Valor / 1e5:0.000} t·m", ZbN(l, $"MT{franja}"), ft.Valor / 1e5, 1e-6);
+                }
+            }
+
+            // El cuerpo libre cierra en el extremo derecho, en la hoja (_ESTACIONES, renglón del extremo derecho) y en el motor.
+            if (r.Cierres.Count == 1)
+            {
+                var vL = Convert.ToDouble(Celda(l, "_ESTACIONES", "O24"), CultureInfo.InvariantCulture);
+                var mL = Convert.ToDouble(Celda(l, "_ESTACIONES", "P24"), CultureInfo.InvariantCulture);
+                var escala = Math.Max(1, ZbN(l, "PT"));
+                Check($"{caso}: la hoja cierra en el extremo derecho, V(L) = M(L) = 0", Math.Abs(vL) <= 1e-9 * escala && Math.Abs(mL) <= 1e-9 * escala * ZbN(l, "L"),
+                    $"V(L) = {vL} t, M(L) = {mL} t·m");
+                Check($"{caso}: el motor cierra en el extremo derecho, V(L) = M(L) = 0",
+                    Math.Abs(r.Cierres[0].Cortante) <= 1e-9 * 1000 * escala && Math.Abs(r.Cierres[0].Momento) <= 1e-9 * 1e5 * escala * ZbN(l, "L"),
+                    r.Cierres[0].ToString());
             }
         }
 
@@ -288,8 +309,7 @@ internal static partial class Programa
 
         // El estado global: si el motor no cumple, la hoja tampoco; si cumplen las revisiones de más de la hoja,
         // dicen lo mismo.
-        var otra = ZbN(l, "MT2") > ZbN(l, "MT1") ? 1 : 2;   // la franja que el motor no revisa
-        var extrasOk = ZbExtras.Concat(new[] { $"zb_rv_ft{otra}", $"zb_rv_af{otra}" }).All(n => ZbEstado(l, n) != "NO CUMPLE");
+        var extrasOk = ZbExtras.All(n => ZbEstado(l, n) != "NO CUMPLE");
 
         if (!r.Cumple)
         {
@@ -349,15 +369,19 @@ internal static partial class Programa
         // A mano. Zapata 5.10 × 2.00 × 0.70, Df = 1.20: Wz = 2.4·5.10·2.00·0.70 = 17.136 t; relleno
         // 1.6·0.50·(10.20 − 0.16 − 0.2025) = 7.87 t (factor 1, NTC-Cim 3.3.1); ΣQFc = 78 + 96 + 1.3·17.136 + 7.87 = 204.1468 t.
         CasiRel("a mano: ΣQFc = Pu1 + Pu2 + 1.3·Wz + Wr = 204.1468 t", ZbN(l, "PT"), 78 + 96 + (1.3 * 17.136) + 7.87, 1e-9);
-        // ΣML = 2 − 3 + 78·(0.9 − 2.55) + 96·(3.9 − 2.55) = −0.1 t·m → eL = −0.1/204.1468 = −0.00049 m; ΣMB = 2.5 → eB = 0.012246 m.
+        // El relleno no está sobre las columnas: Δ1 = 1.6·0.50·0.16 = 0.128 t y Δ2 = 1.6·0.50·0.2025 = 0.162 t, y cada columna
+        // entra con Pu − Δ. ΣML = 2 − 3 + 77.872·(0.9 − 2.55) + 95.838·(3.9 − 2.55) = −0.1075 t·m (antes −0.1, con Pu)
+        // → eL = −0.1075/204.1468 = −0.000527 m; ΣMB = 2.5 → eB = 0.012246 m.
+        CasiRel("a mano: Δ1 = γr·(Df − h)·Ac1 = 0.128 t", ZbN(l, "hu1"), 1.6 * 0.5 * 0.16, 1e-9);
+        CasiRel("a mano: eL = Σ[MuL + (Pu − Δ)(x − L/2)]/ΣQFc = −0.000527 m", ZbN(l, "eL"), (2 - 3 + ((78 - 0.128) * (0.9 - 2.55)) + ((96 - 0.162) * (3.9 - 2.55))) / 204.1468, 1e-9);
         CasiRel("a mano: eB = ΣMB/ΣQFc = 2.5/204.1468 = 0.012246 m", ZbN(l, "eB"), 2.5 / 204.1468, 1e-9);
-        // Área efectiva (3.4.2.3.7 y 3.4.2.3.8): L' = 5.10 − 2·0.00049 = 5.09902, B' = 2.00 − 2·0.012246 = 1.975508;
-        // q = 204.1468/(5.09902·1.975508) = 20.2664 t/m² < r = 25.
-        CasiRel("a mano: ΣQFc/A' = 20.2664 t/m² (NTC-Cim 3.4.2.1)", ZbN(l, "qef"), 204.1468 / ((5.1 - (2 * 0.1 / 204.1468)) * (2 - (2 * 2.5 / 204.1468))), 1e-9);
-        // El paño izquierdo de C-1 está a 0.70 m del extremo; la reacción uniforme en L'·B' da p = q·B' = 40.036 t/m y el peso
-        // que se resta es w·B = (1.3·2.4·0.70 + 1.6·0.50)·2.00 = 5.968 t/m: M = (40.036 − 5.968)·0.70²/2 = 8.3468 t·m (9.4.7.6).
-        var p = 20.26642199 * 1.97550804;
-        Casi("a mano: M en el paño izquierdo de C-1 = (q·B' − w·B)·0.70²/2 = 8.3468 t·m",
+        // Área efectiva (3.4.2.3.7 y 3.4.2.3.8): L' = 5.10 − 2·0.000527 = 5.098947, B' = 2.00 − 2·0.012246 = 1.975508;
+        // q = 204.1468/(5.098947·1.975508) = 20.2667 t/m² < r = 25.
+        CasiRel("a mano: ΣQFc/A' = 20.2667 t/m² (NTC-Cim 3.4.2.1)", ZbN(l, "qef"), 204.1468 / ((5.1 - (2 * 0.1075 / 204.1468)) * (2 - (2 * 2.5 / 204.1468))), 1e-9);
+        // El paño izquierdo de C-1 está a 0.70 m del extremo; la reacción uniforme en L'·B' da p = q·B' = 40.037 t/m y el peso
+        // que se resta es w·B = (1.3·2.4·0.70 + 1.6·0.50)·2.00 = 5.968 t/m: M = (40.037 − 5.968)·0.70²/2 = 8.3469 t·m (9.4.7.6).
+        var p = 20.26671403 * 1.97550782;
+        Casi("a mano: M en el paño izquierdo de C-1 = (q·B' − w·B)·0.70²/2 = 8.3469 t·m",
             Celda(l, "_ESTACIONES", "P25") is double m25 ? m25 : double.NaN, (p - 5.968) * 0.49 / 2, 1e-4);
         // Cortante en una dirección (5.5.3.2.1): ρ = 14·2.85023/(200·61.5475) = 0.0032417, λs = √(2/(1 + 0.04·61.5475)) = 0.75988;
         // VcR = 0.75·2·0.75988·0.0032417^(1/3)·√250·200·61.5475 = 32.841 t.
@@ -397,11 +421,12 @@ internal static partial class Programa
         CasiRel("a mano: ΣQFc = 160 + 1.3·0.0024·60·75 000/1000 + 0.0016·40·71 800/1000 = 178.6352 t", ZbN(l, "PT"), 178.6352, 1e-9);
         CasiRel("a mano: q = 23.8180 t/m² ≤ 30", ZbN(l, "qef"), 23.818027, 1e-6);
         CasiRel("a mano: M+ en la cara exterior = 319.5904·80²/2 = 10.22689 t·m", ZbN(l, "Mpos"), 10.2268928, 1e-6);
-        CasiRel("a mano: M− al centro = 319.5904·250²/2 − 80 000·150 = 20.128 t·m", ZbN(l, "Mneg"), 20.128, 1e-5);
+        // Las columnas con Pu − Δ, Δ = 0.0016·40·1 600 = 102.4 kg (antes w restaba el relleno también sobre ellas).
+        CasiRel("a mano: M− al centro = 319.5904·250²/2 − 79 897.6·150 = 19.9744 t·m", ZbN(l, "Mneg"), 19.9744, 1e-5);
         CasiRel("a mano: MR del lecho superior (10#6, d = 51.5475) = 53.51348 t·m", ZbN(l, "MRs"), 53.5134798, 1e-6);
-        CasiRel("a mano: Vu a d de la cara interior = 25.1751 t", ZbN(l, "Vud"), 25.175066, 1e-6);
+        CasiRel("a mano: Vu a d de la cara interior = 319.5904·171.5475 − 79 897.6 = 25.0727 t", ZbN(l, "Vud"), 25.072665, 1e-6);
         CasiRel("a mano: VcR = 22.8950 t", ZbN(l, "VcR"), 22.894963, 1e-6);
-        CasiRel("a mano: Vu de punzonamiento de C-1 = 62.4825 t", ZbN(l, "Vp1"), 62.482521, 1e-6);
+        CasiRel("a mano: Vu de punzonamiento de C-1 = 80 − 0.1024 − 2.13060·0.822184 = 62.3801 t", ZbN(l, "Vp1"), 62.380121, 1e-6);
         CasiRel("a mano: vcR = 0.75·λs·√f'c = 9.6392 kg/cm²", ZbN(l, "vc1"), 9.6392190, 1e-6);
         CasiRel("a mano: MuT = (80/1.5)·0.55²/2 = 8.0667 t·m", ZbN(l, "MT1"), 8.0666667, 1e-6);
         CasiRel("a mano: MR de la franja (6#5 en 89.8 cm) = 21.76965 t·m", ZbN(l, "MRf1"), 21.7696491, 1e-6);

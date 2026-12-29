@@ -81,8 +81,8 @@ public sealed class DatosDeEsbeltez
 /// <param name="RevisarALoLargo">Hay que revisar Mc a lo largo del miembro (3.3.5.2.4 o 3.3.5.2.5.5).</param>
 /// <param name="M2">El mayor momento de los extremos usado para Mc (con la excentricidad mínima), con su signo, kg-cm.</param>
 /// <param name="Cm">El factor Cm.</param>
-/// <param name="Pc">La carga crítica, kg.</param>
-/// <param name="Fab">El factor Fab (infinito si Pu ≥ 0.75Pc).</param>
+/// <param name="Pc">La carga crítica, kg; con Fas infinito, la de la columna sola si Fas se estimó con ella, o 0 si vino del entrepiso.</param>
+/// <param name="Fab">El factor Fab (infinito si Pu ≥ 0.75Pc, o si Fas es infinito: entonces la columna es inestable).</param>
 /// <param name="Mc">El momento amplificado Fab·M2 con el signo de M2, kg-cm.</param>
 /// <param name="McSinMinimo">
 /// El momento amplificado con el M2 del análisis, sin la excentricidad mínima, kg-cm: el que acompaña
@@ -94,7 +94,7 @@ public sealed record ResultadoDeEsbeltez(
     double MomentoInferior, double MomentoSuperior, bool RevisarALoLargo, double M2, double Cm, double Pc, double Fab, double Mc,
     double McSinMinimo, string Nota)
 {
-    /// <summary>¿La columna es estable con esta carga (Pu &lt; 0.75Pc)?</summary>
+    /// <summary>¿La columna es estable con esta carga (Pu &lt; 0.75Pc, y Fas finito en las no restringidas)?</summary>
     public bool Estable => double.IsFinite(Fab);
 }
 
@@ -231,11 +231,24 @@ public static class EsbeltezDeColumnas
             origen = $"Fas = {fas:0.000} estimado con la columna sola (Pu/0.75Pc, Pc = {pcSola:0}); la ec. 3.3.5.2.5.2.b pide las sumas del entrepiso";
         }
 
+        if (!double.IsFinite(fas))
+        {
+            // Fas infinito: ΣPu ≥ 0.75ΣPc (o λest ≥ 1), el entrepiso es inestable y los momentos de los
+            // extremos no se pueden amplificar (3.3.5.2.5.2). Se devuelve inestable (Fab infinito), con
+            // la Pc de la columna sola si Fas se estimó con ella (para la revisión Pu < 0.75Pc) o 0 si
+            // vino del entrepiso, y los momentos sin amplificar, solo como referencia. Antes salía
+            // estable, con los momentos infinitos (o NaN si la parte lateral era cero) y sin aviso.
+            var pcInestable = datos.SegundoOrden || datos.Fas is not null ? 0.0 : CargaCritica(RigidezEfectiva(c, ig, datos.BetaDs), Math.Max(1.0, k) * h);
+            return new ResultadoDeEsbeltez(eje, esbeltez, double.NegativeInfinity, false, false, fas, mInferior, mSuperior, false,
+                Mayor(mInferior, mSuperior), 1.0, pcInestable, double.PositiveInfinity, Mayor(mInferior, mSuperior), Mayor(mInferior, mSuperior),
+                $"no restringida (3.3.5.2.2.2); {origen}: inestable, Fas infinito (3.3.5.2.5.2); momentos sin amplificar");
+        }
+
         var mi = mInferior - mInferiorLateral + (fas * mInferiorLateral);
         var ms = mSuperior - mSuperiorLateral + (fas * mSuperiorLateral);
         var aLoLargo = pu > 0 && esbeltez >= 35.0 / Math.Sqrt(pu / (c.Fc * seccion.Ag));
 
-        if (!aLoLargo || !double.IsFinite(fas))
+        if (!aLoLargo)
         {
             return new ResultadoDeEsbeltez(eje, esbeltez, double.NegativeInfinity, false, false, fas, mi, ms, false,
                 Mayor(mi, ms), 1.0, double.PositiveInfinity, 1.0, Mayor(mi, ms), Mayor(mi, ms),

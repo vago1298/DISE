@@ -31,12 +31,20 @@ namespace CadLink.Etabs;
 //  de MODOS deja Ton-m). CadLink guarda las que tenia el programa cuando la macro se conecto y se
 //  las regresa al terminar la macro (AlTerminarLaMacro, en el hilo de la macro): en Excel el
 //  ingeniero encontraba ETABS en otras unidades; con CadLink, no.
+//
+//  EL MODO DE CONEXION (ModoConexion.cs). En el modo «ETABS 22+» la libreria es la comun de CSI,
+//  CSiAPIv1.dll, para ETABS y para SAP2000, y las macros no cambian: lo que escriben con el nombre de
+//  la libreria de su programa («New ETABSv1.Helper», «ETABSv1.cSapModel», «ETABSv1.eUnits»...) se
+//  resuelve contra la libreria cargada, por el nombre corto del tipo (cSapModel, eUnits) y el Helper
+//  tambien por su interfaz cHelper. Si la libreria del modo no esta, se usa la del otro; y si la macro
+//  se conecto con la del otro (la del modo no conecto), sus tipos salen de esa.
 // ============================================================================
 
 public static class ObjetosCsi
 {
-    private static Assembly? _etabs;
-    private static Assembly? _sap;
+    // Las librerias cargadas para las macros, por modo y programa, con su archivo (si el archivo ya no
+    // esta, se vuelve a buscar). En el modo ETABS 22+ las dos de un programa pueden ser la misma.
+    private static readonly Dictionary<(ModoConexion Libreria, bool Sap), (Assembly Asm, string Ruta)> Cargadas = new();
 
     /// <summary>Lo que se hizo (para el diagnostico de una macro que no conecta).</summary>
     public static List<string> Bitacora { get; } = new();
@@ -54,41 +62,62 @@ public static class ObjetosCsi
         public List<EtabsConnection> Conexiones { get; } = new();
 
         public HashSet<string> NoAbrir { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>La libreria con que se conecto la macro la ultima vez: sus objetos son de esa.</summary>
+        public ModoConexion? Libreria { get; set; }
     }
 
-    /// <summary>La libreria de ETABS (ETABSv1) o de SAP2000 (SAP2000v1), cargada la primera vez que se pide.</summary>
+    /// <summary>
+    /// La libreria para las macros de un programa: la del modo (o, si la macro ya se conecto, la de su
+    /// conexion) y, si no esta, la del otro modo: ETABSv1 o SAP2000v1, o la comun CSiAPIv1. Se carga la
+    /// primera vez que se pide.
+    /// </summary>
     public static Assembly? Libreria(bool sap)
     {
-        if (sap ? _sap is not null : _etabs is not null)
+        foreach (var libreria in LibreriasCsi.EnOrden(_macro?.Libreria ?? EtabsAssembly.Modo))
         {
-            return sap ? _sap : _etabs;
+            if (Cargada(libreria, sap) is { } asm)
+            {
+                return asm;
+            }
         }
 
-        var antes = EtabsAssembly.ParaSap2000;
+        return null;
+    }
 
-        try
+    private static Assembly? Cargada(ModoConexion libreria, bool sap)
+    {
+        lock (Cargadas)
+        {
+            if (Cargadas.TryGetValue((libreria, sap), out var c) && EtabsConnection.Sistema.ExisteArchivo(c.Ruta))
+            {
+                return c.Asm;
+            }
+        }
+
+        var programa = sap ? EtabsConnection.ProgramaCsi.Sap2000 : EtabsConnection.ProgramaCsi.Etabs;
+        var dll = LibreriasCsi.Dll(libreria, programa);
+
+        // Que la lectura de modelos de CadLink siga con la libreria que tenia.
+        using (EtabsAssembly.Conservar())
         {
             EtabsAssembly.ParaSap2000 = sap;
+            EtabsAssembly.Libreria = libreria;
             var asm = EtabsAssembly.Cargar();
 
-            if (sap)
+            if (asm is null)
             {
-                _sap = asm;
-            }
-            else
-            {
-                _etabs = asm;
+                Bitacora.Add($"No se encontró {dll}, la librería de {LibreriasCsi.NombreDeLaLibreria(libreria, programa)}.");
+                return null;
             }
 
-            Bitacora.Add(asm is null ? $"No se encontró la librería de {(sap ? "SAP2000" : "ETABS")}." : $"Librería de {(sap ? "SAP2000" : "ETABS")}: {EtabsAssembly.RutaCargada}");
+            lock (Cargadas)
+            {
+                Cargadas[(libreria, sap)] = (asm, EtabsAssembly.RutaCargada);
+            }
+
+            Bitacora.Add($"Librería {dll} ({LibreriasCsi.NombreDeLaLibreria(libreria, programa)}): {EtabsAssembly.RutaCargada}");
             return asm;
-        }
-        finally
-        {
-            EtabsAssembly.ParaSap2000 = antes;
-
-            // Que la lectura de modelos de CadLink siga con la libreria que tenia.
-            EtabsAssembly.Cargar();
         }
     }
 
@@ -119,6 +148,8 @@ public static class ObjetosCsi
             return t;
         }
 
+        // Por su nombre corto: «cSapModel» sin el espacio de nombres, y en el modo ETABS 22+, donde la
+        // libreria es la comun, «ETABSv1.cSapModel» es el cSapModel de CSiAPIv1.
         var corto = nombre[(nombre.LastIndexOf('.') + 1)..];
 
         try
@@ -162,11 +193,14 @@ public static class ObjetosCsi
         }
 
         var prefijo = sap ? "SAP2000v1" : "ETABSv1";
-        var tipo = asm.GetType(prefijo + ".Helper", false) ?? Tipo(prefijo + ".Helper");
+
+        // En el modo ETABS 22+ la libreria es la comun y su Helper no se llama «ETABSv1.Helper»: se busca
+        // por su nombre corto y, si no, por su interfaz cHelper.
+        var tipo = asm.GetType(prefijo + ".Helper", false) ?? Tipo(prefijo + ".Helper") ?? LibreriasCsi.ClaseHelper(asm);
 
         if (tipo is null || tipo.IsInterface || tipo.IsAbstract)
         {
-            Bitacora.Add($"La librería no trae {prefijo}.Helper.");
+            Bitacora.Add($"La librería {Path.GetFileName(asm.Location)} no trae {prefijo}.Helper.");
             return null;
         }
 
@@ -180,7 +214,7 @@ public static class ObjetosCsi
             }
 
             var cHelper = Tipo(prefijo + ".cHelper") ?? tipo.GetInterfaces().FirstOrDefault(i => i.Name == "cHelper");
-            Bitacora.Add($"{prefijo}.Helper creado (el de CadLink, con la secuencia de conexión).");
+            Bitacora.Add($"{prefijo}.Helper creado con {Path.GetFileName(asm.Location)} (el de CadLink, con la secuencia de conexión).");
             return new HelperCsi(sap ? EtabsConnection.ProgramaCsi.Sap2000 : EtabsConnection.ProgramaCsi.Etabs, h, cHelper);
         }
         catch (Exception ex) when (ex is TargetInvocationException or MissingMethodException or COMException or TypeLoadException)
@@ -273,31 +307,34 @@ public static class ObjetosCsi
         // Las interfaces con que el interprete le habla al objeto salen de aqui (Tipo, QuienDeclara).
         if (Libreria(programa == EtabsConnection.ProgramaCsi.Sap2000) is null)
         {
-            Bitacora.Add($"{quien}: no se encontró la librería de {SistemaCsi.NombreDe(programa)}.");
+            Bitacora.Add($"{quien}: no se encontró la librería de {SistemaCsi.NombreDe(programa)} " +
+                         $"(ni {LibreriasCsi.Dll(ModoConexion.Etabs21, programa)} ni {LibreriasCsi.DllComun}).");
             return null;
         }
 
-        var antes = EtabsAssembly.ParaSap2000;
         var cx = new EtabsConnection { Destino = programa, Primera = primera, SoloGuardarUnidades = true, NoAbrir = estado.NoAbrir };
 
-        try
+        // Que la lectura de modelos de CadLink siga con la libreria que tenia.
+        using (EtabsAssembly.Conservar())
         {
-            cx.Conectar();
-            estado.Conexiones.Add(cx);
-            Bitacora.Add($"{quien}: conectado a {cx.NombreDelDestino} por {cx.Via} ({cx.Modelo}).");
-            return cx;
-        }
-        catch (EtabsException ex)
-        {
-            errorDelHelper = cx.ErrorDelHelper;
-            Bitacora.Add($"{quien}: {ex.Message.Split('\n')[0]}");
-            return null;
-        }
-        finally
-        {
-            // Que la lectura de modelos de CadLink siga con la libreria que tenia.
-            EtabsAssembly.ParaSap2000 = antes;
-            EtabsAssembly.Cargar();
+            try
+            {
+                cx.Conectar();
+                estado.Conexiones.Add(cx);
+
+                // Los tipos de la macro, de aquí en adelante, salen de la librería con que se conectó
+                // (puede ser la del otro modo): se carga para Tipo y QuienDeclara si no lo estaba.
+                estado.Libreria = cx.Libreria;
+                Cargada(cx.Libreria, programa == EtabsConnection.ProgramaCsi.Sap2000);
+                Bitacora.Add($"{quien}: conectado a {cx.NombreDelDestino} por {cx.Via} con {LibreriasCsi.Dll(cx.Libreria, programa)} ({cx.Modelo}).");
+                return cx;
+            }
+            catch (EtabsException ex)
+            {
+                errorDelHelper = cx.ErrorDelHelper;
+                Bitacora.Add($"{quien}: {ex.Message.Split('\n')[0]}");
+                return null;
+            }
         }
     }
 
@@ -317,15 +354,13 @@ public static class ObjetosCsi
             return;
         }
 
-        var antes = EtabsAssembly.ParaSap2000;
-
-        try
+        using (EtabsAssembly.Conservar())
         {
             foreach (var cx in Enumerable.Reverse(estado.Conexiones))
             {
-                // La libreria del programa de esa conexion: sus interfaces son las que le hablan.
-                EtabsAssembly.ParaSap2000 = cx.Destino == EtabsConnection.ProgramaCsi.Sap2000;
-                EtabsAssembly.Cargar();
+                // El programa y la libreria de esa conexion (la del modo o la del otro): sus interfaces
+                // son las que le hablan.
+                cx.UsarSuLibreria();
 
                 if (cx.RegresarUnidades() is { } cambio)
                 {
@@ -335,23 +370,36 @@ public static class ObjetosCsi
                 }
             }
         }
-        finally
+
+        // Si la macro se conecto con la libreria del otro modo, se dice (una vez por aviso).
+        foreach (var aviso in estado.Conexiones.Select(c => c.AvisoDeLibreria).OfType<string>().Distinct())
         {
-            EtabsAssembly.ParaSap2000 = antes;
-            EtabsAssembly.Cargar();
+            Bitacora.Add(aviso);
+            anotar?.Invoke(aviso);
         }
     }
 
-    /// <summary>Las interfaces de las librerias cargadas que declaran un miembro.</summary>
+    /// <summary>
+    /// Las interfaces de las librerias cargadas que declaran un miembro: primero las de la libreria del
+    /// modo (o la de la ultima conexion de la macro), y de ETABS antes que de SAP2000.
+    /// </summary>
     public static IEnumerable<Type> QuienDeclara(string miembro)
     {
-        foreach (var asm in new[] { _etabs, _sap })
-        {
-            if (asm is null)
-            {
-                continue;
-            }
+        List<Assembly> librerias;
+        var primera = _macro?.Libreria ?? EtabsAssembly.Modo;
 
+        lock (Cargadas)
+        {
+            librerias = Cargadas
+                .OrderBy(kv => kv.Key.Libreria == primera ? 0 : 1)
+                .ThenBy(kv => kv.Key.Sap ? 1 : 0)
+                .Select(kv => kv.Value.Asm)
+                .Distinct()
+                .ToList();
+        }
+
+        foreach (var asm in librerias)
+        {
             Type[] tipos;
 
             try

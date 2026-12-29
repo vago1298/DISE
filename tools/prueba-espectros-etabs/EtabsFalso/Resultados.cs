@@ -1,4 +1,9 @@
+// Tambien es parte de la libreria comun de prueba (CSiAPIv1): ver el encabezado de Api.cs.
+#if CSIAPIV1
+namespace CSiAPIv1;
+#else
 namespace ETABSv1;
+#endif
 
 // ============================================================================
 //  LO QUE USA LA LECTURA DE FUERZAS (CadLink.Etabs/FuerzasEtabs.cs), EN EL ETABS DE PRUEBA
@@ -86,6 +91,9 @@ public interface cAnalysisResults
     int PierForce(ref int NumberResults, ref string[] StoryName, ref string[] PierName, ref string[] LoadCase, ref string[] Location, ref double[] P,
         ref double[] V2, ref double[] V3, ref double[] T, ref double[] M2, ref double[] M3);
 
+    int SpandrelForce(ref int NumberResults, ref string[] StoryName, ref string[] SpandrelName, ref string[] LoadCase, ref string[] Location, ref double[] P,
+        ref double[] V2, ref double[] V3, ref double[] T, ref double[] M2, ref double[] M3);
+
     int JointReact(string Name, eItemTypeElm ItemTypeElm, ref int NumberResults, ref string[] Obj, ref string[] Elm, ref string[] LoadCase,
         ref string[] StepType, ref double[] StepNum, ref double[] F1, ref double[] F2, ref double[] F3, ref double[] M1, ref double[] M2, ref double[] M3);
 }
@@ -117,7 +125,7 @@ public interface cCombo
     int GetCaseList(string Name, ref int NumberItems, ref eCNameType[] CNameType, ref string[] CName, ref double[] SF);
 }
 
-public interface cLoadCases
+public partial interface cLoadCases
 {
     int GetNameList(ref int NumberNames, ref string[] MyName, eLoadCaseType CaseType = 0);
 
@@ -186,7 +194,7 @@ public interface cPointObj
 }
 
 /// <summary>Las areas (muros y losas), para el libro MODOS DE VIBRACION.</summary>
-public interface cAreaObj
+public partial interface cAreaObj
 {
     int GetNameList(ref int NumberNames, ref string[] MyName);
 
@@ -217,7 +225,12 @@ public static class ModeloFalsoDeFuerzas
     /// <summary>Una sección de frame. «Notas»: sus property notes (lo que dice que es: TRABE DE CONCRETO, COLUMNA…).</summary>
     public sealed record SeccionFalsa(string Nombre, eFramePropType Tipo, double T3, double T2, string Material, string Notas = "");
 
-    public sealed record Pier(string Nombre, string Piso, double Angulo, double Largo, double Espesor, double X, double Y, double ZBase, double ZTope);
+    /// <summary>
+    /// Un pier en un piso. «Material», «Areas» y «Lineas»: lo que da GetSectionProperties (los paños y las barras del pier);
+    /// «LargoArriba» y «EspesorArriba»: la sección de arriba si no es la de abajo (tools/prueba-macros-etabs/Muros.cs).
+    /// </summary>
+    public sealed record Pier(string Nombre, string Piso, double Angulo, double Largo, double Espesor, double X, double Y, double ZBase, double ZTope,
+        string Material = "CONC", int Areas = 1, int Lineas = 0, double? LargoArriba = null, double? EspesorArriba = null);
 
     public sealed record Renglon(string Objeto, double Estacion, string Combinacion, string Paso, double P, double V2, double V3, double T, double M2, double M3);
 
@@ -247,6 +260,9 @@ public static class ModeloFalsoDeFuerzas
 
     public static List<RenglonDePier> FuerzasDePiers { get; } = new();
 
+    /// <summary>Las fuerzas de los spandrels (antepechos de Rev. Muros.Mampo), con la forma de las de los piers.</summary>
+    public static List<RenglonDePier> FuerzasDeSpandrels { get; } = new();
+
     public static List<Reaccion> Reacciones { get; } = new();
 
     public static Dictionary<string, (double X, double Y, double Z)> Puntos { get; } = new(StringComparer.Ordinal);
@@ -258,6 +274,9 @@ public static class ModeloFalsoDeFuerzas
 
     /// <summary>Para probar que quien lee deja las unidades como estaban aunque ETABS falle: GetAllFrames regresa 1.</summary>
     public static bool FallarGetAllFrames { get; set; }
+
+    /// <summary>Lo mismo con las fuerzas de los piers: PierForce regresa 1.</summary>
+    public static bool FallarPierForce { get; set; }
 
     /// <summary>Lo seleccionado para la salida (Results.Setup), casos y combinaciones.</summary>
     public static HashSet<string> Seleccionados { get; } = new(StringComparer.Ordinal);
@@ -343,12 +362,14 @@ public static class ModeloFalsoDeFuerzas
         Combinaciones.Clear();
         Fuerzas.Clear();
         FuerzasDePiers.Clear();
+        FuerzasDeSpandrels.Clear();
         Reacciones.Clear();
         Puntos.Clear();
         Grupos.Clear();
         Grupos.Add("All");
         Seleccion.Clear();
         FallarGetAllFrames = false;
+        FallarPierForce = false;
         Seleccionados.Clear();
         FrameForcePorGrupo = 0;
         FrameForcePorObjeto = 0;
@@ -492,11 +513,36 @@ public class wAnalysisResults : cAnalysisResults
     int cAnalysisResults.PierForce(ref int NumberResults, ref string[] StoryName, ref string[] PierName, ref string[] LoadCase, ref string[] Location,
         ref double[] P, ref double[] V2, ref double[] V3, ref double[] T, ref double[] M2, ref double[] M3)
     {
+        if (ModeloFalsoDeFuerzas.FallarPierForce)
+        {
+            return 1;
+        }
+
         var lista = ModeloFalsoDeFuerzas.FuerzasDePiers.Where(r => ModeloFalsoDeFuerzas.Seleccionados.Contains(r.Combinacion)).ToList();
         var (f, l) = (ModeloFalsoDeFuerzas.F, ModeloFalsoDeFuerzas.L);
+        ModeloFalsoDeFuerzas.UnidadesDeLasLlamadas.Add(Simulador.Unidades);
         NumberResults = lista.Count;
         StoryName = lista.Select(r => r.Piso).ToArray();
         PierName = lista.Select(r => r.Pier).ToArray();
+        LoadCase = lista.Select(r => r.Combinacion).ToArray();
+        Location = lista.Select(r => r.Ubicacion).ToArray();
+        P = lista.Select(r => r.P * f).ToArray();
+        V2 = lista.Select(r => r.V2 * f).ToArray();
+        V3 = lista.Select(r => r.V3 * f).ToArray();
+        T = lista.Select(r => r.T * f * l).ToArray();
+        M2 = lista.Select(r => r.M2 * f * l).ToArray();
+        M3 = lista.Select(r => r.M3 * f * l).ToArray();
+        return 0;
+    }
+
+    int cAnalysisResults.SpandrelForce(ref int NumberResults, ref string[] StoryName, ref string[] SpandrelName, ref string[] LoadCase, ref string[] Location,
+        ref double[] P, ref double[] V2, ref double[] V3, ref double[] T, ref double[] M2, ref double[] M3)
+    {
+        var lista = ModeloFalsoDeFuerzas.FuerzasDeSpandrels.Where(r => ModeloFalsoDeFuerzas.Seleccionados.Contains(r.Combinacion)).ToList();
+        var (f, l) = (ModeloFalsoDeFuerzas.F, ModeloFalsoDeFuerzas.L);
+        NumberResults = lista.Count;
+        StoryName = lista.Select(r => r.Piso).ToArray();
+        SpandrelName = lista.Select(r => r.Pier).ToArray();
         LoadCase = lista.Select(r => r.Combinacion).ToArray();
         Location = lista.Select(r => r.Ubicacion).ToArray();
         P = lista.Select(r => r.P * f).ToArray();
@@ -639,7 +685,7 @@ public class wCombo : cCombo
     }
 }
 
-public class wLoadCases : cLoadCases
+public partial class wLoadCases : cLoadCases
 {
     int cLoadCases.GetNameList(ref int NumberNames, ref string[] MyName, eLoadCaseType CaseType)
     {
@@ -880,13 +926,13 @@ public class wPierLabel : cPierLabel
         NumberStories = p.Count;
         StoryName = p.Select(x => x.Piso).ToArray();
         AxisAngle = p.Select(x => x.Angulo).ToArray();
-        NumAreaObjs = p.Select(_ => 1).ToArray();
-        NumLineObjs = p.Select(_ => 0).ToArray();
+        NumAreaObjs = p.Select(x => x.Areas).ToArray();
+        NumLineObjs = p.Select(x => x.Lineas).ToArray();
         WidthBot = p.Select(x => x.Largo * l).ToArray();
         ThicknessBot = p.Select(x => x.Espesor * l).ToArray();
-        WidthTop = WidthBot.ToArray();
-        ThicknessTop = ThicknessBot.ToArray();
-        MatProp = p.Select(_ => "CONC").ToArray();
+        WidthTop = p.Select(x => (x.LargoArriba ?? x.Largo) * l).ToArray();
+        ThicknessTop = p.Select(x => (x.EspesorArriba ?? x.Espesor) * l).ToArray();
+        MatProp = p.Select(x => x.Material).ToArray();
         CGBotX = p.Select(x => x.X * l).ToArray();
         CGBotY = p.Select(x => x.Y * l).ToArray();
         CGBotZ = p.Select(x => x.ZBase * l).ToArray();
@@ -929,7 +975,7 @@ public class wPointObj : cPointObj
     }
 }
 
-public class wAreaObj : cAreaObj
+public partial class wAreaObj : cAreaObj
 {
     int cAreaObj.GetNameList(ref int NumberNames, ref string[] MyName)
     {

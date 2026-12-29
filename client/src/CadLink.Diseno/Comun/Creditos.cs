@@ -71,7 +71,8 @@ public static class Creditos
         "\n" +
         "Las fórmulas, factores y límites son los de las NTC-Concreto, NTC-Mampostería, NTC-Sismo y " +
         "NTC-Cimentaciones 2023; de las normas peruanas no se conservó ninguna constante. Los colores de las " +
-        "gráficas y de la vista de las hojas, en el tema claro y en el oscuro, son los de STRUCTURAL DESIGN. " +
+        "gráficas, de la vista de las hojas y de la ventana de CadLink, en el tema claro y en el oscuro, son los de " +
+        "STRUCTURAL DESIGN. " +
         "Gracias a su autor por publicar su trabajo con licencia libre.\n" +
         "\n" +
         "Su licencia, que se reproduce sin cambios como ella misma lo pide:\n" +

@@ -10,51 +10,6 @@ using Microsoft.Win32;
 
 namespace CadLink.App;
 
-/// <summary>Un renglon de la lista de hojas de calculo.</summary>
-/// <remarks>
-/// Lo que ya esta en la memoria abierta va en verde claro: el libro, y debajo, cada hoja (pestaña)
-/// del libro, en verde las que entran en la memoria. Pulsar una hoja la muestra.
-/// </remarks>
-public sealed class EntradaHojaVista
-{
-    /// <summary>Verde claro; con transparencia para que se lea tambien con el tema oscuro.</summary>
-    public static readonly System.Windows.Media.Brush VerdeMemoria = Congelado(System.Windows.Media.Color.FromArgb(0x70, 0x9C, 0xD6, 0x8F));
-
-    private static System.Windows.Media.Brush Congelado(System.Windows.Media.Color c)
-    {
-        var b = new System.Windows.Media.SolidColorBrush(c);
-        b.Freeze();
-        return b;
-    }
-
-    public EntradaHojaVista(HojaCatalogo entrada, bool enMemoria = false, IReadOnlyList<HojaDelLibroVista>? hojas = null)
-    {
-        Entrada = entrada;
-        var cap = CatalogoMemoria.CapituloDe(entrada.Capitulo);
-        Titulo = entrada.Clave == CatalogoMemoria.ClaveViento ? "VIENTO — MDOC VIENTO 2020 (CFE)" : entrada.Titulo;
-        Detalle = entrada.Descripcion + (cap is null ? string.Empty : $" · cap. {cap.Orden}") + (enMemoria ? " · en la memoria" : string.Empty);
-        EnMemoria = enMemoria;
-        Hojas = hojas ?? Array.Empty<HojaDelLibroVista>();
-    }
-
-    public HojaCatalogo Entrada { get; }
-    public string Titulo { get; }
-    public string Detalle { get; }
-    public bool EnMemoria { get; }
-    public System.Windows.Media.Brush Fondo => EnMemoria ? VerdeMemoria : System.Windows.Media.Brushes.Transparent;
-
-    /// <summary>Las hojas (pestañas) visibles del libro.</summary>
-    public IReadOnlyList<HojaDelLibroVista> Hojas { get; }
-    public Visibility HojasVisibles => Hojas.Count > 1 || EnMemoria && Hojas.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-}
-
-/// <summary>Una hoja (pestaña) de un libro en la lista; en verde si entra en la memoria.</summary>
-public sealed record HojaDelLibroVista(EntradaHojaVista? Libro, HojaCatalogo Entrada, string Nombre, bool EnMemoria)
-{
-    public System.Windows.Media.Brush Fondo => EnMemoria ? EntradaHojaVista.VerdeMemoria : System.Windows.Media.Brushes.Transparent;
-    public string Ayuda => EnMemoria ? "Esta hoja está en la memoria de cálculo. Pulsa para verla." : "Pulsa para ver esta hoja.";
-}
-
 /// <summary>
 /// La pestaña «Hojas de cálculo»: las hojas de la empresa para calcular desde CadLink.
 /// </summary>
@@ -394,13 +349,15 @@ public partial class MainWindow
             return;
         }
 
-        _hojaEntrada = CatalogoMemoria.Buscar(_seccionActual.Plantilla)
+        // La entrada: la del catálogo, o la de un libro nuevo de Plantillas/Hojas («libro:...»), o
+        // una propia para un libro que no es de la empresa.
+        _hojaEntrada = _panelHojas.Entrada(_seccionActual.Plantilla)
                        ?? new HojaCatalogo("propio", Path.GetFileName(ruta), "elementos", _seccionActual.Titulo, string.Empty,
                            f.Hojas.Select(h => h.Nombre).ToList(), string.Empty);
         _hojaFija = ruta;
         _hojaRuta = ruta;
         _hojaPreferida = f.Hojas.FirstOrDefault()?.Nombre;
-        HojasCatalogoList.SelectedItem = null;
+        MarcarEnElPanel(_seccionActual.Plantilla, _hojaPreferida);
         Sheets.SelectedItem = HojasTab;
         LlenarPestanasDeHoja();
     }
@@ -424,85 +381,20 @@ public partial class MainWindow
         };
 
         RefrescarListaHojas();
-        HojaEstadoText.Text = "Elige una hoja de cálculo de la lista.";
+        AgregarLibrosNuevosAlCatalogoDeLaMemoria();
+        HojaEstadoText.Text = "Elige un cálculo de su apartado, a la izquierda.";
     }
 
     /// <summary>
-    /// Vuelve a llenar la lista: en verde claro los libros que ya estan en la memoria abierta, y
-    /// debajo de cada libro sus hojas (en verde las que entran en la memoria). Se conserva lo
-    /// elegido.
+    /// Vuelve a pintar el panel de la izquierda (MainWindow.Apartados.cs): busca los libros nuevos
+    /// de Plantillas/Hojas y pone en verde lo que ya está en la memoria abierta, y debajo de cada
+    /// cálculo sus hojas (en verde las que entran en la memoria). Se conservan lo elegido y los
+    /// apartados abiertos.
     /// </summary>
     private void RefrescarListaHojas()
     {
-        var elegida = (HojasCatalogoList.SelectedItem as EntradaHojaVista)?.Entrada.Clave;
-        var lista = new List<EntradaHojaVista>();
-
-        foreach (var h in CatalogoMemoria.Hojas)
-        {
-            // Las secciones del libro: la de su lugar y las demas que llenan sus otras hojas
-            // (el de sismo llena 2.3.1 a 2.3.7), por el archivo.
-            var archivos = _memoria?.Secciones.Where(s => s.Plantilla == h.Clave && s.Fuente is { Archivo.Length: > 0 })
-                .Select(s => s.Fuente!.Archivo).ToHashSet(StringComparer.OrdinalIgnoreCase) ?? new HashSet<string>();
-            var fuentes = _memoria?.Secciones.Where(s => s.Fuente is { Archivo.Length: > 0 } f && archivos.Contains(f.Archivo))
-                .Select(s => s.Fuente!).ToList() ?? new List<FuenteExcel>();
-            var enMemoria = h.Clave == CatalogoMemoria.ClaveViento
-                ? _memoria?.Secciones.Any(s => s.Plantilla == h.Clave) == true
-                : fuentes.Count > 0;
-            var hojasEnMemoria = fuentes.SelectMany(f => f.Hojas.Select(x => x.Nombre)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-            // Las hojas del libro: de la copia de la memoria si ya la hay; si no, de la hoja de la empresa.
-            var nombres = new List<string>();
-
-            if (h.Clave != CatalogoMemoria.ClaveViento)
-            {
-                var ruta = (CopiaDeTrabajo(h) is { } copia && enMemoria) ? copia : Path.Combine(CarpetaPlantillas, "Hojas", h.Archivo);
-
-                if (File.Exists(ruta) && _armadorHojas.Libro(ruta, out _) is { } libro)
-                {
-                    nombres.AddRange(libro.Hojas.Where(x => !x.Oculta || hojasEnMemoria.Contains(x.Nombre)).Select(x => x.Nombre));
-                }
-            }
-
-            var hojas = new List<HojaDelLibroVista>();
-            var entrada = new EntradaHojaVista(h, enMemoria, hojas);
-            hojas.AddRange(nombres.Select(n => new HojaDelLibroVista(entrada, h, n, hojasEnMemoria.Contains(n))));
-            lista.Add(entrada);
-        }
-
-        _cargandoLista = true;
-
-        try
-        {
-            HojasCatalogoList.ItemsSource = lista;
-            HojasCatalogoList.SelectedItem = elegida is null ? null : lista.FirstOrDefault(x => x.Entrada.Clave == elegida);
-        }
-        finally
-        {
-            _cargandoLista = false;
-        }
-    }
-
-    private bool _cargandoLista;
-
-    /// <summary>Una hoja de un libro, pulsada en la lista: se elige su libro y se muestra esa hoja.</summary>
-    private void OnHojaDelLibroPulsada(object sender, RoutedEventArgs e)
-    {
-        if ((sender as FrameworkElement)?.DataContext is not HojaDelLibroVista h)
-        {
-            return;
-        }
-
-        e.Handled = true;
-
-        if (!ReferenceEquals(HojasCatalogoList.SelectedItem, h.Libro))
-        {
-            HojasCatalogoList.SelectedItem = h.Libro;
-        }
-
-        if (HojaPestanaCombo.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == h.Nombre) is { } item)
-        {
-            HojaPestanaCombo.SelectedItem = item;
-        }
+        ArmarPanelDeHojas();
+        PintarPanelDeHojas();
     }
 
     /// <summary>La copia de trabajo de una hoja: la de la memoria abierta, o la suelta en Documentos; o null.</summary>
@@ -523,26 +415,6 @@ public partial class MainWindow
 
         var suelta = Path.Combine(CarpetaHojasSueltas, entrada.Archivo);
         return File.Exists(suelta) ? suelta : null;
-    }
-
-    private void OnHojaCatalogoElegida(object sender, SelectionChangedEventArgs e)
-    {
-        if (_cargandoLista || HojasCatalogoList.SelectedItem is not EntradaHojaVista v)
-        {
-            return;
-        }
-
-        if (v.Entrada.Clave == CatalogoMemoria.ClaveViento)
-        {
-            Sheets.SelectedItem = VientoTab;
-            return;
-        }
-
-        _hojaEntrada = v.Entrada;
-        _hojaFija = null;
-        _hojaPreferida = null;
-        _hojaRuta = CopiaDeTrabajo(v.Entrada);
-        LlenarPestanasDeHoja();
     }
 
     /// <summary>El libro que se muestra: la copia de trabajo, o la hoja de la empresa si aun no hay copia.</summary>
@@ -766,6 +638,14 @@ public partial class MainWindow
         if (_cargandoHojas)
         {
             return;
+        }
+
+        // La hoja elegida a mano (o desde la lista de la app) es a la que se vuelve al regresar a
+        // la pestaña, y el panel marca su elemento (MainWindow.Apartados.cs).
+        if ((HojaPestanaCombo.SelectedItem as ComboBoxItem)?.Tag is string elegida)
+        {
+            _hojaPreferida = elegida;
+            SeguirHojaEnElPanel(elegida);
         }
 
         if (_excelIntegrado is not null && _hojaRuta is not null && (HojaPestanaCombo.SelectedItem as ComboBoxItem)?.Tag is string h)

@@ -53,7 +53,7 @@ Antes de invertir tiempo, ten claro qué está listo y qué no:
 | Columnas calculadas (kVA, corriente, ampacidad total) | ✅ Completo |
 | Conexión a AutoCAD por COM (`AcadConnection`) | ✅ Completo |
 | **Una sola barra arriba**: menú y botones en la misma fila, con Ctrl+G / Ctrl+A / Ctrl+N | ✅ Completo |
-| **Tema claro u oscuro**, con botón en la barra y recordado entre sesiones | ✅ Completo |
+| **Tema claro u oscuro** con los colores de STRUCTURAL DESIGN, con botón en la barra y recordado entre sesiones | ✅ Completo |
 | Dibujar la planta estructural en AutoCAD (`PlantaDrawer`) | ✅ Completo |
 | **Columna circular**, elegida en la columna *Elemento* | ✅ Completo |
 | **Zuncho helicoidal o en anillos**, a elección del usuario | ✅ Completo |
@@ -437,7 +437,7 @@ conexión. Si necesitas efecto más rápido, baja `TOKEN_TTL_INTERNAL_DAYS`.
 ```
 
 Eso publica la aplicación **autocontenida** y la empaqueta en un solo
-**`dist\CadLink-Setup-1.1.0.exe`**. Es lo único que le mandas al cliente: le da
+**`dist\CadLink-Setup-1.2.0.exe`**. Es lo único que le mandas al cliente: le da
 doble clic y ya. No necesita .NET, ni Python, ni la consola, ni permisos de
 administrador.
 

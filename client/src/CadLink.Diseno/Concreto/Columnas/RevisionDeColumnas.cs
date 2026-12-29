@@ -400,8 +400,26 @@ public static class RevisionDeColumnas
 
             foreach (var e in new[] { ex, ey }.Where(e => !e.Estable))
             {
-                destino.Agregar(Revision.Resistencia($"Estabilidad de la columna ({(e.Eje == EjeDeFlexion.X ? "Mx" : "My")}): {k.Nombre}",
-                    ReglasDeColumnas.Inciso("3.3.5.2.4.1"), k.Pu, 0.75 * e.Pc, "kg", "Pu debe ser menor que 0.75Pc"));
+                var eje = e.Eje == EjeDeFlexion.X ? "Mx" : "My";
+
+                if (double.IsFinite(e.Fas))
+                {
+                    destino.Agregar(Revision.Resistencia($"Estabilidad de la columna ({eje}): {k.Nombre}",
+                        ReglasDeColumnas.Inciso("3.3.5.2.4.1"), k.Pu, 0.75 * e.Pc, "kg", "Pu debe ser menor que 0.75Pc"));
+                }
+                else if (e.Pc > 0)
+                {
+                    // No restringida sin los datos del entrepiso: Fas se estimó con la columna sola y salió infinito.
+                    destino.Agregar(Revision.Resistencia($"Estabilidad de la columna ({eje}): {k.Nombre}",
+                        ReglasDeColumnas.Inciso("3.3.5.2.5.2"), k.Pu, 0.75 * e.Pc, "kg",
+                        "Fas = 1/(1 − Pu/0.75Pc) con la columna sola (k ≥ 1, βds): con Pu ≥ 0.75Pc es infinito y la columna es inestable"));
+                }
+                else
+                {
+                    destino.Agregar(Revision.Minimo($"Estabilidad de la columna ({eje}): {k.Nombre}",
+                        ReglasDeColumnas.Inciso("3.3.5.2.5.2"), 0, 1, "",
+                        "1 = estable; el Fas del entrepiso es infinito (λest ≥ 1 o ΣPu ≥ 0.75ΣPc): el entrepiso es inestable"));
+                }
             }
         }
 

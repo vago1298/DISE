@@ -39,10 +39,29 @@ internal static partial class Programa
 
         var l = Calculo(LibroMuros);
         var formato = LibroConFormato.Abrir(RutaDeLibro(LibroMuros));
-        Check("muros: las hojas MURO, COMBINACIONES, DIAGRAMA y VIGA DE ACOPLAMIENTO se ven; _ARMADO, _SUPERFICIE, _BIAXIAL, _CADLINK3D y _COLORES no",
-            formato.Hojas.Where(h => !h.Oculta).Select(h => h.Nombre).SequenceEqual(new[] { "MURO", "COMBINACIONES", "DIAGRAMA", "VIGA DE ACOPLAMIENTO" })
-            && new[] { "_ARMADO", "_SUPERFICIE", "_BIAXIAL", "_CADLINK3D", "_COLORES" }.All(x => formato.Hojas.Any(h => h.Nombre == x && h.Oculta)),
+        Check("muros: las hojas MURO, COMBINACIONES, DIAGRAMA, VIGA DE ACOPLAMIENTO y ETABS se ven; _ARMADO, _SUPERFICIE, _BIAXIAL, _CADLINK3D, _COLORES y _FUERZAS no",
+            formato.Hojas.Where(h => !h.Oculta).Select(h => h.Nombre).SequenceEqual(new[] { "MURO", "COMBINACIONES", "DIAGRAMA", "VIGA DE ACOPLAMIENTO", "ETABS" })
+            && new[] { "_ARMADO", "_SUPERFICIE", "_BIAXIAL", "_CADLINK3D", "_COLORES", "_FUERZAS" }.All(x => formato.Hojas.Any(h => h.Nombre == x && h.Oculta)),
             string.Join(", ", formato.Hojas.Select(h => h.Nombre + (h.Oculta ? " (oculta)" : ""))));
+
+        // La hoja ETABS: lo que CadLinkMuros.bas (los botones de CadLink que la llenan) conoce de ella. Si
+        // muros_concreto.py la cambia, el módulo tiene que cambiar con ella.
+        var enc = new[] { "Pier", "Piso", "Lw (cm)", "t (cm)", "H (m)", "Hm (m)", "f'c (kg/cm²)", "Sección", "Material", "Pu máx (t)", "Vu máx (t)",
+            "Mu máx en el plano (t·m)", "Mu máx fuera del plano (t·m)", "Nu (t)" };
+        var res = new[] { "Resultado", "D/C flexocompresión", "Combinación que gobierna", "Ve/VR", "Combinación que gobierna", "Elementos de borde", "Revisiones que no cumplen" };
+        var hojaEtabs = formato.Hoja("ETABS")!;
+        Check("muros, ETABS: los encabezados de B14 a O14 y de Q14 a W14 (y de Y14 a AE14, ocultas) son los que conoce CadLinkMuros",
+            enc.Select((t, j) => Equals(Celda(l, "ETABS", LibroConFormato.NombreColumna(2 + j) + "14"), t)).All(x => x)
+            && res.Select((t, j) => Equals(Celda(l, "ETABS", LibroConFormato.NombreColumna(17 + j) + "14"), t) && Equals(Celda(l, "ETABS", LibroConFormato.NombreColumna(25 + j) + "14"), t)).All(x => x)
+            && Enumerable.Range(25, 7).All(c => hojaEtabs.AnchoColumna(c) < 0.01));
+        Check("muros, ETABS: Q15:W1014 muestran lo de Y15:AE1014 (mil muros con fórmula) y el área de impresión llega al primero (A1:W15)",
+            Enumerable.Range(0, 7).All(j => l.EsFormula("ETABS", 15, 17 + j) && l.EsFormula("ETABS", 1014, 17 + j)) && !l.EsFormula("ETABS", 1015, 17)
+            && Equals(l.Valor("ETABS", 15, 17), string.Empty) && formato.Info("ETABS")?.AreaDeImpresion.SingleOrDefault().ToString() == "A1:W15",
+            string.Join(",", formato.Info("ETABS")?.AreaDeImpresion.Select(a => a.ToString()) ?? Array.Empty<string>()));
+        Check("muros, ETABS: las combinaciones del grupo B se usan por omisión, como en la hoja ETABS de TRABES, y las que tienen sismo son las envolventes",
+            Txt(l, "mc_etcomb") == "ENVOL X DIN, ENVOL Y DIN, 1.3 CM + 1.5 CVMAX, 1.4 CARGA MAX" && Txt(l, "mc_etsis") == "ENVOL X DIN, ENVOL Y DIN", Txt(l, "mc_etcomb"));
+        Check("muros, _FUERZAS: los encabezados de B4 a L4", new[] { "Pier", "Piso", "Combinación", "Ubicación", "Paso", "P (t)", "V2 (t)", "V3 (t)", "T (t·m)", "M2 (t·m)", "M3 (t·m)" }
+            .Select((t, j) => Equals(Celda(l, "_FUERZAS", LibroConFormato.NombreColumna(2 + j) + "4"), t)).All(x => x));
         Igual("muros: el ejemplo cumple todo", Txt(l, "mc_estado"), "CUMPLE");
 
         // La vista de la hoja: los datos son datos, con su unidad, y las revisiones salen en color.

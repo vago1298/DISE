@@ -13,7 +13,8 @@ namespace CadLink.Etabs;
 //  no son de la API de CSI sino del sistema: el objeto que el programa registró en la ROT
 //  (GetActiveObject), sus procesos con la línea de comandos con que se abrieron (de ahí sale el
 //  .EDB o el .SDB cuando el usuario abrió el modelo con doble clic), dónde está instalado (el
-//  registro de Windows y las carpetas de siempre) y el Helper registrado por COM. Todo eso vive
+//  registro de Windows y las carpetas de siempre), el Helper registrado por COM y si está el archivo
+//  de una librería de la API (así la prueba quita la de un modo sin borrarla). Todo eso vive
 //  aquí, en métodos virtuales: la prueba (tools/prueba-macros-etabs) los reemplaza para recorrer la
 //  secuencia entera en Linux con el ETABS de prueba, y en la PC del usuario se usan estos.
 //
@@ -234,6 +235,13 @@ public class SistemaCsi
 
         return lista;
     }
+
+    /// <summary>
+    /// Si existe el archivo de una librería de la API (ETABSv1.dll, SAP2000v1.dll o CSiAPIv1.dll): es
+    /// File.Exists. La prueba lo reemplaza para «quitar» la librería de un modo sin borrarla y ver que
+    /// CadLink se conecta con la del otro y lo dice.
+    /// </summary>
+    public virtual bool ExisteArchivo(string ruta) => File.Exists(ruta);
 
     /// <summary>
     /// CreateObject("ETABSv1.Helper") por COM: el Helper registrado con ese ProgID, por si la

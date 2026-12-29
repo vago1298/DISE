@@ -156,8 +156,13 @@ public sealed class TerrenoDeCimentacion
     public bool PermiteRevisarFalla => Forma != FormaDelDatoDelTerreno.PresionAdmisible;
 
     /// <summary>El informe da r, la capacidad de carga unitaria reducida (con FR y pv), kg/cm².</summary>
-    public static TerrenoDeCimentacion ConResistenciaDeDiseno(double r, string fuente = "estudio de mecánica de suelos") =>
-        new(FormaDelDatoDelTerreno.ResistenciaDeDiseno, r, null, ZonaGeotecnica.I, 1600, fuente);
+    /// <param name="zona">
+    /// La zona geotécnica del predio. Con r ya dada no cambia el FR, pero sí el asentamiento máximo de
+    /// la tabla 3.1.1.2.2.3 (5 o 2.5 cm en la zona I, 30 o 15 cm en las zonas II y III); antes se
+    /// fijaba la zona I y un predio de la zona II o III se revisaba con el límite de la zona I.
+    /// </param>
+    public static TerrenoDeCimentacion ConResistenciaDeDiseno(double r, string fuente = "estudio de mecánica de suelos", ZonaGeotecnica zona = ZonaGeotecnica.I) =>
+        new(FormaDelDatoDelTerreno.ResistenciaDeDiseno, r, null, zona, 1600, fuente);
 
     /// <summary>
     /// El informe da la capacidad última neta qn, kg/cm²; aquí se aplica el FR de 3.3.3 y se suma
@@ -174,8 +179,9 @@ public sealed class TerrenoDeCimentacion
     /// Una presión admisible de servicio, kg/cm². Solo se compara con la presión de contacto de
     /// servicio, como la «presión de contacto máxima recomendable» del comentario de 3.4.2.
     /// </summary>
-    public static TerrenoDeCimentacion ConPresionAdmisible(double qadm, string fuente = "estudio de mecánica de suelos") =>
-        new(FormaDelDatoDelTerreno.PresionAdmisible, qadm, null, ZonaGeotecnica.I, 1600, fuente);
+    /// <param name="zona">La zona geotécnica del predio, para el asentamiento máximo (ver <see cref="ConResistenciaDeDiseno"/>).</param>
+    public static TerrenoDeCimentacion ConPresionAdmisible(double qadm, string fuente = "estudio de mecánica de suelos", ZonaGeotecnica zona = ZonaGeotecnica.I) =>
+        new(FormaDelDatoDelTerreno.PresionAdmisible, qadm, null, zona, 1600, fuente);
 
     /// <summary>
     /// FR de la capacidad de carga (3.3.3): 0.35 en zapatas de cualquier tipo en la zona I y en las

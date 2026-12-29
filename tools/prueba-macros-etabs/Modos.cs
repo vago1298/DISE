@@ -552,7 +552,7 @@ internal static class PruebaModos
 
     private static string Primera(IEnumerable<string> mensajes) => (mensajes.LastOrDefault() ?? "(sin cuadro)").Split('\n')[0].Trim();
 
-    private static string T(object? v) => v switch
+    internal static string T(object? v) => v switch
     {
         null => string.Empty,
         double d => d.ToString("R", Inv),
@@ -561,7 +561,7 @@ internal static class PruebaModos
 
     private static bool Cerca(object? v, double esperado) => v is double d && Math.Abs(d - esperado) <= 1e-9 * Math.Max(1, Math.Abs(esperado));
 
-    private static bool Igual(object? a, object? b) => (a, b) switch
+    internal static bool Igual(object? a, object? b) => (a, b) switch
     {
         (null, null) => true,
         (double x, double y) => Math.Abs(x - y) <= 1e-12 * Math.Max(1, Math.Abs(y)),
@@ -569,7 +569,7 @@ internal static class PruebaModos
         _ => T(a) == T(b) && a?.GetType() == b?.GetType(),
     };
 
-    private static byte[] Parte(string ruta, string parte)
+    internal static byte[] Parte(string ruta, string parte)
     {
         using var z = ZipFile.OpenRead(ruta);
         using var s = z.GetEntry(parte)!.Open();

@@ -167,9 +167,35 @@ internal static class Program
             return Fallos.Count == 0 ? 0 : 1;
         }
 
+        // «dotnet run -- interactiva»: solo la prueba de lo interactivo de la hoja (seccion 15).
+        if (args.Length >= 1 && args[0] == "interactiva")
+        {
+            Console.WriteLine("[15] La hoja como app, más interactiva («¿De dónde sale?», lo que mueve cada dato, la D/C)");
+            PruebaInteractiva.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(raiz, "tools", "prueba-memorias", "js", "pagina.js"), Check);
+            Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
+            return Fallos.Count == 0 ? 0 : 1;
+        }
+
         if (args.Length >= 1 && args[0] == "modos-demo")
         {
             return PruebaModos.Demo(Path.Combine(plantillas, "Hojas"), args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "prueba-memorias", "modos-demo"));
+        }
+
+        // «dotnet run -- apartados»: solo la seccion [13]; «apartados-demo [CARPETA]»: la maqueta del panel.
+        if (args.Length >= 1 && args[0] == "apartados")
+        {
+            Console.WriteLine("[13] Los apartados de las hojas de cálculo");
+            var salidaApartados = Path.Combine(Path.GetTempPath(), "prueba-memorias-apartados");
+            Directory.CreateDirectory(salidaApartados);
+            PruebaApartados.Todo(Path.Combine(plantillas, "Hojas"), salidaApartados, Check);
+            Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
+            return Fallos.Count == 0 ? 0 : 1;
+        }
+
+        if (args.Length >= 1 && args[0] == "apartados-demo")
+        {
+            return PruebaApartados.Demo(Path.Combine(plantillas, "Hojas"), Path.Combine(raiz, "client", "src", "CadLink.App", "Tema.cs"),
+                args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "prueba-memorias", "apartados-demo"));
         }
 
         // «dotnet run -- dibujos [libro [hoja]]»: los dibujos de cada hoja como los dibuja CadLink (sin
@@ -354,6 +380,14 @@ internal static class Program
         Console.WriteLine();
         Console.WriteLine("[12] Los modos de vibrar animados en la vista de la hoja");
         PruebaModos.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(raiz, "tools", "prueba-memorias", "js", "pagina.js"), Check);
+
+        Console.WriteLine();
+        Console.WriteLine("[13] Los apartados de las hojas de cálculo");
+        PruebaApartados.Todo(Path.Combine(plantillas, "Hojas"), salida, Check);
+
+        Console.WriteLine();
+        Console.WriteLine("[15] La hoja como app, más interactiva («¿De dónde sale?», lo que mueve cada dato, la D/C)");
+        PruebaInteractiva.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(raiz, "tools", "prueba-memorias", "js", "pagina.js"), Check);
 
         Console.WriteLine();
         Console.WriteLine(new string('=', 60));

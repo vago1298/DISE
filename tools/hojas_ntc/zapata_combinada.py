@@ -26,6 +26,10 @@ ZapataCombinada.cs lo comprueba):
     rigido exacto con toda la zapata en contacto y con la resultante fuera del nucleo en UNA
     direccion (diagrama triangular). Con la resultante fuera del nucleo en las dos direcciones el
     motor itera (Newton sobre el poligono en contacto) y la hoja usa el area efectiva: lo dice;
+  - EL RELLENO NO ESTA ENCIMA DE LAS COLUMNAS: ΣQFc lo cuenta en A − Ac, y como el cuerpo libre resta
+    w en toda el area, cada columna entra con su carga menos el relleno que desplaza su huella,
+    Pu − Δ con Δ = γr·(Df − h)·Ac: en la excentricidad, en los diagramas y en el punzonamiento. Asi
+    el cuerpo libre cierra (V = M = 0 en el extremo derecho), como en el motor;
   - DIRECCION LONGITUDINAL: la zapata es una viga de ancho B; V(x) y M(x) salen del cuerpo libre a la
     izquierda de x, cerrados (la reaccion es lineal por tramos), en una tabla de estaciones que
     tiene los panos de las columnas, los puntos a d de los panos, los bordes de la reaccion y los
@@ -39,8 +43,9 @@ ZapataCombinada.cs lo comprueba):
     varillas (14.4.2 y 14.4.3), que el motor revisa en la aislada y no en la combinada.
 
 Lo que la hoja hace de mas: el tercio medio (3.4.2.3.10, que el motor solo avisa en la aislada), la
-presion de servicio contra la presion admisible (como el motor en la aislada), la flexion transversal
-de las DOS franjas (el motor revisa solo la de mayor momento) y el anclaje.
+presion de servicio contra la presion admisible (como el motor en la aislada) y el anclaje. La
+flexion transversal de las DOS franjas la revisan la hoja y el motor (antes el motor revisaba solo la
+de mayor momento).
 
 Colores de las graficas: los de STRUCTURAL DESIGN (desktop_app/src/index.css). El libro lleva los del
 tema claro, que es el de la memoria y de Excel (papel blanco: STRUCTURAL DESIGN tambien imprime con
@@ -304,8 +309,15 @@ h.resultado("Peso del relleno, Wr = γr·(Df − h)·(A − Ac) =", "zb_gr*zb_re
             nota="Con factor de carga 1 (NTC-Cimentaciones 3.3.1)")
 h.resultado("Carga vertical de diseño, ΣQFc = Pu1 + Pu2 + FC·Wz + Wr =", "zb_P1+zb_P2+zb_FCp*zb_Wz+zb_Wr", "t", "0.00", "PT",
             nota="NTC-Cimentaciones 3.4.2.1", destacado=True)
-h.resultado("Momento en L respecto al centro, ΣML = ΣMuL + ΣPu·(x − L/2) =",
-            "zb_ML1+zb_ML2+zb_P1*(zb_x1-zb_L/2)+zb_P2*(zb_x2-zb_L/2)", "t·m", "0.00", "MLT")
+for i in (1, 2):
+    h.resultado(f"Relleno que desplaza la columna {i}, Δ{i} = γr·(Df − h)·Ac{i} =",
+                f"zb_gr*zb_rel*zb_a{i}*zb_b{i}/10000*IF(zb_Ac>zb_A,zb_A/zb_Ac,1)", "t", "0.000", f"hu{i}",
+                nota="El relleno no está encima de la columna: en el cuerpo libre entra con Pu − Δ" if i == 1 else None)
+    h.resultado(f"Carga neta de la columna {i} en el cuerpo libre, Pu{i} − Δ{i} =", f"zb_P{i}-zb_hu{i}", "t", "0.00", f"Pn{i}",
+                nota="Con el peso w de la zapata y del relleno en toda el área (9.4.7.6)" if i == 1 else None)
+h.resultado("Momento en L respecto al centro, ΣML = ΣMuL + Σ(Pu − Δ)·(x − L/2) =",
+            "zb_ML1+zb_ML2+zb_Pn1*(zb_x1-zb_L/2)+zb_Pn2*(zb_x2-zb_L/2)", "t·m", "0.00", "MLT",
+            nota="Los pesos uniformes centrados y el hueco del relleno en cada columna")
 h.resultado("Momento en B respecto al eje, ΣMB = Mu1B + Mu2B =", "zb_MB1+zb_MB2", "t·m", "0.00", "MBT")
 h.resultado("Excentricidad en L, eL = ΣML/ΣQFc =", "IF(zb_PT>0,zb_MLT/zb_PT,0)", "m", "0.000", "eL")
 h.resultado("Excentricidad en B, eB = ΣMB/ΣQFc =", "IF(zb_PT>0,zb_MBT/zb_PT,0)", "m", "0.000", "eB")
@@ -350,7 +362,7 @@ presion_rigida("Diseño (ΣQFc)", "zb_PT", "zb_eL", "zb_eB", "zb_caso", "")
 h.resultado("Carga vertical de servicio, ΣQ = P1 + P2 + Wz + Wr =", "zb_P1s+zb_P2s+zb_Wz+zb_Wr", "t", "0.00", "PTs",
             nota="Factor de carga 1 en servicio (NTC-Cimentaciones 3.3.1)")
 h.resultado("Servicio: excentricidad en L, eL =",
-            "IF(zb_PTs>0,(zb_ML1s+zb_ML2s+zb_P1s*(zb_x1-zb_L/2)+zb_P2s*(zb_x2-zb_L/2))/zb_PTs,0)", "m", "0.000", "eLs")
+            "IF(zb_PTs>0,(zb_ML1s+zb_ML2s+(zb_P1s-zb_hu1)*(zb_x1-zb_L/2)+(zb_P2s-zb_hu2)*(zb_x2-zb_L/2))/zb_PTs,0)", "m", "0.000", "eLs")
 h.resultado("Servicio: excentricidad en B, eB =", "IF(zb_PTs>0,(zb_MB1s+zb_MB2s)/zb_PTs,0)", "m", "0.000", "eBs")
 presion_rigida("Servicio (ΣQ)", "zb_PTs", "zb_eLs", "zb_eBs", "zb_casos", "s")
 revision("presión de servicio qmáx ≤ qadm (terreno dado como PRESION ADMISIBLE)",
@@ -568,8 +580,8 @@ for i in (1, 2):
     h.resultado(f"Columna {i}: ancho de la franja, bF = mín(L, c{i}L + dT) =", f"MIN(zb_L*100,zb_a{i}+zb_dt)", "cm", "0.0", f"bf{i}")
     h.resultado(f"Columna {i}: volado transversal desde el paño, (B − c{i}B)/2 =", f"MAX(0,zb_B*100-zb_b{i})/2", "cm", "0.0", f"vo{i}")
     h.resultado(f"Columna {i}: momento en el paño, MuT = (Pu/B)·volado²/2 =",
-                f"zb_P{i}*1000/(zb_B*100)*zb_vo{i}^2/2/100000", "t·m", "0.00", f"MT{i}",
-                nota="9.4.7.4: la carga de la columna repartida en B")
+                f"MAX(0,zb_P{i}*1000/(zb_B*100)*zb_vo{i}^2/2/100000)", "t·m", "0.00", f"MT{i}",
+                nota="9.4.7.4: la carga de la columna repartida en B (0 con la columna a tensión, como el motor)")
     h.resultado(f"Columna {i}: varillas en la franja, n = ⌊bF/s⌋ + 1 =", f"INT(zb_bf{i}/zb_sf+0.000000001)+1", formato="0",
                 nombre=f"nf{i}")
     h.resultado(f"Columna {i}: acero en la franja, As = n·ab =", f"zb_nf{i}*{ab('zb_vf')}", "cm²", "0.00", f"Asf{i}")
@@ -710,9 +722,9 @@ for k, (etq, fila) in enumerate(GOBIERNAN):
 # La reaccion por metro es p(x) = pa + pb·x en [s0, s1] y cero fuera; con t = máx(s0, mín(x, s1)):
 #   R(x) = ∫p = pa(t − s0) + pb(t² − s0²)/2
 #   Mp(x) = ∫p·(x − ξ) = pa[x(t − s0) − (t² − s0²)/2] + pb[x(t² − s0²)/2 − (t³ − s0³)/3]
-#   V(x) = R − wB·x − Σ Pi       M(x) = Mp − wB·x²/2 − Σ [Pi(x − xi) − Mi]   (columnas a la izquierda)
-# que es el cuerpo libre del motor (CortanteLongitudinal y MomentoLongitudinal), exacto: la presion es
-# lineal por tramos. En el eje de una columna hay dos estaciones, a la izquierda y a la derecha de la
+#   V(x) = R − wB·x − Σ Pni      M(x) = Mp − wB·x²/2 − Σ [Pni(x − xi) − Mi]  (columnas a la izquierda)
+# con Pni = Pui − Δi (el relleno no esta sobre la columna), que es el cuerpo libre del motor
+# (CortanteLongitudinal y MomentoLongitudinal), exacto: la presion es lineal por tramos. En el eje de una columna hay dos estaciones, a la izquierda y a la derecha de la
 # carga («lado» 0 y 1).
 he.ancho(1, 6)
 he.ancho(2, 14)
@@ -749,8 +761,8 @@ cand.append(("a d", '"A d del paño derecho de "&zb_n1&" (cortante)"', "zb_x1+zb
 cand.append(("a d", '"A d del paño izquierdo de "&zb_n2&" (cortante)"', "zb_x2-zb_a2/200-zb_dl/100", 0, "d"))
 cand.append(("a d", '"A d del paño derecho de "&zb_n2&" (cortante)"', "zb_x2+zb_a2/200+zb_dl/100", 0, "d"))
 # Las estaciones del motor mas cercanas a los extremos (cada 2.5 cm desde el izquierdo, sin los extremos): el motor
-# busca ahi los maximos, y junto al extremo derecho queda M(L) = −γr·(Df − h)·Ac·L/2, que el motor alcanza en su
-# ultima estacion (sin cargas es el maximo).
+# busca ahi los maximos (antes, sin cargas, junto al extremo derecho quedaba el «maximo» del cuerpo libre que no
+# cerraba; ahora cierra y ahi el momento es casi cero).
 cand.append(("motor", '"Junto al extremo izquierdo"', "0.025", 0, "d"))
 cand.append(("motor", '"Junto al extremo derecho"', "(ROUNDUP(zb_L*100/2.5-0.000000001,0)-1)*2.5/100", 0, "d"))
 for j in range(5):
@@ -789,9 +801,9 @@ for k, (tipo, et, x, lado, val) in enumerate(cand):
     he.poner(f, 12, formula=f"IF(AND(F{f}=1,K{f}=0,D{f}>{TOL},D{f}<zb_L-{TOL}),1,0)", estilo=s_val)
     he.poner(f, 13, formula=f"IF(AND(D{f}>=zb_s0,D{f}<=zb_s1,zb_s1>zb_s0),(zb_pa+zb_pb*D{f})/zb_B,0)", estilo=s_val)
     he.poner(f, 14, formula=f"M{f}*zb_B-zb_wB", estilo=s_val)
-    he.poner(f, 15, formula=(f"zb_pa*(H{f}-zb_s0)+zb_pb*(H{f}^2-zb_s0^2)/2-zb_wB*D{f}-I{f}*zb_P1-J{f}*zb_P2"), estilo=s_val)
+    he.poner(f, 15, formula=(f"zb_pa*(H{f}-zb_s0)+zb_pb*(H{f}^2-zb_s0^2)/2-zb_wB*D{f}-I{f}*zb_Pn1-J{f}*zb_Pn2"), estilo=s_val)
     he.poner(f, 16, formula=(f"zb_pa*(D{f}*(H{f}-zb_s0)-(H{f}^2-zb_s0^2)/2)+zb_pb*(D{f}*(H{f}^2-zb_s0^2)/2-(H{f}^3-zb_s0^3)/3)"
-                             f"-zb_wB*D{f}^2/2-I{f}*(zb_P1*(D{f}-zb_x1)-zb_ML1)-J{f}*(zb_P2*(D{f}-zb_x2)-zb_ML2)"), estilo=s_val)
+                             f"-zb_wB*D{f}^2/2-I{f}*(zb_Pn1*(D{f}-zb_x1)-zb_ML1)-J{f}*(zb_Pn2*(D{f}-zb_x2)-zb_ML2)"), estilo=s_val)
     he.poner(f, 17, formula=f"IF(L{f}=1,P{f},0)", estilo=s_val)
     he.poner(f, 18, formula=(f"IF(L{f}=1,ABS(O{f}),0)" if tipo == "a d" else "0"), estilo=s_val)
 
@@ -831,7 +843,7 @@ for j in range(5):
     he.poner(f, 3, formula=f"INDEX($C${LIM0}:$C${LIM0 + 5},A{f}+1)", estilo=s_val)
     he.poner(f, 4, formula=f"(B{f}+C{f})/2", estilo=s_val)
     he.poner(f, 5, formula=f"IF(AND(D{f}>zb_s0,D{f}<zb_s1),1,0)", estilo=s_val)
-    he.poner(f, 6, formula=f"IF(D{f}>zb_x1,zb_P1,0)+IF(D{f}>zb_x2,zb_P2,0)", estilo=s_val)
+    he.poner(f, 6, formula=f"IF(D{f}>zb_x1,zb_Pn1,0)+IF(D{f}>zb_x2,zb_Pn2,0)", estilo=s_val)
     he.poner(f, 7, formula=f"IF(E{f}=1,zb_pb/2,0)", estilo=s_val)
     he.poner(f, 8, formula=f"IF(E{f}=1,zb_pa,0)-zb_wB", estilo=s_val)
     he.poner(f, 9, formula=(f"IF(E{f}=1,-zb_pa*zb_s0-zb_pb*zb_s0^2/2,IF(D{f}>=zb_s1,zb_pa*(zb_s1-zb_s0)+zb_pb*(zb_s1^2-zb_s0^2)/2,0))"
@@ -865,13 +877,13 @@ for k, (t, fo) in enumerate(comunes):
     hp.poner(3 + k, 1, t, estilo=s_txt)
     hp.poner(3 + k, 2, formula=fo, estilo=s_val)
 # d = B3, Lcm = B4, Bh = B5, w = B6, qa = B7, qb = B8, qc = B9, s0 = B10, s1 = B11, y0 = B12, y1 = B13, FRλs√f'c = B14
-for j, t in enumerate(["Columna", "xc", "c en L", "c en B", "Pu (kg)", "Mu en L (kg·cm)", "Mu en B (kg·cm)", "β", "cx0", "cx1",
+for j, t in enumerate(["Columna", "xc", "c en L", "c en B", "Pu − Δ (kg)", "Mu en L (kg·cm)", "Mu en B (kg·cm)", "β", "cx0", "cx1",
                        "cy0", "cy1", "cerca −x", "cerca +x", "cerca −y", "cerca +y"]):
     hp.poner(15, 1 + j, t, estilo=s_enc)
 for i in (1, 2):
     f = 15 + i
     hp.poner(f, 1, f"Columna {i}", estilo=s_txt)
-    for c, fo in ((2, f"zb_x{i}*100"), (3, f"zb_a{i}"), (4, f"zb_b{i}"), (5, f"zb_P{i}*1000"), (6, f"zb_ML{i}*100000"),
+    for c, fo in ((2, f"zb_x{i}*100"), (3, f"zb_a{i}"), (4, f"zb_b{i}"), (5, f"zb_Pn{i}*1000"), (6, f"zb_ML{i}*100000"),
                   (7, f"zb_MB{i}*100000"), (8, f"MAX(C{f},D{f})/MAX(0.000001,MIN(C{f},D{f}))"),
                   (9, f"B{f}-C{f}/2-$B$3/2"), (10, f"B{f}+C{f}/2+$B$3/2"), (11, f"-D{f}/2-$B$3/2"), (12, f"D{f}/2+$B$3/2"),
                   (13, f"IF(AND(I{f}>0.000001,I{f}<=$B$3/2),1,0)"), (14, f"IF(AND(J{f}<$B$4-0.000001,$B$4-J{f}<=$B$3/2),1,0)"),
@@ -1044,8 +1056,8 @@ fila_d(10, "Reacción para el diseño =",
 
 fila_d(11, "En el extremo derecho, V(L) y M(L) =",
        'FIXED(' + q(EST, F0 + 20, 15) + ',2,TRUE)&" t y "&FIXED(' + q(EST, F0 + 20, 16) + ',2,TRUE)&" t·m"', "@", None,
-       '"Como el motor: w resta el relleno también sobre las columnas y ΣQFc no; queda −γr·(Df − h)·Ac = "'
-       '&FIXED(-zb_gr*zb_rel*zb_Ac,2,TRUE)&" t"', texto=True)
+       '"El cuerpo libre cierra: la reacción equilibra las cargas (cada columna con Pu − Δ, Δ = γr·(Df − h)·Ac: el relleno no está sobre ella)"',
+       texto=True)
 hd.poner(12, 2, "GRÁFICAS", estilo=s_apartado)
 hd.combinar(12, 2, 12, 7)
 hd.alto(12, 18.95)

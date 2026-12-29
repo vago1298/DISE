@@ -12,7 +12,9 @@ Attribute VB_Name = "CadLinkTrabes"
 '   LeerTodasLasTrabesDeConcreto (hoja ETABS)
 '       Un renglón por cada frame del modelo abierto cuya sección diga «TRABE DE CONCRETO» en sus
 '       notas (Define > Section Properties > Frame Sections > la sección > Notes), sin distinguir
-'       mayúsculas, acentos ni espacios de más. El renglón de 40 columnas lo arma LeerFrame del libro,
+'       mayúsculas, acentos ni espacios de más. Las contratrabes no (CONTRATRABE, o CONTRA antes de
+'       TRABE: «CONTRA TRABE DE CONCRETO», «Contra-trabe…»): se diseñan en su propio módulo, y el cuadro
+'       dice cuántas se saltaron. El renglón de 40 columnas lo arma LeerFrame del libro,
 '       el mismo de «Leer trabes seleccionadas», con las combinaciones de D7 y en kgf-cm; al terminar,
 '       ETABS se queda con las unidades que tenía. Van del piso más alto al más bajo, como los lista
 '       ETABS, y en cada piso por etiqueta (B2 antes que B10).
@@ -53,7 +55,7 @@ Public Sub LeerTodasLasTrabesDeConcreto()
     Dim n As Long, nom() As String, sec() As String, pis() As String, pt1() As String, pt2() As String
     Dim x1() As Double, y1() As Double, z1() As Double, x2() As Double, y2() As Double, z2() As Double
     Dim ang() As Double, dx1() As Double, dx2() As Double, dy1() As Double, dy2() As Double, dz1() As Double, dz2() As Double, card() As Long
-    Dim clase As Object, nivel As Object, secciones As Object, noRect As Object, ilegibles As Object
+    Dim clase As Object, nivel As Object, secciones As Object, noRect As Object, ilegibles As Object, contras As Object
     Dim filas() As Variant, claves() As String, orden() As Long, nF As Long, f As Variant, z As Double
     Dim sinRes As String, nSinRes As Long, lab As String, piso As String, i As Long, j As Long, ultima As Long
     Dim datos() As Variant, t0 As Double
@@ -77,7 +79,7 @@ Public Sub LeerTodasLasTrabesDeConcreto()
     If ret <> 0 Then Err.Raise 1004, , "ETABS no dio la lista de frames (FrameObj.GetAllFrames)"
 
     ' Cada sección se lee una vez: 0 no es trabe, 1 trabe rectangular, 2 trabe no rectangular,
-    ' 3 sus notas no se pudieron leer.
+    ' 3 sus notas no se pudieron leer, 4 contratrabe.
     Set clase = CreateObject("Scripting.Dictionary")
     For i = 0 To n - 1
         If Not clase.Exists(sec(i)) Then
@@ -89,6 +91,7 @@ Public Sub LeerTodasLasTrabesDeConcreto()
     Set nivel = CreateObject("Scripting.Dictionary")
     Set noRect = CreateObject("Scripting.Dictionary")
     Set ilegibles = CreateObject("Scripting.Dictionary")
+    Set contras = CreateObject("Scripting.Dictionary")
     ReDim filas(1 To n + 1)
     For i = 0 To n - 1
         Select Case clase(sec(i))
@@ -125,6 +128,8 @@ Public Sub LeerTodasLasTrabesDeConcreto()
                 Contar noRect, sec(i)
             Case 3
                 Contar ilegibles, sec(i)
+            Case 4
+                Contar contras, sec(i)
         End Select
     Next i
     ok = True
@@ -137,6 +142,7 @@ Restaurar:
 
     If nF = 0 Then
         msg = "No se leyó ninguna trabe: la hoja ETABS se quedó como estaba." & vbCrLf & vbCrLf
+        If contras.Count > 0 Then msg = msg & Contratrabes(contras) & vbCrLf & vbCrLf
         If noRect.Count = 0 And ilegibles.Count = 0 And nSinRes = 0 Then
             msg = msg & "Ninguna sección de frame dice «" & MARCA & "» en sus notas. Márquelas en ETABS: " & _
                   "Define > Section Properties > Frame Sections > la sección > Notes > «" & MARCA & "»."
@@ -176,6 +182,7 @@ Restaurar:
     ws.Range(ws.Cells(FILA0, 2), ws.Cells(FILA0 + nF - 1, 1 + NC)).Value = datos
 
     msg = nF & IIf(nF = 1, " trabe de concreto leída", " trabes de concreto leídas") & " de ETABS (" & Format(Timer - t0, "0.0") & " s):" & vbCrLf & PorSeccion(secciones)
+    If contras.Count > 0 Then msg = msg & vbCrLf & vbCrLf & Contratrabes(contras)
     If noRect.Count > 0 Or ilegibles.Count > 0 Or nSinRes > 0 Then msg = msg & vbCrLf & vbCrLf & Omitidos(noRect, ilegibles, nSinRes, sinRes)
     If Len(faltan) > 0 Then msg = msg & vbCrLf & vbCrLf & "No existen en el modelo (se omiten):" & vbCrLf & SinSaltoFinal(faltan)
     msg = msg & vbCrLf & vbCrLf & "Pulse «CALCULAR TODAS LAS TRABES» para revisarlas con la hoja TRABE."
@@ -213,7 +220,8 @@ Private Function SinEspacios(ByVal t As String) As String
 End Function
 
 ' Qué es una sección para esta lectura: 0 no es trabe de concreto, 1 trabe rectangular (la que
-' calcula la hoja TRABE), 2 trabe que no es rectangular, 3 sus notas no se pudieron leer. Las notas
+' calcula la hoja TRABE), 2 trabe que no es rectangular, 3 sus notas no se pudieron leer, 4 una
+' contratrabe (se salta y se cuenta). Las notas
 ' vienen en el «Get» de cada forma, así que primero se pregunta la forma (GetTypeOAPI); si ETABS no
 ' lo sabe decir, se prueba como rectangular, que es lo que hace LeerFrame.
 Private Function ClaseDeSeccion(sm As Object, ByVal nombre As String) As Long
@@ -245,12 +253,36 @@ Private Function ClaseDeSeccion(sm As Object, ByVal nombre As String) As Long
     On Error GoTo 0
 
     If Not leidas Then ClaseDeSeccion = 3: Exit Function
+    If EsContratrabe(notas) Then ClaseDeSeccion = 4: Exit Function
     If InStr(Palabras(notas), " " & MARCA & " ") = 0 Then ClaseDeSeccion = 0: Exit Function
     If tipo = 8 And t3 > 0 Then ClaseDeSeccion = 1 Else ClaseDeSeccion = 2
 End Function
 
+' Una contratrabe: una palabra de las notas que empieza con CONTRATRABE («CONTRATRABE DE CONCRETO»,
+' «contratrabes»), o CONTRA antes de TRABE («CONTRA TRABE DE CONCRETO», «Contra-trabe»). Las de la
+' cimentación se diseñan en su propio módulo: no se leen aunque digan «TRABE DE CONCRETO».
+Private Function EsContratrabe(ByVal notas As String) As Boolean
+    Dim w As Variant, i As Long, contra As Boolean
+    w = Split(Trim(Palabras(notas)), " ")
+    For i = 0 To UBound(w)
+        If Left(w(i), 11) = "CONTRATRABE" Then EsContratrabe = True: Exit Function
+        If w(i) = "CONTRA" Then contra = True
+        If contra And (w(i) = "TRABE" Or w(i) = "TRABES") Then EsContratrabe = True: Exit Function
+    Next i
+End Function
+
+' «Se saltaron 3 contratrabes (CT40X80: 1 · …): las contratrabes se diseñan en su propio módulo.»
+Private Function Contratrabes(d As Object) As String
+    Dim k As Variant, n As Long
+    For Each k In d.Keys
+        n = n + d(k)
+    Next k
+    Contratrabes = "Se " & IIf(n = 1, "saltó 1 contratrabe", "saltaron " & n & " contratrabes") & " (" & PorSeccion(d) & "): las contratrabes se diseñan en su propio módulo."
+End Function
+
 ' «trabe  de concreto (eje B)» → « TRABE DE CONCRETO EJE B »: mayúsculas, sin acentos y una sola
-' separación entre palabras. La marca se busca como palabras completas: CONTRATRABE no es TRABE.
+' separación entre palabras. La marca se busca como palabras completas: CONTRATRABE no es TRABE (y
+' antes se pregunta si es contratrabe: EsContratrabe).
 Private Function Palabras(ByVal t As String) As String
     Dim acentuadas As String, base As String, i As Long, ch As String, r As String
     t = UCase(t)

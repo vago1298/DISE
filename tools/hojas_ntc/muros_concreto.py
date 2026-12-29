@@ -20,6 +20,10 @@ Escribe client/src/CadLink.App/Plantillas/Hojas/MUROS DE CONCRETO ARMADO - NTC 2
   VIGA DE ACOPLAMIENTO
                  la viga de acoplamiento entre dos muros de ductilidad alta (VigasDeAcoplamiento):
                  8.7.8.1 a 8.7.8.3 según Ln/h, diagonales (ec. 8.7.8.4.a) y su confinamiento.
+  ETABS          los muros de concreto del modelo de ETABS (un renglón por pier y por piso) y su
+                 revisión con MURO y COMBINACIONES: la llenan dos botones de CadLink («LEER DE ETABS
+                 TODOS LOS MUROS DE CONCRETO» y «CALCULAR TODOS LOS MUROS», CadLinkMuros.bas, que
+                 CadLink agrega en memoria: el libro sigue sin macros).
   _ARMADO        (oculta) las capas de refuerzo vertical a lo largo del muro (una por cada
                  posición de varilla: malla y bordes), cada varilla con sus coordenadas, los estribos
                  de los bordes, la profundidad del eje neutro de cada extremo y lo de cada combinación.
@@ -30,6 +34,8 @@ Escribe client/src/CadLink.App/Plantillas/Hojas/MUROS DE CONCRETO ARMADO - NTC 2
   _CADLINK3D     (oculta) los datos del diagrama de interacción 3D (bloque_cadlink_3d de libro.py).
   _COLORES       (oculta) los colores de las gráficas en el tema claro y en el oscuro de la app, los
                  de STRUCTURAL DESIGN (nombre definido CadLink_Colores: claro y oscuro, RRGGBB).
+  _FUERZAS       (oculta) las fuerzas de los piers de la hoja ETABS, cada renglón de PierForce como
+                 lo da ETABS (P, V2, V3, T, M2 y M3 abajo y arriba de cada combinación, en t y t·m).
 
 CÓMO SIGUE AL MOTOR (los incisos están en cada renglón):
   - La sección: un paño a lo largo de x con su malla (SeccionDeMuro): junto a una orilla libre la
@@ -61,8 +67,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from libro import (GRIS_DESC, GRIS_NOTA, RELLENO_APARTADO, RELLENO_TABLA, Grafica, HojaDeCalculo, Libro, TablaEnHoja,  # noqa: E402
-                   bloque_cadlink_3d, letra, rango, ref)
+from libro import (AZUL, GRIS_DESC, GRIS_NOTA, RELLENO_APARTADO, RELLENO_DATO, RELLENO_TABLA, VERDE_DATO, Grafica, HojaDeCalculo,  # noqa: E402
+                   Libro, TablaEnHoja, bloque_cadlink_3d, letra, rango, ref)
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ARCHIVO = "MUROS DE CONCRETO ARMADO - NTC 2023.xlsx"
@@ -1745,12 +1751,211 @@ def hoja_viga(lb):
     return h
 
 
+# ----------------------------------------------------------------------------- ETABS y _FUERZAS
+
+# La hoja ETABS: los muros de concreto del modelo de ETABS, uno por pier y por piso, y lo que da la
+# hoja MURO con cada uno. La llenan dos botones de CadLink que no están en el libro (el módulo
+# CadLinkMuros.bas, que CadLink agrega en memoria; en Excel la hoja se ve igual, sin los botones):
+# «LEER DE ETABS TODOS LOS MUROS DE CONCRETO» escribe los datos de cada muro (B a O) y sus fuerzas
+# en la hoja oculta _FUERZAS; «CALCULAR TODOS LOS MUROS» pasa cada renglón por MURO y COMBINACIONES y
+# escribe el resumen en las columnas ocultas Y a AE, que las de Q a W muestran con fórmulas (así la
+# vista de la hoja como app pinta CUMPLE / NO CUMPLE como en las demás hojas). CadLinkMuros.bas
+# conoce estos renglones y columnas (las constantes de su encabezado) y revisa los encabezados antes
+# de escribir: si se mueven aquí, se mueven allá.
+ETB_TITULO = "MUROS DE CONCRETO ARMADO DEL MODELO DE ETABS (NTC-Concreto 2023)"
+ETB_ENC = 14                     # renglón del encabezado de la tabla de muros
+ETB_PRIMERA = ETB_ENC + 1        # primer muro
+ETB_N = 1000                     # muros con fórmula en Q:W (CadLinkMuros alarga las fórmulas si hay más)
+ETB_COMB_B = "ENVOL X DIN, ENVOL Y DIN, 1.3 CM + 1.5 CVMAX, 1.4 CARGA MAX"
+ETB_COMB_A = "ENVOL X DIN, ENVOL Y DIN, 1.5 CM + 1.7 CVMAX, 1.5 CARGA MAX"
+ETB_COLS = [
+    # (encabezado, ancho, formato, dato): B a O, lo que escribe la lectura de ETABS
+    ("Pier", 8, "@", False),
+    ("Piso", 10, "@", False),
+    ("Lw (cm)", 8, "0.0", True),
+    ("t (cm)", 7, "0.0", True),
+    ("H (m)", 7, "0.00", True),
+    ("Hm (m)", 7, "0.00", True),
+    ("f'c (kg/cm²)", 9, "#,##0", True),
+    ("Sección", 13, "@", False),
+    ("Material", 11, "@", False),
+    ("Pu máx (t)", 9, "0.00", False),
+    ("Vu máx (t)", 9, "0.00", False),
+    ("Mu máx en el plano (t·m)", 11, "0.00", False),
+    ("Mu máx fuera del plano (t·m)", 11, "0.00", False),
+    ("Nu (t)", 8, "0.00", True),
+]
+ETB_RES = [
+    # (encabezado, ancho, formato): Q a W, el resumen de «CALCULAR TODOS LOS MUROS» (de Y a AE). La lista
+    # de lo que no cumple va al final: es larga, y así lo demás queda junto a los datos del muro.
+    ("Resultado", 12, "@"),
+    ("D/C flexocompresión", 10, "0.000"),
+    ("Combinación que gobierna", 27, "@"),
+    ("Ve/VR", 8, "0.000"),
+    ("Combinación que gobierna", 27, "@"),
+    ("Elementos de borde", 24, "@"),
+    ("Revisiones que no cumplen", 46, "@"),
+]
+ETB_COL_RES = 2 + len(ETB_COLS) + 1           # Q (P queda vacía)
+ETB_COL_CRUDO = ETB_COL_RES + len(ETB_RES) + 1  # Y (X queda vacía)
+
+FZA_ENC = 4                       # _FUERZAS: renglón del encabezado
+FZA_COLS = [("Pier", 8, "@"), ("Piso", 10, "@"), ("Combinación", 24, "@"), ("Ubicación", 10, "@"), ("Paso", 6, "0"),
+            ("P (t)", 11, "0.000"), ("V2 (t)", 11, "0.000"), ("V3 (t)", 11, "0.000"), ("T (t·m)", 11, "0.000"),
+            ("M2 (t·m)", 11, "0.000"), ("M3 (t·m)", 11, "0.000")]
+
+
+def hoja_etabs(lb, h):
+    """
+    La hoja ETABS: de dónde se leen los muros (las combinaciones de diseño, como en la hoja ETABS de
+    TRABES DE CONCRETO, y cuáles tienen sismo) y la tabla de muros con su revisión. Se llena al final
+    (sus estilos van después de los de las demás hojas, que así no cambian).
+    """
+    es = lb.estilos
+    h.congelar = ETB_ENC
+    ultima_col = ETB_COL_RES + len(ETB_RES) - 1
+    h.ancho(1, 2)
+    s_tit = es.xf(14, True, horizontal="center")
+    s_desc = es.xf(8, cursiva=True, color=GRIS_DESC, vertical="top", ajustar=True)
+    s_apa = es.xf(10, True, relleno=RELLENO_APARTADO, horizontal="left")
+    s_nom = es.xf(10, ajustar=True, sangria=1)
+    s_dato = es.xf(10, True, color=VERDE_DATO, relleno=RELLENO_DATO, formato="@", horizontal="left", sangria=1)
+    s_res = es.xf(10, True, color=AZUL, formato="@", horizontal="left", sangria=1)
+    s_nota = es.xf(8, cursiva=True, color=GRIS_NOTA, ajustar=True, vertical="top")
+    h.poner(1, 2, ETB_TITULO, estilo=s_tit)
+    h.combinar(1, 2, 1, ultima_col)
+    h.alto(1, 24)
+    h.poner(2, 2, "Todos los muros de concreto armado del modelo abierto en ETABS y su revisión con las hojas MURO y COMBINACIONES. "
+                  "«LEER DE ETABS TODOS LOS MUROS DE CONCRETO» (botón de CadLink) escribe un renglón por pier y por piso: su longitud Lw y "
+                  "su espesor t (los del pier abajo), la altura H del pier en el entrepiso, la altura Hm del muro (del pie del pier más bajo a "
+                  "la punta del más alto), el f'c de su material, y las fuerzas de cada combinación arriba y abajo en la hoja oculta "
+                  "«_FUERZAS». «CALCULAR TODOS LOS MUROS» pasa cada renglón por MURO (Lw, t, H, Hm, f'c y Nu; lo demás, el armado y la "
+                  "ductilidad, son los de MURO para todos) y COMBINACIONES (cada combinación abajo y arriba; las de varios valores, como las "
+                  "envolventes, con la mayor y la menor compresión y los mayores |V2|, |M3| y |M2|), y escribe aquí el resultado; al final MURO "
+                  "y COMBINACIONES quedan como estaban. Los datos en verde se pueden cambiar antes de calcular. Unidades: t, t·m, cm, m y "
+                  "kg/cm².", estilo=s_desc)
+    h.combinar(2, 2, 2, ultima_col)
+    h.alto(2, 64)
+
+    h.poner(4, 2, "1. LECTURA DE ETABS", estilo=s_apa)
+    h.combinar(4, 2, 4, 10)
+    h.alto(4, 18.95)
+    filas = [
+        (5, "Grupo de la estructura =", "B", "etgrupo", ["A", "B"], "NTC-Criterios: el grupo dice qué combinaciones de la lista se usan"),
+        (6, "Combinaciones grupo B =", ETB_COMB_B, "etcombB", None, "Separadas por comas, como en la hoja ETABS de TRABES DE CONCRETO"),
+        (7, "Combinaciones grupo A =", ETB_COMB_A, "etcombA", None, None),
+    ]
+    for f, etiqueta, valor, nombre, opciones, nota in filas:
+        h.poner(f, 2, etiqueta, estilo=s_nom)
+        h.combinar(f, 2, f, 3)
+        h.poner(f, 4, valor, estilo=s_dato)
+        h.combinar(f, 4, f, 10)
+        if opciones:
+            h.lista(f, 4, opciones)
+        lb.nombre(n(nombre), rango("ETABS", f, 4))
+        h.alto(f, 16.5)
+    h.poner(8, 2, "Combinaciones que se usan =", estilo=s_nom)
+    h.combinar(8, 2, 8, 3)
+    h.poner(8, 4, formula=f'IF({n("etgrupo")}="A",{n("etcombA")},{n("etcombB")})', estilo=s_res)
+    h.combinar(8, 4, 8, 10)
+    lb.nombre(n("etcomb"), rango("ETABS", 8, 4))
+    h.poner(9, 2, "Combinaciones con sismo =", estilo=s_nom)
+    h.combinar(9, 2, 9, 3)
+    h.poner(9, 4, "ENVOL X DIN, ENVOL Y DIN", estilo=s_dato)
+    h.combinar(9, 4, 9, 10)
+    lb.nombre(n("etsis"), rango("ETABS", 9, 4))
+    cuantas = 'IF(TRIM({0})="",0,LEN(TRIM({0}))-LEN(SUBSTITUTE(TRIM({0}),",",""))+1)'
+    h.poner(10, 2, "Combinaciones que se usan / con sismo =", estilo=s_nom)
+    h.combinar(10, 2, 10, 3)
+    h.poner(10, 4, formula=f'{cuantas.format(n("etcomb"))}&" / "&{cuantas.format(n("etsis"))}', estilo=s_res)
+    h.combinar(10, 4, 10, 10)
+    for f in (8, 9, 10):
+        h.alto(f, 16.5)
+    h.poner(11, 2, "Se leen los piers cuyas áreas tienen una sección de muro (Define > Section Properties > Wall Sections) con «MURO DE CONCRETO» "
+                   "en sus notas (Notes), sin distinguir mayúsculas, acentos ni espacios; los spandrels no. «Combinaciones con sismo» la escribe "
+                   "la lectura con lo que tiene cada combinación en ETABS (un espectro de respuesta o un patrón de sismo) y se puede corregir. "
+                   "Las de la lista que no existen en el modelo se dicen y se omiten. Signos como en la hoja COMBINACIONES: Pu positiva en "
+                   "compresión, Mu en el plano = M3 y fuera del plano = −M2 de ETABS. Nu: la menor compresión del muro abajo (sin tensión), "
+                   "conservadora para la fricción en la junta (5.7.2.4).", estilo=s_nota)
+    h.combinar(11, 2, 11, ultima_col)
+    h.alto(11, 36)
+
+    h.poner(13, 2, "2. MUROS LEÍDOS Y SU REVISIÓN CON LA HOJA MURO", estilo=s_apa)
+    h.combinar(13, 2, 13, ultima_col)
+    h.alto(13, 18.95)
+    s_enc = es.xf(8, True, relleno=RELLENO_TABLA, borde="fino", horizontal="center", ajustar=True)
+    h.alto(ETB_ENC, 30)
+    estilos = []
+    for j, (enc, ancho, fmt, dato) in enumerate(ETB_COLS):
+        c = 2 + j
+        h.poner(ETB_ENC, c, enc, estilo=s_enc)
+        h.ancho(c, ancho)
+        if dato:
+            estilos.append(es.xf(9, True, color=VERDE_DATO, relleno=RELLENO_DATO, borde="fino", formato=fmt, horizontal="center"))
+        else:
+            estilos.append(es.xf(9, borde="fino", formato=fmt, horizontal="left" if fmt == "@" else "center", sangria=1 if fmt == "@" else 0))
+    h.ancho(ETB_COL_RES - 1, 2)
+    for j, (enc, ancho, fmt) in enumerate(ETB_RES):
+        h.poner(ETB_ENC, ETB_COL_RES + j, enc, estilo=s_enc)
+        h.ancho(ETB_COL_RES + j, ancho)
+    h.ancho(ETB_COL_CRUDO - 1, 2)
+    s_crudo = es.xf(8, color=GRIS_NOTA)
+    for j in range(len(ETB_RES)):
+        # Las columnas del resumen tal cual lo escribe CadLink: ocultas (ancho 0).
+        h.ancho(ETB_COL_CRUDO + j, 0)
+        h.poner(ETB_ENC, ETB_COL_CRUDO + j, ETB_RES[j][0], estilo=s_crudo)
+    s_resq = [es.xf(9, True, borde="fino", formato="@", horizontal="center"),
+              es.xf(9, True, color=AZUL, borde="fino", formato="0.000", horizontal="center"),
+              es.xf(8, borde="fino", formato="@", horizontal="left"),
+              es.xf(9, True, color=AZUL, borde="fino", formato="0.000", horizontal="center"),
+              es.xf(8, borde="fino", formato="@", horizontal="left"),
+              es.xf(8, borde="fino", formato="@", horizontal="left"),
+              es.xf(8, borde="fino", formato="@", horizontal="left", ajustar=True)]
+    for i in range(ETB_N):
+        f = ETB_PRIMERA + i
+        for j in range(len(ETB_COLS)):
+            h.poner(f, 2 + j, None, estilo=estilos[j])
+        for j in range(len(ETB_RES)):
+            crudo = ref(f, ETB_COL_CRUDO + j)
+            h.poner(f, ETB_COL_RES + j, formula=f'IF({crudo}="","",{crudo})', estilo=s_resq[j])
+        for j in (1, 3):
+            h.condicional_mayor_que_1(f, ETB_COL_RES + j)
+    ultima = ETB_PRIMERA + ETB_N - 1
+    h.condicional_cumple(ETB_PRIMERA, ETB_COL_RES, ultima, ETB_COL_RES)
+    # El área de impresión llega al primer muro; «LEER DE ETABS TODOS LOS MUROS DE CONCRETO» la lleva
+    # hasta el último que escribe (así no se imprimen mil renglones vacíos).
+    h.area_impresion = [(1, 1, ETB_PRIMERA, ultima_col)]
+    h.horizontal = True
+    h.filas_titulo = (ETB_ENC, ETB_ENC)
+    return h
+
+
+def hoja_fuerzas(lb):
+    """_FUERZAS (oculta): cada renglón de PierForce de los muros leídos, como lo da ETABS (en t y t·m)."""
+    es = lb.estilos
+    h = lb.hoja("_FUERZAS", oculta=True)
+    h.color_pestana = "FF7F7F7F"
+    h.poner(1, 2, "FUERZAS DE LOS PIERS LEÍDAS DE ETABS (auxiliar de la hoja ETABS; no se imprime)", estilo=estilo_aux(lb, "titulo"))
+    h.poner(2, 2, "La escribe «LEER DE ETABS TODOS LOS MUROS DE CONCRETO» y la usa «CALCULAR TODOS LOS MUROS»: un renglón por cada renglón de "
+                  "PierForce de los muros de la hoja ETABS, con los signos de ETABS (P positiva en tensión). Abajo y arriba son la base (Bottom) y "
+                  "la punta (Top) del pier en su piso. Las combinaciones de varios valores (las envolventes y las de espectro) dan dos renglones "
+                  "en cada lugar, numerados en «Paso» en el orden de ETABS.", estilo=es.xf(8, cursiva=True, color=GRIS_DESC))
+    s_e = estilo_aux(lb, "enc")
+    h.ancho(1, 2)
+    for j, (enc, ancho, fmt) in enumerate(FZA_COLS):
+        h.poner(FZA_ENC, 2 + j, enc, estilo=s_e)
+        h.ancho(2 + j, ancho)
+    h.congelar = FZA_ENC
+    return h
+
+
 def construir():
     lb = Libro("Muros de concreto armado - NTC 2023")
     h = muro_datos(lb)
     hc = lb.hoja("COMBINACIONES")
     hd = lb.hoja("DIAGRAMA")
     hoja_viga(lb)
+    he = lb.hoja("ETABS")
     ha = lb.hoja("_ARMADO", oculta=True)
     hs = lb.hoja("_SUPERFICIE", oculta=True)
     hb = lb.hoja("_BIAXIAL", oculta=True)
@@ -1771,6 +1976,8 @@ def construir():
     hoja_superficie(lb, hs)
     hoja_biaxial(lb, hb)
     hoja_colores(lb)
+    hoja_etabs(lb, he)
+    hoja_fuerzas(lb)
     for x in (ha, hs, hb):
         x.color_pestana = "FF7F7F7F"
     return lb

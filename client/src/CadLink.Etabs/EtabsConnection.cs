@@ -41,6 +41,14 @@ namespace CadLink.Etabs;
 /// (GetActiveObject, los procesos con su línea de comandos, el registro) está en
 /// <see cref="SistemaCsi"/>, que la prueba reemplaza (<see cref="Sistema"/>).
 /// </para>
+/// <para>
+/// <b>Con qué librería.</b> La secuencia es la misma con las dos librerías de la API de CSI: la del
+/// programa (ETABSv1.dll o SAP2000v1.dll, el modo «ETABS 21», por omisión) y la común (CSiAPIv1.dll,
+/// el modo «ETABS 22+»). Las vías se prueban primero con la del modo que eligió el usuario
+/// (<see cref="EtabsAssembly.Modo"/>) y, si no está o no conecta, con la del otro; el último recurso va
+/// una sola vez, después. Lo que se usó queda en <see cref="Libreria"/>, y si no fue la del modo,
+/// <see cref="AvisoDeLibreria"/> dice por qué. Ver ModoConexion.cs.
+/// </para>
 /// </remarks>
 public sealed class EtabsConnection : IDisposable
 {
@@ -101,6 +109,13 @@ public sealed class EtabsConnection : IDisposable
     /// </remarks>
     private string PrefijoTipos => Destino == ProgramaCsi.Sap2000 ? "SAP2000v1" : "ETABSv1";
 
+    /// <summary>
+    /// El espacio de nombres de los tipos de la librería que está puesta: el del programa
+    /// (<see cref="PrefijoTipos"/>) o, con la común, CSiAPIv1 (el que se espera; si no es, el Helper se
+    /// encuentra por su interfaz).
+    /// </summary>
+    private string EspacioDeLaLibreria => EtabsAssembly.Libreria == ModoConexion.Etabs22 ? LibreriasCsi.EspacioComun : PrefijoTipos;
+
     /// <summary>ProgIDs de Helper conocidos, del más nuevo al más viejo.</summary>
     /// <remarks>
     /// Cada programa tiene los suyos, y se prueban en ese orden porque el nombre cambió
@@ -120,10 +135,12 @@ public sealed class EtabsConnection : IDisposable
     private readonly List<string> _bitacora = new();
 
     // El Helper de la librería y su tipo: los usa la vía de cada proceso y, en el último recurso,
-    // CreateObject para abrir el modelo en otra ventana.
+    // CreateObject para abrir el modelo en otra ventana. Son de la librería que está puesta
+    // (_libreriaEnUso): al cambiar de librería se vuelven a buscar.
     private object? _helper;
     private Type? _tipoHelper;
     private bool _helperBuscado;
+    private ModoConexion? _libreriaEnUso;
 
     // Lo que se averiguó en esta conexión: los procesos del programa (se piden una vez), el modelo
     // que tenía una sesión que sí respondió pero no era el pedido, y por qué no se abrió el modelo.
@@ -208,7 +225,34 @@ public sealed class EtabsConnection : IDisposable
 
     public string Programa { get; private set; } = string.Empty;
 
+    /// <summary>La versión que da la API (GetProgramInfo), vacía si no la da.</summary>
+    public string VersionDelPrograma { get; private set; } = string.Empty;
+
+    /// <summary>El nivel del programa que da la API (Ultimate, Plus...), vacío si no lo da.</summary>
+    public string NivelDelPrograma { get; private set; } = string.Empty;
+
     public string Modelo { get; private set; } = string.Empty;
+
+    /// <summary>El modo que estaba elegido al conectar (con qué librería se empezó).</summary>
+    public ModoConexion Modo { get; private set; } = ModoConexion.Etabs21;
+
+    /// <summary>Con qué librería se conectó: la del modo o, si esa no estaba o no conectó, la del otro.</summary>
+    public ModoConexion Libreria { get; private set; } = ModoConexion.Etabs21;
+
+    /// <summary>El archivo de la librería con que se conectó (ruta completa).</summary>
+    public string ArchivoDeLibreria { get; private set; } = string.Empty;
+
+    /// <summary>La versión del archivo de esa librería; vacía si no se sabe.</summary>
+    public string VersionDeLibreria { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// Si se conectó con la librería del otro modo: por qué (la del modo no estaba, o no conectó) y con
+    /// cuál sí. Null si fue con la del modo.
+    /// </summary>
+    public string? AvisoDeLibreria { get; private set; }
+
+    /// <summary>«Conectado con la librería de ETABS 22 o más reciente (CSiAPIv1.dll)».</summary>
+    public string TextoDeLibreria => LibreriasCsi.ConectadoCon(Libreria, Destino);
 
     /// <summary>Por dónde se conectó (para la bitácora y los mensajes).</summary>
     public string Via { get; private set; } = string.Empty;
@@ -256,17 +300,107 @@ public sealed class EtabsConnection : IDisposable
         _helper = null;
         _tipoHelper = null;
         _helperBuscado = false;
+        _libreriaEnUso = null;
+        _tipoOapi = null;
         _procesos = null;
         _otroModelo = null;
         _motivo = null;
         Via = string.Empty;
         AbiertoPorCadLink = false;
         ErrorDelHelper = null;
+        AvisoDeLibreria = null;
+        Modo = EtabsAssembly.Modo;
 
-        // La librería se carga primero, venga por donde venga el objeto: sus interfaces son las que
-        // le sacan el SapModel (IntentarSapModel), también al objeto activo.
-        EtabsAssembly.Cargar();
+        // Las vías, con la librería del modo y, si no está o no conecta, con la del otro: las dos le
+        // hablan al mismo programa. Cada librería se carga antes que sus vías, venga por donde venga el
+        // objeto: sus interfaces son las que le sacan el SapModel (IntentarSapModel), también al objeto
+        // activo.
+        var librerias = LibreriasCsi.EnOrden(Modo);
 
+        foreach (var libreria in librerias)
+        {
+            if (UsarLibreria(libreria) && ProbarLasVias())
+            {
+                break;
+            }
+        }
+
+        // Una ventana que CadLink ya abrió con el modelo (en otra lectura o en otra macro): se usa
+        // sin volver a preguntar ni a abrir. Y si nada, el último recurso, UNA vez (es el que pregunta),
+        // con la primera librería que trae su Helper: la del modo, si está.
+        if (_sapModel is null && !UsarVentanaDeCadLink() && PuedeAbrirElModelo)
+        {
+            foreach (var libreria in librerias)
+            {
+                if (UsarLibreria(libreria, anotar: false) && HelperDeLaLibreria() is not null)
+                {
+                    AbrirElModeloEnOtraVentana();
+                    break;
+                }
+            }
+        }
+
+        if (_sapModel is null)
+        {
+            throw new EtabsException(MensajeSinConexion());
+        }
+
+        // Si no fue con la del modo, se dice por qué y con cuál.
+        AvisoDeLibreria = Libreria == Modo
+            ? null
+            : LibreriasCsi.AvisoDeOtraLibreria(Modo, Libreria, Destino, EtabsAssembly.UltimaBusqueda(Destino, Modo)?.Encontrada is not null);
+        _bitacora.Add(TextoDeLibreria + (AvisoDeLibreria is null ? "." : ". " + AvisoDeLibreria));
+
+        LeerInfo();
+
+        if (SoloGuardarUnidades)
+        {
+            GuardarUnidades();
+        }
+        else
+        {
+            FijarUnidades();
+        }
+    }
+
+    /// <summary>
+    /// Pone la librería de un modo para lo que sigue (sus interfaces le hablan al programa) y, si es otra,
+    /// olvida el Helper y la interfaz cOAPI de la anterior. False si no se encontró.
+    /// </summary>
+    private bool UsarLibreria(ModoConexion libreria, bool anotar = true)
+    {
+        var desde = EtabsAssembly.Bitacora.Count;
+        EtabsAssembly.Libreria = libreria;
+        var asm = EtabsAssembly.Cargar();
+
+        // Lo que anotó la búsqueda, en la bitácora de esta conexión. Con un for y no con foreach: la
+        // bitácora de la librería es de todos (una macro puede estar escribiendo en ella).
+        for (var i = desde; i < EtabsAssembly.Bitacora.Count; i++)
+        {
+            _bitacora.Add(EtabsAssembly.Bitacora[i]);
+        }
+
+        if (_libreriaEnUso != libreria)
+        {
+            _helper = null;
+            _tipoHelper = null;
+            _helperBuscado = false;
+            _tipoOapi = null;
+            _libreriaEnUso = libreria;
+        }
+
+        if (anotar)
+        {
+            var cual = $"{LibreriasCsi.Dll(libreria, Destino)}, la librería de {LibreriasCsi.NombreDeLaLibreria(libreria, Destino)}";
+            _bitacora.Add(asm is null ? $"— {cual}: no se encontró." : $"— Con {cual}: {EtabsAssembly.RutaCargada}");
+        }
+
+        return asm is not null;
+    }
+
+    /// <summary>Las vías de la secuencia, con la librería que está puesta. True si una entregó el modelo.</summary>
+    private bool ProbarLasVias()
+    {
         // La secuencia de STRUCTURAL DESIGN: el Helper de la librería, el objeto activo y, con varias
         // instancias, cada proceso. La librería va PRIMERO: es la vía que de verdad funciona; las
         // demás se conservan de respaldo. Una macro que pidió otra (GetObject(, ...)) empieza por esa.
@@ -282,32 +416,54 @@ public sealed class EtabsConnection : IDisposable
         {
             if (candidatos().Any(c => Aceptar(c, nombre)))
             {
-                break;
+                return true;
             }
         }
 
-        // Una ventana que CadLink ya abrió con el modelo (en otra lectura o en otra macro): se usa
-        // sin volver a preguntar ni a abrir. Y si nada, el último recurso.
-        if (_sapModel is null && !UsarVentanaDeCadLink() && PuedeAbrirElModelo)
+        return false;
+    }
+
+    /// <summary>La librería puesta es la de la conexión: su modo, su archivo y su versión.</summary>
+    private void TomarLaLibreria()
+    {
+        Libreria = EtabsAssembly.Libreria;
+        ArchivoDeLibreria = EtabsAssembly.RutaCargada;
+        VersionDeLibreria = EtabsAssembly.VersionCargada;
+    }
+
+    /// <summary>
+    /// Pone en EtabsAssembly el programa y la librería de esta conexión: sus interfaces son las que le
+    /// hablan a sus objetos. Para usarla después de que otra conexión cambió de librería (las macros, al
+    /// regresar las unidades: ObjetosCsi.AlTerminarLaMacro).
+    /// </summary>
+    public void UsarSuLibreria()
+    {
+        EtabsAssembly.ParaSap2000 = Destino == ProgramaCsi.Sap2000;
+        EtabsAssembly.Libreria = Libreria;
+        EtabsAssembly.Cargar();
+    }
+
+    /// <summary>
+    /// Lo que dice «Probar conexión»: el modo, la librería que se usó (archivo y versión), el programa con
+    /// su versión (si la API la da), el modelo abierto y por dónde se conectó; y el aviso si fue con la
+    /// librería del otro modo.
+    /// </summary>
+    public string ResumenDeLaConexion()
+    {
+        var s = new StringBuilder();
+        s.AppendLine($"Modo     : {LibreriasCsi.Nombre(Modo)} (botón «{LibreriasCsi.TextoDelBoton(Modo)}» de la barra de arriba)");
+        s.AppendLine($"Librería : {LibreriasCsi.Dll(Libreria, Destino)}" + (VersionDeLibreria.Length > 0 ? $", versión {VersionDeLibreria}" : string.Empty));
+        s.AppendLine($"           {ArchivoDeLibreria}");
+        s.AppendLine($"Programa : {Programa}" + (NivelDelPrograma.Length > 0 ? $" ({NivelDelPrograma})" : string.Empty));
+        s.AppendLine($"Modelo   : {Modelo}");
+        s.Append($"Vía      : {Via}");
+
+        if (AvisoDeLibreria is { } aviso)
         {
-            AbrirElModeloEnOtraVentana();
+            s.AppendLine().AppendLine().Append("Aviso    : ").Append(aviso);
         }
 
-        if (_sapModel is null)
-        {
-            throw new EtabsException(MensajeSinConexion());
-        }
-
-        LeerInfo();
-
-        if (SoloGuardarUnidades)
-        {
-            GuardarUnidades();
-        }
-        else
-        {
-            FijarUnidades();
-        }
+        return s.ToString();
     }
 
     /// <summary>
@@ -343,6 +499,7 @@ public sealed class EtabsConnection : IDisposable
         _sapModel = sap;
         Via = via;
         AbiertoPorCadLink = EsVentanaDeCadLink(candidato);
+        TomarLaLibreria();
         _bitacora.Add($"CONECTADO por: {via}.");
         return true;
     }
@@ -623,12 +780,15 @@ public sealed class EtabsConnection : IDisposable
         }
 
         _helperBuscado = true;
+
+        // La librería ya la cargó UsarLibreria (y su búsqueda ya está en la bitácora): aquí sale de la
+        // cache. Lo que anote una búsqueda nueva también se incorpora.
+        var desde = EtabsAssembly.Bitacora.Count;
         var asm = EtabsAssembly.Cargar();
 
-        // La bitácora de la búsqueda se incorpora a la de la conexión
-        foreach (var linea in EtabsAssembly.Bitacora)
+        for (var i = desde; i < EtabsAssembly.Bitacora.Count; i++)
         {
-            _bitacora.Add(linea);
+            _bitacora.Add(EtabsAssembly.Bitacora[i]);
         }
 
         if (asm is null)
@@ -640,9 +800,12 @@ public sealed class EtabsConnection : IDisposable
         Type? tipoHelper;
         try
         {
-            tipoHelper = asm.GetType(PrefijoTipos + ".Helper")
-                         ?? asm.GetTypes().FirstOrDefault(t =>
-                                t.Name == "Helper" && !t.IsInterface);
+            // El Helper del espacio de nombres de la librería (ETABSv1, SAP2000v1 o, en la común,
+            // CSiAPIv1); si no, el del programa; y si no, la clase que implementa cHelper: la búsqueda
+            // tolerante, porque el espacio de nombres de la común no se pudo confirmar.
+            tipoHelper = asm.GetType(EspacioDeLaLibreria + ".Helper")
+                         ?? asm.GetType(PrefijoTipos + ".Helper")
+                         ?? LibreriasCsi.ClaseHelper(asm);
         }
         catch (Exception ex)
         {
@@ -1080,13 +1243,14 @@ public sealed class EtabsConnection : IDisposable
 
             lock (Ventanas)
             {
-                Ventanas.Add(new VentanaDeCadLink(Destino, abierto, app, sap, _tipoOapi, MetodoParaCerrar()));
+                Ventanas.Add(new VentanaDeCadLink(Destino, abierto, app, sap, _tipoOapi, MetodoParaCerrar(), EtabsAssembly.Libreria));
             }
 
             _etabs = app;
             _sapModel = sap;
             Via = $"una ventana nueva de {NombreDelDestino} que abrió CadLink con «{Path.GetFileName(abierto)}»";
             AbiertoPorCadLink = true;
+            TomarLaLibreria();
             _bitacora.Add($"CONECTADO por: {Via} ({reloj.Elapsed.TotalSeconds:0.0} s). CadLink no guarda nada en ella y la cierra sin guardar.");
         }
         catch (Exception ex)
@@ -1116,8 +1280,11 @@ public sealed class EtabsConnection : IDisposable
     // Las ventanas que abrió CadLink
     // ==================================================================
 
-    /// <summary>Una ventana del programa que abrió CadLink con un modelo (el último recurso).</summary>
-    private sealed record VentanaDeCadLink(ProgramaCsi Programa, string Modelo, object Aplicacion, object SapModel, Type? InterfazOapi, MethodInfo? Salir);
+    /// <summary>
+    /// Una ventana del programa que abrió CadLink con un modelo (el último recurso), con la librería con
+    /// que se abrió: es la que le habla.
+    /// </summary>
+    private sealed record VentanaDeCadLink(ProgramaCsi Programa, string Modelo, object Aplicacion, object SapModel, Type? InterfazOapi, MethodInfo? Salir, ModoConexion Libreria);
 
     /// <summary>
     /// Las ventanas que abrió CadLink: se reusan (no se vuelve a preguntar ni a abrir) hasta que
@@ -1150,6 +1317,12 @@ public sealed class EtabsConnection : IDisposable
         {
             string archivo;
 
+            // Se le habla con la librería con que se abrió, aunque el modo haya cambiado después.
+            if (!UsarLibreria(v.Libreria, anotar: false))
+            {
+                continue;
+            }
+
             try
             {
                 archivo = Convert.ToString(Com.Call(v.SapModel, "GetModelFilename", new object?[] { true }), System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
@@ -1171,6 +1344,7 @@ public sealed class EtabsConnection : IDisposable
             _tipoOapi ??= v.InterfazOapi;
             Via = $"la ventana de {NombreDelDestino} que abrió CadLink con «{Path.GetFileName(archivo)}»";
             AbiertoPorCadLink = true;
+            TomarLaLibreria();
             _bitacora.Add($"CONECTADO por: {Via}.");
             return true;
         }
@@ -1328,9 +1502,9 @@ public sealed class EtabsConnection : IDisposable
     /// <summary>El mensaje cuando ninguna vía entregó el modelo.</summary>
     private string MensajeSinConexion()
     {
-        // Si ni siquiera se encontró la librería, ese es el problema de fondo y
-        // hay que decirlo así, en lugar de mandar a revisar ETABS.
-        if (string.IsNullOrEmpty(EtabsAssembly.RutaCargada))
+        // Si no se encontró ninguna de las dos librerías, ese es el problema de fondo y hay que decirlo
+        // así (qué archivos se buscaron y dónde), en lugar de mandar a revisar el programa.
+        if (LibreriasCsi.EnOrden(Modo).All(l => EtabsAssembly.UltimaBusqueda(Destino, l)?.Encontrada is null))
         {
             return EtabsAssembly.MensajeNoEncontrada();
         }
@@ -1338,9 +1512,10 @@ public sealed class EtabsConnection : IDisposable
         var motivo = string.IsNullOrEmpty(_motivo) ? string.Empty : _motivo + "\n\n";
 
         return $"No pude obtener el modelo de {NombreDelDestino}.\n\n" + motivo +
-               "La librería de la API sí se cargó:\n  " + EtabsAssembly.RutaCargada + "\n\n" +
-               "Se probó, como STRUCTURAL DESIGN: el Helper de la librería, el objeto activo, cada proceso\n" +
-               $"de {NombreDelDestino} y, con su permiso, abrir el modelo en otra ventana.\n\n" +
+               $"Las librerías de la API que se probaron (modo «{LibreriasCsi.TextoDelBoton(Modo)}», primero la suya):\n" +
+               LibreriasCsi.Renglones(Destino, Modo) + "\n\n" +
+               "Con cada una se probaron las vías de STRUCTURAL DESIGN (el Helper de la librería, el objeto\n" +
+               $"activo y cada proceso de {NombreDelDestino}) y, al final, con su permiso, abrir el modelo en otra ventana.\n\n" +
                "Revisa que:\n" +
                $"  1. {NombreDelDestino} esté abierto, con un modelo cargado.\n" +
                $"  2. {NombreDelDestino} no tenga ningún cuadro de diálogo esperando " +
@@ -1363,11 +1538,15 @@ public sealed class EtabsConnection : IDisposable
             object?[] a = { string.Empty, string.Empty, string.Empty };
             Com.Call(SapModel, "GetProgramInfo", a, 0, 1, 2);
             Programa = $"{a[0]} {a[1]}".Trim();
+            VersionDelPrograma = Convert.ToString(a[1], System.Globalization.CultureInfo.InvariantCulture)?.Trim() ?? string.Empty;
+            NivelDelPrograma = Convert.ToString(a[2], System.Globalization.CultureInfo.InvariantCulture)?.Trim() ?? string.Empty;
         }
         catch (Exception ex)
         {
             _bitacora.Add("GetProgramInfo: " + Detalle(ex));
             Programa = $"{NombreDelDestino} (versión no reportada)";
+            VersionDelPrograma = string.Empty;
+            NivelDelPrograma = string.Empty;
         }
 
         try

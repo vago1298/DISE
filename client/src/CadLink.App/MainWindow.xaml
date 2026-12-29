@@ -110,6 +110,33 @@
                 <MenuItem Header="Leer piers de _muros" Click="OnLeerPiers" />
                 <Separator />
                 <MenuItem Header="Exportar a _Revit (IFC)" Click="OnExportarIfc" />
+                <Separator />
+                <!-- El modo de conexion, lo mismo que el boton «ETABS 21» / «ETABS 22+» de la barra: la
+                     palomita va en el de ahora (la ponen ActualizarModoEtabs, MainWindow.ModoEtabs.cs).
+                     La palomita va DENTRO del Header y no por IsChecked: la plantilla propia de las
+                     opciones del menu (MenuOpcionTemplate, Theme/ExcelTabs.xaml) no dibuja la de
+                     Windows. Se oculta con Hidden y no con Collapsed, para que los dos textos queden
+                     alineados. IsChecked se pone igual, para quien lea el menu con el lector de pantalla. -->
+                <MenuItem x:Name="ModoEtabs21Menu" Click="OnModoEtabs21" IsChecked="True">
+                    <MenuItem.Header>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="ModoEtabs21Palomita" Width="20" VerticalAlignment="Center"
+                                       FontFamily="Segoe MDL2 Assets" Text="&#xE73E;" />
+                            <AccessText VerticalAlignment="Center"
+                                        Text="Modo ETABS 2_1 o anterior (ETABSv1.dll y SAP2000v1.dll)" />
+                        </StackPanel>
+                    </MenuItem.Header>
+                </MenuItem>
+                <MenuItem x:Name="ModoEtabs22Menu" Click="OnModoEtabs22">
+                    <MenuItem.Header>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="ModoEtabs22Palomita" Width="20" VerticalAlignment="Center"
+                                       FontFamily="Segoe MDL2 Assets" Text="&#xE73E;" Visibility="Hidden" />
+                            <AccessText VerticalAlignment="Center"
+                                        Text="Modo ETABS 2_2 o más reciente (CSiAPIv1.dll)" />
+                        </StackPanel>
+                    </MenuItem.Header>
+                </MenuItem>
             </MenuItem>
 
             <MenuItem Header="A_yuda">
@@ -179,6 +206,17 @@
                             Style="{StaticResource ToolbarButtonStyle}"
                             Click="OnCambiarTema"
                             ToolTip="Cambia entre el tema claro y el oscuro. Se recuerda para la próxima vez." />
+
+                    <!-- EL MODO DE CONEXION CON ETABS Y SAP2000. A diferencia del de tema, este dice el
+                         modo en que SE ESTA («ETABS 21» o «ETABS 22+»): es lo que hay que saber antes de
+                         leer un modelo o correr una macro. Un clic cambia al otro y se recuerda para la
+                         proxima vez. El texto, el globo y las dos opciones con palomita del menu
+                         ETABS / SAP2000 los pone ActualizarModoEtabs (MainWindow.ModoEtabs.cs), al
+                         cargarse el boton y en cada cambio. -->
+                    <Button x:Name="ModoEtabsButton" Content="ETABS 21"
+                            Style="{StaticResource ToolbarButtonStyle}"
+                            Click="OnCambiarModoEtabs" Loaded="OnModoEtabsCargado"
+                            ToolTip="Con qué librería de la API se conecta CadLink a ETABS y SAP2000. Clic para cambiar de modo." />
 
                     <!-- El nombre del archivo abierto, al final de la barra: es el
                          sitio donde se busca «en que estoy trabajando». -->
@@ -596,6 +634,106 @@
                  la memoria y entra sola en su capitulo. Ver MainWindow.Hojas.cs. -->
             <TabItem x:Name="HojasTab" Header="Hojas de cálculo">
                 <Grid Margin="10,8,10,6">
+                    <!-- Los renglones del panel de la izquierda (MainWindow.Apartados.cs). Cada uno es un
+                         boton: el encabezado de un apartado (lo abre o lo cierra), un calculo (abre su
+                         libro en su hoja), un pendiente (dice que falta su libro), «Conexiones ►» (la
+                         subpagina) y «◄ Acero» (regresa). Encima del fondo van tres capas: el resalte
+                         al pasar el raton, la raya de marca del elegido y el anillo de foco. -->
+                    <Grid.Resources>
+                        <Style x:Key="RenglonHojasStyle" TargetType="Button">
+                            <Setter Property="Background" Value="Transparent" />
+                            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                            <Setter Property="BorderBrush" Value="Transparent" />
+                            <Setter Property="HorizontalAlignment" Value="Stretch" />
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                            <Setter Property="Padding" Value="9,5,7,5" />
+                            <Setter Property="Cursor" Value="Hand" />
+                            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="Button">
+                                        <Grid>
+                                            <Border x:Name="RhFondo" Background="{TemplateBinding Background}" CornerRadius="4" />
+                                            <Border x:Name="RhEncima" Background="{DynamicResource TabHoverBrush}" CornerRadius="4" Opacity="0" />
+                                            <Rectangle x:Name="RhRaya" Stroke="{DynamicResource BorderBrush}" StrokeThickness="1" StrokeDashArray="3 2"
+                                                       RadiusX="4" RadiusY="4" Visibility="Collapsed" />
+                                            <Border x:Name="RhMarca" Width="3" HorizontalAlignment="Left" Margin="0,3" CornerRadius="2"
+                                                    Background="{DynamicResource BrandBrush}" Visibility="Collapsed" />
+                                            <Border x:Name="RhFoco" BorderBrush="{DynamicResource FocoBrush}" BorderThickness="1.5" CornerRadius="4"
+                                                    Visibility="Collapsed" />
+                                            <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center"
+                                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />
+                                        </Grid>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="RhEncima" Property="Opacity" Value="0.75" />
+                                            </Trigger>
+                                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                                <Setter TargetName="RhFoco" Property="Visibility" Value="Visible" />
+                                            </Trigger>
+                                            <DataTrigger Binding="{Binding EsPendiente}" Value="True">
+                                                <Setter TargetName="RhRaya" Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding Elegido}" Value="True">
+                                                <Setter TargetName="RhMarca" Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                            <!-- El elegido que no esta en la memoria, con el resalte de seleccion; el
+                                                 que esta, se queda verde con su raya de marca. -->
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding Elegido}" Value="True" />
+                                                    <Condition Binding="{Binding EnMemoria}" Value="False" />
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter TargetName="RhEncima" Property="Background" Value="{DynamicResource SelectionBrush}" />
+                                                <Setter TargetName="RhEncima" Property="Opacity" Value="1" />
+                                            </MultiDataTrigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding EnMemoria}" Value="True">
+                                    <Setter Property="Background" Value="{Binding Fondo}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding EsApartado}" Value="True">
+                                    <Setter Property="Background" Value="{DynamicResource TabInactiveBrush}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+
+                        <!-- El titulo del renglon: el del apartado en el azul de los titulos, el de un
+                             pendiente apagado, «◄ Acero» en azul. -->
+                        <Style x:Key="TituloRenglonHojasStyle" TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                            <Setter Property="FontWeight" Value="SemiBold" />
+                            <Setter Property="TextWrapping" Value="Wrap" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding EsApartado}" Value="True">
+                                    <Setter Property="Foreground" Value="{DynamicResource BrandDarkBrush}" />
+                                    <Setter Property="FontWeight" Value="Bold" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding EsPendiente}" Value="True">
+                                    <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding EsRegreso}" Value="True">
+                                    <Setter Property="Foreground" Value="{DynamicResource BrandDarkBrush}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+
+                        <!-- El detalle, apagado; sobre el verde de la memoria, con la tinta del texto, que
+                             es la que se lee sobre el verde en los dos temas. -->
+                        <Style x:Key="DetalleRenglonHojasStyle" TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+                            <Setter Property="FontSize" Value="11" />
+                            <Setter Property="TextWrapping" Value="Wrap" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding EnMemoria}" Value="True">
+                                    <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Grid.Resources>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="300" />
                         <ColumnDefinition Width="8" />
@@ -606,45 +744,78 @@
                         <TextBlock DockPanel.Dock="Top" Text="Hojas de cálculo" Style="{StaticResource ModuleTitleStyle}" />
                         <TextBlock DockPanel.Dock="Top" FontSize="11.5" TextWrapping="Wrap" Margin="0,0,0,6"
                                    Foreground="{DynamicResource MutedTextBrush}"
-                                   Text="Elige una y pulsa «Calcular en Excel». Lo que escribas en Excel se ve a la derecha al momento. Con una memoria abierta, la hoja entra sola en su capítulo." />
-                        <!-- En verde claro: lo que ya esta en la memoria abierta (el libro y sus hojas).
-                             Debajo de cada libro van sus hojas; pulsar una la muestra. -->
-                        <ListBox x:Name="HojasCatalogoList" SelectionChanged="OnHojaCatalogoElegida"
-                                 HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                            <ListBox.ItemTemplate>
-                                <DataTemplate>
-                                    <Border Background="{Binding Fondo}" CornerRadius="3" Padding="5,3" Margin="-2,1">
-                                        <StackPanel>
-                                            <TextBlock Text="{Binding Titulo}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                            <TextBlock Text="{Binding Detalle}" FontSize="11" TextWrapping="Wrap"
-                                                       Foreground="{DynamicResource MutedTextBrush}" />
-                                            <ItemsControl ItemsSource="{Binding Hojas}" Visibility="{Binding HojasVisibles}" Margin="0,3,0,0">
-                                                <ItemsControl.ItemsPanel>
-                                                    <ItemsPanelTemplate>
-                                                        <WrapPanel />
-                                                    </ItemsPanelTemplate>
-                                                </ItemsControl.ItemsPanel>
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate>
-                                                        <Button Click="OnHojaDelLibroPulsada" ToolTip="{Binding Ayuda}" Cursor="Hand"
-                                                                Margin="0,2,4,0" Focusable="False">
-                                                            <Button.Template>
-                                                                <ControlTemplate TargetType="Button">
-                                                                    <Border Background="{Binding Fondo}" BorderBrush="{DynamicResource BorderBrush}"
-                                                                            BorderThickness="1" CornerRadius="3" Padding="6,1">
-                                                                        <TextBlock Text="{Binding Nombre}" FontSize="11" />
-                                                                    </Border>
-                                                                </ControlTemplate>
-                                                            </Button.Template>
-                                                        </Button>
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
-                                        </StackPanel>
-                                    </Border>
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
+                                   Text="Elige un cálculo de su apartado. Lo que escribas en la hoja se calcula al momento. Con una memoria abierta, la hoja entra sola en su capítulo." />
+                        <!-- LOS APARTADOS (MainWindow.Apartados.cs y CadLink.Memorias/Proyecto/Apartados.cs):
+                             análisis, sistema de piso, muros estructurales, concreto, acero y cimentación,
+                             como acordeón (se abren y se cierran con su encabezado, varios a la vez). Debajo
+                             de cada cálculo, los botones de sus hojas; en verde claro lo que ya está en la
+                             memoria abierta. «Conexiones ►» abre la subpágina de las conexiones de acero en
+                             este mismo panel, con «◄ Acero» para regresar. -->
+                        <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="4"
+                                Background="{DynamicResource SurfaceBrush}">
+                            <ScrollViewer x:Name="HojasApartadosScroll" VerticalScrollBarVisibility="Auto"
+                                          HorizontalScrollBarVisibility="Disabled" Padding="3">
+                                <ItemsControl x:Name="HojasApartadosList" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid>
+                                                <!-- El titulo de la subpagina y los de sus grupos: no se pulsan. -->
+                                                <StackPanel Visibility="{Binding VerPagina}" Margin="9,6,7,2">
+                                                    <TextBlock Text="{Binding Titulo}" FontSize="13" FontWeight="Bold" TextWrapping="Wrap"
+                                                               Foreground="{DynamicResource BrandDarkBrush}" />
+                                                    <TextBlock Text="{Binding Detalle}" FontSize="11" TextWrapping="Wrap"
+                                                               Foreground="{DynamicResource MutedTextBrush}" />
+                                                </StackPanel>
+                                                <TextBlock Visibility="{Binding VerGrupo}" Text="{Binding Titulo}" Margin="9,8,7,2"
+                                                           FontSize="10.5" FontWeight="Bold" TextWrapping="Wrap"
+                                                           Foreground="{DynamicResource MutedTextBrush}" />
+                                                <Button Visibility="{Binding VerBoton}" Click="OnRenglonDeHojasPulsado"
+                                                        Style="{StaticResource RenglonHojasStyle}" Margin="{Binding Sangria}"
+                                                        ToolTip="{Binding Ayuda}">
+                                                    <StackPanel>
+                                                        <DockPanel>
+                                                            <TextBlock DockPanel.Dock="Left" Text="{Binding Marca}" Visibility="{Binding VerMarca}"
+                                                                       FontSize="9" Width="14" VerticalAlignment="Center"
+                                                                       Foreground="{DynamicResource MutedTextBrush}" />
+                                                            <TextBlock DockPanel.Dock="Right" Text="►" Visibility="{Binding VerFlecha}"
+                                                                       FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center"
+                                                                       Foreground="{DynamicResource BrandDarkBrush}" />
+                                                            <TextBlock Text="{Binding Titulo}" Style="{StaticResource TituloRenglonHojasStyle}" />
+                                                        </DockPanel>
+                                                        <TextBlock Text="{Binding Detalle}" Visibility="{Binding VerDetalle}"
+                                                                   Margin="{Binding SangriaDetalle}" Style="{StaticResource DetalleRenglonHojasStyle}" />
+                                                        <ItemsControl ItemsSource="{Binding Hojas}" Visibility="{Binding HojasVisibles}"
+                                                                      Margin="0,3,0,0" Focusable="False">
+                                                            <ItemsControl.ItemsPanel>
+                                                                <ItemsPanelTemplate>
+                                                                    <WrapPanel />
+                                                                </ItemsPanelTemplate>
+                                                            </ItemsControl.ItemsPanel>
+                                                            <ItemsControl.ItemTemplate>
+                                                                <DataTemplate>
+                                                                    <Button Click="OnHojaDelLibroPulsada" ToolTip="{Binding Ayuda}" Cursor="Hand"
+                                                                            Margin="0,2,4,0" Focusable="False">
+                                                                        <Button.Template>
+                                                                            <ControlTemplate TargetType="Button">
+                                                                                <Border Background="{Binding Fondo}" BorderBrush="{DynamicResource BorderBrush}"
+                                                                                        BorderThickness="1" CornerRadius="3" Padding="6,1">
+                                                                                    <TextBlock Text="{Binding Nombre}" FontSize="11"
+                                                                                               Foreground="{DynamicResource TextBrush}" />
+                                                                                </Border>
+                                                                            </ControlTemplate>
+                                                                        </Button.Template>
+                                                                    </Button>
+                                                                </DataTemplate>
+                                                            </ItemsControl.ItemTemplate>
+                                                        </ItemsControl>
+                                                    </StackPanel>
+                                                </Button>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Border>
                     </DockPanel>
 
                     <Grid Grid.Column="2">

@@ -29,6 +29,11 @@ internal sealed class SistemaDePrueba : SistemaCsi
 
     public List<string> Instalados { get; } = new();
 
+    /// <summary>Las librerías que la prueba «quita» (por el nombre del archivo: CSiAPIv1.dll...), sin borrarlas.</summary>
+    public HashSet<string> Ocultas { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public override bool ExisteArchivo(string ruta) => !Ocultas.Contains(Path.GetFileName(ruta)) && base.ExisteArchivo(ruta);
+
     public override object? ObjetoActivo(string progId) => Activo;
 
     public override IReadOnlyList<ProcesoCsi> Procesos(EtabsConnection.ProgramaCsi programa) => programa == EtabsConnection.ProgramaCsi.Sap2000 ? DeSap : DeEtabs;
@@ -46,6 +51,7 @@ internal sealed class SistemaDePrueba : SistemaCsi
         DeSap.Clear();
         Lineas.Clear();
         Instalados.Clear();
+        Ocultas.Clear();
     }
 }
 

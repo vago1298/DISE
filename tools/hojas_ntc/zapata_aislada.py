@@ -17,7 +17,9 @@ con el aspecto de la hoja «ZAPATA CENTRAL» de ZAPATA_CORRIDA_NTC2023.xlsm:
 Lo que hace el motor y cómo se escribe aquí (unidades internas kg y cm, como el motor):
 
   - Cuerpo libre de cada combinación: ΣQ·FC = P + FC·(peso de la zapata + piso) + relleno con factor
-    1 (NTC-Cimentaciones 3.3.1); momentos en el fondo Mx + Vy·H + P·yc y My + Vx·H + P·xc.
+    1 (NTC-Cimentaciones 3.3.1), el relleno y el piso en A − Ac; momentos en el fondo Mx + Vy·H + (P − Δ)·yc
+    y My + Vx·H + (P − Δ)·xc, con Δ = (γr·(Df − h) + FC·wp)·Ac lo que la huella de la columna desplaza
+    del relleno y del piso (los pesos uniformes, centrados). La misma P − Δ en el punzonamiento.
   - Capacidad de carga con el área efectiva B' = B − 2ex, L' = L − 2ey (3.4.2.3.7 a 3.4.2.3.9)
     contra r (3.4.2.1), dada por el estudio, con la capacidad neta y FR de 3.3.3, o con las
     ecuaciones 3.4.2.3.2 y 3.4.2.3.3; también con la carga vertical favorable (3.3.2.b) si se da.
@@ -378,6 +380,7 @@ aux("rell", f'MAX(0,{N("Df")}*100-{N("h")})', "Altura del relleno sobre la zapat
 aux("Wzk", f'{N("gck")}*{N("h")}*{N("Ak")}', "Peso de la zapata, kg")
 aux("Wrk", f'{N("grk")}*{N("rell")}*MAX(0,{N("Ak")}-{N("Acol")})', "Peso del relleno, kg")
 aux("Wpk", f'{N("wpu")}*MAX(0,{N("Ak")}-{N("Acol")})', "Carga sobre el relleno, kg")
+aux("Ahu", f'MIN({N("Ak")},{N("Acol")})', "Huella de la columna, cm²: el relleno y el piso no están sobre ella")
 aux("Hs", f'MAX(0,{N("Hb")}-{N("h")})', "Brazo de los cortantes hasta la cara superior, cm")
 for k, nb in (("x", "nbx"), ("y", "nby"), ("sx", "nbsx"), ("sy", "nbsy"), ("e", "nbesp")):
     aux("db" + k, f'{N(nb)}/8*2.54', f"Diámetro de la varilla {nb}, cm")
@@ -389,10 +392,12 @@ aux("spx", f'{N("xc")}+{N("dsx")}', "Sección crítica de flexión del lado +x, 
 aux("smx", f'{N("xc")}-{N("dsx")}', "Sección crítica de flexión del lado −x, cm")
 aux("spy", f'{N("yc")}+{N("dsy")}', "Sección crítica de flexión del lado +y, cm")
 aux("smy", f'{N("yc")}-{N("dsy")}', "Sección crítica de flexión del lado −y, cm")
-aux("espx", f'IF({N("spx")}<{N("Lx")}/2-1E-6,1,0)', "Hay volado del lado +x")
-aux("esmx", f'IF({N("smx")}>-{N("Lx")}/2+1E-6,1,0)', "Hay volado del lado −x")
-aux("espy", f'IF({N("spy")}<{N("Ly")}/2-1E-6,1,0)', "Hay volado del lado +y")
-aux("esmy", f'IF({N("smy")}>-{N("Ly")}/2+1E-6,1,0)', "Hay volado del lado −y")
+# Hay sección de un lado si la zapata sale más allá de la CARA de la columna (como el motor): una circular al ras de
+# un borde no tiene volado de ese lado, aunque su sección esté a 0.1D hacia adentro del plano tangente.
+aux("espx", f'IF(AND({N("xc")}+{N("hx")}<{N("Lx")}/2-1E-6,{N("spx")}<{N("Lx")}/2-1E-6),1,0)', "Hay volado del lado +x (la cara queda dentro)")
+aux("esmx", f'IF(AND({N("xc")}-{N("hx")}>-{N("Lx")}/2+1E-6,{N("smx")}>-{N("Lx")}/2+1E-6),1,0)', "Hay volado del lado −x")
+aux("espy", f'IF(AND({N("yc")}+{N("hy")}<{N("Ly")}/2-1E-6,{N("spy")}<{N("Ly")}/2-1E-6),1,0)', "Hay volado del lado +y")
+aux("esmy", f'IF(AND({N("yc")}-{N("hy")}>-{N("Ly")}/2+1E-6,{N("smy")}>-{N("Ly")}/2+1E-6),1,0)', "Hay volado del lado −y")
 aux("evpx", f'IF(AND({N("espx")}=1,{N("Lx")}/2-{N("spx")}>{N("dx")}+1E-6),1,0)', "Sección de cortante a d del lado +x (volado > d)")
 aux("evmx", f'IF(AND({N("esmx")}=1,{N("smx")}+{N("Lx")}/2>{N("dx")}+1E-6),1,0)', "Ídem −x")
 aux("evpy", f'IF(AND({N("espy")}=1,{N("Ly")}/2-{N("spy")}>{N("dy")}+1E-6),1,0)', "Ídem +y")
@@ -448,8 +453,11 @@ h.resultado("Peso de la zapata, Wz = γc·h·A =", f'{N("Wzk")}/1000', "t", form
 h.resultado("Peso del relleno, Wr = γr·(Df − h)·(A − Ac) =", f'{N("Wrk")}/1000', "t", formato="0.00", nombre="Wr",
             nota="Factor de carga 1 (NTC-Cimentaciones 3.3.1)")
 h.resultado("Carga sobre el relleno, Wp = wp·(A − Ac) =", f'{N("Wpk")}/1000', "t", formato="0.00", nombre="Wpt")
+h.resultado("Relleno y carga que no hay sobre la columna, γr·(Df − h)·Ac y wp·Ac =",
+            f'FIXED({N("grk")}*{N("rell")}*{N("Ahu")}/1000,3,TRUE)&" t y "&FIXED({N("wpu")}*{N("Ahu")}/1000,3,TRUE)&" t"', texto=True,
+            nombre="huecos", nota="En el cuerpo libre la columna entra con P − Δ, Δ = (γr·(Df − h) + FC·wp)·Ac: los pesos uniformes van en toda el área")
 h.resultado("Brazo de los cortantes hasta el fondo, H = h + altura de las fuerzas =", f'{N("h")}+{N("hf")}', "cm", formato="0.0", nombre="Hb",
-            nota="M en el fondo = M + V·H + P·(posición de la columna): el cortante de la base no se descarta")
+            nota="M en el fondo = M + V·H + (P − Δ)·(posición de la columna): el cortante de la base no se descarta")
 h.resultado("Peralte efectivo de las varillas en x, dx =", f'IF({N("xab")}=1,{N("h")}-{N("rec")}-{N("dbx")}/2,{N("h")}-{N("rec")}-{N("dby")}-{N("dbx")}/2)',
             "cm", formato="0.00", nombre="dx", nota="La capa de abajo: h − r − db/2; la de encima: una varilla menos")
 h.resultado("Peralte efectivo de las varillas en y, dy =", f'IF({N("xab")}=1,{N("h")}-{N("rec")}-{N("dbx")}-{N("dby")}/2,{N("h")}-{N("rec")}-{N("dby")}/2)',
@@ -565,8 +573,10 @@ tD.col("Vy", "Vy (kg)", 'IF({act}=1,N({Vyt})*1000,0)')
 tD.col("hpf", "Con P favorable (1)", 'IF(AND({act}=1,ISNUMBER({Pft})),1,0)')
 tD.col("pf", "P favorable (kg)", 'IF({hpf}=1,{Pft}*1000,0)')
 tD.col("PT", "ΣQ·FC (kg)", '{P}+{fcp}*(' + N("Wzk") + "+" + N("Wpk") + ")+" + N("Wrk"))
-tD.col("MxF", "Mx en el fondo (kg·cm)", "{Mx}+{Vy}*" + N("Hb") + "+{P}*" + N("yc"))
-tD.col("MyF", "My en el fondo (kg·cm)", "{My}+{Vx}*" + N("Hb") + "+{P}*" + N("xc"))
+tD.col("Pn", "P − Δ: menos el relleno y el piso que desplaza la columna (kg)",
+       "{P}-(" + N("grk") + "*" + N("rell") + "+{fcp}*" + N("wpu") + ")*" + N("Ahu"))
+tD.col("MxF", "Mx en el fondo (kg·cm)", "{Mx}+{Vy}*" + N("Hb") + "+{Pn}*" + N("yc"))
+tD.col("MyF", "My en el fondo (kg·cm)", "{My}+{Vx}*" + N("Hb") + "+{Pn}*" + N("xc"))
 tD.col("MxS", "Mx en la cara superior (kg·cm)", "{Mx}+{Vy}*" + N("Hs"))
 tD.col("MyS", "My en la cara superior (kg·cm)", "{My}+{Vx}*" + N("Hs"))
 tD.col("ex", "ex (cm)", "IF({PT}>0,{MyF}/{PT},0)")
@@ -587,8 +597,9 @@ tD.col("ye1", "Área efectiva: y1 (cm)", "{ye0}+{lp}")
 tD.col("r", "r (kg/cm²)", "IF({hay}=1," + formula_r("{bp}", "{lp}", "{tan}") + ",0)")
 tD.col("cap", "ΣQ·FC/A' / r", "IF(AND({hay}=1," + N("permite") + "=1),IF({r}>0,{q}/{r},1E+300),\"\")")
 tD.col("totf", "ΣQ con FC = 0.9 (kg)", "{pf}+0.9*" + N("Wzk") + "+" + N("Wrk"))
-tD.col("mxf", "Mx en el fondo, favorable", "{Mx}+{Vy}*" + N("Hb") + "+{pf}*" + N("yc"))
-tD.col("myf", "My en el fondo, favorable", "{My}+{Vx}*" + N("Hb") + "+{pf}*" + N("xc"))
+tD.col("pnf", "P favorable − Δ del relleno (kg)", "{pf}-" + N("grk") + "*" + N("rell") + "*" + N("Ahu"))
+tD.col("mxf", "Mx en el fondo, favorable", "{Mx}+{Vy}*" + N("Hb") + "+{pnf}*" + N("yc"))
+tD.col("myf", "My en el fondo, favorable", "{My}+{Vx}*" + N("Hb") + "+{pnf}*" + N("xc"))
 tD.col("bpf", "B' favorable (cm)", "IF({totf}>0," + N("Lx") + "-2*ABS({myf}/{totf}),-1)")
 tD.col("lpf", "L' favorable (cm)", "IF({totf}>0," + N("Ly") + "-2*ABS({mxf}/{totf}),-1)")
 tD.col("fchk", "Revisa la favorable (1)", "IF(AND({hay}=1,{hpf}=1," + N("permite") + "=1),1,0)")
@@ -662,8 +673,9 @@ tS.col("My", "My (kg·cm)", 'IF({act}=1,N({Myt})*100000,0)')
 tS.col("Vx", "Vx (kg)", 'IF({act}=1,N({Vxt})*1000,0)')
 tS.col("Vy", "Vy (kg)", 'IF({act}=1,N({Vyt})*1000,0)')
 tS.col("PT", "ΣQ (kg), factor 1", "{P}+" + N("Wzk") + "+" + N("Wpk") + "+" + N("Wrk"))
-tS.col("MxF", "Mx en el fondo (kg·cm)", "{Mx}+{Vy}*" + N("Hb") + "+{P}*" + N("yc"))
-tS.col("MyF", "My en el fondo (kg·cm)", "{My}+{Vx}*" + N("Hb") + "+{P}*" + N("xc"))
+tS.col("Pn", "P − Δ (kg)", "{P}-(" + N("grk") + "*" + N("rell") + "+" + N("wpu") + ")*" + N("Ahu"))
+tS.col("MxF", "Mx en el fondo (kg·cm)", "{Mx}+{Vy}*" + N("Hb") + "+{Pn}*" + N("yc"))
+tS.col("MyF", "My en el fondo (kg·cm)", "{My}+{Vx}*" + N("Hb") + "+{Pn}*" + N("xc"))
 tS.col("ex", "ex (cm)", "IF({PT}>0,{MyF}/{PT},0)")
 tS.col("ey", "ey (cm)", "IF({PT}>0,{MxF}/{PT},0)")
 tS.col("eqr", "Equilibrio, método rígido (1)",
@@ -765,9 +777,9 @@ tP.col("Aov", "Área con presión dentro (cm²)", "MAX(0,{ox1}-{ox0})*MAX(0,{oy1
 tP.col("F", "Reacción neta dentro (kg)", "{q}*{Aov}-{w}*{Ar}")
 tP.col("bx", "Su momento en x (kg·cm)", "{q}*{Aov}*(({ox0}+{ox1})/2-{Xg})-{w}*{Ar}*({xm}-{Xg})")
 tP.col("by", "Su momento en y (kg·cm)", "{q}*{Aov}*(({oy0}+{oy1})/2-{Yg})-{w}*{Ar}*({ym}-{Yg})")
-tP.col("vu", "Vu (kg)", "{P}-{F}")
-tP.col("m1", "Msc en x (kg·cm)", "{MyS}+{P}*(" + N("xc") + "-{Xg})-{bx}")
-tP.col("m2", "Msc en y (kg·cm)", "{MxS}+{P}*(" + N("yc") + "-{Yg})-{by}")
+tP.col("vu", "Vu (kg)", "{Pn}-{F}")
+tP.col("m1", "Msc en x (kg·cm)", "{MyS}+{Pn}*(" + N("xc") + "-{Xg})-{bx}")
+tP.col("m2", "Msc en y (kg·cm)", "{MxS}+{Pn}*(" + N("yc") + "-{Yg})-{by}")
 tP.col("lim", "0.2·Vu·d (kg·cm)", "0.2*MAX({vu},0)*" + d_)
 tP.col("t1", "γv·Msc en x", "IF(ABS({m1})<={lim},0,{g1}*{m1})")
 tP.col("t2", "γv·Msc en y", "IF(ABS({m2})<={lim},0,{g2}*{m2})")
@@ -787,7 +799,7 @@ tP.col("ratio", "vu/vcR (−1: no se revisa)", "IF({vl}=1,{vmax}/{vcr},-1)")
 
 G_KEYS = ["X0", "X1", "Y0", "Y1", "ok", "Ar", "Xg", "Yg", "xm", "ym", "Ac", "g1", "g2", "dok", "det", "Juu", "Jww", "Juw",
           "p00", "p10", "p11", "p01", "u0", "u1", "w0", "w1", "tb", "tc"]
-C_KEYS = ["val", "q", "xe0", "xe1", "ye0", "ye1", "w", "P", "MxS", "MyS", "sis"]
+C_KEYS = ["val", "q", "xe0", "xe1", "ye0", "ye1", "w", "Pn", "MxS", "MyS", "sis"]
 
 
 def extra_p(n, f):
@@ -854,8 +866,9 @@ h.resultado("Combinación que rige la capacidad de carga =", f'IF({N("icap")}>0,
             nombre="cap_comb", destacado=True)
 h.resultado("Carga vertical en el desplante, ΣQ·FC = P + FC·(Wz + Wp) + Wr =", en_cap("PT", "1/1000"), "t", formato="0.00", nombre="cap_PT",
             nota="NTC-Cimentaciones 3.3.1: el relleno con factor de carga 1")
-h.resultado("Excentricidad en x, ex = (My + Vx·H + P·xc)/ΣQ·FC =", en_cap("ex"), "cm", formato="0.00", nombre="cap_ex")
-h.resultado("Excentricidad en y, ey = (Mx + Vy·H + P·yc)/ΣQ·FC =", en_cap("ey"), "cm", formato="0.00", nombre="cap_ey")
+h.resultado("Excentricidad en x, ex = (My + Vx·H + (P − Δ)·xc)/ΣQ·FC =", en_cap("ex"), "cm", formato="0.00", nombre="cap_ex",
+            nota="Δ = (γr·(Df − h) + FC·wp)·Ac: el relleno y el piso no están sobre la columna")
+h.resultado("Excentricidad en y, ey = (Mx + Vy·H + (P − Δ)·yc)/ΣQ·FC =", en_cap("ey"), "cm", formato="0.00", nombre="cap_ey")
 h.resultado("Ancho efectivo, B' = B − 2|ex| =", en_cap("bp", "1/100"), "m", formato="0.000", nombre="cap_bp", nota="NTC-Cimentaciones 3.4.2.3.7")
 h.resultado("Largo efectivo, L' = L − 2|ey| =", en_cap("lp", "1/100"), "m", formato="0.000", nombre="cap_lp", nota="3.4.2.3.8")
 h.resultado("Presión con el área efectiva, ΣQ·FC/A' =", en_cap("q", "10"), "t/m²", formato="0.00", nombre="cap_q", destacado=True)
@@ -933,7 +946,7 @@ h.resultado("Perímetro de la sección crítica, bo =", en_sec("bo"), "cm", form
 h.resultado("Dimensión de la sección crítica en x, b1 =", en_sec("b1"), "cm", formato="0.00", nombre="pz_b1")
 h.resultado("Dimensión de la sección crítica en y, b2 =", en_sec("b2"), "cm", formato="0.00", nombre="pz_b2")
 h.resultado("β = lado largo/lado corto de la columna =", N("beta"), formato="0.000", nombre="pz_beta")
-h.resultado("Fuerza cortante en la sección crítica, Vu = Pu − reacción neta dentro =", en_pz("vu", "1/1000"), "t", formato="0.00", nombre="pz_V",
+h.resultado("Fuerza cortante en la sección crítica, Vu = Pu − Δ − reacción neta dentro =", en_pz("vu", "1/1000"), "t", formato="0.00", nombre="pz_V",
             nota="9.4.9.2 y 9.4.7.6: la presión del área efectiva menos el peso de la zapata y del relleno dentro de la sección")
 h.resultado("Momento en el centroide de la sección que varía en x, Msc =", en_pz("m1", "1/100000"), "t·m", formato="0.000", nombre="pz_m1",
             nota="El de la columna en la cara superior, más Pu y la reacción por su brazo al centroide")

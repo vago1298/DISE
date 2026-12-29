@@ -144,11 +144,11 @@ public static class BotonesMacro
 
     /// <summary>
     /// Los botones de CadLink de este libro, si los tiene (Macros/MacrosDeCadLink: los de la hoja ETABS
-    /// de TRABES y los de SAP2000 de la hoja MODOS de MODOS DE VIBRACION), junto a los del libro. No
-    /// estan en el archivo: salen en la app de la hoja y en la vista como hoja como los demas, y al
-    /// pulsarlos CadLink corre su modulo, que agrega en memoria. Solo se lee el proyecto de VBA si el
-    /// libro tiene las hojas de uno de esos libros: en los demas, leer sus botones cuesta lo mismo que
-    /// antes.
+    /// de TRABES y de MUROS DE CONCRETO ARMADO, y los de SAP2000 de la hoja MODOS de MODOS DE
+    /// VIBRACION), junto a los del libro. No estan en el archivo: salen en la app de la hoja y en la
+    /// vista como hoja como los demas, y al pulsarlos CadLink corre su modulo, que agrega en memoria.
+    /// Solo se lee el proyecto de VBA (en un .xlsx, sus hojas y nombres) si el libro tiene las hojas de
+    /// uno de esos libros: en los demas, leer sus botones cuesta lo mismo que antes.
     /// </summary>
     private static void BotonesDeCadLink(ZipArchive zip, XDocument wb, XNamespace m, Dictionary<string, List<BotonMacro>> res)
     {
@@ -156,6 +156,7 @@ public static class BotonesMacro
         var conBotones = Macros.MacrosDeCadLink.HojasConBotones
             .Where(h => hojas.Contains(h.Hoja, StringComparer.OrdinalIgnoreCase) && hojas.Contains(h.Otra, StringComparer.OrdinalIgnoreCase))
             .Select(h => h.Hoja)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
         if (conBotones.Count == 0)

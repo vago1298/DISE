@@ -38,6 +38,15 @@
 const fs = require('fs');
 const vm = require('vm');
 
+// «--interactiva» (seccion [13]): lo interactivo de la hoja (InteractivaHtml) con el DOM con arbol de
+// dom.js; se corre aparte, al final de este archivo (escenarioInteractivo), y no toca lo de arriba.
+//
+//      node pagina.js --interactiva PAGINA.html VALORES1.json [VALORES2.json]
+if (process.argv[2] === '--interactiva') {
+  escenarioInteractivo(process.argv[3], process.argv.slice(4));
+  process.exit(0);
+}
+
 const conLigados = process.argv[2] === '--ligados';
 const conModos = process.argv[2] === '--modos';
 // «--modos-lento»: la misma pagina con cuadros que llegan cada 100 ms (una maquina que no alcanza).
@@ -446,4 +455,177 @@ avanzar(2600);
 r.sinMas = enviados.length === 0 && !!F3 && !F3.classList.contains('calculando');
 
 process.stdout.write(JSON.stringify(r));
+}
+
+// ---- Lo interactivo de la hoja (seccion [13]): «¿de donde sale?», el foco en un dato, el destello y
+// el «antes», la barra de estado, la lista de revisiones, el indice y lo que se ve al desplazarse. La
+// pagina y los valores los escribe la prueba de C#; «CONFIG.json» (junto a la pagina, «pagina.json»)
+// dice que celdas usar: {resultado, dato, valor, noDepende}. Escribe en la salida lo que paso.
+function escenarioInteractivo(rutaPagina, rutasValores) {
+  const { crear, despachar } = require('./dom.js');
+  const html = fs.readFileSync(rutaPagina, 'utf8');
+  const valores = rutasValores.map((r) => JSON.parse(fs.readFileSync(r, 'utf8')));
+  const cfg = JSON.parse(fs.readFileSync(rutaPagina.replace(/\.html$/, '.json'), 'utf8'));
+
+  // Los relojes de mentira: avanzar(ms) corre lo que toca, en orden.
+  let ahora = 0;
+  let sig = 1;
+  const relojes = new Map();
+  const reloj = {
+    setTimeout: (fn, ms) => { const id = sig++; relojes.set(id, { t: ahora + (ms || 0), fn }); return id; },
+    clearTimeout: (id) => relojes.delete(id),
+  };
+  const avanzar = (ms) => {
+    const fin = ahora + ms;
+    for (;;) {
+      let p = null;
+      for (const [id, x] of relojes) if (x.t <= fin && (!p || x.t < p[1].t)) p = [id, x];
+      if (!p) break;
+      relojes.delete(p[0]);
+      ahora = p[1].t;
+      p[1].fn();
+    }
+    ahora = fin;
+  };
+
+  const { ventana, documento } = crear(html, reloj);
+  const enviados = [];
+  const chrome = { webview: { postMessage: (o) => enviados.push(JSON.parse(JSON.stringify(o))) } };
+  ventana.chrome = chrome;
+  const contexto = vm.createContext({
+    window: ventana, document: documento, chrome, console, setTimeout: reloj.setTimeout, clearTimeout: reloj.clearTimeout,
+    sessionStorage: ventana.sessionStorage,
+  });
+  const r = { errores: [] };
+  const scripts = documento.querySelectorAll('script').map((s) => s.textContent);
+  r.scripts = scripts.length;
+
+  for (const s of scripts) {
+    try { vm.runInContext(s, contexto); } catch (e) { r.errores.push('al cargar: ' + e.message); }
+  }
+
+  const $ = (id) => documento.getElementById(id);
+  const texto = (id) => ($(id) ? $(id).textContent.replace(/\s+/g, ' ').trim() : null);
+  const clic = (el) => { if (el) despachar(el, { type: 'click', bubbles: true }); return !!el; };
+  const ultimoDesplazamiento = () => documento.desplazamientos[documento.desplazamientos.length - 1] || null;
+  const errInt = () => (ventana.__errInteractiva || []).slice();
+  const conClase = (c) => documento.querySelectorAll('.' + c).map((e) => e.id || e.className);
+  const ia = ventana.__interactiva;
+  r.hay = !!ia;
+  if (!r.hay) { r.errInteractiva = errInt(); process.stdout.write(JSON.stringify(r)); return; }
+
+  // Al cargar: la barra de estado, el indice, las barras D/C y el renglon que gobierna.
+  const estado = $('estado');
+  r.alCargar = {
+    estadoVisible: !!estado && !estado.hidden,
+    estadoClase: estado ? estado.className : null,
+    veredicto: texto('eh-ir'),
+    estadoTexto: texto('eh-texto'),
+    indice: documento.querySelectorAll('.ap').map((a) => [a.getAttribute('data-a'), a.textContent.replace(/\s+/g, ' ').trim(), a.classList.contains('activa')]),
+    barras: documento.querySelectorAll('.dc-barra').filter((b) => b.id).map((b) => {
+      const rel = b.querySelector('.dc-relleno');
+      return [b.id, rel ? rel.className.replace('dc-relleno ', '') : null, rel ? rel.getAttribute('style') : null, b.className];
+    }),
+    gobierna: texto('gobierna'),
+    conExplicacion: documento.querySelectorAll('.exp').length,
+  };
+
+  // Pulsar un resultado: el panel con la formula en palabras, con los valores, la nota y lo que usa.
+  clic($(cfg.resultado));
+  const panel = $('explica');
+  r.panel = {
+    visible: !!panel && !panel.hidden,
+    abierto: ia.abierto(),
+    titulo: texto('ex-titulo'),
+    formula: (panel ? panel.querySelectorAll('.ex-pre') : []).map((p) => p.textContent),
+    texto: texto('ex-cuerpo'),
+    refs: (panel ? panel.querySelectorAll('.ex-formula .ex-ref') : []).map((b) => b.textContent),
+    seleccionado: $(cfg.resultado) ? $(cfg.resultado).classList.contains('ex-sel') : false,
+    usados: conClase('ex-usa'),
+  };
+
+  // «ir al dato»: se desplaza al dato, lo resalta y le pone el foco; con el foco, lo que mueve.
+  const botonDato = panel ? panel.querySelectorAll('.ex-ir').find((b) => b.textContent === 'ir al dato' && ventana.__explica.c[+b.getAttribute('data-i')] === cfg.dato) : null;
+  r.irAlDato = { hayBoton: !!botonDato };
+  clic(botonDato);
+  avanzar(10);
+  const fila = $(cfg.dato) ? $(cfg.dato).closest('.renglon') || $(cfg.dato).closest('tr') : null;
+  r.irAlDato.desplazado = ultimoDesplazamiento();
+  r.irAlDato.foco = documento.activeElement ? documento.activeElement.id : null;
+  r.irAlDato.senalado = !!fila && fila.classList.contains('senalado');
+  r.irAlDato.mueve = texto('eh-mueve');
+  r.irAlDato.afectados = documento.querySelectorAll('.afectado').filter((e) => /^v\d+_\d+$/.test(e.id)).map((e) => e.id);
+  r.irAlDato.noDependeMarcado = $(cfg.noDepende) ? $(cfg.noDepende).classList.contains('afectado') : null;
+  r.irAlDato.apartadosMarcados = documento.querySelectorAll('.ap.ap-afectado').map((a) => a.getAttribute('data-a'));
+  r.irAlDato.dependientes = ia.dependientes(cfg.dato);
+  avanzar(2000);
+  r.irAlDato.senaladoDespues = !!fila && fila.classList.contains('senalado');
+
+  // Escribir el dato: la caja manda {f, c, v} (lo de siempre) y CadLink contesta con cadlink().
+  const caja = $(cfg.dato);
+  if (caja) { caja.value = cfg.valor; despachar(caja, { type: 'change', bubbles: true }); }
+  r.mandado = enviados.slice();
+  const antesDelCambio = texto(cfg.resultado);
+  try { ventana.cadlink(valores[0] || {}); } catch (e) { r.errores.push('cadlink: ' + e.message); }
+  const res = $(cfg.resultado);
+  r.cambio = {
+    antes: antesDelCambio,
+    despues: texto(cfg.resultado),
+    destella: !!res && res.classList.contains('destello'),
+    cambiado: !!res && res.classList.contains('cambiado'),
+    titulo: res ? res.getAttribute('title') : null,
+    destellan: conClase('destello').length,
+    panelFormula: (panel ? panel.querySelectorAll('.ex-pre') : []).map((p) => p.textContent),
+    panelTexto: texto('ex-cuerpo'),
+    estadoTexto: texto('eh-texto'),
+    sigueAfectado: !!res && res.classList.contains('afectado'),
+  };
+  avanzar(1600);
+  r.cambio.yaNoDestella = !!res && !res.classList.contains('destello');
+  r.cambio.sigueCambiado = !!res && res.classList.contains('cambiado');
+
+  // Quitar el foco: ya no se marca nada.
+  if (caja) caja.blur();
+  r.sinFoco = { afectados: documento.querySelectorAll('.afectado').length, mueveOculto: !!$('eh-mueve') && $('eh-mueve').hidden };
+
+  // La barra de estado: pulsarla lleva a la primera que no cumple (o a la que gobierna).
+  documento.desplazamientos.length = 0;
+  clic($('eh-ir'));
+  r.barra = { desplazado: ultimoDesplazamiento() };
+  const s = ia.estado();
+  r.barra.malas = s.malas.map((x) => ventana.__explica.c[x[0]]);
+  r.barra.gobierna = s.gob ? ventana.__explica.c[s.gob[0]] : null;
+  r.barra.total = s.total;
+
+  // La lista de revisiones: se abre, y pulsar una lleva a su renglon.
+  clic($('eh-lista-b'));
+  const items = documento.querySelectorAll('.eh-item');
+  r.lista = { visible: !!$('eh-lista') && !$('eh-lista').hidden, items: items.map((b) => [ventana.__explica.c[+b.getAttribute('data-i')], b.textContent.replace(/\s+/g, ' ').trim()]) };
+  documento.desplazamientos.length = 0;
+  clic(items[items.length - 1]);
+  r.lista.desplazado = ultimoDesplazamiento();
+  r.lista.cerrada = !!$('eh-lista') && $('eh-lista').hidden;
+
+  // El indice: pulsar un apartado lleva a el; al desplazarse se resalta el que se esta viendo. La barra
+  // de estado es «sticky» (se queda arriba): su caja, la de arriba de la ventana.
+  if ($('estado')) $('estado').getBoundingClientRect = () => ({ left: 0, top: 0, right: 760, bottom: 46, width: 760, height: 46 });
+  const entradas = documento.querySelectorAll('.ap');
+  documento.desplazamientos.length = 0;
+  const entrada = entradas[Math.min(2, entradas.length - 1)];
+  clic(entrada);
+  r.indice = { pulsado: entrada ? entrada.getAttribute('data-a') : null, desplazado: ultimoDesplazamiento() };
+  avanzar(200);
+  r.indice.activo = (documento.querySelector('.ap.activa') || { getAttribute: () => null }).getAttribute('data-a');
+  ventana.scrollTo(0, 0);
+  avanzar(200);
+  r.indice.activoArriba = (documento.querySelector('.ap.activa') || { getAttribute: () => null }).getAttribute('data-a');
+
+  // Escape cierra el panel; otro cadlink() (el dato de vuelta) quita lo «cambiado» de antes.
+  despachar(documento.body, { type: 'keydown', key: 'Escape', bubbles: true });
+  r.cerrado = !!panel && panel.hidden;
+  try { if (valores[1]) ventana.cadlink(valores[1]); } catch (e) { r.errores.push('cadlink 2: ' + e.message); }
+  r.vuelta = { texto: texto(cfg.resultado), cambiados: conClase('cambiado').length, titulo: res ? res.getAttribute('title') : null };
+  r.enviados = enviados;
+  r.errInteractiva = errInt();
+  process.stdout.write(JSON.stringify(r));
 }

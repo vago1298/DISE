@@ -858,25 +858,21 @@ internal static partial class Programa
         var (lq, _) = LdComparar("cuadrado", new DatosLd { A1 = 5.5, A2 = 5.5 });
         CasiRel("cuadrado: m = 1", Num(lq, "ld_m"), 1, 1e-15);
 
-        // a1 > a2: el motor no lo revisa (lanza ArgumentException); la hoja no da errores y dice NO CUMPLE en a1 ≤ a2.
+        // a1 > a2: la hoja no da errores y dice NO CUMPLE en a1 ≤ a2; el motor (que antes lanzaba ArgumentException)
+        // también: devuelve esa sola revisión, que no cumple, y no revisa lo demás.
         var d = new DatosLd { A1 = 6.0, A2 = 5.0 };
         var l = LdLibro(d);
         var errores = l.ValoresDeFormulas(HojaLd).Concat(l.ValoresDeFormulas("FLECHAS")).Count(kv => kv.Value is ErrorExcel e && e.Texto != "#N/A");
         Check("a1 > a2: ninguna fórmula da error", errores == 0, $"{errores} con error");
         Igual("a1 > a2: NO CUMPLE a1 ≤ a2", Txt(l, "ld_rv_claros_est"), "NO CUMPLE");
         Igual("a1 > a2: estado global NO CUMPLE", Txt(l, "ld_estado"), "NO CUMPLE");
-        var lanza = false;
-
-        try
-        {
-            DisenoDeLosaPerimetral.Revisar(LdMotor(d).T, LdMotor(d).A);
-        }
-        catch (ArgumentException)
-        {
-            lanza = true;
-        }
-
-        Check("a1 > a2: el motor tampoco lo acepta (ArgumentException)", lanza);
+        var (tInv, aInv) = LdMotor(d);
+        var rInv = DisenoDeLosaPerimetral.Revisar(tInv, aInv);
+        Check("a1 > a2: el motor tampoco lo acepta (NO CUMPLE a1 ≤ a2, sin excepción)",
+            !rInv.Cumple && rInv.Revisiones.Count == 1 && rInv.Revisiones[0].Concepto.StartsWith("Claro corto no mayor que el claro largo", StringComparison.Ordinal),
+            string.Join("; ", rInv.Revisiones));
+        CasiRel("a1 > a2: D/C del motor = a1/a2", rInv.Revisiones[0].Indice, tInv.ClaroCorto / tInv.ClaroLargo, 1e-12);
+        Check("a1 > a2: Disenar tampoco lanza y dice lo mismo", !DisenoDeLosaPerimetral.Disenar(tInv).Cumple);
 
         // Sin carga viva, y con Wm sin la viva media (avisa que la diferida es solo con la muerta).
         LdComparar("sin carga viva", new DatosLd { Wm = 0, W = 0 });
@@ -901,11 +897,15 @@ internal static partial class Programa
         Igual("varilla vacía: falta el lecho superior (hay momento)", Txt(lvac, "ld_rv_flex_cd_est"), "NO CUMPLE");
         Check("varilla vacía: ninguna fórmula da error",
             lvac.ValoresDeFormulas(HojaLd).Concat(lvac.ValoresDeFormulas("FLECHAS")).All(kv => kv.Value is not ErrorExcel e || e.Texto == "#N/A"));
-        // Sin ninguna carga (ni peso propio): la hoja no da errores (el motor divide entre wu = 0 y no se compara).
+        // Sin ninguna carga (ni peso propio): la hoja no da errores, y el motor (que antes dividía entre wu = 0 y daba
+        // NaN en la relación viva/muerta y en la flecha, que así no cumplían) da lo mismo que la hoja.
         var lcero = LdLibro(new DatosLd { Gc = 0, Cma = 0, Wm = 0, W = 0 });
         Check("sin ninguna carga: ninguna fórmula da error",
             lcero.ValoresDeFormulas(HojaLd).Concat(lcero.ValoresDeFormulas("FLECHAS")).All(kv => kv.Value is not ErrorExcel e || e.Texto == "#N/A"));
         Casi("sin ninguna carga: Mu = 0", Num(lcero, "ld_mu_ic"), 0, 1e-15);
+        var (_, rcero) = LdComparar("sin ninguna carga", new DatosLd { Gc = 0, Cma = 0, Wm = 0, W = 0 });
+        Check("sin ninguna carga: el motor no da NaN", rcero.Revisiones.All(x => !double.IsNaN(x.Valor)) && rcero.Deflexion is { } fl && double.IsFinite(fl.Total),
+            string.Join("; ", rcero.Revisiones.Where(x => double.IsNaN(x.Valor))));
 
         // Separación 0 en un lecho superior (el usuario la borra): sin lecho, sin #¡DIV/0!.
         var (ls0, _) = LdComparar("separación 0 arriba", new DatosLd().ConArmado(("cd", 3, 0)));

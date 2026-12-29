@@ -93,9 +93,16 @@ public static class EtabsReader
             else
             {
                 m.Avisos.Add(
-                    "NO se cargó ETABSv1.dll. Sin ella no hay forma de llegar a los " +
-                    "miembros del modelo: el envoltorio COM no los expone.");
+                    "NO se cargó la librería de la API (ETABSv1.dll, SAP2000v1.dll o " + LibreriasCsi.DllComun + "). " +
+                    "Sin ella no hay forma de llegar a los miembros del modelo: el envoltorio COM no los expone.");
             }
+        }
+
+        // Si se conectó con la librería del otro modo (la del modo elegido no estaba o no conectó), el
+        // resumen lo dice primero. Va después del detalle a propósito: no es una falla de la lectura.
+        if (cx.AvisoDeLibreria is { } aviso)
+        {
+            m.Avisos.Insert(0, aviso);
         }
 
         return m;

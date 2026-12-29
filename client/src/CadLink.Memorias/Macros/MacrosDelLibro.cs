@@ -18,8 +18,9 @@ namespace CadLink.Memorias.Macros;
 //
 //  A algunos libros CadLink les suma, solo en memoria, un modulo suyo con botones que el libro no
 //  trae (MacrosDeCadLink: «LEER DE ETABS TODAS LAS TRABES DE CONCRETO» en TRABES, «Extraer modos de
-//  SAP2000» en MODOS DE VIBRACION). Se lee, se revisa y se corre igual que los del libro; en el
-//  archivo no se escribe nunca.
+//  SAP2000» en MODOS DE VIBRACION, «LEER DE ETABS TODOS LOS MUROS DE CONCRETO» en MUROS DE CONCRETO
+//  ARMADO, un .xlsx sin proyecto de VBA: ahi son sus unicas macros). Se lee, se revisa y se corre
+//  igual que los del libro; en el archivo no se escribe nunca.
 //
 //  Al terminar cada macro, en su hilo, el anfitrion deja como estaba lo que CadLink cuida aunque la
 //  macro no (IAnfitrionVba.AlTerminar: las unidades de ETABS y SAP2000).

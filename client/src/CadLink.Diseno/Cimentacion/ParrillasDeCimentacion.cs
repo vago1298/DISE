@@ -154,9 +154,10 @@ public static class ParrillasDeCimentacion
     /// y <paramref name="separacionMaxima"/> en pasos de 2.5 cm; null si ninguna varilla alcanza.
     /// </summary>
     /// <param name="requeridoPorVarilla">El acero requerido según la varilla (cambia d), cm²; null si con esa varilla la sección no alcanza.</param>
+    /// <param name="ademas">Otra condición que debe cumplir la parrilla (la franja central de 9.4.7.8, por ejemplo); null: ninguna.</param>
     public static ParrillaDeZapata? Elegir(
         Func<VarillaCorrugada, double?> requeridoPorVarilla, double ancho, double recubrimiento, double separacionMaxima,
-        IReadOnlyList<VarillaCorrugada>? varillas = null)
+        IReadOnlyList<VarillaCorrugada>? varillas = null, Func<ParrillaDeZapata, bool>? ademas = null)
     {
         ParrillaDeZapata? mejor = null;
         var mejorArea = double.PositiveInfinity;
@@ -176,7 +177,7 @@ public static class ParrillasDeCimentacion
                 var p = new ParrillaDeZapata(v, s);
                 var colocado = AceroColocado(p, ancho, recubrimiento);
 
-                if (colocado + 1e-9 < req.Value)
+                if (colocado + 1e-9 < req.Value || (ademas is not null && !ademas(p)))
                 {
                     continue;
                 }

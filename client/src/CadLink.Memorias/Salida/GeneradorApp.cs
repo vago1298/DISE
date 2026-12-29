@@ -39,6 +39,13 @@ namespace CadLink.Memorias.Salida;
 //  el script de la pagina no los manda a la ventana, y mueven la animacion en la pagina. El modo, el
 //  factor y la velocidad de la hoja van en Valores ({modos: {m, f, v}}) cuando cambian. Las paginas
 //  sin modos quedan como antes, byte por byte.
+//
+//  LO INTERACTIVO (InteractivaHtml, con lo de ExplicacionDeHoja): la barra de estado, el panel de
+//  «¿de donde sale?», el indice de los apartados bajo la hoja elegida (cada tarjeta lleva su id, «a3»),
+//  la D/C de cada revision y el croquis a un lado de sus datos. Sus datos van en window.__explica y su
+//  script en el mismo <script> que el de la pagina, despues de el; con cada calculo, Valores manda
+//  ademas la D/C de las revisiones («r») y lo que muestran las celdas que no estan en la app («ax4»).
+//  A la ventana no se le manda nada nuevo.
 // ============================================================================
 
 public static class GeneradorApp
@@ -59,7 +66,7 @@ public static class GeneradorApp
         _oscuroDeLaPagina = oscuro;
         var sb = new StringBuilder(64 * 1024);
         sb.Append("<!DOCTYPE html><html lang=\"es\"><head><meta charset=\"utf-8\"><title>").Append(H(titulo)).Append("</title><style>")
-          .Append(Css(oscuro));
+          .Append(Css(oscuro)).Append(InteractivaHtml.Css(oscuro));
 
         // Lo de los dibujos solo en las paginas que los traen: las demas quedan como antes.
         if (app.Dibujos.Any())
@@ -85,6 +92,12 @@ public static class GeneradorApp
         {
             sb.Append("<button class=\"hoja").Append(h == app.Hoja ? " activa" : string.Empty).Append("\" data-hoja=\"").Append(H(h)).Append("\">")
               .Append(H(h)).Append("</button>");
+
+            // Bajo la hoja elegida, el indice de sus apartados (InteractivaHtml).
+            if (h == app.Hoja)
+            {
+                InteractivaHtml.Indice(sb, app);
+            }
         }
 
         sb.Append("</nav><main>");
@@ -99,7 +112,10 @@ public static class GeneradorApp
         if (app.Celdas.Any())
         {
             sb.Append("<p class=\"resumen\">").Append(app.Datos.ToString(Inv)).Append(" datos · ")
-              .Append(app.Resultados.ToString(Inv)).Append(" resultados</p>");
+              .Append(app.Resultados.ToString(Inv)).Append(" resultados · pulsa un resultado para ver de dónde sale</p>");
+
+            // La barra de estado (fija arriba) y el panel de «¿de donde sale?» (InteractivaHtml).
+            InteractivaHtml.Barra(sb);
         }
         else if (app.Botones.Any())
         {
@@ -114,9 +130,10 @@ public static class GeneradorApp
         // (ModosHtml): ahi la mueven, sin ir a la ventana ni a Excel. Los demas, como siempre.
         var deLaAnimacion = modos is null ? new List<BotonMacro>() : app.Botones.Where(m => ModosHtml.Accion(m.Macro) is not null).ToList();
 
-        foreach (var b in app.Bloques)
+        for (var k = 0; k < app.Bloques.Count; k++)
         {
-            sb.Append("<section class=\"tarjeta\">");
+            var b = app.Bloques[k];
+            sb.Append("<section class=\"tarjeta\" id=\"").Append(InteractivaHtml.IdDeApartado(k)).Append("\">");
 
             if (b.Titulo is not null)
             {
@@ -143,8 +160,22 @@ public static class GeneradorApp
                 sb.Append("</div>");
             }
 
+            // Un croquis que acompaña a sus datos (InteractivaHtml.AlLado): a un lado, a la vista mientras se
+            // recorre el apartado, si el ancho lo permite; si no, arriba de los datos.
+            var alLado = InteractivaHtml.AlLado(b);
+
+            if (alLado.Count > 0)
+            {
+                sb.Append("<div class=\"lado-a-lado\"><div class=\"lado-datos\">");
+            }
+
             foreach (var p in b.Partes)
             {
+                if (alLado.Count > 0 && p is DibujoApp enLado && alLado.Contains(enLado))
+                {
+                    continue;
+                }
+
                 switch (p)
                 {
                     case RenglonApp r:
@@ -172,6 +203,18 @@ public static class GeneradorApp
                 }
             }
 
+            if (alLado.Count > 0)
+            {
+                sb.Append("</div><div class=\"lado-dibujo\">");
+
+                foreach (var d in alLado)
+                {
+                    Dibujo(sb, d);
+                }
+
+                sb.Append("</div></div>");
+            }
+
             sb.Append("</section>");
         }
 
@@ -181,13 +224,21 @@ public static class GeneradorApp
             app.Graficas.ToDictionary(g => "g" + g.Indice.ToString(Inv), g => (object)new { d = Definicion(g.Definicion), s = Series(g) })))
           .Append(";window.__oscuro=").Append(oscuro ? "true" : "false").Append(';');
 
+        // Lo de «¿de donde sale?», la red de los datos y las revisiones (InteractivaHtml).
+        if (app.Celdas.Any())
+        {
+            sb.Append("window.__explica=").Append(InteractivaHtml.Datos(app)).Append(';');
+        }
+
         // Los datos de los modos van con los de las graficas, y su script despues del de la pagina.
         if (modos is not null)
         {
             sb.Append("window.__modos=").Append(ModosHtml.Datos(modos, oscuro)).Append(';');
         }
 
-        sb.Append("</script>").Append(Script);
+        // El script de la pagina y, en el mismo <script>, el de InteractivaHtml (despues: usa window.cadlink).
+        const string cierre = "</script>";
+        sb.Append("</script>").Append(Script, 0, Script.Length - cierre.Length).Append(InteractivaHtml.Script).Append(cierre);
 
         if (modos is not null)
         {
@@ -370,13 +421,19 @@ public static class GeneradorApp
     {
         var res = new Dictionary<string, object>();
 
+        // Las revisiones llevan su D/C («r», null si ahora no tiene): la barra cambia aunque el texto no.
+        var conRelacion = InteractivaHtml.ConRelacion(app);
+
         foreach (var c in app.Celdas)
         {
             var id = Id(c.Fila, c.Columna);
+            var esRevision = conRelacion.Contains(id);
+            var dc = esRevision ? InteractivaHtml.Relacion(app, id) : null;
 
             if (anteriores is not null)
             {
-                var huella = c.Texto + "\u0001" + c.Crudo + "\u0001" + c.Estado;
+                var huella = c.Texto + "\u0001" + c.Crudo + "\u0001" + c.Estado
+                             + (esRevision ? "\u0001" + (dc?.ToString("R", Inv) ?? "-") : string.Empty);
 
                 if (anteriores.TryGetValue(id, out var ya) && ya == huella)
                 {
@@ -386,7 +443,27 @@ public static class GeneradorApp
                 anteriores[id] = huella;
             }
 
-            res[id] = new { t = c.Texto, v = c.Crudo, e = c.Estado, d = c.EsDato };
+            res[id] = esRevision
+                ? new { t = c.Texto, v = c.Crudo, e = c.Estado, d = c.EsDato, r = dc }
+                : new { t = c.Texto, v = c.Crudo, e = c.Estado, d = c.EsDato };
+        }
+
+        // Lo que muestran las celdas que usan las formulas y no estan en la app (para «¿de donde sale?»).
+        foreach (var (id, t) in app.Explicacion.ValoresAuxiliares)
+        {
+            if (anteriores is not null)
+            {
+                var huella = t ?? "\u0002";
+
+                if (anteriores.TryGetValue(id, out var ya) && ya == huella)
+                {
+                    continue;
+                }
+
+                anteriores[id] = huella;
+            }
+
+            res[id] = new { t };
         }
 
         // Los textos ligados de los dibujos (la cota que dice «S1 = 6.5 cm»): como una celda de
@@ -659,7 +736,9 @@ public static class GeneradorApp
     /// Los dibujos de la hoja: papel blanco en los dos temas (el dibujo es papel, con los colores con
     /// que se imprime), con el borde del tema; a su tamaño, sin pasar del ancho de la tarjeta (el SVG
     /// lleva su viewBox: se achica entero). Un texto ligado que cambia parpadea en amarillo, como los
-    /// resultados.
+    /// resultados. El croquis que acompaña a sus datos (InteractivaHtml.AlLado) va a un lado, fijo a la
+    /// vista mientras se recorre su apartado, con la ventana de 1180 px para arriba (hasta la mitad de
+    /// la tarjeta); en una mas angosta, arriba de los datos.
     /// </summary>
     private static string CssDibujos(bool oscuro)
     {
@@ -669,6 +748,14 @@ public static class GeneradorApp
 .dibujo svg{{display:block;max-width:100%;height:auto;}}
 .dibujo .dl{{border-radius:2px;transition:background .3s;}}
 .dibujo .dl.cambio{{background:rgba(255,213,79,.75);}}
+.lado-a-lado{{display:flex;flex-direction:column;}}
+.lado-dibujo{{order:-1;}}
+@media (min-width:1180px){{
+.lado-a-lado{{flex-direction:row;align-items:flex-start;gap:18px;}}
+.lado-datos{{flex:1 1 0;min-width:0;}}
+.lado-dibujo{{order:0;flex:0 1 auto;max-width:52%;min-width:300px;position:sticky;top:76px;max-height:calc(100vh - 92px);overflow:auto;}}
+.lado-dibujo .dibujo{{margin-top:0;}}
+}}
 ";
     }
 

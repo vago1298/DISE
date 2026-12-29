@@ -38,6 +38,12 @@ public sealed class FuentesDelLibro
 
     /// <summary>El nombre de codigo del libro («ThisWorkbook»; en un Excel en español puede ser «EsteLibro»).</summary>
     public string CodigoDelLibro { get; set; } = "ThisWorkbook";
+
+    /// <summary>
+    /// Los nombres definidos del libro («mc_Lw»): en un libro sin macros (.xlsx), con sus hojas, es lo
+    /// que dice que libro es (MacrosDeCadLink.EsLibroDeMuros).
+    /// </summary>
+    public HashSet<string> Nombres { get; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
 public static class ProyectoVba
@@ -89,6 +95,11 @@ public static class ProyectoVba
         if (Regex.Match(wb, "<workbookPr\\b[^>]*\\bcodeName=\"([^\"]+)\"") is { Success: true } cl)
         {
             res.CodigoDelLibro = System.Net.WebUtility.HtmlDecode(cl.Groups[1].Value);
+        }
+
+        foreach (Match m in Regex.Matches(wb, "<definedName\\b[^>]*\\bname=\"([^\"]+)\""))
+        {
+            res.Nombres.Add(System.Net.WebUtility.HtmlDecode(m.Groups[1].Value));
         }
 
         var destinos = new Dictionary<string, string>(StringComparer.Ordinal);

@@ -33,6 +33,19 @@ namespace CadLink.Diseno.Cimentacion;
 //  amortigua con búsqueda en línea sobre la función convexa ½∫max(0, q)² − (P, P·ex, P·ey)·(a, b, c),
 //  cuyo gradiente es el residuo, para que converja desde el contacto total.
 //
+//  LA ITERACIÓN SE HACE CON EL ORIGEN EN LA RESULTANTE (x' = x − ex, y' = y − ey), donde los
+//  momentos de la presión valen cero: ∫q·x' dA = 0 y ∫q·y' dA = 0. Con la resultante cerca de
+//  un borde la zona en contacto es una franja angosta junto a ese borde, lejos del centro de la
+//  zapata: con el origen en el centro las columnas del jacobiano casi coinciden y el redondeo no
+//  deja bajar el error; con el origen en la resultante, que siempre queda dentro de la zona en
+//  contacto, el sistema está bien condicionado. Se termina cuando el paso ya no cambia la presión
+//  en las esquinas de la zapata (relativo a la presión que hay en ellas, no a la media P/A, que
+//  con la resultante cerca del borde es 10 a 100 veces menor) y se acepta si el plano equilibra
+//  la carga: fuerza y momentos con un error de una parte en mil millones. Antes el criterio era
+//  relativo a P/A y no se alcanzaba con la resultante a menos de ~15 % del borde: la zapata salía
+//  «sin equilibrio» sin estarlo (el triángulo de presiones de toda la vida, ex/B = 0.45, entre
+//  ellos).
+//
 //  CONVENCIÓN. Origen en el centro de la zapata, x e y paralelos a sus lados. ex = My/P y
 //  ey = Mx/P: un momento positivo lleva la resultante hacia el lado positivo y lo comprime más
 //  (ver CargaEnCimentacion).
@@ -245,24 +258,27 @@ public sealed class PresionDeContacto
             return new PresionDeContacto(lx, ly, p, ex, ey, DistribucionDeReaccion.Lineal, zapata, a, b, c, true);
         }
 
-        var rhs = new[] { p, p * ex, p * ey };
-        var x = new[] { a, b, c };
-        var escala = Math.Max(lx, ly);
+        // Newton con el origen en la resultante: la zapata corrida (−ex, −ey) y q = a' + b·x' + c·y',
+        // con a' = a + b·ex + c·ey. Las ecuaciones son ∫q dA = P, ∫q·x' dA = 0 y ∫q·y' dA = 0.
+        var zapataEnR = PoligonosConvexos.Rectangulo((-lx / 2) - ex, (-ly / 2) - ey, (lx / 2) - ex, (ly / 2) - ey);
+        var rhs = new[] { p, 0.0, 0.0 };
+        var x = new[] { a + (b * ex) + (c * ey), b, c };
 
         double Objetivo(double[] v)
         {
-            var zona = PoligonosConvexos.RecortarConSemiplano(zapata, v[0], v[1], v[2]);
+            var zona = PoligonosConvexos.RecortarConSemiplano(zapataEnR, v[0], v[1], v[2]);
             var m = PoligonosConvexos.Momentos(zona);
             var cuadrado = (v[0] * v[0] * m.A) + (v[1] * v[1] * m.Ixx) + (v[2] * v[2] * m.Iyy)
                            + (2 * v[0] * v[1] * m.Sx) + (2 * v[0] * v[2] * m.Sy) + (2 * v[1] * v[2] * m.Ixy);
             return (0.5 * cuadrado) - ((rhs[0] * v[0]) + (rhs[1] * v[1]) + (rhs[2] * v[2]));
         }
 
-        var convergio = false;
+        // La presión (o su cambio) más grande en las esquinas de la zapata, kg/cm².
+        double EnLasEsquinas(double a0, double b0, double c0) => zapataEnR.Max(v => Math.Abs(a0 + (b0 * v.X) + (c0 * v.Y)));
 
         for (var iter = 0; iter < 200; iter++)
         {
-            var zona = PoligonosConvexos.RecortarConSemiplano(zapata, x[0], x[1], x[2]);
+            var zona = PoligonosConvexos.RecortarConSemiplano(zapataEnR, x[0], x[1], x[2]);
             var m = PoligonosConvexos.Momentos(zona);
 
             if (m.A <= 1e-9 * area)
@@ -296,24 +312,29 @@ public sealed class PresionDeContacto
 
             x = new[] { x[0] + (t * paso[0]), x[1] + (t * paso[1]), x[2] + (t * paso[2]) };
 
-            // Cambio de la presión en las esquinas, relativo a la presión media.
-            var cambio = (Math.Abs(t * paso[0]) + ((Math.Abs(t * paso[1]) + Math.Abs(t * paso[2])) * escala / 2)) / a;
-
-            if (cambio < 1e-13)
+            // El paso ya no cambia la presión en las esquinas (relativo a la presión que hay en ellas).
+            if (EnLasEsquinas(t * paso[0], t * paso[1], t * paso[2]) <= 1e-11 * EnLasEsquinas(x[0], x[1], x[2]))
             {
-                convergio = true;
                 break;
             }
         }
 
-        var final = PoligonosConvexos.RecortarConSemiplano(zapata, x[0], x[1], x[2]);
+        // Se acepta si el plano equilibra la carga: ∫q dA = P y los momentos respecto a la resultante,
+        // nulos, con un error de una parte en mil millones (de P y de P por la mitad del lado mayor).
+        var final = PoligonosConvexos.RecortarConSemiplano(zapataEnR, x[0], x[1], x[2]);
+        var mf = PoligonosConvexos.Momentos(final);
+        var brazo = Math.Max(lx, ly) / 2;
+        var error = Math.Abs((mf.A * x[0]) + (mf.Sx * x[1]) + (mf.Sy * x[2]) - p)
+                    + ((Math.Abs((mf.Sx * x[0]) + (mf.Ixx * x[1]) + (mf.Ixy * x[2])) + Math.Abs((mf.Sy * x[0]) + (mf.Ixy * x[1]) + (mf.Iyy * x[2]))) / brazo);
 
-        if (!convergio || final.Count < 3)
+        if (final.Count < 3 || !(error <= 1e-9 * p))
         {
             return SinEquilibrio(lx, ly, p, ex, ey, DistribucionDeReaccion.Lineal);
         }
 
-        return new PresionDeContacto(lx, ly, p, ex, ey, DistribucionDeReaccion.Lineal, final, x[0], x[1], x[2], true);
+        // De regreso al origen en el centro de la zapata: q = a + b·x + c·y con a = a' − b·ex − c·ey.
+        var contacto = final.Select(v => new PuntoEnPlanta(v.X + ex, v.Y + ey)).ToList();
+        return new PresionDeContacto(lx, ly, p, ex, ey, DistribucionDeReaccion.Lineal, contacto, x[0] - (x[1] * ex) - (x[2] * ey), x[1], x[2], true);
     }
 
     private static PresionDeContacto SinEquilibrio(double lx, double ly, double p, double ex, double ey, DistribucionDeReaccion forma) =>

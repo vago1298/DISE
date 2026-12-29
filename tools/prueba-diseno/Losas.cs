@@ -201,6 +201,26 @@ internal static partial class Programa
         var dis = DisenoDeLosaPerimetral.Disenar(t);
         Check("el diseño automático del tablero cumple", dis.Cumple, string.Join("; ", dis.Fallas));
 
+        // La sección controlada por tensión de una losa en dos direcciones es la de 6.7.3.3.1 (antes citaba 6.6.3.3.1, la de
+        // las losas en una dirección; las dos remiten a la tabla 3.8.2.2).
+        Check("controlada por tensión: cita 6.7.3.3.1", r.Revisiones.Where(x => x.Concepto.StartsWith("Sección controlada por tensión", StringComparison.Ordinal))
+            .All(x => x.Clausula.Contains("6.7.3.3.1", StringComparison.Ordinal) && !x.Clausula.Contains("6.6.3.3.1", StringComparison.Ordinal)));
+
+        // a1 > a2 (6 × 5 m capturado al revés): a1 es el claro corto (3.4.2.1) y los bordes se nombran por su largo, así que no
+        // se adivina cuáles son los largos. Antes era una ArgumentException; ahora es una revisión que no cumple, con a1/a2 = 1.2.
+        var alReves = DisenoDeLosaPerimetral.Revisar(t with { ClaroCorto = 600, ClaroLargo = 500 }, LosArmado56());
+        Check("a1 > a2: NO cumple, sin excepción, y no revisa lo demás", !alReves.Cumple && alReves.Revisiones.Count == 1);
+        CasiRel("a1 > a2: D/C = a1/a2 = 1.2", alReves.Revisiones[0].Indice, 1.2, 1e-12);
+        Check("a1 > a2: Disenar tampoco lanza", !DisenoDeLosaPerimetral.Disenar(t with { ClaroCorto = 600, ClaroLargo = 500 }).Cumple);
+
+        // Sin ninguna carga (ni peso propio, γ = 0): no hay momentos ni flecha. Antes 0/0 daba NaN en la relación viva/muerta y
+        // en la flecha, y las dos «no cumplían».
+        var vacia = DisenoDeLosaPerimetral.Revisar(t with { PesoDelConcreto = 0, CargaMuerta = 0, CargaViva = 0, CargaVivaMedia = 0 }, LosArmado56());
+        Check("sin cargas: ningún NaN", vacia.Revisiones.All(x => !double.IsNaN(x.Valor)));
+        Casi("sin cargas: relación viva/muerta = 0", LosRev(vacia, "Relación carga viva / carga muerta").Valor, 0, 1e-15);
+        Casi("sin cargas: flecha = 0", vacia.Deflexion!.Total, 0, 1e-15);
+        Check("sin cargas: cumple", vacia.Cumple, string.Join("; ", vacia.Fallas));
+
         // Distribución del desequilibrio (3.4.3.1): monolíticos, 2/3 en proporción a d³/a1.
         var (p1, v1) = CoeficientesDeTablero.DistribuirDesequilibrio(100, 1, 70, 1, true);
         Casi("desequilibrio 30 con rigideces iguales: 100 − 2/3·30/2 = 90", p1, 90, 1e-12);

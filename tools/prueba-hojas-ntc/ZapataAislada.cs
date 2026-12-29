@@ -202,8 +202,8 @@ internal static partial class Programa
                 CohesionAparente = c.Cu / 10, AnguloDeFriccion = c.Phi, PesoVolumetrico = c.Gs * 1000, PesoSumergido = c.Gsum * 1000,
                 NivelFreatico = c.Naf ? c.ProfNaf * 100 : double.PositiveInfinity,
             }, zona),
-            "PRESIÓN ADMISIBLE" => TerrenoDeCimentacion.ConPresionAdmisible(c.Qa / 10),
-            _ => TerrenoDeCimentacion.ConResistenciaDeDiseno(c.R / 10),
+            "PRESIÓN ADMISIBLE" => TerrenoDeCimentacion.ConPresionAdmisible(c.Qa / 10, zona: zona),
+            _ => TerrenoDeCimentacion.ConResistenciaDeDiseno(c.R / 10, zona: zona),
         };
         var cr = new CriteriosDeZapata
         {
@@ -513,8 +513,9 @@ internal static partial class Programa
     {
         // El caso de la prueba 63 del motor: 150 × 250 × 50, Df = 100, columna de 40 × 40 al ras del borde +x (xc = 55),
         // P = 60 t, r = 2.5 kg/cm² = 25 t/m², elemento aislado. A mano (prueba 63): ΣQFc = 60 000 + 1.3·4 500 + 0.0016·50·35 900
-        // = 68 722 kg; ex = 60 000·55/68 722 = 48.0196 cm > Lx/6 = 25; B' = 53.961 cm; q = 68 722/(53.961·250) = 5.0942 kg/cm²
-        // = 50.942 t/m² > 25: NO CUMPLE; método rígido: contacto 3(75 − 48.02) = 80.94 cm (54 %), qmáx = 6.7923 kg/cm².
+        // = 68 722 kg; el relleno no está sobre la columna (Δ = 0.0016·50·1 600 = 128 kg en x = 55): ex = 59 872·55/68 722
+        // = 47.9171 cm > Lx/6 = 25; B' = 54.166 cm; q = 68 722/(54.166·250) = 5.0749 kg/cm² = 50.749 t/m² > 25: NO CUMPLE;
+        // método rígido: contacto 3(75 − 47.917) = 81.25 cm (54 %), qmáx = 6.7666 kg/cm².
         var c = new CasoZA
         {
             Posicion = "LINDERO +x", Cx = 40, Cy = 40, B = 1.5, L = 2.5, H = 50, Df = 1.0, Wp = 0, R = 25, E = 0, Mus = 0, Aislado = true,
@@ -528,9 +529,9 @@ internal static partial class Programa
         var r = RevisarZA(c);
         CompararZA("lindero del motor", l, r);
         Igual("lindero del motor: tipo LINDERO", Txt(l, "za_tipo"), "LINDERO");
-        CasiRel("lindero del motor: a mano, ΣQ·FC/A' = 50.942 t/m²", Num(l, "za_cap_q"), 50.942084, 1e-6);
-        CasiRel("lindero del motor: a mano, 54 % en contacto", Num(l, "za_fracmin"), 0.53960886, 1e-6);
-        CasiRel("lindero del motor: a mano, qmáx rígido = 67.923 t/m²", Num(l, "za_rig_qmax"), 67.922779, 1e-6);
+        CasiRel("lindero del motor: a mano, ΣQ·FC/A' = 50.749 t/m²", Num(l, "za_cap_q"), 50.749395, 1e-6);
+        CasiRel("lindero del motor: a mano, 54 % en contacto", Num(l, "za_fracmin"), 0.54165769, 1e-6);
+        CasiRel("lindero del motor: a mano, qmáx rígido = 67.666 t/m²", Num(l, "za_rig_qmax"), 67.665859, 1e-6);
         Igual("lindero del motor: NO CUMPLE la capacidad de carga", Txt(l, "za_rv_cap") is { Length: > 0 } && Num(l, "za_rv_cap") > 1 ? "NO CUMPLE" : "?", "NO CUMPLE");
         Check("lindero del motor: NO CUMPLE el tercio medio (elemento aislado)", FallasZA(l).Any(f => f.Contains("tercio medio", StringComparison.Ordinal)));
         Igual("lindero del motor: NO CUMPLE en conjunto", EstadoZA(l), "NO CUMPLE");
@@ -583,6 +584,20 @@ internal static partial class Programa
         c2.Servicio.Clear();
         c2.Servicio.AddRange(new[] { new ServZA("CM+CV", 66, 3, 2, 0.5, 0.5), new ServZA("CM+CVa+S", 62, 14, 15, 3, 3) });
         CasoContraElMotorZA("central biaxial", c2);
+
+        // De esquina con la resultante a 0.1 de los dos bordes (2.0 × 2.0, P = 40 t, Mx = My = 8 t·m: ex/B = ey/L = 0.405). El
+        // método rígido del motor no convergía con la resultante tan cerca del borde y la zapata salía «sin equilibrio» (y sin
+        // revisión de capacidad); la hoja daba la presión. Ahora los dos dan lo mismo y hay equilibrio.
+        var c3 = new CasoZA { Posicion = "ESQUINA +x +y", Cx = 40, Cy = 40, B = 2.0, L = 2.0, H = 50, Df = 1.0, Wp = 0, R = 60, E = 0, Mus = 0 };
+        c3.Diseno.Clear();
+        c3.Diseno.Add(new CombZA("1.1(CM+CVa)+Sx+Sy", true, 1.3, 40, 8, 8, 0, 0));
+        c3.Servicio.Clear();
+        c3.Servicio.Add(new ServZA("CM+CV+S", 40, 8, 8, 0, 0));
+        CasoContraElMotorZA("esquina con la resultante junto a la esquina", c3);
+        var r3 = RevisarZA(c3);
+        Check("esquina junto a la esquina: el motor tiene equilibrio en diseño y en servicio (antes no)",
+            r3.Presiones.All(p => p.HayEquilibrio) && r3.PresionesDeServicio.All(p => p.HayEquilibrio && double.IsFinite(p.PresionMaximaLineal)));
+        Check("esquina junto a la esquina: sin la revisión de equilibrio que no cumple", RevZA(r3, "Equilibrio") is null);
     }
 
     [Seccion(33, "ZAPATA AISLADA: casos que NO cumplen (punzonamiento y capacidad de carga) donde el motor dice que fallan")]
@@ -642,6 +657,13 @@ internal static partial class Programa
         CasoContraElMotorZA("friccionante con agua arriba", fri2);
 
         // Presión admisible: no hay revisión de falla (N/A) y la presión de servicio se compara con qa.
+        // r del estudio en la zona II: el asentamiento con el límite de la zona II (30 cm, tabla 3.1.1.2.2.3). Antes el motor
+        // fijaba la zona I con r dada (límite de 5 cm) y solo coincidía con la hoja en la zona I. Con E = 500 t/m², δ ≈ 8.7 cm.
+        var rII = new CasoZA { Zona = "II", E = 500 };
+        CasoContraElMotorZA("r de diseño en la zona II", rII);
+        var rrII = RevisarZA(rII);
+        Check("r de diseño en la zona II: el límite es 30 cm y cumple", RevZA(rrII, "Asentamiento") is { Cumple: true } a && Math.Abs(a.Limite - 30) < 1e-12);
+
         var adm = new CasoZA { Terreno = "PRESIÓN ADMISIBLE", Qa = 19 };
         var la = Calculo(LibroZA);
         EscribirZA(la, adm);
@@ -657,6 +679,18 @@ internal static partial class Programa
         // Circular D = 50: secciones de flexión a 0.4D = 20 cm del centro; punzonamiento con el cuadrado de igual área (lado 44.31 cm).
         var circ = new CasoZA { Forma = "CIRCULAR", Cx = 50, Capa = "Y", SinLambda = true, Rugosa = true, Fcc = 300 };
         CasoContraElMotorZA("circular", circ);
+
+        // Circular al ras del borde +x: del lado del borde no hay volado ni sección crítica (como con una rectangular). Antes la
+        // sección a 0.4D dejaba un «volado» de 0.1D bajo la propia columna y el anclaje no cumplía (los dos, hoja y motor).
+        var circL = new CasoZA { Posicion = "LINDERO +x", Forma = "CIRCULAR", Cx = 50, B = 2.2, L = 2.6, R = 40, E = 0, Mus = 0 };
+        circL.Diseno.Clear();
+        circL.Diseno.Add(new CombZA("1.1(CM+CVa)+Sx", true, 1.1, 90, 0, -60, 0, 0));
+        circL.Servicio.Clear();
+        CasoContraElMotorZA("circular al ras del borde", circL);
+        var lcl = Calculo(LibroZA);
+        EscribirZA(lcl, circL);
+        Casi("circular al ras: el volado para el anclaje en x es el del lado −x, 110 + (85 − 20) = 175 cm", Num(lcl, "za_volx"), 175, 1e-9);
+        Check("circular al ras: el anclaje en x cumple en el motor", RevisarZA(circL).Revisiones.Where(x => x.Concepto.Contains("parrilla inferior en x", StringComparison.Ordinal)).All(x => x.Cumple));
 
         // Columna de lindero con momento que levanta el volado: el área efectiva no llega al lado libre y el momento negativo
         // pasa de lo que resiste el concreto simple: sin parrilla superior NO cumple; con ella, se revisa la parrilla.
@@ -738,6 +772,10 @@ internal static partial class Programa
         EscribirZA(l, c);
         CompararZA("propuesta", l, prop.Revision);
         Check("propuesta: el motor la da por buena", prop.Revision.Cumple, string.Join("; ", prop.Revision.Fallas));
+        // La franja central (9.4.7.8) se arregla con el armado: el espesor es el que pide el cortante en una dirección (60 cm).
+        // Antes Proponer lo subía hasta 115 cm (240 × 260 × 115) porque contaba la franja con la fracción a1/a2 de las varillas.
+        Igual("propuesta: h = 60 cm (antes 115 por la franja central)", z.Espesor, 60.0);
+        Check("propuesta: ningún paso sube h por la franja central", prop.Pasos.All(p => !p.Contains("franja central", StringComparison.Ordinal)), string.Join(" | ", prop.Pasos));
         Igual("propuesta: la hoja dice CUMPLE", EstadoZA(l), "CUMPLE");
 
         // Con 10 cm menos por lado ya no cumple (la propuesta es la mínima en pasos de 5 cm): la hoja también lo ve.
@@ -753,7 +791,9 @@ internal static partial class Programa
     private static void ZaMetodoRigido()
     {
         // Una sola combinación de servicio con P = 100 t y la resultante en (ex, ey): la hoja da qmáx, qmín y la fracción en
-        // contacto con sus cinco casos; el motor itera sobre polígonos. Se recorre una malla de excentricidades.
+        // contacto con sus cinco casos; el motor itera sobre polígonos. Se recorre una malla de excentricidades. Antes el
+        // motor no convergía en 15 de los 90 casos (la resultante a menos de ~15 % del borde: su tolerancia era relativa a
+        // la presión media P/A y no a la de la iteración) y decía «sin equilibrio»; ahora converge en todos y da lo de la hoja.
         var c = new CasoZA { B = 2.4, L = 3.0, H = 60, Hf = 0, Wp = 0, Gc = 0.000001, Gr = 0.000001 };
         c.Diseno.Clear();
         var l = Calculo(LibroZA);
@@ -790,6 +830,8 @@ internal static partial class Programa
         }
 
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"     {casos} casos con el motor, diferencia máxima {peor * 100:0.######} %; {noConverge} en que el motor no converge"));
+        Igual("rígido: el motor converge en los 90 casos (con ex/B = 0.45 o ey/L = 0.44 también)", noConverge, 0);
+        Check("rígido: hoja y motor iguales a 1e-10 en los 90 casos", casos == 90 && peor <= 1e-10, $"{casos} casos, diferencia {peor:0.0E+0}");
 
         // A mano, el triángulo: e1 = e2 = 0.35 → s = t = 0.15, catetos 0.6B y 0.6L, qmáx = 6q0/(16·0.15²) = 16.667·q0.
         c.Servicio.Clear();

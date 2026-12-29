@@ -864,15 +864,18 @@ public partial class MainWindow : Window
             using var cx = new EtabsConnection { Destino = DestinoCsi };
             cx.Conectar();
 
+            // El modo, la librería que se usó (archivo y versión), el programa con su versión, el
+            // modelo y la vía; y el aviso si fue con la librería del otro modo (MainWindow.ModoEtabs.cs).
             EtabsStatusText.Text =
                 "Conexión correcta.\n\n" +
-                $"Programa : {cx.Programa}\n" +
-                $"Modelo   : {cx.Modelo}\n\n" +
+                cx.ResumenDeLaConexion() + "\n\n" +
                 $"Ya puedes pulsar 'Leer modelo de {cx.NombreDelDestino}'.";
 
             // El nombre sale de la CONEXION y no escrito a mano: la casilla pudo decir
-            // SAP2000, y un mensaje que diga ETABS en ese caso es un error a la vista.
-            StatusText.Text = $"{cx.NombreDelDestino} conectado.";
+            // SAP2000, y un mensaje que diga ETABS en ese caso es un error a la vista. Y la
+            // librería con que se conectó, que depende del modo (botón «ETABS 21» / «ETABS 22+»).
+            StatusText.Text = $"{cx.NombreDelDestino} conectado." +
+                              $" Librería: {LibreriasCsi.Dll(cx.Libreria, cx.Destino)} ({LibreriasCsi.NombreDeLaLibreria(cx.Libreria, cx.Destino)}).";
         }
         catch (EtabsException ex)
         {

@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- LA LIBRERIA COMUN DE CSI, DE PRUEBA, para tools/prueba-macros-etabs: una libreria que se llama
+       igual que la de verdad (CSiAPIv1, la del modo «ETABS 22+» de CadLink) y tiene las mismas
+       interfaces, metodos y parametros que el ETABS de prueba. Es el MISMO codigo que
+       tools/prueba-espectros-etabs/EtabsFalso (Api.cs y Resultados.cs), compilado con CSIAPIV1: el
+       espacio de nombres es CSiAPIv1 y no ETABSv1, y su Helper entrega tambien SAP2000 con el ProgID
+       de SAP2000 (Comun.cs), porque la comun sirve a todos los programas de CSI. Asi no hay dos copias
+       que se desfasen: lo que se le agregue al ETABS de prueba lo trae tambien esta.
+
+       Su simulador es otro (CSiAPIv1.Simulador): la prueba ve con cual libreria hablo CadLink. Por
+       omision esta CERRADA (Simulador.Cerrado = true), como el SAP2000 de prueba: las pruebas de
+       siempre, en el modo ETABS 21, ven lo mismo aunque CadLink tambien la busque cuando la suya no
+       conecta.
+
+       Lo que NO se pudo confirmar de la de verdad: su espacio de nombres (se espera CSiAPIv1). Por eso
+       CadLink busca su Helper tambien por la interfaz cHelper y los tipos por su nombre corto. -->
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>CSiAPIv1</AssemblyName>
+    <RootNamespace>CSiAPIv1</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <DefineConstants>$(DefineConstants);CSIAPIV1</DefineConstants>
+    <!-- La version del archivo, la que CadLink muestra en «Probar conexion». -->
+    <FileVersion>22.0.0.0</FileVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\prueba-espectros-etabs\EtabsFalso\Api.cs" Link="EtabsFalso\Api.cs" />
+    <Compile Include="..\..\prueba-espectros-etabs\EtabsFalso\Resultados.cs" Link="EtabsFalso\Resultados.cs" />
+  </ItemGroup>
+
+</Project>

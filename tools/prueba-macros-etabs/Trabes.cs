@@ -14,8 +14,9 @@ using ETABSv1;
 //    - trabes de dos secciones con «TRABE DE CONCRETO» en sus notas (una escrita «  trabe  de
 //      concreto (eje B)»), con etiquetas desordenadas (B10 antes que B2 en el modelo);
 //    - lo que no debe salir: una columna con notas «COLUMNA», un frame sin notas, una viga de acero,
-//      una contratrabe; y lo que se omite y se dice: una trabe circular, una seccion cuyas notas no se
-//      pueden leer y una trabe sin resultados;
+//      y tres contratrabes («CONTRATRABE DE CONCRETO», «CONTRA TRABE DE CONCRETO» y «Contra-trabe de
+//      concreto (eje 2)», que se cuentan: se diseñan en su propio modulo); y lo que se omite y se
+//      dice: una trabe circular, una seccion cuyas notas no se pueden leer y una trabe sin resultados;
 //    - fuerzas en las combinaciones de D7 (dos con otros espacios en el modelo) y en una que no esta
 //      en D7, con valores enormes, para que se note si se usara.
 //  Los numeros esperados de cada renglon se calculan aqui, de las fuerzas del modelo (Esperado), y no
@@ -52,6 +53,8 @@ internal static class PruebaTrabes
         ("GEN1", eFramePropType.General, 50, 25, "TRABE DE CONCRETO"),
         ("W8X31", eFramePropType.I, 20.3, 20.3, "VIGA DE ACERO"),
         ("CT40X80", eFramePropType.Rectangular, 80, 40, "CONTRATRABE DE CONCRETO"),
+        ("CT2", eFramePropType.Rectangular, 70, 35, "CONTRA TRABE DE CONCRETO"),
+        ("CT3", eFramePropType.Rectangular, 60, 30, "Contra-trabe de concreto (eje 2)"),
     };
 
     /// <summary>Las trabes que deben salir (con fuerzas), en el orden del modelo (no en el de la hoja).</summary>
@@ -115,8 +118,10 @@ internal static class PruebaTrabes
             b.Add(new("14", "B22", "N1", "GEN1", "I14", "J14", 0, 3600, 300, 500, 3600, 300));         // notas que no se leen
             b.Add(new("15", "D1", "N1", "W8X31", "I15", "J15", 0, 4200, 0, 400, 4200, 300));           // acero
             b.Add(new("16", "B23", "N1", "CT40X80", "I16", "J16", 0, 4800, 0, 600, 4800, 0));          // contratrabe
+            b.Add(new("17", "B24", "N1", "CT2", "I17", "J17", 0, 5400, 0, 600, 5400, 0));              // «CONTRA TRABE DE CONCRETO»
+            b.Add(new("18", "B25", "N1", "CT3", "I18", "J18", 0, 6000, 0, 600, 6000, 0));              // «Contra-trabe de concreto»
 
-            foreach (var n in new[] { "11", "12", "13", "14", "15", "16" })
+            foreach (var n in new[] { "11", "12", "13", "14", "15", "16", "17", "18" })
             {
                 Fuerzas(new Trabe(n, "X", "N1", "X", 500, 0, 30, 500_000, 11));
             }
@@ -283,9 +288,10 @@ internal static class PruebaTrabes
             && aviso.Contains("1 trabe sin resultados en las combinaciones: B7 (N1)", StringComparison.Ordinal), aviso);
         Check("y la combinación de D7 que no existe en el modelo (1.5 CARGA MAX)", aviso.Contains("No existen en el modelo (se omiten):", StringComparison.Ordinal)
                                                                                 && aviso.Contains("1.5 CARGA MAX", StringComparison.Ordinal), aviso);
-        Check("la columna (COLUMNA), el frame sin notas, la viga de acero y la contratrabe no se mencionan",
-            !aviso.Contains("C50X50", StringComparison.Ordinal) && !aviso.Contains("V20X40", StringComparison.Ordinal) && !aviso.Contains("W8X31", StringComparison.Ordinal)
-            && !aviso.Contains("CT40X80", StringComparison.Ordinal), aviso);
+        Check("la columna (COLUMNA), el frame sin notas y la viga de acero no se mencionan",
+            !aviso.Contains("C50X50", StringComparison.Ordinal) && !aviso.Contains("V20X40", StringComparison.Ordinal) && !aviso.Contains("W8X31", StringComparison.Ordinal), aviso);
+        Check("las contratrabes («CONTRATRABE DE CONCRETO», «CONTRA TRABE DE CONCRETO» y «Contra-trabe de concreto (eje 2)») no se leen y el cuadro dice cuántas se saltaron",
+            aviso.Contains("Se saltaron 3 contratrabes (CT2: 1 · CT3: 1 · CT40X80: 1): las contratrabes se diseñan en su propio módulo.", StringComparison.Ordinal), aviso);
 
         // Los renglones: en orden de piso (de arriba hacia abajo) y de etiqueta, y cada uno con lo esperado.
         var orden = new[] { "3", "2", "1", "6", "5", "4", "9", "7", "8" };

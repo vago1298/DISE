@@ -315,7 +315,13 @@ internal static partial class Programa
                     CasiRel($"{pre}{n}, {e}: Mc sin la mínima", 1e5 * ColumnasNum(l, $"co_emcs{e}", i), es.McSinMinimo, 1e-9);
                 }
 
-                if (!es.Restringida)
+                if (!es.Restringida && double.IsPositiveInfinity(es.Fas))
+                {
+                    // Fas infinito con la columna sola: la hoja lo marca (fasinf = 1) y deja Fas = 1 en sus cuentas.
+                    Check($"{pre}{n}, {e}: Fas infinito, la hoja lo marca inestable", ColumnasNum(l, $"co_efasinf{e}", i) == 1);
+                    CasiRel($"{pre}{n}, {e}: Pc de la columna sola", 1000 * Num(l, $"co_pcs{e}"), es.Pc, 1e-9);
+                }
+                else if (!es.Restringida)
                 {
                     CasiRel($"{pre}{n}, {e}: Fas", ColumnasNum(l, $"co_efas{e}", i), es.Fas, 1e-9);
                 }
@@ -717,6 +723,28 @@ internal static partial class Programa
         Igual("no cumple: y en el estado global", Txt(l, "co_estado"), "NO CUMPLE");
         Igual("no cumple: la revisión de flexocompresión", ColumnasEstado(l, "co_rv_flexo"), "NO CUMPLE");
         Check("no cumple: Fas estimado con la columna sola, como el motor (3.3.5.2.5.2.b)", ColumnasNum(l, "co_efasx", 9) > 1);
+
+        // No restringida sin Fas y tan esbelta que con la columna sola Pu ≥ 0.75Pc (H = 12 m, k = 2): Fas infinito. La hoja
+        // la marca inestable (D/C 99) y el motor también, con la misma Pc de la columna sola (antes el motor la daba por
+        // estable, con los momentos infinitos y sin revisión de estabilidad en ese eje).
+        // A mano, en x: Ig = 40·50³/12 = 416 666.7 cm⁴, (EI)ef = 0.4·Ec·Ig con βds = 0, Pc = π²(EI)ef/(2·1 200)²;
+        // 1.3CM+1.5CV con 105 t ≥ 0.75Pc.
+        var li = Calculo(LibroColumnas);
+        Escribir(li, "co_alt", 12.0);
+        Escribir(li, "co_kx", 2.0);
+        Escribir(li, "co_ky", 2.0);
+        Escribir(li, "co_fasx", 0.0);
+        Escribir(li, "co_fasy", 0.0);
+        var ri = ColumnasComparar(li, "inestable");
+        var ig = 40.0 * 50 * 50 * 50 / 12;
+        var pcx = Math.PI * Math.PI * 0.4 * new MaterialConcreto(250).Ec * ig / (2400.0 * 2400);
+        CasiRel("inestable: Pc de la columna sola en x = π²·0.4EcIg/(kH)²", 1000 * Num(li, "co_pcsx"), pcx, 1e-9);
+        Check("inestable: con Fas infinito el motor no la da por estable (y hay alguna)",
+            ri.Esbeltez.Any(e => double.IsPositiveInfinity(e.Fas)) && ri.Esbeltez.Where(e => double.IsPositiveInfinity(e.Fas)).All(e => !e.Estable));
+        Check("inestable: el motor agrega su revisión de estabilidad en x y no cumple",
+            ri.Revisiones.Any(x => x.Concepto.StartsWith("Estabilidad de la columna (Mx)", StringComparison.Ordinal) && !x.Cumple));
+        Igual("inestable: la hoja dice NO CUMPLE en la estabilidad", ColumnasEstado(li, "co_rv_estab"), "NO CUMPLE");
+        Igual("inestable: y en el estado global", Txt(li, "co_estado"), "NO CUMPLE");
     }
 
     [Seccion(15, "Columnas de concreto: el nudo contra NudosDeColumnas")]

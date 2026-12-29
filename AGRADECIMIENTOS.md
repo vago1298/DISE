@@ -37,8 +37,10 @@ su hoja.
 paleta de STRUCTURAL DESIGN (`desktop_app/src/index.css`) en el tema claro y en el oscuro: la
 resistencia de diseño en gris pizarra (`--sb-phi`), los momentos en azul y rojo (`--sb-mpos-stroke`,
 `--sb-mneg-stroke`), la piedra y el terreno (`--sb-piedra`, `--sb-terreno`), y el fondo, los bordes,
-el texto y el azul marino de la barra de título. Como en STRUCTURAL DESIGN, el papel (Excel y la
-memoria) lleva siempre los colores del tema claro.
+el texto y el azul marino de la barra de título. La ventana de CadLink también: sus temas claro y oscuro
+(`Tema.cs`) toman del original el fondo (`--sb-app`), las superficies (`--sb-bg`), las tarjetas
+(`--sb-panel`), los bordes, el texto, los resaltes y el azul de marca (`--sb-brand`). Como en STRUCTURAL
+DESIGN, el papel (Excel y la memoria) lleva siempre los colores del tema claro.
 
 **Las cuentas son las de las normas mexicanas.** Todas las fórmulas, factores, límites y tablas
 salen de las NTC 2023 de la Ciudad de México (NTC-Concreto, NTC-Mampostería, NTC-Sismo y

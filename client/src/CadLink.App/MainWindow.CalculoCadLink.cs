@@ -454,7 +454,10 @@ public partial class MainWindow
         _appValores.Clear();
         GeneradorApp.Valores(app, _appValores);
         var titulo = _hojaEntrada?.Titulo ?? Path.GetFileNameWithoutExtension(ruta);
-        var hojas = libro.Hojas.Where(h => !h.Oculta).Select(h => h.Nombre).ToList();
+
+        // Las visibles, y la que se muestra aunque esté oculta (las conexiones del libro de acero
+        // lo están y se abren desde el panel de la pestaña): así la lista dice dónde se está.
+        var hojas = libro.Hojas.Where(h => !h.Oculta || h.Nombre == hoja.Nombre).Select(h => h.Nombre).ToList();
         var aviso = motor.Libro.CalculaTodo
             ? null
             : "Este libro usa funciones que CadLink todavía no calcula (" + string.Join(", ", motor.Libro.NoSoportadas.Take(5)) + "): sus datos se calculan con Excel.";

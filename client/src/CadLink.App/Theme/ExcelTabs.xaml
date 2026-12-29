@@ -32,13 +32,21 @@
     <CornerRadius x:Key="RadioTarjeta">8</CornerRadius>
     <CornerRadius x:Key="RadioPestana">7,7,0,0</CornerRadius>
 
-    <!-- ===================== Paleta ===================== -->
-    <Color x:Key="BrandDarkColor">#FF0A2F4C</Color>
-    <Color x:Key="BrandColor">#FF15679F</Color>
+    <!-- ===================== Paleta =====================
+         Los colores de STRUCTURAL DESIGN (Luis Maldonado de la Torre, licencia MIT: sus
+         variables sb-* de desktop_app/src/index.css), los mismos de la pagina de la hoja como
+         app. Estos son los del tema claro; Tema.cs tiene los dos temas, con la variable de cada
+         brocha, y los pone al arrancar. -->
+    <Color x:Key="BrandDarkColor">#FF1C3557</Color>
+    <Color x:Key="BrandColor">#FF1C3557</Color>
 
     <SolidColorBrush x:Key="BrandDarkBrush" Color="{StaticResource BrandDarkColor}" />
     <SolidColorBrush x:Key="BrandBrush" Color="{StaticResource BrandColor}" />
-    <SolidColorBrush x:Key="AccentBrush" Color="#FFF2A32C" />
+    <!-- El azul del boton principal bajo el raton: un paso mas oscuro que el de marca en los dos
+         temas, para que su texto blanco se siga leyendo. Antes tomaba BrandDarkBrush, que en
+         oscuro es azul claro (es color de texto) y dejaba el texto blanco casi invisible. -->
+    <SolidColorBrush x:Key="BrandHoverBrush" Color="#FF142640" />
+    <SolidColorBrush x:Key="AccentBrush" Color="#FFFFA30F" />
 
     <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFFFF" />
 
@@ -46,12 +54,12 @@
          concreto claro, asi que un azul fuerte dejaria las varillas, las cotas y
          el rayado del concreto sin contraste. -->
     <SolidColorBrush x:Key="PreviewFondoBrush" Color="#FFE8F1FA" />
-    <SolidColorBrush x:Key="TabStripBrush" Color="#FFE8EEF5" />
-    <SolidColorBrush x:Key="TabInactiveBrush" Color="#FFF5F8FB" />
-    <SolidColorBrush x:Key="TabHoverBrush" Color="#FFE0E8F1" />
-    <SolidColorBrush x:Key="BorderBrush" Color="#FFD7DFE9" />
-    <SolidColorBrush x:Key="TextBrush" Color="#FF11202D" />
-    <SolidColorBrush x:Key="MutedTextBrush" Color="#FF64748B" />
+    <SolidColorBrush x:Key="TabStripBrush" Color="#FFF9F9F9" />
+    <SolidColorBrush x:Key="TabInactiveBrush" Color="#FFF3F3F3" />
+    <SolidColorBrush x:Key="TabHoverBrush" Color="#FFE8EBEF" />
+    <SolidColorBrush x:Key="BorderBrush" Color="#FFDCDFE3" />
+    <SolidColorBrush x:Key="TextBrush" Color="#FF1F2328" />
+    <SolidColorBrush x:Key="MutedTextBrush" Color="#FF6B7280" />
     <SolidColorBrush x:Key="DangerBrush" Color="#FFC0392B" />
     <SolidColorBrush x:Key="WarningBrush" Color="#FFB07908" />
     <SolidColorBrush x:Key="SuccessBrush" Color="#FF1B7A33" />
@@ -67,19 +75,19 @@
          diccionario. Ver Tema.cs, que explica por que. -->
 
     <!-- Fondo de la ventana -->
-    <SolidColorBrush x:Key="WindowBrush" Color="#FFF2F5F9" />
+    <SolidColorBrush x:Key="WindowBrush" Color="#FFF9F9F9" />
 
     <!-- Tarjetas: las cabeceras de cada hoja -->
-    <SolidColorBrush x:Key="CardBrush" Color="#FFFAFCFE" />
+    <SolidColorBrush x:Key="CardBrush" Color="#FFFBFBFB" />
 
     <!-- Barra de totales, debajo de la cuadricula -->
-    <SolidColorBrush x:Key="TotalesBrush" Color="#FFEEF3F9" />
+    <SolidColorBrush x:Key="TotalesBrush" Color="#FFF3F3F3" />
 
     <!-- Cuadricula: filas, alternas y lineas -->
     <SolidColorBrush x:Key="GridRowBrush" Color="#FFFFFFFF" />
-    <SolidColorBrush x:Key="GridAltRowBrush" Color="#FFF8FBFD" />
-    <SolidColorBrush x:Key="GridLineBrush" Color="#FFE6EDF4" />
-    <SolidColorBrush x:Key="HeaderBrush" Color="#FFE5ECF4" />
+    <SolidColorBrush x:Key="GridAltRowBrush" Color="#FFFBFBFB" />
+    <SolidColorBrush x:Key="GridLineBrush" Color="#FFDCDFE3" />
+    <SolidColorBrush x:Key="HeaderBrush" Color="#FFF3F3F3" />
 
     <!-- Aviso amarillo de la barra de notificaciones -->
     <SolidColorBrush x:Key="NoticeFondoBrush" Color="#FFFFF6DC" />
@@ -92,7 +100,7 @@
          cuadricula con el TextBrush del tema, en oscuro las letras de las tablas
          se volvieron claras sobre celdas claras y solo se veian al seleccionar
          la fila. La superficie de trabajo lleva su propia tinta. -->
-    <SolidColorBrush x:Key="GridTextBrush" Color="#FF11202D" />
+    <SolidColorBrush x:Key="GridTextBrush" Color="#FF1F2328" />
 
     <!-- ===== TINTA Y FONDO DE LAS LISTAS DESPLEGABLES =====
          Estas cuatro son las UNICAS del archivo que no estan en Tema.cs, y es a
@@ -119,13 +127,13 @@
          todo era plano y con el mismo borde gris.
          Van en la paleta y no escritas en el estilo por lo mismo que las demas: el
          tema oscuro tiene que poder cambiarlas. Ver Tema.cs. -->
-    <SolidColorBrush x:Key="SelectionBrush" Color="#FFD6E8F7" />
-    <SolidColorBrush x:Key="FocoBrush" Color="#FF15679F" />
-    <SolidColorBrush x:Key="SombraBrush" Color="#FF0A2F4C" />
+    <SolidColorBrush x:Key="SelectionBrush" Color="#FFD9DDE3" />
+    <SolidColorBrush x:Key="FocoBrush" Color="#FF1C3557" />
+    <SolidColorBrush x:Key="SombraBrush" Color="#FF1C3557" />
 
     <!-- Botones -->
-    <SolidColorBrush x:Key="DisabledTextBrush" Color="#FFA7B3C0" />
-    <SolidColorBrush x:Key="ToolbarPressedBrush" Color="#FFD5DFEA" />
+    <SolidColorBrush x:Key="DisabledTextBrush" Color="#FF9A9C9E" />
+    <SolidColorBrush x:Key="ToolbarPressedBrush" Color="#FFD9DDE3" />
 
     <!-- ===================== Colores de celda =====================
          Sacados a brochas por lo mismo: en tema oscuro estos nueve pasteles
@@ -684,10 +692,10 @@
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BrandDarkBrush}" />
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BrandHoverBrush}" />
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BrandDarkBrush}" />
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BrandHoverBrush}" />
                             <Setter TargetName="Bd" Property="Effect">
                                 <Setter.Value>
                                     <DropShadowEffect BlurRadius="0" ShadowDepth="0" Opacity="0" />

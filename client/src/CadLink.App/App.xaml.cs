@@ -39,6 +39,10 @@ public partial class App : Application
         // está vacía y la librería se localiza sola junto al ETABS abierto.
         EtabsAssembly.RutaConfigurada = AppInfo.RutaLibreriaEtabs;
 
+        // El modo de conexión que dejó el usuario (el botón «ETABS 21» / «ETABS 22+» de la barra de
+        // arriba): con qué librería de la API se empieza. Sin archivo, ETABS 21, lo de siempre.
+        PreferenciaDeConexion.Cargar();
+
         // El último recurso de la conexión con ETABS y SAP2000 (abrir el modelo en otra ventana)
         // solo con permiso del usuario: lo pregunta este cuadro, para las lecturas y las macros.
         EtabsConnection.ConfirmacionPorOmision = ConfirmarAbrirModelo;
