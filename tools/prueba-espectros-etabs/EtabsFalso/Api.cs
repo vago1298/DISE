@@ -287,6 +287,7 @@ public static class Simulador
         Salidas.Clear();
         CasosParaMostrar = null;
         CombinacionesParaMostrar = null;
+        ModeloFalsoDeCargas.Reiniciar();
     }
 }
 
@@ -479,14 +480,26 @@ public partial class wSapModel : cSapModel
 
     int cSapModel.SetModelIsLocked(bool Lockit)
     {
+        // Un ETABS que no deja desbloquear el modelo (Cargas.cs).
+        if (!Lockit && ModeloFalsoDeCargas.NoSeDesbloquea)
+        {
+            return 1;
+        }
+
         Simulador.Bloqueado = Lockit;
         return 0;
     }
 
-    eUnits cSapModel.GetPresentUnits() => Simulador.Unidades;
+    eUnits cSapModel.GetPresentUnits()
+    {
+        // ETABS trabado aplicando una tabla (Cargas.cs) no contesta nada mas.
+        ModeloFalsoDeCargas.EsperarSiTrabado();
+        return Simulador.Unidades;
+    }
 
     int cSapModel.SetPresentUnits(eUnits Units)
     {
+        ModeloFalsoDeCargas.EsperarSiTrabado();
         Simulador.Unidades = Units;
         return 0;
     }
@@ -597,9 +610,10 @@ public class wDatabaseTables : cDatabaseTables
     int cDatabaseTables.GetAvailableTables(ref int NumberTables, ref string[] TableKey, ref string[] TableName, ref int[] ImportType)
     {
         // Las que tiene un modelo analizado, con su nombre de ETABS (la clave y el nombre son el mismo texto).
-        TableKey = new[] { "Mass Summary by Story", ModeloFalsoDeFuerzas.TablaDeMasas, ModeloFalsoDeFuerzas.TablaDeDesplazamientos, "Story Definitions", Simulador.NombreDeLaTabla };
+        TableKey = new[] { "Mass Summary by Story", ModeloFalsoDeFuerzas.TablaDeMasas, ModeloFalsoDeFuerzas.TablaDeDesplazamientos, "Story Definitions", Simulador.NombreDeLaTabla }
+            .Concat(ModeloFalsoDeCargas.Tablas).ToArray();
         TableName = TableKey.ToArray();
-        ImportType = TableKey.Select(_ => 0).ToArray();
+        ImportType = TableKey.Select(t => ModeloFalsoDeCargas.Tablas.Contains(t) ? 2 : 0).ToArray();
         NumberTables = TableKey.Length;
         return 0;
     }
@@ -635,6 +649,12 @@ public class wDatabaseTables : cDatabaseTables
     int cDatabaseTables.GetAllFieldsInTable(string TableKey, ref int TableVersion, ref int NumberFields, ref string[] FieldKey,
         ref string[] FieldName, ref string[] Description, ref string[] UnitsString, ref bool[] IsImportable)
     {
+        // Los Load Sets de las losas (Cargas.cs).
+        if (ModeloFalsoDeCargas.EsSuya(TableKey))
+        {
+            return ModeloFalsoDeCargas.CamposDeLaTabla(ref TableVersion, ref NumberFields, ref FieldKey, ref FieldName, ref Description, ref UnitsString, ref IsImportable);
+        }
+
         if (TableKey != Simulador.NombreDeLaTabla)
         {
             return 1;
@@ -653,6 +673,11 @@ public class wDatabaseTables : cDatabaseTables
     int cDatabaseTables.GetTableForEditingArray(string TableKey, string GroupName, ref int TableVersion, ref string[] FieldsKeysIncluded,
         ref int NumberRecords, ref string[] TableData)
     {
+        if (ModeloFalsoDeCargas.EsSuya(TableKey))
+        {
+            return ModeloFalsoDeCargas.Leer(ref TableVersion, ref FieldsKeysIncluded, ref NumberRecords, ref TableData);
+        }
+
         if (TableKey != Simulador.NombreDeLaTabla)
         {
             return 1;
@@ -687,6 +712,11 @@ public class wDatabaseTables : cDatabaseTables
     int cDatabaseTables.SetTableForEditingArray(string TableKey, ref int TableVersion, ref string[] FieldsKeysIncluded, int NumberRecords,
         ref string[] TableData)
     {
+        if (ModeloFalsoDeCargas.EsSuya(TableKey))
+        {
+            return ModeloFalsoDeCargas.Escribir(ref TableVersion, ref FieldsKeysIncluded, NumberRecords, ref TableData);
+        }
+
         if (TableKey != Simulador.NombreDeLaTabla || FieldsKeysIncluded is null || TableData is null
             || TableData.Length != NumberRecords * FieldsKeysIncluded.Length)
         {
@@ -703,6 +733,11 @@ public class wDatabaseTables : cDatabaseTables
     int cDatabaseTables.ApplyEditedTables(bool FillImportLog, ref int NumFatalErrors, ref int NumErrorMsgs, ref int NumWarnMsgs,
         ref int NumInfoMsgs, ref string ImportLog)
     {
+        if (ModeloFalsoDeCargas.Pendiente && _campos is null)
+        {
+            return ModeloFalsoDeCargas.Aplicar(ref NumFatalErrors, ref NumErrorMsgs, ref NumWarnMsgs, ref NumInfoMsgs, ref ImportLog);
+        }
+
         if (_campos is null || _datos is null)
         {
             NumFatalErrors = 1;
@@ -791,6 +826,7 @@ public class wDatabaseTables : cDatabaseTables
 
     int cDatabaseTables.CancelTableEditing()
     {
+        ModeloFalsoDeCargas.Cancelar();
         _campos = null;
         _datos = null;
         Simulador.Editando = false;

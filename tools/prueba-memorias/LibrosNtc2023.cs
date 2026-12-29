@@ -31,6 +31,7 @@ internal static class PruebaNtc2023
         Castillos(carpetaHojas, check);
         MurosDeMamposteria(carpetaHojas, check);
         ElNumero2(carpetaHojas, check);
+        LaJuntaYLaFluencia(carpetaHojas, check);
         LasMacros(carpetaHojas, check);
     }
 
@@ -266,8 +267,8 @@ internal static class PruebaNtc2023
         var muros = LibroConFormato.Abrir(ruta);
         string T(string hoja, int f, int c) =>
             muros.Hoja(hoja) is { } x && x.Celdas.TryGetValue((f, c), out var celda) ? Convert.ToString(celda.Valor, CultureInfo.InvariantCulture) ?? string.Empty : string.Empty;
-        check("MUROS: con hj = 1 cm (DATOS E22) la #2.5 no cabe en la junta (4.2.2.2.1): CS-PB BH7 «NO CUMPLE: Ø 7.9 mm > 0.75 hj = 7.5 mm (4.2.2.2.1)»; DATOS H40 vacía con la #3",
-            T("CS-PB", 7, 60) == "NO CUMPLE: Ø 7.9 mm > 0.75 hj = 7.5 mm (4.2.2.2.1)" && T("CS-9N", 7, 60) == T("CS-PB", 7, 60) && T("DATOS", 40, 8).Length == 0 && T("DATOS", 40, 5) == "3",
+        check("MUROS: con hj = 1.2 cm (DATOS E22, ronda 7) la #2.5 cabe en la junta (Ø 7.9 mm ≤ 0.75 hj = 9 mm, 4.2.2.2.1): CS-PB y CS-9N BH7 «CUMPLE»; DATOS H40 vacía con la #3",
+            T("CS-PB", 7, 60) == "CUMPLE" && T("CS-9N", 7, 60) == T("CS-PB", 7, 60) && T("DATOS", 40, 8).Length == 0 && T("DATOS", 40, 5) == "3",
             $"{T("CS-PB", 7, 60)} · «{T("DATOS", 40, 8)}»");
 
         // La barra del castillo de cada muro se escribe en FC K (y las barras en J) encima de su fórmula por omisión, en Excel: CadLink no
@@ -293,6 +294,70 @@ internal static class PruebaNtc2023
             asDos && z11 == "MAL" && z12 == "BIEN" && resumen == "1" && bh7 == "NO CUMPLE: el #2 es solo para estribos" && h40 == bh7,
             $"{asDos} · {z11} · {z12} · {resumen} · {bh7} · {h40}");
         File.Delete(copia);
+    }
+
+    /// <summary>
+    /// Rev. Muros.Mampo, lo que contestó el usuario en la ronda 7 (tools/ntc2023_muros_juntas.py y tools/muros_grupo_a.py): la fluencia
+    /// de las varillas en las juntas se escoge de una lista de las dos, 4 200 (varilla de grado 42, por omisión) y 6 000 (alambre
+    /// laminado en frío, el máximo de 6.5.3.1.3); la junta por omisión es de 1.2 cm (10.2.4.1.2); y las macros del grupo A toman «1.5
+    /// CARGA MAX».
+    /// </summary>
+    private static void LaJuntaYLaFluencia(string carpeta, Action<string, bool, string> check)
+    {
+        var ruta = Path.Combine(carpeta, "Rev. Muros.Mampo.xlsm");
+        var niveles = new[] { "PB" }.Concat(Enumerable.Range(1, 9).Select(k => $"{k}N")).ToList();
+        var muros = LibroConFormato.Abrir(ruta);
+        string T(string hoja, int f, int c) =>
+            muros.Hoja(hoja) is { } x && x.Celdas.TryGetValue((f, c), out var celda) ? Convert.ToString(celda.Valor, CultureInfo.InvariantCulture) ?? string.Empty : string.Empty;
+        var calc = LibroCalculo.Abrir(ruta);
+        var malas = new List<string>();
+
+        foreach (var nv in niveles)
+        {
+            var h = "CS-" + nv;
+
+            if (T(h, 7, 56) != "4200" || calc.Opciones(h, 7, 56) is not { } o || !o.SequenceEqual(new[] { "4200", "6000" })
+                || T(h, 5, 56) != "FLUENCIA fyh ▼ (fila 7): 4200 o 6000" || !T(h, 8, 56).Contains("4200 varilla de grado 42 · 6000 alambre laminado en frío", StringComparison.Ordinal)
+                || T(h, 7, 60) != "CUMPLE")
+            {
+                malas.Add($"{h}: BD7 {T(h, 7, 56)} · {string.Join(",", calc.Opciones(h, 7, 56) ?? Array.Empty<string>())} · BH7 {T(h, 7, 60)}");
+            }
+        }
+
+        check("MUROS: en las 10 hojas CS la fluencia de las varillas en las juntas (BD7) se escoge de la lista 4200 / 6000 y viene en 4200 (varilla de grado 42); BD5 y BD8 dicen cuál es cuál",
+            malas.Count == 0, string.Join(" · ", malas));
+        check("MUROS: la junta por omisión es de 1.2 cm (DATOS E22) y su referencia (G22) cita 10.2.4.1.2: 12 mm con refuerzo horizontal",
+            T("DATOS", 22, 5) == "1.2" && T("DATOS", 22, 7).StartsWith("Mamp. 10.2.4.1.2: 12 mm con refuerzo horizontal en las juntas", StringComparison.Ordinal),
+            $"{T("DATOS", 22, 5)} · {T("DATOS", 22, 7)}");
+
+        // M1X de PB (t = 15 cm, f'm·fan = 20 kg/cm²): una #2.5 (0.49 cm²) por junta cada 3 hiladas de 7 cm, sh = 21 cm.
+        //   ph·fyh = 0.49 / (21 · 15) · fyh: 6.53 con 4 200 (era 9.33 con 6 000);
+        //   máximo (6.5.3.3.2) = mín(máx(3, 0.15 f'm fan) = 3, 0.05 hj fyh / sh): 0.05 · 1.2 · 4 200 / 21 = 12 (era 0.05 · 1 · 6 000 / 21 = 14.29), así que rige 3.
+        double V(string hoja, int f, int c) => calc.Valor(hoja, f, c) is double d ? d : double.NaN;
+        var be4200 = V("CS-PB", 10, 57);
+        var bg4200 = V("CS-PB", 10, 59);
+        var rev4200 = Convert.ToString(calc.Valor("CS-PB", 10, 60), CultureInfo.InvariantCulture);
+        var resumen = Enumerable.Range(8, 14).Select(f => $"{calc.Valor("RESUMEN", f, 3)}/{calc.Valor("RESUMEN", f, 4)}").ToList();
+        calc.Escribir("CS-PB", 7, 56, "6000", out _);
+        var be6000 = V("CS-PB", 10, 57);
+        var bd6000 = V("CS-PB", 10, 56);
+        calc.Escribir("CS-PB", 7, 56, "4200", out _);
+        calc.Escribir("DATOS", 22, 5, "1", out _);
+        var bh1 = Convert.ToString(calc.Valor("CS-PB", 7, 60), CultureInfo.InvariantCulture);
+        check($"MUROS en CadLink, M1X de PB con la #2.5 cada 3 hiladas: ph·fyh = {be4200:0.00} kg/cm² con fyh = 4 200 ({be6000:0.00} con 6 000); el máximo sigue en {bg4200:0.##} (0.15 f'm fan = 3 rige sobre 0.05 hj fyh/sh = 12), la REV. dice {rev4200}; con hj = 1 cm, BH7 vuelve a «NO CUMPLE»",
+            Cerca(be4200, 0.49 / (21 * 15) * 4200, 1e-6) && Cerca(be6000, 0.49 / (21 * 15) * 6000, 1e-6) && bd6000 == 6000 && bg4200 == 3 && rev4200 == "MAL"
+            && bh1 == "NO CUMPLE: Ø 7.9 mm > 0.75 hj = 7.5 mm (4.2.2.2.1)",
+            $"{be4200} · {be6000} · {bd6000} · {bg4200} · {rev4200} · {bh1}");
+        check("MUROS: y el RESUMEN del ejemplo queda como antes (12 y 14 muros que no pasan por cortante; 0 de refuerzo horizontal: los muros que lo necesitan van con malla, DATOS E69)",
+            resumen[13 - 8] == "12/14" && resumen[14 - 8] == "0/0" && T("DATOS", 69, 5) == "MALLA ELECTROSOLDADA", string.Join(" ", resumen));
+
+        // Las macros del grupo A (M2, M4 y M8) ya toman «1.5 CARGA MAX» (el usuario: «sí haz el cambio»).
+        var codigo = CadLink.Memorias.Macros.ProyectoVba.Leer(ruta).Modulos.ToDictionary(m => m.Nombre, m => m.Codigo.Split("\r\n"));
+        check("MUROS: las macros del grupo A toman «1.5 CARGA MAX»: M2 y M4, renglón 15, y M8, renglón 95 (en el grupo A); M3 y M5 (grupo B) siguen con «1.4 CARGA MAX»",
+            codigo["M2_ElemMeca_DIN_A"][14].Trim() == "combos(1) = \"1.5 CARGA MAX\"" && codigo["M4_ElemMeca_EST_A"][14].Trim() == "combos(1) = \"1.5 CARGA MAX\""
+            && codigo["M8_ElemMeca_Antepechos"][94].Trim() == "If grupo = \"GRUPO A\" Then combos(1) = \"1.5 CARGA MAX\" Else combos(1) = \"1.4 CARGA MAX\""
+            && codigo["M3_ElemMeca_DIN_B"][14].Trim() == "combos(1) = \"1.4 CARGA MAX\"" && codigo["M5_ElemMeca_EST_B"][14].Trim() == "combos(1) = \"1.4 CARGA MAX\"",
+            $"{codigo["M2_ElemMeca_DIN_A"][14].Trim()} · {codigo["M8_ElemMeca_Antepechos"][94].Trim()}");
     }
 
     /// <summary>Una copia del libro con unas celdas de una hoja escritas como valores (como quedan al escribirlas en Excel encima de su fórmula).</summary>
@@ -338,8 +403,9 @@ internal static class PruebaNtc2023
 
     /// <summary>
     /// «DEJA LAS MACROS INTACTAS TODAS»: el proyecto de VBA de los diez libros de la empresa, byte por byte (su huella SHA-256), y los
-    /// nueve .xlsx sin macros. Si una huella cambia, alguien tocó las macros: solo con el permiso del usuario (como el arreglo de la
-    /// «CARGA MAX» del grupo A, tools/muros_grupo_a.py, que cambiaría la de Rev. Muros.Mampo).
+    /// nueve .xlsx sin macros. Si una huella cambia, alguien tocó las macros: solo con el permiso del usuario. Así cambiaron, en la ronda
+    /// 7, la de Rev. Muros.Mampo (la «CARGA MAX» del grupo A en M2, M4 y M8: tools/muros_grupo_a.py) y la de 6. Cadenas y Castillos
+    /// (QuitarRenglonesEnBlanco del módulo Castillos: tools/castillos_quitar_blancos.py).
     /// </summary>
     private static void LasMacros(string carpeta, Action<string, bool, string> check)
     {
@@ -347,13 +413,15 @@ internal static class PruebaNtc2023
         {
             ["1. ANALISIS SISMICO DINAMICO.xlsm"] = "05F65557F6081D686D8F2282F029493B8267122F5CADC56C44826EE8182AC825",
             ["2. ANALISIS DE CARGAS.xlsm"] = "F0CBEC569F43A22E1ADE180AB289B8CD2A5C053A5DCEE0EDE7CC4007C427380B",
-            ["6. Cadenas y Castillos.xlsm"] = "DF2564BA59762EBEB0843AEBB35D166F78DE8665DA196A7CCE2EE7A2BB03E085",
+            ["6. Cadenas y Castillos.xlsm"] = "55FCCAAFDC53BC625CBFC4361B391A43C08B3053221D06FCBB8ACF3189866E47",
             ["Conexiones de Acero.xlsm"] = "40A3DFCFA5FEFD28C905482BA58D52BB0AE2C3C23AB39DED65B94559CEB0AA0D",
             ["LOSA DE CIMENTACION NTC2023.xlsm"] = "981261D367B86BFA757BD2E50DEB99EB530D5A7626D8977F4F048DA67B92694E",
             ["LOSA MACIZA - NTC 2023 - FINAL ACTUALIZADO.xlsm"] = "E4960537AC0425E93976110A79336868892E956388398DFE17E1AC4FF3A7F78E",
             ["MODOS DE VIBRACION.xlsm"] = "28096DB6DA5E427D8154383236502BC2AB004E6B413F777CDB3E980FB174E85F",
-            ["Rev. Muros.Mampo.xlsm"] = "54D60B3EA3549825681CB72AAB1301A29F71D37EE0277C65A14C8253F160C233",
+            ["Rev. Muros.Mampo.xlsm"] = "C71911927BCBD92F165CD39B8F04982135DDA2141C0A146EF558EAFB63989B64",
             ["TRABES DE CONCRETO - NTC 2023 - CORREGIDO.xlsm"] = "66477B50E16A93F7ADFBF5E79E0130A8641F627BF9103B1A265AE66AAE9ED2C9",
+            // El libro de vigas HSS que subió el usuario en la ronda 7 (su módulo ETABS_VigasOR), tal cual.
+            ["VIGA HSS - NTC 2023.xlsm"] = "EC19FA15B78173EBC65F097B95FD78ED8E802E5C8495A01D2B75209745AAF996",
             ["ZAPATA_CORRIDA_NTC2023.xlsm"] = "4B37D00F448A32C2719D6D2ECCEA243B70C4F433DC67E6067C5B22CF7F726E11",
         };
         var distintos = new List<string>();

@@ -47,7 +47,7 @@ El cálculo de las hojas lo hace Excel, con los libros tal como están: no se re
 
    | Hoja de la empresa | Capítulo | Hojas que salen al agregarla |
    |---|---|---|
-   | 2. ANALISIS DE CARGAS | 1 | las visibles, menos ETABS |
+   | 2. ANALISIS DE CARGAS | 1 | las visibles, menos ETABS y BASE DE MATERIALES |
    | Reporte de MDOC Viento | 2 | todas (entra sola desde la pestaña Viento) |
    | MODOS DE VIBRACION | 2 | MODOS (con su área de impresión) |
    | LOSA MACIZA | 3 | las visibles |
@@ -84,7 +84,7 @@ El cálculo de las hojas lo hace Excel, con los libros tal como están: no se re
 En «Hojas de cálculo», o con «Editar en CadLink» en una sección de la memoria, cada hoja se ve **como una app**, como MDOC Viento: apartados, datos para escribir o elegir, resultados y revisiones en verde o rojo (ver «La hoja como app» más abajo). Con «Ver como hoja» se ve la hoja con su formato de Excel, tal como sale en la memoria, y los datos también se escriben ahí: haz clic en una celda que no sea fórmula, escribe y pulsa Enter (Tab pasa a la siguiente, Esc deshace).
 
 - **CadLink calcula el libro él mismo, sin Excel**, como MDOC Viento (ver «Cálculo en CadLink» más abajo). El resultado sale al momento. Las celdas con fórmula no se editan.
-- A los 2.5 segundos del último cambio el libro se guarda solo: en el archivo cambian solo las celdas que cambiaron. La memoria lo ve y se actualiza: la vista previa y el Word siguiente ya llevan los valores nuevos.
+- A los 2.5 segundos del último cambio el libro se guarda solo, en segundo plano: en el archivo cambian solo las celdas que cambiaron. Si escribes otro dato mientras se guarda, el guardado se deja para la pausa siguiente y el dato no lo espera. La memoria lo ve y se actualiza: la vista previa (al volver a su pestaña) y el Word siguiente ya llevan los valores nuevos. La barra de estado dice cuánto tardó cada dato («● Calculado en CadLink en 0.12 s»; ver «Qué tan rápido debe sentirse una hoja» más abajo).
 - Si el libro está abierto en tu Excel («Abrir en Excel»), CadLink escribe en ese Excel para no tener dos copias distintas. También lo hace Excel si el libro usa una función que CadLink todavía no calcula; la barra de estado dice cuál.
 
 ### Los botones de macro
@@ -209,9 +209,12 @@ Los renglones sin ID, o con ID pero sin t o h (K-7 a K-11 en el ejemplo), no sal
 El libro ahora es «6. Cadenas y Castillos.xlsm», con macros. A la derecha de las tablas, fuera de lo que se imprime, trae los botones «Agregar K», «Agregar CC», «Agregar CD», «Agregar CI» y «Quitar renglones en blanco». El código está en `tools/vba/Castillos.bas`, y `tools/vba_proyecto.py` arma el `vbaProject.bin` sin Excel.
 
 - **Agregar** pone el elemento nuevo después del último de su tipo, o en el primer renglón en blanco si no hay ninguno de ese tipo. Le da el número siguiente (K-12, CC-3...) y datos de inicio que luego se cambian en la hoja: 15 x 15 para K y CI, 15 x 20 para CC, 15 x 25 para CD, r = 2, f'c = 200, 4 del #3 y estribo del #2. Si no hay lugar, abre un renglón en las dos tablas, con el formato y las fórmulas de su vecino.
-- **Quitar renglones en blanco** borra los renglones sin ID de las dos tablas. Siempre deja al menos uno.
+- **Quitar renglones en blanco** borra de las dos tablas los renglones sin ID y los que no tienen ni t ni h aunque
+  tengan ID («si no tiene espesor ni altura, quítalos»). Un renglón con t o con h se queda. Siempre deja al menos uno.
+  Es una de las dos macros que cambiaron con tu permiso en la ronda 7 (`tools/castillos_quitar_blancos.py` la pone en
+  el libro desde `tools/vba/Castillos.bas`; las demás macros del libro quedaron igual).
 - Solo se mueven las celdas de B a N, así que la tabla de varillas no se toca. Las áreas de impresión, los formatos y las listas se ajustan solos.
-- En CadLink, la vista de la hoja muestra todo lo que se imprime (las dos tablas), los botones y la tabla de varillas. Los botones corren las mismas macros sin abrir la ventana de Excel, y el libro se guarda enseguida.
+- En CadLink, la vista de la hoja muestra todo lo que se imprime (las dos tablas), los botones y la tabla de varillas. Los botones corren las mismas macros sin abrir la ventana de Excel, y el libro se guarda enseguida. CadLink todavía no borra ni inserta celdas por sí solo: «Quitar renglones en blanco», y «Agregar» cuando tiene que abrir un renglón, los corre Excel, escondido, así que necesitan Excel en la PC.
 - Las memorias que ya tenían la copia .xlsx la conservan; los botones salen en las copias nuevas.
 
 ## Revisión de muros (Rev. Muros.Mampo.xlsm) en la memoria
@@ -365,9 +368,9 @@ Las hojas de cálculo se editan y se recalculan dentro de CadLink, como MDOC Vie
 
 - **Qué entiende.** Referencias (A1, $A$1:B5, A:A, 1:3, Hoja!A1, 'Hoja con espacios'!A1, libros externos [1]HOJA!A1), nombres definidos, fórmulas compartidas y de matriz, matrices constantes y 126 funciones: las que usan los libros de la empresa (IF, IFS, IFERROR, VLOOKUP, INDEX, MATCH, TEXT, FIXED, FLOOR, ROUNDUP, MROUND, SUMIFS, COUNTIF, SEARCH, SUBSTITUTE...) y las comunes en hojas de ingeniería. Sigue las reglas de Excel: precedencia (−2^2 = 4), comparación con 15 cifras (0.1+0.2=0.3), búsquedas exactas sin esa tolerancia, redondeo con los decimales que se ven (ROUND(2.675,2) = 2.68), comodines, implícita de un rango en una fórmula normal.
 - **Comprobado contra Excel.** Cada libro se recalcula desde cero y se compara con los resultados que guardó Excel (`dotnet run -- calculo` en `tools/prueba-memorias`). En los 11 libros originales de la empresa dan lo mismo las 1 066 506 fórmulas: sismo 60 128, cargas 2 292, cadenas 308, acero 4 840, losa de cimentación 285, escalera 229, losa maciza 920, muros 996 647 y zapata corrida 857. TRABES no trae resultados de Excel para comparar; usa las mismas funciones.
-- **Al guardar.** Solo cambian las celdas que cambiaron (los datos y los resultados nuevos), cada una con su estilo; las fórmulas quedan tal cual. Un texto nuevo va «en línea» y no toca la tabla de textos. El formato, las macros, los botones, las gráficas y las áreas de impresión se copian igual, así que «Exportar a Excel» entrega el libro con el formato con que lo subió la empresa. Se marca `fullCalcOnLoad` para que Excel recalcule al abrirlo. Si una celda deja de tener fórmula se quita `calcChain.xml` y Excel la rehace.
+- **Al guardar.** Solo cambian las celdas que cambiaron (los datos y los resultados nuevos), cada una con su estilo; las fórmulas quedan tal cual. Un texto nuevo va «en línea» y no toca la tabla de textos. Las partes del archivo que no cambian (las macros, las imágenes, las hojas sin valores nuevos) se copian tal cual, sin volver a comprimirse. El formato, las macros, los botones, las gráficas y las áreas de impresión se copian igual, así que «Exportar a Excel» entrega el libro con el formato con que lo subió la empresa. Se marca `fullCalcOnLoad` para que Excel recalcule al abrirlo. Si una celda deja de tener fórmula se quita `calcChain.xml` y Excel la rehace.
 - **Cuándo sigue Excel.** Cuando el libro está abierto en el Excel del usuario, con «Calcular aquí (Excel)», para las macros (ETABS y botones) y en libros con funciones que CadLink no conoce. Antes de que Excel tome el libro se guarda lo calculado en CadLink; si el Excel escondido de CadLink lo tenía abierto (por las imágenes de la memoria), se cierra primero para que no guarde encima una versión vieja.
-- **Rendimiento.** Cada fórmula se lee una vez por «forma» (las copiadas hacia abajo comparten el mismo árbol) y se calcula cuando se pide su valor (lo que se ve primero). La revisión de muros (un millón de fórmulas) se lee en 3 s y se recalcula completa en 6 s; los demás libros, en menos de un segundo.
+- **Rendimiento.** Cada fórmula se lee una vez por «forma» (las copiadas hacia abajo comparten el mismo árbol) y se calcula cuando se pide su valor (lo que se ve primero). Al calcular una fórmula se anota qué celdas leyó: al escribir un dato solo se vuelve a calcular lo que depende de él (en CS-PB de la revisión de muros, unas 400 fórmulas por dato en lugar de 31 000), y da lo mismo que recalcular todo: está comprobado celda por celda en los 19 libros con 900 datos al azar (`dotnet run -- incremental 50` en `tools/prueba-memorias`). La revisión de muros (un millón de fórmulas) se lee en 2 a 3 s y se recalcula completa en medio segundo; los demás libros, en menos de un segundo. Ver «Qué tan rápido debe sentirse una hoja».
 
 ## El nombre del proyecto en el encabezado
 
@@ -423,11 +426,13 @@ Los botones de las hojas ya no abren Excel. CadLink lee el código de las macros
 
 **Cómo se ve.** Mientras corre, la barra de la hoja dice «▶ Corriendo …» y aparece «Detener macro». Al terminar, el libro se guarda solo y la app se actualiza. Si la macro se detiene por un error que no atendió, sale el error como en Excel (número, texto y renglón); lo que alcanzó a hacer se queda, como en Excel. Si una macro se queda dando vueltas en su manejador de errores (pasa en Excel cuando ETABS no está instalado), CadLink la detiene y lo dice.
 
+**Si ETABS o SAP2000 no contesta.** Cada cosa que la macro le pide a ETABS o SAP2000 va con reloj, y la ventana de CadLink nunca se traba. Si a los 5 s no ha contestado, la barra lo dice y cuenta los segundos: «ETABS no contesta desde hace 5.0 s (DatabaseTables.ApplyEditedTables, aplicar las tablas editadas). Si tiene un cuadro abierto, contéstalo en ETABS (puede estar detrás de CadLink); para dejar de esperar, pulsa «Detener macro».» A los 30 s CadLink pregunta una vez «¿Seguir esperando?» (Sí / No), salvo en lo que tarda de por sí (correr el análisis, diseñar, abrir o guardar el modelo, arrancar el programa), donde solo avisa. «Detener macro» deja de esperar al momento. Si se deja de esperar, la macro se detiene, lo que alcanzó a hacer se queda (como en Excel) y un cuadro dice qué no contestó y qué revisar en ETABS; si ETABS lo termina después, queda anotado en la bitácora. En ese caso CadLink no le regresa a ETABS sus unidades al terminar (no contestaba, y un cambio de unidades que le llegara tarde podría caer en la siguiente macro): revísalas en ETABS. Antes, una llamada que no regresaba dejaba la macro «Corriendo» para siempre y «Detener macro» no hacía nada; es lo más probable detrás de «SINCRONIZAR CON ETABS» congelado después de «Aceptar».
+
 **Lo que todavía corre Excel.** Antes de correr, CadLink revisa todo lo que la macro llama (`MacrosDelLibro.Revisar`). Si usa gráficas de Excel, formas, Word, formato condicional, o insertar o borrar renglones, ese botón se corre con Excel como antes, y la barra y el globo del botón dicen por qué. De los 60 botones distintos de los libros, 40 corren completos en CadLink: todos los de ETABS de cargas, acero, losas, trabes, zapata, modos (conectar y extraer), muros (pier labels, longitudes, elementos mecánicos, antepechos, distorsiones, mostrar niveles) y de sismo (espectros, TXT, masas modales, cortante basal, centros de masa y rigidez, joints de SAP2000). Los 5 de cadenas empiezan en CadLink y, cuando tienen que insertar o borrar renglones, pasan solos a Excel escondido, como antes. Siguen con Excel los otros 15: IRREGULARIDADES y las distorsiones de sismo (formato condicional), fuerza cortante y diagramas P-M (gráficas), dibujar, animar y girar los modos (gráficas y formas; en la hoja como app los hace CadLink en la página, ver «Los modos de vibrar animados en CadLink») y capturas a Word.
 
 **Cómo está hecho.** `CadLink.Memorias/Macros`: `ProyectoVba` lee `xl/vbaProject.bin` (archivo compuesto MS-CFB y la compresión de MS-OVBA); `Lexico` y `Analizador` leen cada módulo; `Interprete` lo corre; `ExcelVba` y `RangoVba` son Excel sobre `LibroCalculo` y `LibroConFormato`; `ObjetoExterno` habla con la API de CSI por reflexión; `FormatoDeMacro` y `EscritorLibro` guardan el formato. En `CadLink.Etabs`, `ObjetosCsi` da el Helper, el objeto abierto y los tipos de la librería; en la app, `MainWindow.Macros.cs` decide quién corre cada botón y muestra los cuadros.
 
-Comprobado en `tools/prueba-memorias` (apartado 7): los 199 módulos de los 10 libros (23,884 renglones) se leen; el código de cada módulo sale igual al que guardó Excel; las reglas de VBA dan lo que da Excel; una macro de prueba escribe valores, fórmulas, formato, combinadas, anchos, renglones ocultos, una lista y un nombre, y el libro guardado los trae y conserva sus macros. Con `dotnet run -- todos`, cada botón que corre CadLink se corre sin ETABS sobre una copia: los de muros (ACTUALIZAR FILAS, MOSTRAR NIVELES...) terminan como en Excel. En `tools/prueba-macros-etabs`, con un ETABS de prueba: «LLENAR NIVELES DESDE ETABS» de zapata y losa de cimentación llena la tabla con los niveles, pesos y alturas, y regresa las unidades; «MANDAR ESPECTROS A ETABS Y SAP2000» carga las tres funciones por la tabla, con el modelo bloqueado pregunta antes de desbloquear, y conserva las demás funciones.
+Comprobado en `tools/prueba-memorias` (apartado 7): los 199 módulos de los 10 libros (23,884 renglones) se leen; el código de cada módulo sale igual al que guardó Excel; las reglas de VBA dan lo que da Excel; una macro de prueba escribe valores, fórmulas, formato, combinadas, anchos, renglones ocultos, una lista y un nombre, y el libro guardado los trae y conserva sus macros. Con `dotnet run -- todos`, cada botón que corre CadLink se corre sin ETABS sobre una copia: los de muros (ACTUALIZAR FILAS, MOSTRAR NIVELES...) terminan como en Excel. En `tools/prueba-macros-etabs`, con un ETABS de prueba: «LLENAR NIVELES DESDE ETABS» de zapata y losa de cimentación llena la tabla con los niveles, pesos y alturas, y regresa las unidades; «MANDAR ESPECTROS A ETABS Y SAP2000» carga las tres funciones por la tabla, con el modelo bloqueado pregunta antes de desbloquear, y conserva las demás funciones. «SINCRONIZAR CON ETABS» de cargas crea, cambia y deja igual los Load Sets que dice su cuadro; con «Cancelar» no toca ETABS; con el modelo bloqueado pregunta antes de desbloquear; y con un ETABS que tarda o no contesta, la barra avisa, CadLink pregunta, «Detener macro» la detiene y el libro vuelve a sincronizar después sin problema.
 
 ## Los libros con las NTC 2023
 
@@ -725,10 +730,10 @@ orden.
 | Apartado | Cálculos | Pendientes (falta su libro) |
 |---|---|---|
 | ANÁLISIS DE LA ESTRUCTURA | Análisis de cargas, Viento (MDOC Viento, lleva a su pestaña), Sismo dinámico (MDOC CFE 2015), Modos de vibrar | — |
-| SISTEMA DE PISO | Losa maciza (de la empresa), Losa maciza en una dirección, Losa maciza en dos direcciones, Losa de escalera | Losa aligerada, Vigueta y bovedilla, Losacero |
+| SISTEMA DE PISO | Losa maciza (de la empresa), Losa maciza en una dirección, Losa maciza en dos direcciones, Losa aligerada (nervada en dos direcciones), Losa de escalera | Vigueta y bovedilla, Losacero |
 | MUROS ESTRUCTURALES | Muros de carga (Rev. Muros: mampostería y muros de concreto de ductilidad baja), Muros de concreto armado, Cadenas y castillos | — |
 | CONCRETO | Trabes de concreto, Trabes dúctiles (Q = 3 y 4), Columnas de concreto | Muros de contención, Ménsulas de trabes |
-| ACERO | Vigas de acero, Placa base, Contraventeos, Conexiones ► (subpágina) | Columnas de acero |
+| ACERO | Vigas de acero, Vigas de acero HSS (OR), Placa base, Contraventeos, Conexiones ► (subpágina) | Columnas de acero |
 | CIMENTACIÓN | Zapata corrida, Zapata aislada, Zapata combinada, Cimiento de piedra, Losa de cimentación | Pilas y pilotes |
 
 Las contratrabes no están: se diseñan en su propio módulo. Un apartado más, «OTROS LIBROS», sale solo si subes un libro
@@ -750,13 +755,17 @@ cuyo nombre no dice a qué apartado va (ver abajo).
 
 ### Acero y la subpágina de conexiones
 
-Todo lo de acero sale de un solo libro, «Conexiones de Acero.xlsm»: cada cálculo del apartado abre su hoja. Los nombres
-y los globos de ayuda resumen lo que dice la hoja PORTADA del libro.
+Casi todo lo de acero sale de un solo libro, «Conexiones de Acero.xlsm»: cada cálculo del apartado abre su hoja. Los
+nombres y los globos de ayuda resumen lo que dice la hoja PORTADA del libro. Las vigas HSS son otro libro, «VIGA HSS -
+NTC 2023.xlsm», y van junto a las vigas (sección «La losa nervada y la viga HSS»).
 
 - **Vigas de acero**: REVISION DE VIGAS, VIGAS SECUNDARIAS, VIBRACIONES y ATIESADORES. En la hoja ETABS del libro,
   «LEER DE ETABS TODAS LAS VIGAS DE ACERO» (o «LEER DE SAP2000 TODAS LAS VIGAS DE ACERO») y «CALCULAR TODAS LAS VIGAS»
-  revisan de un jalón todas las vigas de acero del modelo con REVISION DE VIGAS, cada una con su claro como Lb (sección
-  «Vigas de acero: todas las vigas del modelo de ETABS o de SAP2000»).
+  revisan de un jalón todas las vigas de acero del modelo con REVISION DE VIGAS, cada una con su Lb: la mayor separación
+  entre las secundarias que le llegan, o su claro si no le llega ninguna (sección «Vigas de acero: todas las vigas del
+  modelo de ETABS o de SAP2000»).
+- **Vigas de acero HSS (OR)**: el libro «VIGA HSS - NTC 2023.xlsm» entero, con su hoja VIGA OR y su botón «LEER VIGAS
+  DE ETABS (LO MÁS CRÍTICO)».
 - **Placa base**: PLACA BASE.
 - **Contraventeos**: CONTRAVENTEO, CONTRAVENTEO X, CONTRAVENTEO V-K y CONTRAVENTEO EXCENTRICO 1 a 3.
 - **Conexiones ►** abre una subpágina en el mismo panel, con «◄ Acero» arriba para regresar:
@@ -784,7 +793,6 @@ palabras de su nombre de archivo (en mayúsculas o minúsculas, con o sin acento
 
    | Pendiente | Palabras del nombre |
    |---|---|
-   | Losa aligerada | ALIGERADA, NERVADA o RETICULAR |
    | Vigueta y bovedilla | VIGUETA o BOVEDILLA |
    | Losacero | LOSACERO, LOSA y ACERO, o STEEL y DECK |
    | Muros de contención | CONTENCION |
@@ -792,7 +800,9 @@ palabras de su nombre de archivo (en mayúsculas o minúsculas, con o sin acento
    | Columnas de acero | COLUMNA y ACERO |
    | Pilas y pilotes | PILA o PILOTE |
 
-   Si dos libros llenan el mismo pendiente, el segundo va justo después del primero, con su nombre de archivo.
+   Si dos libros llenan el mismo pendiente, el segundo va justo después del primero, con su nombre de archivo. La losa
+   aligerada ya no es pendiente: la llena la losa nervada, y otro libro de losa aligerada, nervada o reticular (con
+   capitel, sobre trabes) entra al final de SISTEMA DE PISO.
 2. Si no llena un pendiente, **al final del apartado que dicen sus palabras**, revisadas en este orden (el primero que
    coincide gana: «LOSA DE CIMENTACION» va a cimentación y no a sistema de piso, «VIGAS DE ACERO» a acero y no a
    concreto, «MUROS DE CONCRETO» a muros):
@@ -821,7 +831,7 @@ en el catálogo (`CadLink.Memorias/Proyecto/Catalogo.cs`) y ponerla en su aparta
 (`CadLink.Memorias/Proyecto/Apartados.cs`), como los demás libros.
 
 Comprobado en `tools/prueba-memorias` (apartado 13, `ApartadosDeHojas.cs`; `dotnet run -- apartados` lo corre solo):
-los 20 libros del catálogo tienen su lugar (el de acero en 11 cálculos, uno por hoja); las 22 hojas nombradas existen en
+los 22 libros del catálogo tienen su lugar (el de acero en 11 cálculos, uno por hoja); las 22 hojas nombradas existen en
 el libro de acero y todas las del libro se alcanzan, salvo las cinco del selector; los pendientes no tienen libro; 20
 nombres de ejemplo caen donde deben; un libro nuevo copiado a una carpeta de prueba entra en el lugar de «Losacero», va
 al final del capítulo 3 sin mover lo demás, sale en verde y se ve como app; el catálogo de la memoria no cambió. `dotnet
@@ -1187,17 +1197,18 @@ Las hojas CS dibujan lo que dice E69; ahí no hay botones.
 - **Varillas en las juntas** (NTC-Mampostería 6.5.3): el alzado del muro con sus castillos (barras y estribos, más
   cerrados en H0 de cada extremo), sus dalas, el tabique con su aparejo y las varillas en las juntas a su separación,
   continuas de castillo a castillo y con su doblez a 90° dentro de cada castillo; el corte A-A de la junta (la varilla
-  dentro del mortero, hj, la hilada y sh); y la planta del anclaje en el castillo (la sección crítica en la cara del
-  castillo, Ldh y lo que da el castillo).
+  dentro del mortero, hj, la hilada y sh); y la planta del anclaje en el castillo (el doblez a 90° junto al estribo de
+  afuera y lo que entra la varilla en el castillo).
 - **Malla electrosoldada** (6.5.4): el alzado con la malla sobre la cara, encima de castillos y dalas, sus fijadores y
   el aplanado de mortero roto en diagonal para ver la malla y el tabique; y el corte B-B en planta de la orilla del muro,
   con la vuelta de la malla alrededor del castillo.
 - **Ambos**: las dos láminas, primero la de las varillas.
 
 Cada lámina lleva sus notas con el inciso de la norma y, donde hay una regla que se puede comprobar, su CUMPLE o NO
-CUMPLE: la separación de las varillas (no más de 6 hiladas ni de 45 cm), su diámetro (de 3.5 mm a 0.75 hj), fyh (6 000
-para varillas, 5 000 para malla), los fijadores (a no más de 45 cm), los calibres iguales de la malla en las dos
-direcciones y los estribos de los castillos (no más de 1.5t ni de 20 cm). Si la varilla de las juntas o la barra
+CUMPLE: la separación de las varillas (no más de 6 hiladas ni de 45 cm), su diámetro (de 3.5 mm a 0.75 hj), fyh (no más
+de 6 000 para varillas, y dice si es la de la varilla de grado 42, 4 200, o la del alambre laminado en frío, 6 000; no
+más de 5 000 para malla), los fijadores (a no más de 45 cm), los calibres iguales de la malla en las dos direcciones y
+los estribos de los castillos (no más de 1.5t ni de 20 cm). Si la varilla de las juntas o la barra
 longitudinal del castillo es del #2, la primera nota lo dice, NO CUMPLE: el #2 es solo para estribos, como lo revisa la
 hoja (ver «La varilla #2, solo para estribos»). Estas notas son del dibujo: no cuentan en la barra de estado ni en el
 índice, que siguen siendo los de la hoja.
@@ -1223,11 +1234,10 @@ dibujo se pone al día sin volver a cargar la página, casi sin tardar más que 
 CS, menos de una décima de segundo por dato). Con «¿De dónde sale?» abierto, el panel sigue abierto mientras el dibujo
 cambia.
 
-**Lo que la hoja no revisa (y el dibujo dice).**
-- **El anclaje de las varillas en el castillo.** El dibujo compara Ldh (NTC-Concreto 14.4.3.1) con lo que da el
-  castillo desde su cara, con la varilla que tenga la hoja: con la #2.5 que trae el libro y castillo de 15 cm, Ldh =
-  25.1 cm contra 13.4 cm, y la nota dice NO CUMPLE («el doblez no desarrolla fyh»). Con el #2 eran 20.4 cm, pero el #2
-  ya no va en las juntas (es solo para estribos). Rev. Muros no revisa el anclaje.
+**Lo que la hoja no revisa.**
+- **El anclaje de las varillas en el castillo.** No se revisa, ni en la hoja ni en el dibujo: lo pediste así («omite la
+  revisión»). El dibujo solo muestra el doblez a 90° dentro del castillo, junto al estribo de afuera, con su tramo recto
+  de 12 db (4.2.6.2.2), y cuánto entra la varilla en el castillo (13.4 cm con la #2.5 en un castillo de 15 cm).
 - **La dala.** DATOS no trae su armado: se dibuja con el del castillo, y la nota lo dice.
 - **Muros con otras medidas.** El dibujo es uno por nivel; un muro de la tabla con otro espesor no se dibuja aparte.
 - **Desde la vista como app**, las varillas en las juntas de las hojas CS (BB7:BD7 y BB8:BC8) se cambian cuando DATOS
@@ -1272,15 +1282,17 @@ El libro queda igual que si se hubieran pulsado esos botones uno por uno. ETABS 
 
 El grupo lo decide primero la «CM + CVMAX»: si el modelo tiene la de un solo grupo, es ese. Si tiene las dos o ninguna, decide la «CARGA MAX» que tenga. Si así tampoco se sabe, porque el modelo tiene las de los dos grupos, LEER TODO DE ETABS pregunta cuál usar y propone el del último encabezado de ELEM. MECA. («Sí»); lo mismo si tiene las envolventes de los dos análisis. Con «Cancelar» no lee nada. Si no tiene ninguna de las cuatro de gravedad, usa el del último encabezado (el B si no hay) y lo dice; igual con las envolventes (el dinámico si no hay encabezado). Si de un análisis tiene las dos envolventes y del otro solo una, usa el que las tiene completas.
 
-**El aviso del grupo A.** Las macros del grupo A del libro (ExportarElemMecanicosA y ExportarElemMecanicosESTA, los botones 3 del grupo A, y AgregarAntepechos, la de los antepechos) toman «1.4 CARGA MAX», la del grupo B, en lugar de «1.5 CARGA MAX». Las macros no se cambian sin tu permiso, así que con un modelo del grupo A el cuadro final lo dice en un párrafo propio, «Aviso del grupo A», con lo que pasó en tu modelo:
+**El grupo A ya toma «1.5 CARGA MAX».** Las macros del grupo A del libro (ExportarElemMecanicosA y ExportarElemMecanicosESTA, los botones 3 del grupo A, y AgregarAntepechos, la de los antepechos) tomaban «1.4 CARGA MAX», la del grupo B. Con tu permiso («sí haz el cambio») se corrigieron con `tools/muros_grupo_a.py`: cambiaron solo esos tres renglones (M2 y M4, renglón 15; M8, renglón 95) y nada más del libro. Las del grupo B siguen con «1.4 CARGA MAX». El encabezado de ELEM. MECA. dice qué combinaciones tomó la macro («Combos: 1.5 CM + 1.7 CVMAX | 1.5 CARGA MAX | ENVOL X DIN | ENVOL Y DIN»), y si al modelo le falta «1.5 CARGA MAX», el cuadro final lo dice en «Lo que no se pudo» (la macro lee 3 de sus 4).
+
+**El aviso del grupo A, en las copias de antes.** Las copias del libro que ya estaban en una memoria antes de la corrección traen las macros como venían. Con una de esas y un modelo del grupo A, el cuadro final lo dice en un párrafo propio, «Aviso del grupo A», con lo que pasó en tu modelo:
 - si no tiene «1.4 CARGA MAX», la macro la saltó sin avisar (lee 3 de sus 4 combinaciones) y «1.5 CARGA MAX» no entró en los máximos de P, V2 y M3 de ELEM. MECA.;
 - si la tiene, entró en esos máximos, y el aviso dice en cuántos rige.
 
-El arreglo está listo y no se ha aplicado: `tools/muros_grupo_a.py` cambia solo esos tres renglones de las macros (y nada más del libro). Si lo autorizas, con el libro corregido el encabezado de ELEM. MECA. dice «1.5 CARGA MAX» y el aviso ya no sale: LEER TODO DE ETABS lo lee ahí.
+Para que no pase, haz una copia nueva del libro en la pestaña Hojas de cálculo («Copia nueva») y vuelve a pulsar LEER TODO DE ETABS. LEER TODO DE ETABS sabe qué «CARGA MAX» tomó la macro porque la lee en el encabezado de ELEM. MECA.
 
 **El cuadro final** dice:
 - el grupo y el análisis que usó, y por qué (las combinaciones que encontró, o que lo elegiste);
-- con el grupo A, el aviso del grupo A (arriba); el cuadro sale entonces con el icono de aviso;
+- con el grupo A y una copia de antes del libro, el aviso del grupo A (arriba); el cuadro sale entonces con el icono de aviso;
 - cuántos muros hay en cada nivel, de qué sistema (mampostería confinada, con refuerzo interior, no confinada, concreto) y si el nivel CUMPLE o NO CUMPLE, con las revisiones que no pasan y cuántos muros cada una (de la hoja RESUMEN; un muro puede contar en varias);
 - **Lo que no se pudo**, primero: los errores y avisos de las macros, con el paso en que salieron («ELEM. MECA. (ExportarElemMecanicosB): «Error PierForce ret=1»»), las combinaciones que faltan, si no se leyeron las distorsiones y por qué, y los muros cuyas revisiones dan error;
 - **Lo que se hizo**: lo que dijo cada macro, en un renglón («Exportacion completada · Stories: 3 (sin BASE) · Muros X: 2 · Muros Y: 1 · Combinaciones: 4 de 4…»).
@@ -1291,15 +1303,15 @@ Si un paso falla, los demás se hacen igual y el cuadro lo dice. Si ETABS está 
 - *«No se encontró ETABS abierto» o «El modelo no tiene resultados»*: abre el modelo en ETABS y córrelo (Run Analysis) antes de pulsar.
 - *Un nivel con muros que no aparece, o «RESUMEN no tiene muros»*: los muros tienen que tener pier label con X o Y en el nombre (M1X, M1Y: botón 1 del PANEL); ELEM. MECA. separa por ahí los de cada dirección.
 - *«Muros con error en sus revisiones (RESUMEN no los cuenta)»*: las revisiones de esos muros (hojas CV, CS, FC o MC del nivel) dan #N/A, y RESUMEN no cuenta un error como «NO PASA», así que el nivel podría decir CUMPLE. Casi siempre es el material: las notas de la sección de muro en ETABS tienen que ser un material de la hoja MATERIALES (TABIQUE…) o CONCRETO. Corrige las notas en ETABS y vuelve a pulsar.
-- *«el modelo no tiene «1.4 CARGA MAX»…»* (o la que falte): la macro leyó con las combinaciones que encontró (dice cuántas de 4). Revisa los nombres de las combinaciones en ETABS: tienen que ser exactamente los de la tabla. En el grupo A no se pide «1.4 CARGA MAX», que no es de ese grupo: de ella habla el aviso del grupo A.
+- *«el modelo no tiene «1.5 CARGA MAX»…»* (o la que falte): la macro leyó con las combinaciones que encontró (dice cuántas de 4). Revisa los nombres de las combinaciones en ETABS: tienen que ser exactamente los de la tabla. Con una copia de antes del libro, en el grupo A no se pide «1.4 CARGA MAX», que no es de ese grupo: de ella habla el aviso del grupo A.
 - *«No existe la combinacion 'CM + CVINST' (DATOS E53)»*: es el aviso de la macro de siempre. Las hojas CS usan entonces |Pmáx| entre el factor de la combinación que rige; crea esa combinación en ETABS o escribe en DATOS E53 la de servicio que tengas.
 - *«Distorsiones: no se leyeron»*: con análisis estático, o sin los casos SX_DIN y SY_DIN, pulsa el botón 7 «DISTORSIONES DESDE ETABS» del PANEL, que pregunta qué casos usar.
 - *Ningún antepecho*: solo se leen los spandrels AP1X, AP1Y… con resultados (botón 3a y el análisis corrido después).
-- *Se eligió el grupo o el análisis que no era*: vuelve a pulsar y contesta la pregunta, o corrige los nombres de las combinaciones en ETABS. El grupo queda en el encabezado de ELEM. MECA., y de ahí sale el factor de carga de DATOS E16. Un modelo hecho para las macros como vienen («1.5 CM + 1.7 CVMAX» con «1.4 CARGA MAX») es del grupo A por su «CM + CVMAX».
+- *Se eligió el grupo o el análisis que no era*: vuelve a pulsar y contesta la pregunta, o corrige los nombres de las combinaciones en ETABS. El grupo queda en el encabezado de ELEM. MECA., y de ahí sale el factor de carga de DATOS E16. Un modelo hecho para las macros como venían («1.5 CM + 1.7 CVMAX» con «1.4 CARGA MAX») es del grupo A por su «CM + CVMAX»; con el libro de ahora le falta «1.5 CARGA MAX», y el cuadro lo dice.
 
-**El libro no cambia.** El código del botón es un módulo de VBA de CadLink (`CadLink.Memorias/Macros/CadLinkMampo.bas`, con lo de conexión de `CadLinkEtabs.bas`) que CadLink agrega al libro solo en memoria. El libro guardado, y el que entrega «Exportar a Excel», lleva las macros de la empresa tal cual (el mismo xl/vbaProject.bin): en Excel no sale este botón y los del PANEL funcionan como siempre.
+**El libro no cambia.** El código del botón es un módulo de VBA de CadLink (`CadLink.Memorias/Macros/CadLinkMampo.bas`, con lo de conexión de `CadLinkEtabs.bas`) que CadLink agrega al libro solo en memoria. El libro guardado, y el que entrega «Exportar a Excel», lleva las macros de la empresa tal cual (el mismo xl/vbaProject.bin, con la corrección del grupo A): en Excel no sale este botón y los del PANEL funcionan como siempre.
 
-Comprobado en `tools/prueba-macros-etabs` (`Mampo.cs`) con un modelo de prueba de tres pisos: dos muros de mampostería en X, uno de concreto en Y y un antepecho, con las distorsiones de SX_DIN y SY_DIN. ELEM. MECA., LONGITUD DE MUROS, ENTREPISO, RESUMEN y las 18 hojas de los tres niveles quedan iguales, celda por celda y renglón oculto por renglón oculto, que pulsando los botones 2, 3, 7 y 4 uno por uno, que muestran seis cuadros: el botón muestra uno y se conecta una vez. También se comprueba que pregunta solo cuando el modelo tiene de los dos (y «Sí», «No» y «Cancelar»), ETABS cerrado o sin analizar, una macro que falla, una combinación que falta, el análisis estático, los muros con error en sus revisiones, las unidades y la selección de ETABS de vuelta, y el libro guardado con sus macros intactas. Y el grupo: modelos del grupo A, del B, de los dos, con solo una «CARGA MAX» o con las dos «CM + CVMAX»; el aviso del grupo A (la «1.4 CARGA MAX» que falta, que entra o que rige); y `tools/muros_grupo_a.py` en una copia: cambia solo esos tres renglones, la macro corregida corre en CadLink y lee «1.5 CARGA MAX», el grupo B sigue con «1.4 CARGA MAX» y el aviso ya no sale.
+Comprobado en `tools/prueba-macros-etabs` (`Mampo.cs`) con un modelo de prueba de tres pisos: dos muros de mampostería en X, uno de concreto en Y y un antepecho, con las distorsiones de SX_DIN y SY_DIN. ELEM. MECA., LONGITUD DE MUROS, ENTREPISO, RESUMEN y las 18 hojas de los tres niveles quedan iguales, celda por celda y renglón oculto por renglón oculto, que pulsando los botones 2, 3, 7 y 4 uno por uno, que muestran seis cuadros: el botón muestra uno y se conecta una vez. También se comprueba que pregunta solo cuando el modelo tiene de los dos (y «Sí», «No» y «Cancelar»), ETABS cerrado o sin analizar, una macro que falla, una combinación que falta, el análisis estático, los muros con error en sus revisiones, las unidades y la selección de ETABS de vuelta, y el libro guardado con sus macros intactas. Y el grupo: modelos del grupo A, del B, de los dos, con solo una «CARGA MAX» o con las dos «CM + CVMAX»; que el libro corregido difiere de una copia de antes solo en esos tres renglones, que sus macros del grupo A corren en CadLink y leen «1.5 CARGA MAX» (también en los antepechos y en el estático), que el grupo B sigue con «1.4 CARGA MAX» y que el aviso no sale; y el aviso del grupo A con una copia de antes (`tools/muros_grupo_a.py --deshacer`: la «1.4 CARGA MAX» que falta, que entra o que rige).
 
 ## Columnas de concreto: todas las columnas del modelo de ETABS
 
@@ -1484,22 +1496,35 @@ A la derecha de lo del botón 1 van las columnas de CadLink:
 | Columna | Qué dice |
 |---|---|
 | Y Claro (cm) | el claro de la viga en el modelo, de apoyo a apoyo (abajo) |
-| Z Lb (cm) | la Lb con que se revisa la viga: al leer, su claro; la cambias tú |
-| AC Lb/L | Lb entre el largo de la barra: 1.00 si Lb es su largo, 2.00 en una viga de dos tramos, menos de 1 si escribiste una Lb más corta |
+| Z Lb (cm) | la Lb con que se revisa la viga: al leer, la mayor separación entre sus secundarias, o su claro si no le llega ninguna (abajo); la cambias tú |
+| AC Lb/L | Lb entre el largo de la barra: 1.00 si Lb es su largo, 2.00 en una viga de dos tramos sin secundarias, menos de 1 si le llegan secundarias o si escribiste una Lb más corta |
 | AN (oculta) | de qué programa, barra y archivo del modelo son el claro y la Lb, como «ETABS 1174 \| Edificio A.EDB» |
+| AO Lb: de dónde sale | de dónde salió la Lb: «separación entre secundarias: 3 tramos, el mayor de 2.40 m», «el claro: no le llegan secundarias», o «escrita a mano (la leída: 240 cm)» si escribiste otra |
+| AP y AQ (ocultas) | la Lb que se leyó y la nota de la lectura, las que muestra AO |
 
 Las combinaciones se buscan sin distinguir espacios ni mayúsculas. Si una combinación de diseño o la de servicio no existe en el modelo, lo dice y no lee nada, como el botón 1. Si falta un caso de Q3 a Q6, lee todo menos las cargas equivalentes y lo dice. En las columnas AA y AB quedan los casos y las combinaciones del modelo, para copiar sus nombres exactos.
 
 Los renglones van del piso más alto al más bajo y, en cada piso, por etiqueta (B2 antes que B10). Todo se lee en kgf-cm. Al terminar, el programa se queda con sus unidades y con los casos y combinaciones que tenía seleccionados para los resultados, también si algo falla a media lectura. Antes de escribir se borra lo leído antes y el resumen anterior.
 
-**El claro y Lb.** La Lb de cada viga es su claro en el modelo, de apoyo a apoyo. Casi siempre es el largo de la barra. Pero si el modelo la parte en tramos en un nudo que no la sostiene, el claro sigue por el tramo que continúa en línea recta hasta un nudo que sí la sostenga. Pasa en un eje sin columna ni viga que llegue, o en una barra dividida para ponerle una carga. Un nudo sostiene la viga si:
-- le llega otra barra: una viga, una columna o un contraviento;
-- otra barra pasa por él sin partirse, como la trabe principal donde se apoyan dos secundarias en línea;
+**El claro.** El claro de cada viga es el del modelo, de apoyo a apoyo. Casi siempre es el largo de la barra. Pero si el modelo la parte en tramos en un nudo que no la sostiene, el claro sigue por el tramo que continúa en línea recta hasta un nudo que sí la sostenga. Pasa en un eje sin columna, en una barra dividida para ponerle una carga, o donde le llega una secundaria. Un nudo sostiene la viga si:
+- le llega o pasa por él una columna, o una barra inclinada (un contraviento);
+- pasa por él otra viga más fuerte, de una pieza o en dos barras en línea (abajo);
 - tiene un apoyo (una restricción).
 
-Medir solo el tramo daría una Lb más corta que la de verdad, del lado inseguro. Las losas y los muros no cuentan como apoyos del claro. El cuadro final dice qué vigas están partidas en tramos, en cuántos y su claro. L (columna G) sigue siendo el largo de la barra, como en el botón 1: con ella se revisan las deflexiones.
+Una viga que le llega y ahí acaba no la sostiene: es una secundaria, que se apoya en la trabe y no al revés, esté la trabe partida en ese nudo o de una pieza. Medir solo el tramo daría una Lb más corta que la de verdad, del lado inseguro. Las losas y los muros no cuentan. El cuadro final dice qué vigas están partidas en tramos, en cuántos y su claro. L (columna G) sigue siendo el largo de la barra, como en el botón 1: con ella se revisan las deflexiones.
 
-**Escribe la Lb donde no sea el claro.** En la columna Lb (cm) del renglón va la longitud sin soporte lateral del patín de compresión de esa viga; en la app de la hoja es una casilla. Por ejemplo, 50 cm en una viga cuyo patín de compresión sostiene una losa o una lámina bien conectada. Al volver a leer el mismo modelo, la Lb que escribiste se queda y la que era el claro se vuelve a medir con el modelo nuevo; la que escribiste se reconoce por el programa, el nombre de la barra y el archivo del modelo. El cuadro dice cuántas se quedaron. No se toma la Lb escrita para otro archivo (en un libro copiado de otra obra, la barra «12» es otra viga) ni la de un renglón del botón 1, que no dice de qué modelo es; el cuadro también lo dice.
+**Dos vigas que se cruzan.** Si las dos siguen del otro lado del cruce, sostiene la de mayor momento de inercia (I33 de su sección, el de ETABS o SAP2000): la otra acaba ahí su claro. Si son iguales (la misma sección, o una diferencia de 1 % o menos), ninguna sostiene a la otra y las dos siguen. En los dos casos cada una arriostra a la otra en el cruce. Por eso una secundaria partida en las trabes (varias barras en línea) no se junta a través de ellas: la trabe es más fuerte.
+
+**La Lb: la separación entre secundarias.** Dijiste que donde llegan vigas secundarias a una trabe, su Lb es la separación entre ellas. Al leer, la Lb de cada viga es la mayor distancia entre dos puntos arriostrados seguidos a lo largo de ella:
+- sus extremos, los apoyos del claro;
+- cada punto donde le llega una secundaria o la cruza otra viga (de cualquier material y sección);
+- cada punto donde le llega un contraviento fuera del plano vertical de la viga.
+
+No la arriostran las columnas (no la detienen de lado; si la sostienen, son un extremo del claro) ni un contraviento en el plano vertical de la viga, como el de un marco en V invertida. Una barra cuenta si se aparta 10° o más de ese plano. Si no le llega nada, su Lb es su claro. Todas las barras de una viga llevan su claro y su Lb: una trabe partida en los nudos de sus secundarias da lo mismo que de una pieza. Por ejemplo, una trabe de 9 m con secundarias a 2 y a 5 m tiene tramos de 2, 3 y 4 m: su Lb es 400 cm, y la columna «Lb: de dónde sale» dice «separación entre secundarias: 3 tramos, el mayor de 4.00 m». Una secundaria continua sobre varias trabes lleva la mayor separación entre ellas («separación entre trabes»).
+
+Lo que llega a la viga entre los extremos de una de sus barras se ve por su posición, a 1 cm o menos: la secundaria que llega a una trabe de una pieza, que ETABS divide por dentro ahí. Dos barras que se cruzan sin un nudo en el cruce cuentan con ETABS, que las une ahí al analizar, salvo que a una le quites la división automática (Assign > Frame > Frame Auto Mesh Options). Con SAP2000 no cuentan: SAP2000 solo las une si las divides en el cruce o les asignas la división automática, y si no están unidas el modelo corre igual. El cuadro final dice qué vigas tienen secundarias, con su Lb y su claro.
+
+**Escribe la Lb donde el patín tenga otro soporte lateral.** En la columna Lb (cm) del renglón va la longitud sin soporte lateral del patín de compresión de esa viga; en la app de la hoja es una casilla. Por ejemplo, 50 cm en una viga cuyo patín de compresión sostiene una losa o una lámina bien conectada. En cuanto la escribes, «Lb: de dónde sale» dice «escrita a mano» y cuál se había leído. Al volver a leer el mismo modelo, la Lb que escribiste se queda y la leída se vuelve a medir con el modelo nuevo; la que escribiste se reconoce por el programa, el nombre de la barra y el archivo del modelo. El cuadro dice cuántas se quedaron. En una hoja leída antes de esta versión, la Lb leída era el claro: la que sea igual al claro se vuelve a medir y la distinta se queda. No se toma la Lb escrita para otro archivo (en un libro copiado de otra obra, la barra «12» es otra viga) ni la de un renglón del botón 1, que no dice de qué modelo es; el cuadro también lo dice.
 
 Un renglón que escribió el botón 1 del libro no trae claro ni Lb: se revisa con Lb = L, o con la Lb que le escribas. Si después de leer con CadLink usas el botón 1, sus renglones nuevos quedan junto a la Lb de las vigas de antes; CALCULAR la reconoce como de otra viga, la borra, revisa esa viga con Lb = L y lo dice.
 
@@ -1509,7 +1534,7 @@ Un renglón que escribió el botón 1 del libro no trae claro ni Lb: se revisa c
 - escribe la Lb del renglón;
 - lo demás (el acero, E, Cb, las cargas, el tipo de construcción) se queda como lo tiene la hoja, igual para todas las vigas.
 
-La regla de antes, «la Lb de REVISION DE VIGAS para todas, sin pasar de L», ya no existe: cada viga lleva la suya. Lb decide la flexión. Las 65 vigas W12X14 que trae la plantilla, de 4.47 a 4.88 m, se revisan con Lb = L, su claro, y no cumple ninguna: D/C de flexión de 1.85 a 3.08, por pandeo lateral elástico. Con su Lb escrita en el renglón:
+La regla de antes, «la Lb de REVISION DE VIGAS para todas, sin pasar de L», ya no existe: cada viga lleva la suya. Lb decide la flexión. Las 65 vigas W12X14 que trae la plantilla, de 4.47 a 4.88 m, vienen del botón 1 (sin Lb) y se revisan con Lb = L, y no cumple ninguna: D/C de flexión de 1.85 a 3.08, por pandeo lateral elástico. Son secundarias (simplemente apoyadas: su momento negativo es cero): a una secundaria no le llegan otras vigas, así que leídas con CadLink su Lb seguiría siendo su claro. Las ayuda la losa, no la regla nueva. Con su Lb escrita en el renglón:
 
 | Lb | Cumplen |
 |---|---|
@@ -1545,7 +1570,7 @@ Al final REVISION DE VIGAS queda como estaba. Un cuadro dice cuántas cumplen y 
 
 Para ver una viga con todo detalle, selecciona su renglón y usa el botón 2. REVISION DE VIGAS queda con esa viga y sus dibujos; escribe ahí su Lb, porque el botón 2 no la cambia.
 
-**En la hoja como app** la tabla de vigas sale como tabla, con el resumen a la derecha, y Lb (cm) es una casilla en cada renglón. Una viga sin deflexión de ETABS sale abajo de la tabla, en un renglón de texto. Los textos del resumen son cortos a propósito: la app deja fuera de la tabla un renglón con un texto de más de 80 letras.
+**En la hoja como app** la tabla de vigas sale como tabla, con el resumen a la derecha y «Lb: de dónde sale» al final, y Lb (cm) es una casilla en cada renglón. Una viga sin deflexión de ETABS sale abajo de la tabla, en un renglón de texto. Los textos del resumen son cortos a propósito: la app deja fuera de la tabla un renglón con un texto escrito de más de 80 letras. «Lb: de dónde sale» es una fórmula que muestra la nota oculta de AQ, y por eso no cuenta.
 
 **Las macros del libro no cambian.** El código de los tres botones son dos módulos de VBA de CadLink (`CadLink.Memorias/Macros/CadLinkAcero.bas` y `CadLinkEtabs.bas`, dentro del ensamblado). CadLink los agrega al libro solo en memoria. El libro se reconoce por su módulo ETABS_Vigas y sus hojas ETABS, REVISION DE VIGAS e IMCA5, no por el nombre del archivo. El libro guardado, y el que entrega «Exportar a Excel», lleva el mismo `xl/vbaProject.bin` de la empresa, con lo leído y lo calculado en la hoja ETABS. En Excel salen solo los botones del libro. Si el libro está abierto en Excel, CadLink no corre los suyos y dice que son de CadLink.
 
@@ -1555,9 +1580,11 @@ Para ver una viga con todo detalle, selecciona su renglón y usa el botón 2. RE
 
 Comprobado en `tools/prueba-macros-etabs` (`Acero.cs`):
 - un modelo de ETABS de tres pisos: vigas IR de cuatro perfiles (una con lista de selección automática, una con su modificador de I33, un larguero inclinado con la nota), lo que no debe salir (columnas, contravientos y una trabe de concreto) y lo que se omite y se dice (un ángulo horizontal, dos perfiles que no están en IMCA5, una viga sin resultados y una sección que no se lee);
-- un piso de ETABS con vigas partidas de varias maneras: en un nudo sin nada (se juntan, 2 y 3 tramos), donde llega otra viga, donde pasa la trabe principal sin partirse, en un apoyo, con un quiebre, donde pasa una columna de corrido y donde pasa una viga en diagonal (no se juntan);
-- la Lb escrita que se queda al volver a leer, la del claro que se vuelve a medir cuando cambia el modelo, la de otra viga después del botón 1, la de un renglón del botón 1 y la de otro archivo;
+- un piso de ETABS con vigas partidas de varias maneras: en un nudo sin nada y donde les llega una secundaria (se juntan, 2 y 3 tramos), donde pasa la trabe principal sin partirse, en un apoyo, con un quiebre, donde pasa una columna de corrido y donde pasa una trabe en diagonal (no se juntan);
+- la Lb: una trabe de una pieza con 2 y con 3 secundarias a distintas separaciones (la mayor), la misma partida en los nudos de sus secundarias (el mismo claro y la misma Lb), una secundaria continua sobre cuatro trabes de tres maneras (de una pieza sin nudo en los cruces, partida en las trabes, con las trabes partidas), dos vigas que se cruzan (más débil, igual y más fuerte), una trabe sin secundarias, un contraviento fuera de su plano y uno en su plano, una columna que llega abajo y una que pasa de corrido;
+- la Lb escrita que se queda al volver a leer (también en una hoja leída con la versión anterior), la leída que se vuelve a medir cuando cambia el modelo, la de otra viga después del botón 1, la de un renglón del botón 1 y la de otro archivo;
 - un modelo chico de SAP2000 (en el SAP2000 de prueba, en kip-in): vigas de cuatro perfiles, una partida en un nudo sin nada y otra en un apoyo, un larguero inclinado con la nota y otro sin ella, columnas, un contraviento, una trabe de concreto y un perfil del catálogo que no está en IMCA5;
+- la Lb con SAP2000: la trabe con 2 secundarias de una pieza y partida, el cruce de dos vigas en un nudo que comparten, y la secundaria de una pieza que cruza trabes sin nudo (con SAP2000 no cuenta);
 - los 289 perfiles W del catálogo AISC 16 en el SAP2000 de prueba.
 
 Cada renglón se compara con números calculados aparte de las fuerzas del modelo (la envolvente, y la deflexión y las cargas equivalentes de una viga simplemente apoyada) y, los de ETABS, número por número con el que da el botón 1 del libro con esas vigas seleccionadas. El resumen de cada viga se compara con el que da REVISION DE VIGAS con esa viga y su Lb escritas a mano, y con el botón 2 del libro. También se comprueban:
@@ -1566,6 +1593,7 @@ Cada renglón se compara con números calculados aparte de las fuerzas del model
 - los avisos, con ETABS y con SAP2000;
 - la orientación por la geometría si ETABS no la da;
 - las 65 vigas de la plantilla con Lb = L y con su Lb escrita (50, 240, 250 y 300 cm);
+- la columna «Lb: de dónde sale» en la tabla de la app de la hoja;
 - el `xl/vbaProject.bin` idéntico;
 - los botones solo en este libro;
 - el tiempo con 150 vigas.
@@ -1590,10 +1618,10 @@ horizontal en las juntas tiene que ser de barras corrugadas o de alambres corrug
 
   La REV. de cada muro con varillas (la del bloque de varillas y la «REV. CUANTÍA» de los muros que llevan ALAMBRE) dice
   MAL si BH7 no cumple, y RESUMEN la cuenta en «Refuerzo horizontal fuera de norma o requerido».
-- **Ojo con la junta de 1 cm.** Con hj = 1 cm, 0.75 hj = 7.5 mm, y la #2.5 mide 7.9 mm: no cabe, y BH7 lo dice. Con
-  hj = 1.2 cm (9 mm) sí cabe. La norma deja juntas de 10 mm con piezas mecanizadas y de hasta 12 mm si llevan refuerzo
-  horizontal (10.2.4.1.2); con piezas artesanales, de hasta 15 mm (10.2.4.1.3). Si vas a usar varillas en las juntas,
-  escribe en DATOS E22 la junta que vas a especificar en los planos. La #3 (9.5 mm) pide una junta de 12.7 mm o más.
+- **La junta es ahora de 1.2 cm** (DATOS E22; lo pediste en la ronda 7). Con hj = 1.2 cm, 0.75 hj = 9 mm y la #2.5
+  (7.9 mm) cabe; con 1 cm (7.5 mm) no cabe, y BH7 lo dice. La norma deja juntas de 10 mm con piezas mecanizadas y de
+  hasta 12 mm si llevan refuerzo horizontal (10.2.4.1.2); con piezas artesanales, de hasta 15 mm (10.2.4.1.3). Escribe
+  en DATOS E22 la junta que vas a especificar en los planos. La #3 (9.5 mm) pide una junta de 12.7 mm o más.
 - **La barra longitudinal del castillo** no puede ser del #2:
   - DATOS E40 (la de omisión; la usan las dalas de los antepechos) tiene ahora su lista, del #2.5 al #8, y H40 dice
     NO CUMPLE si es del #2;
@@ -1602,9 +1630,9 @@ horizontal en las juntas tiene que ser de barras corrugadas o de alambres corrug
   - en las hojas AP, la «REV. ACERO DALA» dice MAL si la dala del antepecho lleva #2, y su DECISIÓN, NO PASA.
 - **Las hojas de entrada** (MPB … M9N): la barra del castillo y las de los muros de concreto se escogen del #2.5 en
   adelante; el ESTRIBO No. sigue ofreciendo el #2.
-- **El dibujo del refuerzo** (en la vista de la hoja, DATOS y CS) sigue a la hoja: dibuja la varilla que tenga, revisa
-  su anclaje en el castillo con ella y, si es del #2, la primera nota lo dice, NO CUMPLE. Con la #2.5 y castillo de
-  15 cm, Ldh = 25.1 cm contra 13.4 cm que da el castillo: el anclaje sigue sin alcanzar, y la hoja sigue sin revisarlo.
+- **El dibujo del refuerzo** (en la vista de la hoja, DATOS y CS) sigue a la hoja: dibuja la varilla que tenga, con su
+  doblez a 90° en el castillo, y, si es del #2, la primera nota lo dice, NO CUMPLE. El anclaje no se revisa, ni en la
+  hoja ni en el dibujo: lo pediste así («omite la revisión»).
 - Una corrección de paso: la «REV. CUANTÍA» del muro del renglón 227 de CS-PB no revisaba «sh ≤ 6 hiladas»
   (6.5.3.2.1), como los demás. Ya lo revisa.
 
@@ -1615,11 +1643,305 @@ horizontal en las juntas tiene que ser de barras corrugadas o de alambres corrug
   cantidades de varillas longitudinales es del #2. La segunda cantidad que viene vacía, «0 × #2», no cuenta: así la
   escribe también el botón que agrega castillos y cadenas.
 
-**Lo que no cambia.** Las macros de los dos libros son las mismas, byte por byte, y ninguna celda se movió: cambiaron
-listas, fórmulas y rótulos en su lugar, y dos celdas que estaban vacías (BH7 de cada hoja CS y H40 de DATOS). Los
-resultados se guardaron con el cálculo de CadLink y Excel recalcula al abrir el libro. El cambio lo hace
-`tools/ntc2023_varilla_estribos.py`.
+**Lo que no cambia.** Este cambio no tocó las macros de los dos libros ni movió ninguna celda: cambiaron listas,
+fórmulas y rótulos en su lugar, y dos celdas que estaban vacías (BH7 de cada hoja CS y H40 de DATOS). Los resultados se
+guardaron con el cálculo de CadLink y Excel recalcula al abrir el libro. El cambio lo hace
+`tools/ntc2023_varilla_estribos.py`. (Después, en la ronda 7, cambiaron con tu permiso dos macros: las del grupo A de
+Rev. Muros y «Quitar renglones en blanco» de Cadenas y Castillos.)
 
-**Los demás libros.** TRABES DE CONCRETO, LOSA MACIZA, ZAPATA CORRIDA, LOSA DE CIMENTACION y LOSA DE ESCALERA no
-ofrecen el #2 en ninguna lista (empiezan en el #2.5 o en el #3). De los libros «- NTC 2023», solo TRABES DUCTILES deja
-escribir un 2 en las varillas longitudinales, porque se escriben como número, sin lista: queda pendiente.
+**Las trabes** (ronda 7: «quita la varilla del #2 de las trabes en acero longitudinal, déjala en estribos porque luego
+hay que revisar trabes existentes»):
+- **TRABES DUCTILES - NTC 2023.** Las varillas de las corridas, de los bastones y de la piel (C54, C56, C58, C60, C62,
+  C64, C66 y C69) se escogen de una lista, del #2.5 al #12. El estribo (C76) sigue sin lista y acepta el #2, para
+  revisar trabes existentes; en estos marcos 14.7.3.3 pide el #3 (el #4 con varillas mayores que el #10), y «Revisión:
+  diámetro del estribo» lo dice. En el apartado 8, «Revisión: varillas longitudinales del #2.5 o mayores» dice dónde hay
+  un #2 que sí va («El #2 es solo para estribos: corridas superiores») y NO CUMPLE, y el estado global lo cuenta; un
+  grupo con cantidad 0 no cuenta. La base en la norma: a flexión van barras corrugadas (tabla 2.4.2.2.4.a), y las
+  corrugadas empiezan en la #2.5 (tabla C2.4.2). El libro lo escribe `tools/hojas_ntc/trabes_ductiles.py`, y
+  `tools/prueba-hojas-ntc` sigue dando lo mismo que el motor, también con un estribo del #2. Si revisas una trabe
+  existente con estribos de alambrón del #2, escribe su fyt real: la hoja usa la que le des.
+- **TRABES DE CONCRETO - NTC 2023 - CORREGIDO** (de la empresa) no cambió: sus varillas, las longitudinales y la del
+  estribo, se escogen de su tabla AN7:AN14, del #2.5 al #12, así que el #2 no se ofrece en ningún lado, ni en el
+  estribo. «CALCULAR TODAS LAS TRABES» no escoge varillas: calcula cada trabe con las de la hoja TRABE.
+- **Los demás libros.** LOSA MACIZA, ZAPATA CORRIDA, LOSA DE CIMENTACION (también su contratrabe crítica, del #3 al
+  #10) y LOSA DE ESCALERA no ofrecen el #2 en ninguna lista (empiezan en el #2.5 o en el #3). En acero no aplica.
+
+## Rev. Muros.Mampo: la junta de 1.2 cm, la fluencia de las varillas en las juntas y el grupo A
+
+Lo que contestaste en la ronda 7 ya está en el libro de la pestaña Hojas de cálculo:
+
+| Pregunta | Lo que dijiste | Qué cambió |
+|---|---|---|
+| ¿«1.5 CARGA MAX» en las macros M2, M4 y M8? | «sí haz el cambio» | Las macros del grupo A leen «1.5 CARGA MAX» |
+| fyh de las varillas en las juntas, ¿4 200? | «pon la fluencia de los 2» | En cada hoja CS, fyh se escoge de una lista: 4 200 o 6 000 |
+| ¿La junta por omisión en 1.2 cm? | «sí ponlo» | DATOS E22 = 1.2 cm |
+| ¿Revisar el anclaje de la #2.5 en el castillo? | «omite la revisión» | No se revisa, y el dibujo ya no lo dice |
+
+**La fluencia de las varillas en las juntas (hojas CS, BD7).** Es el dato de la hoja que usan todos sus muros en el
+bloque «RESISTENCIA DEL MURO CON VARILLAS EN LAS JUNTAS», y el de los muros que llevan ALAMBRE. Ahora es una lista con
+las dos:
+- **4 200 kg/cm²**: varilla corrugada de grado 42, la de la #2.5 o mayor. Es la que trae el libro.
+- **6 000 kg/cm²**: alambre (o varilla) corrugado laminado en frío, de grado 60. Es el máximo que deja la
+  NTC-Mampostería 2023 (6.5.3.1.3: fyh no mayor que 600 MPa).
+
+El encabezado (BD5) dice «FLUENCIA fyh ▼ (fila 7): 4200 o 6000» y el renglón de las unidades (BD8) dice cuál es cuál. Al
+escoger la celda en Excel, su mensaje lo dice también. Escoge la del acero que vas a especificar en los planos: el número
+de la varilla no dice su grado (la norma cita varilla corrugada de grado 42, NMX-B-506, y varilla o alambre corrugado de
+grado 60 laminado en frío, NMX-B-072). En la vista
+de la hoja como app, la lista sale cuando DATOS E69 dice VARILLAS EN JUNTAS o AMBOS (con MALLA ELECTROSOLDADA esas columnas
+están ocultas).
+
+**La junta (DATOS E22): 1.2 cm.** La norma deja juntas de 10 mm con piezas mecanizadas y de hasta 12 mm si llevan refuerzo
+horizontal (10.2.4.1.2); con piezas artesanales, de hasta 15 mm (10.2.4.1.3). Con 1.2 cm la #2.5 (7.9 mm) cabe en la
+junta (no más de 0.75 hj = 9 mm, 4.2.2.2.1), y la revisión de la varilla de cada hoja CS (BH7) dice CUMPLE. La junta
+también entra en la cuantía máxima de las varillas, 0.05 hj fyh/sh (6.5.3.3.2).
+
+**Qué cambia en el ejemplo del libro.** M1X de planta baja, con la #2.5 cada 3 hiladas de 7 cm (sh = 21 cm), en un muro
+de 15 cm de tabique (f'm = 20 kg/cm², fan = 1):
+
+| | Antes (fyh 6 000, hj 1 cm) | Ahora (fyh 4 200, hj 1.2 cm) |
+|---|---|---|
+| ph·fyh = Ash/(sh·t)·fyh | 9.33 kg/cm² | 6.53 kg/cm² |
+| 0.05 hj fyh/sh | 14.29 kg/cm² | 12.0 kg/cm² |
+| Cuantía máxima: el menor de máx(3, 0.15 f'm fan) y 0.05 hj fyh/sh | 3 kg/cm² | 3 kg/cm² |
+| La varilla en la junta (BH7) | NO CUMPLE: Ø 7.9 mm > 7.5 mm | CUMPLE |
+| REV. de las varillas del muro | MAL (6.53 y 9.33 pasan de 3) | MAL |
+| (ph·fyh)e, la que da resistencia (≤ 0.1 f'm fan) | 2 kg/cm² | 2 kg/cm² |
+
+Con este tabique, 0.15 f'm fan = 3, así que la cuantía máxima es 3 kg/cm², igual que la mínima: las varillas pasan solo
+con ph·fyh de 3 exacto. El RESUMEN no cambia: 12 muros de planta baja y 14 del nivel 1 no pasan por cortante, y 0 en
+«Refuerzo horizontal fuera de norma o requerido», porque los muros que necesitan refuerzo lo llevan de malla (DATOS E69).
+
+**El grupo A.** Las macros del grupo A (los botones 3 «DINÁMICO GRUPO A» y «ESTÁTICO GRUPO A», y los antepechos) toman
+ahora «1.5 CARGA MAX», como dice el PANEL. Las del grupo B siguen con «1.4 CARGA MAX». Ver «Rev. Muros.Mampo: "LEER TODO
+DE ETABS"» para lo que hace el botón de CadLink con las copias de antes.
+
+**El anclaje de las varillas en el castillo.** No se revisa, ni en la hoja ni en el dibujo del refuerzo. El dibujo sigue
+mostrando el doblez a 90° dentro del castillo y cuánto entra la varilla (ver «El refuerzo del muro en la vista de la
+hoja»).
+
+**Las memorias que ya tenías.** Las copias del libro que ya estaban en una memoria no cambian: siguen con hj = 1 cm,
+fyh = 6 000 y las macros del grupo A como venían. Con una copia nueva del libro («Copia nueva», en la pestaña Hojas de
+cálculo) tienes todo lo de arriba. En una copia de antes también puedes escribir la junta en DATOS E22 y la fluencia
+en BD7 de cada hoja CS.
+
+**Lo que no cambia.** Ninguna celda se movió: cambiaron dos datos (BD7 de las hojas CS y DATOS E22), sus rótulos y la
+lista nueva. Los resultados se guardaron con el cálculo de CadLink y Excel recalcula al abrir el libro. Las hojas las
+cambia `tools/ntc2023_muros_juntas.py`, y las macros, `tools/muros_grupo_a.py`. «Exportar a Excel» sigue entregando el
+libro con sus fórmulas y sus macros.
+
+## La losa nervada y la viga HSS
+
+Los dos libros que subiste a tu repositorio de libros ya están en CadLink, tal cual (las macros de la viga HSS, byte por
+byte):
+
+| Libro | Dónde está en «Hojas de cálculo» | En la memoria |
+|---|---|---|
+| LOSA NERVADA 2D SIN CAPITEL - NTC 2023.xlsx | SISTEMA DE PISO → «Losa aligerada (nervada en dos direcciones)», en el lugar del pendiente «Losa aligerada» | Capítulo 3, «DISEÑO DE LOSA NERVADA EN DOS DIRECCIONES», con DATOS, GEOMETRIA, FLEXION, CORTANTE y RESUMEN |
+| VIGA HSS - NTC 2023.xlsm | ACERO → «Vigas de acero HSS (OR)», junto a las vigas de acero | Capítulo 4, «DISEÑO DE VIGAS DE ACERO HSS», con VIGA OR |
+
+La losa nervada llena el pendiente de la losa aligerada porque en las NTC «losa aligerada» es la losa plana con
+casetones (6.7.2.6), y sus nervaduras son las de las losas encasetonadas (6.7.8). Este libro es esa losa apoyada
+directamente en columnas, sin capitel. Si después subes otra (con capitel, o apoyada en trabes), entra sola al final de
+SISTEMA DE PISO.
+
+Las dos se ven como app, se calculan sin Excel (CadLink da lo mismo que Excel en sus 292 y 102 fórmulas), se ven como
+hoja, entran a la memoria (vista previa y Word) y «Exportar a Excel» entrega el libro con sus fórmulas y su macro. TABLAS
+(de la losa) y PORTADA, ETABS, ACEROS e IMCA5 (de la viga) son de consulta: no entran a la memoria, pero se abren desde el
+selector «Hoja».
+
+### Losa nervada en dos direcciones, sin capitel
+
+Losa encasetonada (reticular) apoyada en columnas, de ductilidad baja, por el método directo:
+- **DATOS**: el proyecto, f'c y su clase, fy, los factores de carga del grupo y los de resistencia.
+- **GEOMETRIA**: el tablero (l1, l2, columnas, tipo de tablero), la sección nervada (h, firme, nervaduras, casetón), la
+  zona maciza alrededor de la columna, los requisitos geométricos (6.7.2.6.3 y 6.7.8.1), el espesor mínimo (tabla
+  6.7.3.1.1), las cargas y si se puede usar el método directo.
+- **FLEXION**: Mo de cada dirección, su reparto a franjas (tabla 6.7.2.6.4.2), las nervaduras de franja de columna y
+  central (positivo y negativo), el negativo al paño de la columna en la zona maciza, la integridad y la malla del firme.
+- **CORTANTE**: el punzonamiento a d/2 del paño de la columna y del borde de la zona maciza con el momento transmitido,
+  el acero sobre la columna en c2 + 3h, el cortante en las nervaduras y la carga concentrada sobre el firme.
+- **RESUMEN**: las 30 revisiones con su D/C y su estado. El ejemplo del libro no cumple 12 (es una losa de 30 cm para un
+  tablero de 9.48 × 12.20 m).
+
+### Vigas HSS (OR)
+
+La hoja VIGA OR revisa una viga de sección tubular cuadrada o rectangular con la NTC-Acero 2023: clasificación de las
+paredes, flexión en los dos ejes con pandeo local y pandeo lateral (solo las rectangulares), cortante en las dos
+direcciones, flujo plástico y aplastamiento de las paredes bajo una carga concentrada, deflexión e interacción con la
+carga axial. Los elementos mecánicos salen de cargas uniformes (CARGAS) o se capturan (CAPTURA).
+
+El botón **«LEER VIGAS DE ETABS (LO MÁS CRÍTICO)»** (la macro del libro) corre en CadLink como en Excel: selecciona en
+ETABS las vigas OR, horizontales o inclinadas, y púlsalo. Lee cada viga con las combinaciones del grupo de la hoja
+(B: «1.3 CM + 1.5 CVMAX», «1.4 CARGA MAX», «ENVOL X DIN», «ENVOL Y DIN»; A: «1.5 CARGA MAX», «1.5CM + 1.7CVMAX» y las dos
+envolventes; sin importar los espacios), pone en VIGA OR el perfil de IMCA5, el claro, Mux, Muy, Pu y los cortantes del
+caso más crítico, y deja el detalle de cada viga en la hoja ETABS. Omite, y lo dice, lo que ETABS clasifica como columna
+y lo que no es tubo. Tú capturas Lb, Cb y la deflexión de servicio.
+
+### Lo que encontré en la losa nervada (para que decidas; el libro no se cambió)
+
+Bien hecho, contra la NTC-Concreto 2023: la zona maciza de 2.5h, los anchos de nervaduras, el firme, la separación libre
+y las seis hileras de casetones; la tabla 6.7.3.1.1; el reparto a franjas y el ancho de la franja de columna; el acero
+mínimo y la #4 continua por nervadura; el punzonamiento con la tabla 5.6.2.1.1, λs, γf y γv; c2 + 3h; el cortante de
+las nervaduras con 1.1 veces el de 5.5; la carga concentrada de 1 000 kg sobre el firme; el acero por temperatura.
+
+Lo que no cuadra o conviene revisar:
+1. **6.7.8.1.3**: la NTC limita el peralte **total** de la nervadura a 3.5 veces su ancho; la hoja revisa el peralte
+   **libre** (h − t), como el ACI 318. Con h = 40, t = 5 y bw = 10 cm la hoja dice CUMPLE y la NTC no.
+2. **6.7.6.1.2** (nuevo en 2023): con el cortante del punzonamiento alto, pide un acero mínimo en c2 + 3h. La hoja no lo
+   revisa. En el ejemplo pediría 30.8 cm² en 1.10 m.
+3. **Solo la dirección X** en tres revisiones: el acero sobre la columna, el cortante de las nervaduras (en Y, con
+   l2 = 12.20 m, la nervadura daría D/C 1.72 en vez de 1.09) y el Msc estimado.
+4. **Las nervaduras de franja de columna** se revisan con el negativo completo de la franja (la hoja lo dice:
+   conservador); en el borde de la zona maciza el momento es mucho menor. Por eso salen «Insuf.» en el ejemplo.
+5. **No hay dónde poner varillas adicionales sobre la columna** (6.7.4.2.2.5): la hoja reparte las del ancho macizo a
+   la misma separación, y para que el acero en c2 + 3h alcance la mitad del negativo hay que poner 1.73 veces el acero.
+6. **El espesor mínimo** se compara con el macizo de igual inercia (21.7 cm) y no con h; es más conservador y la hoja
+   dice REVISAR, no NO CUMPLE.
+7. **El peso de la zona maciza** entra en la reacción de la columna pero no en Mo (Mo sale unos 4.5 % bajo).
+8. **El firme**: 6.7.8.1.8 pide que su malla resista el momento de la carga concentrada; la hoja solo revisa la de
+   temperatura. Su punzonamiento usa FR = 0.75; con 0.65 (el de dos direcciones) sería más conservador.
+9. Menores: la interpolación del espesor mínimo con fy entre 4 200 y 5 600 usa el mismo factor en las tres columnas (en
+   la de tableros exteriores sin vigas da 1 % menos) y extrapola arriba de 5 600; no revisa dos condiciones del método
+   directo (columnas desalineadas ≤ 10 % y solo cargas de gravedad), ni el refuerzo por sismo de 6.7.2.6.4.2 b), ni la
+   losa como diafragma (6.7.2.6.3.4); f'c ≥ 400 (Clase 1B) sale NO CUMPLE.
+
+En la viga HSS: la hoja ETABS dice «de la hoja COLUMNA OR» y «una fila por columna», y el cuadro de la macro dice
+«Columna B21/…» por la viga que rige (textos de la hoja de columnas); el rótulo de B127 dice «Límite de la deflexión
+total: L/ , L/ =». La macro escoge el caso crítico con la Rc del claro que ya tenía la hoja (escribe el claro nuevo
+después), y si las vigas tienen secciones distintas usa el perfil de la primera para todas (lo avisa). En el ejemplo
+del libro Muy es mucho mayor que Mux: en un tubo cuadrado da lo mismo; en uno rectangular revisa que M3 de ETABS sea el
+eje fuerte.
+
+### Lo que cambió en la vista como app (también en otros libros)
+
+- **Una tabla no se corta por una referencia larga.** El RESUMEN de la losa sale en una sola tabla, y las referencias
+  largas se parten en renglones para que la D/C y el estado se vean. El RESUMEN del libro de acero también: su tabla
+  llega a 300 revisiones y las demás siguen abajo, todas a la vista.
+- **Los textos que escribes son datos.** Un texto con el color de los datos junto a su nombre con «=» («Proyecto =»,
+  «Identificación =») se escribe en una caja, como los números. También en LOSA DE CIMENTACION («Proyecto»), LOSA MACIZA
+  (las combinaciones de ETABS), TRABES DE CONCRETO («Trabe», «Ubicación», las combinaciones) y la hoja ETABS de ZAPATA
+  AISLADA.
+- **Una fórmula no es unidad.** Si el formato del valor ya trae su unidad, el texto corto de la derecha («teq·γc»,
+  «bo·d», «IMCA5») va como nota. También en el libro de acero («IMCA5», «ACEROS»).
+
+## El libro de cargas: cuando ETABS no contesta, y la base de materiales
+
+### «SINCRONIZAR CON ETABS» ya no deja congelado a CadLink
+
+Antes, si después de «Aceptar» en el cuadro «Sincronizar con ETABS … ¿Continuar?» ETABS no contestaba, CadLink se quedaba esperándolo
+para siempre: la barra seguía en «Corriendo» y «Detener macro» no hacía nada. La macro del libro no cambió; lo que cambió es cómo
+CadLink espera a ETABS (y a SAP2000), en todos los botones de las hojas:
+
+- **Lo normal no cambia.** Si ETABS contesta enseguida, la macro corre igual que antes.
+- **A los 5 s** sin respuesta, la barra de la hoja dice qué se le pidió a ETABS y cuenta los segundos, por ejemplo: «ETABS no
+  contesta desde hace 12 s (DatabaseTables.ApplyEditedTables, aplicar las tablas editadas)…».
+- **A los 30 s** CadLink pregunta una vez «¿Seguir esperando?». **Sí**: sigue esperando (puedes pulsar «Detener macro» cuando
+  quieras). **No**: la macro se detiene. Lo que tarda de por sí (correr el análisis, diseñar, abrir o guardar el modelo, arrancar
+  ETABS) no pregunta: solo avisa.
+- **«Detener macro»** deja de esperar en ese momento.
+
+Si la macro se detiene así, lo que alcanzó a hacer se queda en el libro (como en Excel) y un cuadro dice qué no contestó. Antes de
+volver a pulsar el botón, revisa en ETABS:
+
+1. **Un cuadro abierto.** Es lo más común: ETABS espera que le contestes algo y su ventana quedó detrás de CadLink. Búscala en la
+   barra de tareas o con Alt+Tab y contesta el cuadro.
+2. **Que no esté analizando o guardando**, y que no esté trabado (si no responde a nada, ciérralo y ábrelo otra vez).
+3. **Los Load Sets.** ETABS puede hacer después lo que se le pidió (por ejemplo, aplicar la tabla de Load Sets cuando cierras su
+   cuadro). Revísalos en Define > Shell Uniform Load Sets, o vuelve a pulsar «SINCRONIZAR CON ETABS»: compara y solo cambia lo que
+   falte.
+4. **Las unidades.** Normalmente CadLink le regresa a ETABS las unidades que tenía al terminar cada macro. Si la macro se detuvo
+   porque ETABS no contestaba, no se las regresa (no contestaría, y un cambio de unidades que le llegara tarde podría caer a la
+   mitad de la siguiente macro): revisa las unidades de ETABS, abajo a la derecha de su ventana.
+
+Si vuelve a pasar, la barra dice exactamente qué llamada no contestó: con eso se sabe qué hacía ETABS.
+
+### La base de materiales
+
+**Dónde está.** En la hoja **BASE DE MATERIALES** del libro «2. ANALISIS DE CARGAS», después de MATERIALES. La traen las copias de
+trabajo nuevas; los libros de cargas que ya tenías (copias hechas antes de esta versión) siguen como estaban. No sale en la memoria:
+es una hoja de consulta.
+
+**Qué trae.** Las tablas 1.A (pesos volumétricos) y 1.B (cargas muertas) de la NTC-Criterios y Acciones 2023: 195 materiales con su
+grupo, unidad, valor mínimo y máximo, «por cada x cm» cuando la tabla lo dice, y la fuente. Abajo, **TUS MATERIALES**: 120 renglones
+para los tuyos. Los «Recubrimientos» de la tabla 1.A (azulejo, loseta, mosaico, granito) son pesos por área, en kg/m², aunque la
+tabla 1.A esté en t/m³; la hoja lo dice.
+
+**Cómo se escoge un material.** En ANALISIS, la columna Material de cada capa es una lista con, en este orden, los de MATERIALES (el
+catálogo de la empresa), los tuyos y los de la NTC. Escoges el material, escribes el espesor (m) y el peso de la capa sale solo:
+
+- en t/m³: peso volumétrico × espesor (Basalto de 5 cm: 0.05 × 2 600 = 130 kg/m²);
+- en kg/m²: el valor tal cual, sin espesor (Azulejo: 15 kg/m²);
+- «por cada x cm»: valor × espesor / x (Relleno de concreto ligero, 40 kg/m² por cada 2.54 cm, con 2.54 cm: 40 kg/m²).
+
+Si un material está en más de una lista, manda MATERIALES, luego el tuyo, luego la NTC. Por ejemplo, Aplanado de yeso sale con los
+1 800 kg/m³ de MATERIALES y no con los 1.1 a 1.5 t/m³ de la NTC. Si quieres otro valor en una sola capa, escríbelo en «Carga
+directa» de esa capa, como antes.
+
+**El valor de diseño.** Cuando la tabla da un intervalo (Granito: 2.4 a 3.2 t/m³), la base toma el **máximo**, el más desfavorable
+para la carga muerta: Granito sale con 3.2 t/m³. Arriba de la hoja, «Valor de diseño» se puede cambiar a **MÍNIMO** para todo el
+libro: la NTC-CyA pide el valor mínimo probable cuando una carga muerta menor es más desfavorable para la estabilidad (volteo,
+flotación, lastre, succión por viento). Para las cargas de los Load Sets, déjalo en MÁXIMO.
+
+**Cómo agregar los tuyos.** En TUS MATERIALES escribe el nombre, la unidad (t/m³ o kg/m², de la lista), el mínimo y el máximo (si
+solo tienes uno, escríbelo en los dos) y, si el valor es «por cada x cm», la x. La columna Aviso dice si falta algo. En cuanto el
+renglón está completo, el material sale en la lista de ANALISIS y la barra de CadLink dice «quedó en tu base de materiales». Si le
+pones el nombre de uno de la NTC, manda el tuyo. Los valores de la NTC también se pueden cambiar, pero ese cambio se queda en ese
+libro: para que te sirva en otros proyectos, agrégalo en TUS MATERIALES con el mismo nombre.
+
+**Tus materiales en tus otros proyectos.** CadLink guarda los tuyos en tu computadora
+(`%LOCALAPPDATA%\CadLink\materiales-cargas.json`, junto a tus preferencias) y los pone en cada libro de cargas que abre, en las copias
+nuevas y en las de tus memorias. También pasan a tu base los que tenga un libro y tu base no (por ejemplo, los que agregaste en
+Excel). Lo que ya tiene un libro no se cambia solo: si un material está en el libro y en tu base con valores distintos, el libro se
+queda con el suyo (los números de un proyecto no cambian al volver a abrirlo) y la barra lo dice. Si borras uno o le cambias el
+nombre en CadLink, sale de tu base y ya no aparece en los libros nuevos; los que ya lo tienen se quedan con el suyo. Lo que borres en
+Excel solo se borra de ese libro. Para llevarte tus materiales a otra computadora, copia ese archivo a la misma carpeta.
+
+**En Excel.** «Exportar a Excel» entrega el libro con la base, sus listas y sus fórmulas, y con las macros intactas. Un cuidado: si
+corres en Excel «SINCRONIZAR CON ETABS» (cuando trae un Load Set que solo estaba en ETABS) o «NUEVO LOAD SET EXCEL», el bloque de
+ANALISIS que la macro limpia vuelve a las fórmulas de antes, que solo buscan en MATERIALES: ahí un material de la NTC o tuyo pesa 0
+hasta que abras el libro en CadLink, que las pone al día. Con los botones en CadLink no pasa.
+
+**Un arreglo en el libro de la empresa.** La columna «blq» de CARGAS dice en qué renglón de ANALISIS empieza el bloque de cada uso, y
+estaba mal desde el uso 4. Las macros la usan para ocultar los bloques y para limpiar el bloque de un uso nuevo o traído de ETABS:
+escribían encima de la suma del bloque, y el uso traído de ETABS podía quedar con carga muerta 0. En el libro nuevo ya está bien (las
+macros no cambiaron). En tus copias viejas sigue mal: revisa los usos que se trajeron de ETABS en esos proyectos.
+
+## Qué tan rápido debe sentirse una hoja
+
+En la pestaña «Hojas de cálculo», con la hoja vista como app:
+
+- **Al escribir un dato**, el resultado sale en menos de un décimo de segundo en casi todas las hojas. Las que más
+  calculan: MUROS DE CONCRETO ARMADO, hasta tres décimas con un dato de la geometría (se vuelve a calcular la
+  superficie de interacción del muro), y el espectro de 500 renglones del análisis sísmico, una o dos décimas contando
+  lo que tarda la página en poner sus valores.
+- **La barra de estado de abajo dice cuánto tardó** cada dato, con la celda y el valor:
+  «● Calculado en CadLink en 0.12 s · C18 = 70 · se guarda solo en unos segundos».
+- **Solo se vuelve a calcular lo que depende del dato que escribiste.** Lo demás conserva su resultado, que es el mismo.
+  Por eso un dato que mueve casi todo (f'c, el espesor o la longitud del muro) tarda más que uno que mueve poco (la
+  fuerza de una combinación, el nombre de un muro). En CS-PB de la revisión de muros, un dato recalcula unas
+  400 fórmulas en lugar de 31 000.
+- **Mientras escribes, la ventana no se traba.** El libro se guarda solo 2.5 s después del último dato, en segundo
+  plano. Si escribes otro dato mientras se guarda, el guardado se deja para la siguiente pausa y el dato no lo espera.
+  Después de guardar, CadLink ya no vuelve a leer el libro entero (antes se trababa hasta 2.7 s en MUROS DE CONCRETO
+  ARMADO y 1.7 s en la revisión de muros).
+- **El primer dato en una hoja de la empresa** hace tu copia de trabajo, y la copia se queda con lo que ya estaba
+  leído y calculado: no se vuelve a leer el libro ni se pierde el lugar de la página.
+- **Con la memoria abierta**, su vista previa se rehace cuando vuelves a la pestaña «Memorias», no con cada guardado.
+- **La primera vez que abres un libro grande tarda**: la revisión de muros de 7 a 10 s («Preparando el cálculo en
+  CadLink…»), MUROS DE CONCRETO ARMADO unos 4 s, COLUMNAS DE CONCRETO 1 s, los demás menos de un segundo. Las demás
+  hojas del mismo libro ya no.
+
+### Si algo sigue lento
+
+1. Mira la barra de estado: cuánto dice «Calculado en CadLink en … s», en qué libro y en qué hoja.
+2. Si un dato pasa de medio segundo, anota el libro, la hoja, la celda y el valor que escribiste (la barra los dice:
+   «C18 = 70»). Anota también si tenías la memoria abierta y si tenías Excel abierto con otro libro.
+3. Si la ventana se traba (no deja escribir ni mover la hoja) unos segundos después de escribir, anota lo mismo. Con la
+   memoria abierta y cálculos «como imagen», CadLink le pide a Excel las imágenes al volver a la pestaña «Memorias», y
+   eso tarda mientras Excel las hace.
+4. Si el libro está abierto en tu Excel, lo calcula Excel y no CadLink (la barra dice «En vivo con Excel»). Ciérralo en
+   Excel para que lo calcule CadLink.
+5. Para medirlo en la PC: en `tools/prueba-memorias`, `dotnet run -- tiempos "LIBRO.xlsm" "HOJA"` hace lo mismo que la
+   ventana con diez datos y dice cuánto tarda cada paso (escribir, recalcular, armar la página, guardar y lo que pasa
+   después de guardar). Sin libro, mide todos los de `Plantillas/Hojas`.

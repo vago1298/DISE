@@ -34,8 +34,27 @@ public sealed partial class LibroCalculo
 
     private readonly List<(string Nombre, int? Hoja, string Formula)> _nombresDeMacro = new();
 
-    /// <summary>Application.Calculation = xlCalculationManual: las formulas no se recalculan hasta Calculate.</summary>
-    internal bool Manual { get; set; }
+    /// <summary>
+    /// Application.Calculation = xlCalculationManual: las formulas no se recalculan hasta Calculate. Al volver
+    /// a automatico todo se vuelve a calcular cuando se pida, como en Excel: en manual una formula pudo
+    /// quedarse con un resultado viejo y las que la leyeron con el suyo (y lo que lee cada una ya no basta
+    /// para saber cual cambia con el dato siguiente).
+    /// </summary>
+    internal bool Manual
+    {
+        get => _manual;
+        set
+        {
+            if (_manual && !value)
+            {
+                TodoCambia();
+            }
+
+            _manual = value;
+        }
+    }
+
+    private bool _manual;
 
     /// <summary>La version del ultimo Calculate: con el calculo en manual, lo calculado antes se vuelve a calcular.</summary>
     private int _calculoManual;
@@ -46,7 +65,7 @@ public sealed partial class LibroCalculo
     /// <summary>Calculate / CalculateFull: todo se vuelve a calcular cuando se lea (tambien en manual).</summary>
     internal void Calcular()
     {
-        _generacion++;
+        TodoCambia();
         _calculoManual = _generacion;
     }
 
@@ -112,7 +131,7 @@ public sealed partial class LibroCalculo
             _usadas = null;
         }
 
-        _generacion++;
+        TodoCambia();
         _cambiosSinGuardar = true;
     }
 
@@ -135,7 +154,7 @@ public sealed partial class LibroCalculo
         h.MaxFila = Math.Max(h.MaxFila, f);
         h.MaxColumna = Math.Max(h.MaxColumna, c);
         _usadas = null;
-        _generacion++;
+        TodoCambia();
         _cambiosSinGuardar = true;
         return null;
     }
@@ -280,7 +299,7 @@ public sealed partial class LibroCalculo
         _arbolesNombre.Clear();
         _nombresDeMacro.RemoveAll(x => string.Equals(x.Nombre, nombre, StringComparison.OrdinalIgnoreCase) && x.Hoja == hojaLocal);
         _nombresDeMacro.Add((nombre, hojaLocal, t));
-        _generacion++;
+        TodoCambia();
         _cambiosSinGuardar = true;
     }
 

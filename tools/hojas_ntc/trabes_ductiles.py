@@ -75,6 +75,19 @@ ANALISIS_DE = {(s, l, p): k for k, s, l, p in ANALISIS}
 
 ITERACIONES = 60   # de la bisección: el intervalo inicial (0, 2h] queda en 2h/2⁶⁰, a la precisión del doble
 
+# Las varillas que se pueden elegir para el acero longitudinal (corridas, bastones y piel): las corrugadas
+# de la tabla C2.4.2, sin el #2. «Quita la varilla del #2 de las trabes en acero longitudinal, déjala en
+# estribos porque luego hay que revisar trabes existentes» (el usuario, ronda 7): el estribo no lleva lista y
+# acepta el #2 (14.7.3.3 lo revisa), y si un #2 llega a una varilla longitudinal (pegado, o de una macro), la
+# revisión «td_rv_n2» lo marca.
+VARILLAS_LONGITUDINALES = ["2.5", "3", "4", "5", "6", "8", "10", "12"]
+
+# Los grupos de varillas longitudinales: (su cantidad, su varilla, cómo se dicen).
+GRUPOS_LONGITUDINALES = [("ncs", "vcs", "corridas superiores"), ("nci", "vci", "corridas inferiores"),
+                         ("nbsi", "vbsi", "bastones superiores izquierdos"), ("nbsd", "vbsd", "bastones superiores derechos"),
+                         ("nbii", "vbii", "bastones inferiores izquierdos"), ("nbid", "vbid", "bastones inferiores derechos"),
+                         ("nbic", "vbic", "bastones inferiores del centro"), ("npiel", "vpiel", "varillas de piel")]
+
 ALTA = 'td_duc="ALTA"'
 MEDIA = 'td_duc="MEDIA"'
 
@@ -263,25 +276,26 @@ def hoja_principal(lb):
     var = '"#"General'
     h.dato("Corridas superiores: número de varillas =", 2, formato="0", nombre="ncs",
            nota="De paño a paño, en la capa pegada al estribo (como en la hoja TRABE)")
-    h.dato("Corridas superiores: varilla =", 6, formato=var, nombre="vcs")
+    h.dato("Corridas superiores: varilla =", 6, formato=var, nombre="vcs", opciones=VARILLAS_LONGITUDINALES,
+           nota="Corridas, bastones y piel: del #2.5 en adelante; el #2 es solo para estribos (revisión en 8)")
     h.dato("Corridas inferiores: número de varillas =", 3, formato="0", nombre="nci")
-    h.dato("Corridas inferiores: varilla =", 6, formato=var, nombre="vci")
+    h.dato("Corridas inferiores: varilla =", 6, formato=var, nombre="vci", opciones=VARILLAS_LONGITUDINALES)
     h.dato("Bastones superiores del extremo izquierdo: número =", 2, formato="0", nombre="nbsi")
-    h.dato("Bastones superiores del extremo izquierdo: varilla =", 6, formato=var, nombre="vbsi")
+    h.dato("Bastones superiores del extremo izquierdo: varilla =", 6, formato=var, nombre="vbsi", opciones=VARILLAS_LONGITUDINALES)
     h.dato("Bastones superiores del extremo derecho: número =", 2, formato="0", nombre="nbsd")
-    h.dato("Bastones superiores del extremo derecho: varilla =", 6, formato=var, nombre="vbsd")
+    h.dato("Bastones superiores del extremo derecho: varilla =", 6, formato=var, nombre="vbsd", opciones=VARILLAS_LONGITUDINALES)
     h.dato("Bastones inferiores del extremo izquierdo: número =", 0, formato="0", nombre="nbii",
            nota="Los que pide MR⁺ en el paño por la inversión del sismo")
-    h.dato("Bastones inferiores del extremo izquierdo: varilla =", 5, formato=var, nombre="vbii")
+    h.dato("Bastones inferiores del extremo izquierdo: varilla =", 5, formato=var, nombre="vbii", opciones=VARILLAS_LONGITUDINALES)
     h.dato("Bastones inferiores del extremo derecho: número =", 0, formato="0", nombre="nbid")
-    h.dato("Bastones inferiores del extremo derecho: varilla =", 5, formato=var, nombre="vbid")
+    h.dato("Bastones inferiores del extremo derecho: varilla =", 5, formato=var, nombre="vbid", opciones=VARILLAS_LONGITUDINALES)
     h.dato("Bastones inferiores del centro del claro: número =", 0, formato="0", nombre="nbic")
-    h.dato("Bastones inferiores del centro del claro: varilla =", 5, formato=var, nombre="vbic")
+    h.dato("Bastones inferiores del centro del claro: varilla =", 5, formato=var, nombre="vbic", opciones=VARILLAS_LONGITUDINALES)
     h.dato("Los bastones van en la =", "PRIMERA CAPA", nombre="capa", opciones=["PRIMERA CAPA", "SEGUNDA CAPA"],
            nota="PRIMERA: entre las corridas · SEGUNDA: en cama a max(db; 2.5 cm) libres (14.2.2), como los dibuja CadLink")
     h.dato("Varillas de piel en cada cara lateral (si h > 90 cm) =", 0, formato="0", nombre="npiel",
            nota="6.3.7.2.3; no se cuentan a flexión")
-    h.dato("Varillas de piel: varilla =", 4, formato=var, nombre="vpiel")
+    h.dato("Varillas de piel: varilla =", 4, formato=var, nombre="vpiel", opciones=VARILLAS_LONGITUDINALES)
     for s, nombre in SECCIONES:
         h.texto(f"{nombre} =", f'"Arriba "&td_txl_{s}_sup&" = "&FIXED(td_as_{s}_sup,2,TRUE)&" cm², d = "&FIXED(td_d_{s}_sup,2,TRUE)'
                                f'&" cm · Abajo "&td_txl_{s}_inf&" = "&FIXED(td_as_{s}_inf,2,TRUE)&" cm², d = "&FIXED(td_d_{s}_inf,2,TRUE)&" cm"',
@@ -290,7 +304,8 @@ def hoja_principal(lb):
 
     # ------------------------------------------------------------------ 4. estribos
     h.apartado("4. ESTRIBOS CERRADOS")
-    h.dato("Estribo: varilla =", 3, formato=var, nombre="vest")
+    h.dato("Estribo: varilla =", 3, formato=var, nombre="vest",
+           nota="Sin lista: acepta también el #2, para revisar trabes existentes (14.7.3.3 pide el #3)")
     h.dato("Número de ramas en la sección =", 3, formato="0", nombre="ramas")
     h.dato("Separación en la zona confinada, so =", 10, "cm", formato="0.0", nombre="so",
            nota="El primer estribo a no más de 5 cm del paño (7.3.5.2.1.c, 8.3.4.3)")
@@ -414,6 +429,15 @@ def hoja_principal(lb):
           nota="7.3.4.1.1 · 8.3.3.1")
     h.rev("Revisión: barras corridas inferiores del #4 o mayores", "IF(td_nci>0,1.27/td_db_cor_inf_c,99)", nombre="rv_dci",
           nota="7.3.4.1.1 · 8.3.3.1")
+    # El #2 en una varilla longitudinal que sí va (cantidad mayor que 0): la lista ya no lo ofrece, pero
+    # puede llegar pegado o escrito por una macro. Dice dónde está.
+    con2 = [(f"AND(td_{n}>0,td_{v}=2)", txt) for n, v, txt in GRUPOS_LONGITUDINALES]
+    donde = "&".join(f'IF({c},", {txt}","")' for c, txt in con2)
+    cuantos = "+".join(f"IF({c},1,0)" for c, _ in con2)
+    h.rev_si("Revisión: varillas longitudinales del #2.5 o mayores",
+             f'IF({cuantos}=0,"Ninguna del #2","El #2 es solo para estribos: "&MID({donde},3,300))', '{C}="Ninguna del #2"',
+             nombre="rv_n2", nota="Tabla 2.4.2.2.4.a: a flexión, barras corrugadas (de la #2.5 en adelante, tabla C2.4.2); "
+                                  "el #2 es solo para estribos")
     h.resultado("Área máxima de las barras inferiores en las tres secciones =", "MAX(td_as_izq_inf,td_as_cen_inf,td_as_der_inf)",
                 "cm²", nombre="asinfmax")
     h.rev("Revisión: corridas inferiores ≥ ¼ del área máxima inferior", "IF(td_as_cor_inf>0,td_asinfmax/4/td_as_cor_inf,99)",

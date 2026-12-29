@@ -66,15 +66,31 @@ internal static class PruebaApartados
         string Claves(string apartado) => string.Join(" ", panel.Apartados.First(a => a.Clave == apartado).Elementos.Select(e => e.Clave));
         Check("análisis: cargas, viento (MDOC), sismo dinámico y modos de vibrar",
             Claves("analisis") == "cargas viento regularidad modos", Claves("analisis"));
-        Check("sistema de piso: las tres losas macizas, los pendientes (aligerada, vigueta y bovedilla, losacero) y la losa de escalera",
-            Claves("piso") == "losa-maciza losa-una-direccion losa-dos-direcciones pendiente:losa-aligerada pendiente:vigueta-bovedilla pendiente:losacero escalera",
+        Check("sistema de piso: las tres losas macizas, la losa nervada en el lugar de la aligerada, los pendientes (vigueta y bovedilla, losacero) y la losa de escalera",
+            Claves("piso") == "losa-maciza losa-una-direccion losa-dos-direcciones losa-nervada pendiente:vigueta-bovedilla pendiente:losacero escalera",
             Claves("piso"));
         Check("muros estructurales: muros de carga (Rev. Muros, mampostería y concreto), muros de concreto armado, cadenas y castillos",
             Claves("muros") == "muros muros-concreto cadenas", Claves("muros"));
         Check("concreto: trabes, trabes dúctiles, columnas; pendientes muros de contención y ménsulas (sin contratrabes)",
             Claves("concreto") == "trabes trabes-ductiles columnas-concreto pendiente:muros-contencion pendiente:mensulas", Claves("concreto"));
-        Check("acero: vigas, columnas (pendiente), placa base, contraventeos y la subpágina de conexiones",
-            Claves("acero") == "acero:vigas pendiente:columnas-acero acero:placa-base acero:contraventeos acero:conexiones", Claves("acero"));
+        Check("acero: vigas, vigas HSS (su libro), columnas (pendiente), placa base, contraventeos y la subpágina de conexiones",
+            Claves("acero") == "acero:vigas viga-hss pendiente:columnas-acero acero:placa-base acero:contraventeos acero:conexiones", Claves("acero"));
+        // Los dos libros que subió el usuario en la ronda 7, cada uno con sus hojas por omisión en su libro.
+        var nervada = panel.Buscar("losa-nervada");
+        var hss = panel.Buscar("viga-hss");
+        var hojasNervada = hojasDe(CatalogoMemoria.Buscar("losa-nervada")!)?.Select(h => h.Nombre).ToList() ?? new List<string>();
+        var hojasHss = hojasDe(CatalogoMemoria.Buscar("viga-hss")!)?.Select(h => h.Nombre).ToList() ?? new List<string>();
+        Check("la losa nervada llena el lugar de la losa aligerada, con su título y sus cinco hojas para la memoria (DATOS a RESUMEN, sin TABLAS)",
+            nervada is { Titulo: "Losa aligerada (nervada en dos direcciones)", EsLibroNuevo: false, Entrada.Capitulo: "piso" }
+            && nervada.Entrada!.HojasPorOmision!.SequenceEqual(new[] { "DATOS", "GEOMETRIA", "FLEXION", "CORTANTE", "RESUMEN" })
+            && nervada.Entrada.HojasPorOmision!.All(hojasNervada.Contains) && hojasNervada.Contains("TABLAS")
+            && CatalogoMemoria.HojasPropuestas(nervada.Entrada, hojasNervada.Select(h => (h, false)).ToList()).SequenceEqual(nervada.Entrada.HojasPorOmision!),
+            string.Join(", ", hojasNervada));
+        Check("la viga HSS va junto a las vigas de acero, al capítulo 4, con su hoja VIGA OR (PORTADA, ETABS, ACEROS e IMCA5 son de consulta)",
+            hss is { Titulo: "Vigas de acero HSS (OR)", Entrada.Capitulo: "elementos" } && hss.Entrada!.HojasPorOmision!.SequenceEqual(new[] { "VIGA OR" })
+            && hojasHss.SequenceEqual(new[] { "PORTADA", "VIGA OR", "ETABS", "ACEROS", "IMCA5" })
+            && hojasHss.Where(h => h != "VIGA OR").All(CatalogoMemoria.EsAuxiliar),
+            string.Join(", ", hojasHss));
         Check("cimentación: zapata corrida, aislada y combinada, cimiento de piedra, losa de cimentación; pendiente pilas y pilotes",
             Claves("cimentacion") == "zapata-corrida zapata-aislada zapata-combinada cimiento-piedra losa-cimentacion pendiente:pilas-pilotes",
             Claves("cimentacion"));
@@ -125,10 +141,10 @@ internal static class PruebaApartados
 
         // ---- Los pendientes no tienen libro
         var pendientes = panel.Elementos.Where(e => e.Pendiente is not null).ToList();
-        Check("los 7 pendientes: losa aligerada, vigueta y bovedilla, losacero, muros de contención, ménsulas, columnas de acero, pilas y pilotes",
+        Check("los 6 pendientes: vigueta y bovedilla, losacero, muros de contención, ménsulas, columnas de acero, pilas y pilotes (la losa aligerada ya tiene su libro)",
             pendientes.Select(p => p.Titulo).SequenceEqual(new[]
             {
-                "Losa aligerada", "Vigueta y bovedilla", "Losacero", "Muros de contención", "Ménsulas de trabes", "Columnas de acero", "Pilas y pilotes",
+                "Vigueta y bovedilla", "Losacero", "Muros de contención", "Ménsulas de trabes", "Columnas de acero", "Pilas y pilotes",
             }), string.Join(", ", pendientes.Select(p => p.Titulo)));
         Check("ningún pendiente tiene libro, y ningún libro de Plantillas/Hojas cae en uno",
             pendientes.All(p => p.Entrada is null && p.Hojas is null)
@@ -139,8 +155,9 @@ internal static class PruebaApartados
         var ejemplos = new (string Archivo, string Apartado, string? Pendiente)[]
         {
             ("LOSACERO - NTC 2023.xlsx", "piso", "pendiente:losacero"),
-            ("Losa Aligerada.xlsm", "piso", "pendiente:losa-aligerada"),
-            ("LOSA NERVADA 2023.xlsx", "piso", "pendiente:losa-aligerada"),
+            // La losa aligerada ya tiene su libro (la nervada): otra va a sistema de piso, al final.
+            ("Losa Aligerada.xlsm", "piso", null),
+            ("LOSA NERVADA 2023.xlsx", "piso", null),
             ("VIGUETA_Y_BOVEDILLA.xlsx", "piso", "pendiente:vigueta-bovedilla"),
             ("MUROS DE CONTENCIÓN.xlsm", "concreto", "pendiente:muros-contencion"),
             ("MÉNSULAS.xlsx", "concreto", "pendiente:mensulas"),
@@ -153,7 +170,7 @@ internal static class PruebaApartados
             ("VIGAS DE ACERO.xlsx", "acero", null),
             ("ARMADURAS.xlsm", "acero", null),
             ("MUROS DE CONCRETO 2.xlsx", "muros", null),
-            ("LOSA RETICULAR CASETONES.xlsx", "piso", "pendiente:losa-aligerada"),
+            ("LOSA RETICULAR CASETONES.xlsx", "piso", null),
             ("TRABE DE LIGA.xlsx", "concreto", null),
             ("ESPECTRO NTC.xlsx", "analisis", null),
             ("PILASTRAS.xlsx", ApartadosDeHojas.Otros, null),
@@ -216,11 +233,11 @@ internal static class PruebaApartados
         // ---- El catálogo de la memoria no cambió
         Check("el catálogo de la memoria no cambió: sus 6 capítulos, en su orden",
             string.Join(" ", CatalogoMemoria.Capitulos.Select(c => $"{c.Orden}:{c.Clave}")) == "1:consideraciones 2:analisis 3:piso 4:elementos 5:cimentacion 6:especificaciones");
-        Check("y sus 20 libros, con su clave, su archivo y su capítulo, en su orden",
+        Check("y sus 22 libros (con la losa nervada y la viga HSS de la ronda 7), con su clave, su archivo y su capítulo, en su orden",
             string.Join(" ", CatalogoMemoria.Hojas.Select(h => $"{h.Clave}@{h.Capitulo}")) ==
             "cargas@consideraciones viento@analisis regularidad@analisis modos@analisis losa-maciza@piso escalera@piso losa-una-direccion@piso "
-            + "losa-dos-direcciones@piso muros@elementos muros-concreto@elementos trabes@elementos trabes-ductiles@elementos columnas-concreto@elementos "
-            + "cadenas@elementos acero@elementos losa-cimentacion@cimentacion zapata-corrida@cimentacion zapata-aislada@cimentacion "
+            + "losa-dos-direcciones@piso losa-nervada@piso muros@elementos muros-concreto@elementos trabes@elementos trabes-ductiles@elementos columnas-concreto@elementos "
+            + "cadenas@elementos acero@elementos viga-hss@elementos losa-cimentacion@cimentacion zapata-corrida@cimentacion zapata-aislada@cimentacion "
             + "zapata-combinada@cimentacion cimiento-piedra@cimentacion",
             string.Join(" ", CatalogoMemoria.Hojas.Select(h => $"{h.Clave}@{h.Capitulo}")));
 
@@ -318,7 +335,7 @@ internal static class PruebaApartados
         var cerrados = panel.Renglones(estado, EstadoDeLaMemoria.SinMemoria, hojasDe);
         Check("con todo cerrado se ven los seis apartados, sin «Otros libros» (está vacío), cada uno con su cuenta",
             cerrados.Count == 6 && cerrados.All(r => r.Tipo == TipoDeRenglon.Apartado && !r.Abierto)
-            && cerrados[4].Detalle == "11 cálculos · 1 pendiente" && cerrados[1].Detalle == "4 cálculos · 3 pendientes",
+            && cerrados[4].Detalle == "12 cálculos · 1 pendiente" && cerrados[1].Detalle == "5 cálculos · 2 pendientes",
             string.Join(" | ", cerrados.Select(r => $"{r.Titulo}: {r.Detalle}")));
 
         // Una memoria con el libro de acero (sus hojas por omisión y la placa base) y la losa maciza.
@@ -332,9 +349,12 @@ internal static class PruebaApartados
         estado.Elegido = "acero:placa-base";
         var conAcero = panel.Renglones(estado, memoria, hojasDe);
         var deAcero = conAcero.SkipWhile(r => r.Clave != "acero").Skip(1).TakeWhile(r => r.Tipo != TipoDeRenglon.Apartado).ToList();
-        Check("al abrir ACERO salen sus cinco elementos debajo de su encabezado, y los demás apartados siguen cerrados",
-            deAcero.Select(r => r.Tipo).SequenceEqual(new[] { TipoDeRenglon.Elemento, TipoDeRenglon.Pendiente, TipoDeRenglon.Elemento, TipoDeRenglon.Elemento, TipoDeRenglon.Subpagina })
-            && conAcero.Count == 11 && conAcero.Single(r => r.Clave == "acero").Abierto,
+        Check("al abrir ACERO salen sus seis elementos debajo de su encabezado, y los demás apartados siguen cerrados",
+            deAcero.Select(r => r.Tipo).SequenceEqual(new[]
+            {
+                TipoDeRenglon.Elemento, TipoDeRenglon.Elemento, TipoDeRenglon.Pendiente, TipoDeRenglon.Elemento, TipoDeRenglon.Elemento, TipoDeRenglon.Subpagina,
+            })
+            && conAcero.Count == 12 && conAcero.Single(r => r.Clave == "acero").Abierto,
             string.Join(" | ", conAcero.Select(r => $"{r.Tipo}:{r.Titulo}")));
         var vigas = deAcero[0];
         Check("vigas: sus cuatro hojas como botones, en verde la que está en la memoria (REVISION DE VIGAS), y el elemento en verde",
@@ -342,17 +362,22 @@ internal static class PruebaApartados
             && vigas.Hojas.Count(h => h.EnMemoria) == 1 && vigas.Hojas[0].EnMemoria && vigas.EnMemoria && vigas.VerHojas
             && vigas.Hojas.All(h => h.Ayuda is { Length: > 10 }),
             string.Join(", ", vigas.Hojas.Select(h => h.Nombre + (h.EnMemoria ? "*" : ""))));
+        var hojasHssPanel = string.Join(", ", deAcero[1].Hojas.Select(h => h.Nombre));
+        Check("las vigas HSS: su libro entero, con sus cinco hojas visibles, sin estar en la memoria",
+            deAcero[1] is { Clave: "viga-hss", EnMemoria: false, Elegido: false, VerHojas: true } && deAcero[1].Hojas.Count == 5
+            && deAcero[1].Ayuda.Contains("Libro: VIGA HSS - NTC 2023.xlsm", StringComparison.Ordinal),
+            deAcero[1].Detalle + " · " + hojasHssPanel);
         Check("placa base: en verde (la llena el libro en 4.5) y marcada como elegida; contraventeos no",
-            deAcero[2] is { EnMemoria: true, Elegido: true, VerHojas: true } && deAcero[3] is { EnMemoria: false, Elegido: false }
-            && deAcero[3].Hojas.Count == 6,
-            $"{deAcero[2].Detalle} · {deAcero[3].Detalle}");
+            deAcero[3] is { EnMemoria: true, Elegido: true, VerHojas: true } && deAcero[4] is { EnMemoria: false, Elegido: false }
+            && deAcero[4].Hojas.Count == 6,
+            $"{deAcero[3].Detalle} · {deAcero[4].Detalle}");
         Check("el encabezado de ACERO dice cuántos de sus cálculos están en la memoria",
-            conAcero.Single(r => r.Clave == "acero").Detalle == "11 cálculos · 1 pendiente · 2 en la memoria" && conAcero.Single(r => r.Clave == "acero").EnMemoria,
+            conAcero.Single(r => r.Clave == "acero").Detalle == "12 cálculos · 1 pendiente · 2 en la memoria" && conAcero.Single(r => r.Clave == "acero").EnMemoria,
             conAcero.Single(r => r.Clave == "acero").Detalle);
         Check("el pendiente de columnas de acero dice que falta su libro",
-            deAcero[1] is { Tipo: TipoDeRenglon.Pendiente, Elemento.Pendiente: not null } pend && pend.Detalle == ApartadosDeHojas.TextoPendiente
+            deAcero[2] is { Tipo: TipoDeRenglon.Pendiente, Elemento.Pendiente: not null } pend && pend.Detalle == ApartadosDeHojas.TextoPendiente
             && pend.Ayuda.Contains("«COLUMNA y ACERO»", StringComparison.Ordinal),
-            deAcero[1].Ayuda);
+            deAcero[2].Ayuda);
 
         estado.Pagina = ApartadosDeHojas.Conexiones;
         estado.Elegido = "acero:gusset";

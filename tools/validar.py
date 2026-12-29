@@ -17711,8 +17711,11 @@ def v34_hojas_ntc() -> None:
     pruebas = ruta("tools/prueba-hojas-ntc")
     catalogo = leer(ruta("client/src/CadLink.Memorias/Proyecto/Catalogo.cs"))
 
-    en_disco = sorted(f for f in os.listdir(hojas) if f.endswith(" - NTC 2023.xlsx"))
-    check(f"están los {len(LIBROS_NTC)} libros en Plantillas/Hojas, y ninguno más con ese nombre",
+    # Los libros que sube el usuario a su repositorio de libros también pueden terminar en « - NTC 2023.xlsx»
+    # (la losa nervada, ronda 7): son suyos, guardados por Excel, y no de tools/hojas_ntc.
+    del_usuario = {"LOSA NERVADA 2D SIN CAPITEL - NTC 2023.xlsx"}
+    en_disco = sorted(f for f in os.listdir(hojas) if f.endswith(" - NTC 2023.xlsx") and f not in del_usuario)
+    check(f"están los {len(LIBROS_NTC)} libros en Plantillas/Hojas, y ninguno más con ese nombre (los del usuario aparte)",
           en_disco == sorted(LIBROS_NTC), ", ".join(en_disco))
 
     libro_py = leer(os.path.join(scripts, "libro.py"))

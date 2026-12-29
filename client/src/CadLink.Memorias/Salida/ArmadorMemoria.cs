@@ -219,6 +219,75 @@ public sealed class ArmadorMemoria
     }
 
     /// <summary>
+    /// El libro que CadLink acaba de guardar (LibroCalculo.Guardar), leido otra vez como lo lee Libro pero
+    /// sin ResultadosDeCadLink: el archivo ya trae los resultados que calculo CadLink (los que cambiaron
+    /// se escribieron), asi que recalcular todo el libro otra vez solo da lo mismo (en MUROS DE CONCRETO
+    /// eran 2.5 s en el hilo de la ventana despues de cada guardado). Se puede llamar en segundo plano;
+    /// despues, Recordar lo pone en la cache. Null si no se pudo leer (entonces Libro lo lee como siempre).
+    /// </summary>
+    public static LibroConFormato? LeerGuardadoPorCadLink(string ruta)
+    {
+        try
+        {
+            var libro = LibroConFormato.Abrir(ruta);
+            CatalogoMemoria.PonerAreasNuevas(libro, Path.GetFileName(ruta));
+            return libro;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or System.Xml.XmlException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Pone en la cache un libro ya leido (LeerGuardadoPorCadLink) con la fecha y el tamaño que tenia el
+    /// archivo cuando se leyo: el siguiente Libro(ruta) lo da sin leerlo. Si el archivo ya no es ese (otro
+    /// lo cambio mientras tanto), no se pone y Libro lo lee como siempre. False si no se puso.
+    /// </summary>
+    public bool Recordar(string ruta, LibroConFormato libro, DateTime fecha, long tamano)
+    {
+        var fi = new FileInfo(ruta);
+
+        if (!fi.Exists || fi.Length != tamano || fi.LastWriteTimeUtc != fecha)
+        {
+            return false;
+        }
+
+        lock (_candado)
+        {
+            _cache[ruta] = (fecha, tamano, libro);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// La copia de trabajo recien hecha de un libro (byte por byte: mismo tamaño) toma lo ya leido del
+    /// original, que deja de estar en la cache (lo que se lea despues del original se lee de el). Asi el
+    /// primer dato de una hoja de la empresa no vuelve a leer el libro entero. False si no habia nada que
+    /// mover (no estaba leido, o el original cambio).
+    /// </summary>
+    public bool Mover(string origen, string destino)
+    {
+        var fo = new FileInfo(origen);
+        var fd = new FileInfo(destino);
+
+        lock (_candado)
+        {
+            if (!fo.Exists || !fd.Exists || fd.Length != fo.Length || !_cache.TryGetValue(origen, out var c)
+                || c.Fecha != fo.LastWriteTimeUtc || c.Tamano != fo.Length)
+            {
+                return false;
+            }
+
+            _cache.Remove(origen);
+            c.Libro.Ruta = destino;
+            _cache[destino] = (fd.LastWriteTimeUtc, fd.Length, c.Libro);
+            return true;
+        }
+    }
+
+    /// <summary>
     /// Los resultados que calcula CadLink para un libro que pide recalcular al abrir. Solo en
     /// libros de hasta 8 MB: la revision de muros (un millon de formulas) trae los de Excel y
     /// recalcularla tarda varios segundos.
@@ -232,7 +301,9 @@ public sealed class ArmadorMemoria
 
         try
         {
+            // Solo para sus resultados: no se escribe nada, asi que no hace falta anotar lo que lee cada formula.
             var calculo = Calculo.LibroCalculo.Abrir(ruta);
+            calculo.SoloLoQueDepende = false;
             calculo.Recalcular();
             libro.Calculados = calculo.ValoresDeFormulas;
         }

@@ -59,8 +59,9 @@ public static class CatalogoMemoria
 
     public static readonly IReadOnlyList<HojaCatalogo> Hojas = new[]
     {
+        // Las hojas de siempre (ETABS es auxiliar): BASE DE MATERIALES, las tablas de la NTC-CyA y los tuyos, es de consulta y no va en la memoria.
         new HojaCatalogo("cargas", "2. ANALISIS DE CARGAS.xlsm", "consideraciones", "ANÁLISIS DE CARGAS",
-            "Cargas muertas, vivas y materiales por nivel", null,
+            "Cargas muertas, vivas y materiales por nivel", new[] { "CARGAS", "ANALISIS", "MATERIALES", "CARGAS VIVAS" },
             "Las cargas se obtuvieron a partir del proyecto arquitectónico y de los materiales especificados, de acuerdo con el reglamento vigente."),
         new HojaCatalogo(ClaveViento, string.Empty, "analisis", "ANÁLISIS POR VIENTO",
             "Reporte de MDOC Viento (CFE C.1.4, 2020)", null,
@@ -114,6 +115,14 @@ public static class CatalogoMemoria
             "Tableros perimetralmente apoyados por el método de coeficientes (NTC-Concreto 2023, tabla 3.4.2.1)",
             new[] { "LOSA EN DOS DIRECCIONES", "FLECHAS" },
             "Las losas macizas perimetralmente apoyadas se diseñaron tablero por tablero con los coeficientes de momento de la tabla 3.4.2.1 de las Normas Técnicas Complementarias para Diseño y Construcción de Estructuras de Concreto 2023, con la carga equivalente de los muros que se apoyan en ellas y la distribución de los momentos entre tableros vecinos, revisando la flexión de cada lecho con su peralte, el acero mínimo y las separaciones, el refuerzo de las esquinas exteriores, el cortante, el recubrimiento y el espesor mínimo o la flecha."),
+        // Un libro del usuario (lo subió a su repositorio de libros): no lo escribe tools/hojas_ntc
+        // aunque su nombre termine en « - NTC 2023». Es la losa aligerada de las NTC (6.7.2.6, losa
+        // plana con casetones) con sus nervaduras de 6.7.8, apoyada en columnas sin capitel. Sus
+        // hojas, de los datos al resumen; TABLAS es de consulta.
+        new HojaCatalogo("losa-nervada", "LOSA NERVADA 2D SIN CAPITEL - NTC 2023.xlsx", "piso", "DISEÑO DE LOSA NERVADA EN DOS DIRECCIONES",
+            "Losa encasetonada (reticular) sin capitel, apoyada directamente en columnas (NTC-Concreto 2023, 6.7.2.6 y 6.7.8)",
+            new[] { "DATOS", "GEOMETRIA", "FLEXION", "CORTANTE", "RESUMEN" },
+            "La losa nervada (encasetonada) en dos direcciones, sin capitel y apoyada directamente en las columnas, se diseñó por el método directo con la distribución de los momentos entre franjas de columna y franjas centrales de la tabla 6.7.2.6.4.2 de las Normas Técnicas Complementarias para Diseño y Construcción de Estructuras de Concreto 2023, revisando los requisitos geométricos de las nervaduras, del firme y de la zona maciza alrededor de las columnas, el espesor mínimo, la flexión de las nervaduras y de la zona maciza al paño de la columna, el refuerzo mínimo y por integridad, el cortante en dos direcciones al paño de la columna y en el borde de la zona maciza con el momento transmitido a la columna, el cortante en las nervaduras y la carga concentrada sobre el firme."),
         new HojaCatalogo("muros", "Rev. Muros.Mampo.xlsm", "elementos", "DISEÑO DE MUROS DE CARGA",
             "Revisión de muros de mampostería (NTC-Mampostería)", new[] { "RESUMEN" },
             "Los muros de carga se revisaron ante cargas verticales y laterales conforme a las Normas Técnicas Complementarias para Diseño y Construcción de Estructuras de Mampostería."),
@@ -136,6 +145,13 @@ public static class CatalogoMemoria
             "Vigas, conexiones, contravientos y placa base (NTC-Acero 2023)", new[] { "REVISION DE VIGAS", "RESUMEN" },
             "Los elementos y las conexiones de acero se diseñaron conforme a las Normas Técnicas Complementarias para Diseño y Construcción de Estructuras de Acero.",
             new[] { (PlacaBase, "PLACA BASE") }),
+        // Otro libro del usuario: las vigas de sección tubular cuadrada o rectangular (OR, HSS). Su
+        // macro «LEER VIGAS DE ETABS (LO MÁS CRÍTICO)» (módulo ETABS_VigasOR) pone en VIGA OR lo más
+        // crítico de las vigas seleccionadas en ETABS y deja el detalle en ETABS.
+        new HojaCatalogo("viga-hss", "VIGA HSS - NTC 2023.xlsm", "elementos", "DISEÑO DE VIGAS DE ACERO HSS",
+            "Vigas OR (HSS) cuadradas o rectangulares: flexión en dos ejes, cortante, deflexión e interacción (NTC-Acero 2023)",
+            new[] { "VIGA OR" },
+            "Las vigas de acero de sección tubular cuadrada o rectangular (OR, HSS) se revisaron conforme a las Normas Técnicas Complementarias para Diseño y Construcción de Estructuras de Acero 2023: la clasificación de sus paredes, la flexión alrededor de los dos ejes con el pandeo local del patín y del alma y el pandeo lateral de las rectangulares, el cortante en las dos direcciones, el flujo plástico y el aplastamiento de las paredes bajo cargas concentradas, la deflexión de servicio y la interacción de la flexión con la fuerza axial."),
         new HojaCatalogo("losa-cimentacion", "LOSA DE CIMENTACION NTC2023.xlsm", "cimentacion", "DISEÑO DE LOSA DE CIMENTACIÓN",
             "Presiones, volteo y armado de la losa de cimentación", null,
             "La losa de cimentación se revisó por presiones de contacto, volteo y resistencia de la losa."),

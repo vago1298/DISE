@@ -47,6 +47,12 @@ internal static class PruebaAcero
     private const int ColLb = 26;    // Z
     private const int ColLbL = 29;   // AC
     private const int ColLeida = 40; // AN (oculta)
+    private const int ColNotaLb = 41;  // AO: de dónde salió la Lb (una fórmula)
+    private const int ColLbLeida = 42; // AP (oculta): la Lb que se leyó
+    private const int ColTextoLb = 43; // AQ (oculta): la nota de la lectura
+
+    /// <summary>Lo que dice «Lb: de dónde sale» de una viga a la que no le llega nada: su Lb es su claro.</summary>
+    private const string SinSecundarias = "el claro: no le llegan secundarias";
 
     // Las combinaciones del libro (C3, y C5 con el grupo B de C4) y los casos de Q3 y Q6, como en el modelo.
     private const string EnvX = "ENVOL X DIN";
@@ -144,6 +150,8 @@ internal static class PruebaAcero
         Leer(plantilla, salida);
         Claros(plantilla, salida);
         LbQueSeQueda(plantilla, salida);
+        Secundarias(plantilla, salida);
+        SecundariasEnSap2000(plantilla, salida);
         Avisos(plantilla, salida);
         SoloEnEseLibro(hojas, salida);
         Cien(plantilla, salida);
@@ -482,16 +490,23 @@ internal static class PruebaAcero
             var (l, claro, lb, lbl, leida) = (calc.Valor(Hoja, Fila0 + i, 7), calc.Valor(Hoja, Fila0 + i, ColClaro), calc.Valor(Hoja, Fila0 + i, ColLb),
                 calc.Valor(Hoja, Fila0 + i, ColLbL), T(calc.Valor(Hoja, Fila0 + i, ColLeida)));
 
-            if (!Igual(claro, l) || !Igual(lb, l) || !calc.EsFormula(Hoja, Fila0 + i, ColLbL) || !Igual(lbl, 1.0) || leida != $"ETABS {orden[i]} | {Archivo(Simulador.ModeloDeLaSesion)}")
+            var (nota, lbLeida, textoLb) = (T(calc.Valor(Hoja, Fila0 + i, ColNotaLb)), calc.Valor(Hoja, Fila0 + i, ColLbLeida), T(calc.Valor(Hoja, Fila0 + i, ColTextoLb)));
+
+            if (!Igual(claro, l) || !Igual(lb, l) || !calc.EsFormula(Hoja, Fila0 + i, ColLbL) || !Igual(lbl, 1.0) || leida != $"ETABS {orden[i]} | {Archivo(Simulador.ModeloDeLaSesion)}"
+                || !calc.EsFormula(Hoja, Fila0 + i, ColNotaLb) || nota != SinSecundarias || !Igual(lbLeida, l) || textoLb != SinSecundarias)
             {
-                conLb.Add($"renglón {Fila0 + i}: L {T(l)}, claro {T(claro)}, Lb {T(lb)}, Lb/L {T(lbl)}, «{leida}»");
+                conLb.Add($"renglón {Fila0 + i}: L {T(l)}, claro {T(claro)}, Lb {T(lb)}, Lb/L {T(lbl)}, «{leida}», «{nota}», leída {T(lbLeida)}, «{textoLb}»");
             }
         }
 
-        Check("a la derecha de cada renglón, lo de CadLink: el claro (aquí el largo de cada viga, ninguna está partida en tramos), Lb = el claro, " +
-              "Lb/L (una fórmula: 1.00) y «ETABS», el nombre de la barra y el archivo del modelo; el cuadro dice de dónde sale Lb",
-            conLb.Count == 0 && aviso.Contains("Lb (columna «Lb (cm)»): el claro de cada viga en el modelo, de apoyo a apoyo (columna «Claro (cm)»).", StringComparison.Ordinal)
-            && !aviso.Contains("Vigas partidas en tramos", StringComparison.Ordinal) && !aviso.Contains("ya tenía", StringComparison.Ordinal),
+        Check("a la derecha de cada renglón, lo de CadLink: el claro (aquí el largo de cada viga, ninguna está partida en tramos), Lb = el claro (no les llegan " +
+              "secundarias), Lb/L (una fórmula: 1.00), «ETABS», el nombre de la barra y el archivo del modelo, y de dónde salió la Lb («el claro: no le llegan " +
+              "secundarias», una fórmula que muestra la nota oculta de la lectura); el cuadro dice de dónde sale Lb",
+            conLb.Count == 0 && aviso.Contains("Lb (columna «Lb (cm)»): la mayor separación entre los puntos donde está arriostrada cada viga, sus apoyos y donde le llegan " +
+                                               "las secundarias (o la cruza otra viga, o le llega un contraviento fuera de su plano); sin secundarias, su claro (columna «Claro (cm)», " +
+                                               "de apoyo a apoyo). De dónde salió cada una: columna «Lb: de dónde sale».", StringComparison.Ordinal)
+            && !aviso.Contains("Vigas partidas en tramos", StringComparison.Ordinal) && !aviso.Contains("ya tenía", StringComparison.Ordinal)
+            && !aviso.Contains("Con secundarias", StringComparison.Ordinal),
             string.Join(" · ", conLb.Take(4)) + " " + aviso);
         Check($"las notas de las secciones I se leen con PropFrame.GetISection, el nombre de la API de ETABS y de SAP2000 ({ModeloFalsoDeClaros.LlamadasDeGetISection} llamadas), " +
               "y el larguero inclinado se leyó por su nota",
@@ -575,10 +590,12 @@ internal static class PruebaAcero
         var cuadro = host.Mensajes.LastOrDefault() ?? string.Empty;
         Check($"CALCULAR terminó ({r3.Estado}, {r3.Pasos} instrucciones, {r3.Tiempo.TotalSeconds:0.00} s)", r3.Estado == EstadoMacro.Terminada, $"{r3.Mensaje} en {r3.Donde}");
         var encabezados = Enumerable.Range(ColRes, 10).Select(c => T(calc.Valor(Hoja, 9, c))).ToList();
-        Check($"los encabezados en el renglón 9, de AD a AM ({string.Join(" | ", encabezados)}), y los de las columnas de Lb: Y «Claro (cm)», Z «Lb (cm)», AC «Lb/L» y AN «Leída de»",
+        Check($"los encabezados en el renglón 9, de AD a AM ({string.Join(" | ", encabezados)}), y los de las columnas de Lb: Y «Claro (cm)», Z «Lb (cm)», AC «Lb/L», " +
+              "AN «Leída de», AO «Lb: de dónde sale», AP «Lb leída (cm)» y AQ «Nota de la Lb»",
             encabezados.SequenceEqual(new[] { "Resultado", "No cumple", "D/C flexión", "D/C cortante", "D/C deflexión", "Gobierna", "Sección", "Pandeo lateral", "Lb (cm)", "Observaciones" })
             && T(calc.Valor(Hoja, 9, ColClaro)) == "Claro (cm)" && T(calc.Valor(Hoja, 9, ColLb)) == "Lb (cm)" && T(calc.Valor(Hoja, 9, ColLbL)) == "Lb/L"
-            && T(calc.Valor(Hoja, 9, ColLeida)) == "Leída de");
+            && T(calc.Valor(Hoja, 9, ColLeida)) == "Leída de" && T(calc.Valor(Hoja, 9, ColNotaLb)) == "Lb: de dónde sale"
+            && T(calc.Valor(Hoja, 9, ColLbLeida)) == "Lb leída (cm)" && T(calc.Valor(Hoja, 9, ColTextoLb)) == "Nota de la Lb");
 
         var despues = Valores(calc, Revision, 170, 8);
         var cambiadas = antes.Keys.Union(despues.Keys).Where(k => !Igual(antes.GetValueOrDefault(k), despues.GetValueOrDefault(k))).ToList();
@@ -623,7 +640,8 @@ internal static class PruebaAcero
             && noCumplen.All(n => cuadro.Contains(n, StringComparison.Ordinal))
             && cuadro.Contains("Sin deflexión de ETABS (no se revisó su deflexión): B2 (N1)", StringComparison.Ordinal)
             && cuadro.Contains("Con carga axial mayor que 0.1·A·Fy (16.1.2.1", StringComparison.Ordinal) && cuadro.Contains("revíselas aparte): B1 (N1).", StringComparison.Ordinal)
-            && cuadro.Contains("Lb es la de cada renglón (columna «Lb (cm)» de la hoja ETABS): al leer las vigas con CadLink, su claro en el modelo", StringComparison.Ordinal)
+            && cuadro.Contains("Lb es la de cada renglón (columna «Lb (cm)» de la hoja ETABS): al leer las vigas con CadLink, la mayor separación entre las secundarias " +
+                               "que le llegan, o su claro (de apoyo a apoyo) si no le llega ninguna.", StringComparison.Ordinal)
             && cuadro.Contains("El factor Cb («CUATRO MOMENTOS») es el de REVISION DE VIGAS, el mismo para todas las vigas.", StringComparison.Ordinal)
             && !cuadro.Contains("Sin Lb en su renglón", StringComparison.Ordinal), cuadro);
         Check("hay vigas que cumplen y vigas que no (la prueba distingue)", noCumplen.Count is > 0 and < 9, string.Join(", ", noCumplen));
@@ -640,8 +658,10 @@ internal static class PruebaAcero
         var eX = fv.Estilos.Estilo(hv.EstiloEn(9, 24));
         Check($"los encabezados nuevos tienen el estilo de los de la tabla (relleno {eRes.Relleno}, negrita {eRes.Negrita})", eRes.Relleno == eX.Relleno && eRes.Negrita == eX.Negrita
             && fv.Estilos.Estilo(hv.EstiloEn(9, ColLb)).Relleno == eX.Relleno);
-        Check($"la columna AN («Leída de») va oculta (ancho {hv.AnchoColumna(ColLeida):0.##}) y Y, Z y AC se ven", hv.AnchoColumna(ColLeida) <= 0.01
-            && hv.AnchoColumna(ColClaro) > 1 && hv.AnchoColumna(ColLb) > 1 && hv.AnchoColumna(ColLbL) > 1);
+        Check($"las columnas AN («Leída de»), AP («Lb leída») y AQ («Nota de la Lb») van ocultas (anchos {hv.AnchoColumna(ColLeida):0.##}, {hv.AnchoColumna(ColLbLeida):0.##} y " +
+              $"{hv.AnchoColumna(ColTextoLb):0.##}), y Y, Z, AC y AO («Lb: de dónde sale») se ven",
+            hv.AnchoColumna(ColLeida) <= 0.01 && hv.AnchoColumna(ColLbLeida) <= 0.01 && hv.AnchoColumna(ColTextoLb) <= 0.01
+            && hv.AnchoColumna(ColClaro) > 1 && hv.AnchoColumna(ColLb) > 1 && hv.AnchoColumna(ColLbL) > 1 && hv.AnchoColumna(ColNotaLb) > 1);
 
         // Igual que «2. ENVIAR FILA ACTIVA A REVISION DE VIGAS» del libro, renglón por renglón.
         var conElBoton = new List<string>();
@@ -682,9 +702,11 @@ internal static class PruebaAcero
         // Otra vez LEER con menos vigas: borra lo leído y los resultados.
         Modelo(Vigas.Take(2));
         r = macros.Correr(MacrosDeCadLink.LeerVigasDeAcero, vuelto, fv, copia, host, Hoja);
-        Check("LEER otra vez borra lo leído antes y los resultados del cálculo (2 vigas, sin resumen)",
+        Check("LEER otra vez borra lo leído antes y los resultados del cálculo (2 vigas, sin resumen, y sin nada de su Lb abajo de ellas)",
             r.Estado == EstadoMacro.Terminada && T(vuelto.Valor(Hoja, Fila0 + 2, 4)).Length == 0 && vuelto.Valor(Hoja, Fila0, ColRes) is null && vuelto.Valor(Hoja, Fila0 + 2, ColRes) is null
-            && T(vuelto.Valor(Hoja, 9, ColRes)) == "Resultado", r.Estado + " " + T(vuelto.Valor(Hoja, Fila0 + 2, 4)) + " " + T(vuelto.Valor(Hoja, Fila0, ColRes)));
+            && T(vuelto.Valor(Hoja, 9, ColRes)) == "Resultado" && vuelto.Valor(Hoja, Fila0 + 2, ColNotaLb) is null && vuelto.Valor(Hoja, Fila0 + 2, ColLbLeida) is null
+            && vuelto.Valor(Hoja, Fila0 + 2, ColTextoLb) is null && T(vuelto.Valor(Hoja, Fila0 + 1, ColNotaLb)) == SinSecundarias,
+            r.Estado + " " + T(vuelto.Valor(Hoja, Fila0 + 2, 4)) + " " + T(vuelto.Valor(Hoja, Fila0, ColRes)));
 
         // Si ETABS no da la orientación de diseño, se decide por la geometría y sale lo mismo.
         Modelo(Vigas, Otras);
@@ -1045,12 +1067,18 @@ internal static class PruebaAcero
         var h2 = new Anfitrion();
         var r3 = MacrosDelLibro.Leer(copia2).Correr(MacrosDeCadLink.LeerVigasDeAcero, c2, LibroConFormato.Abrir(copia2), copia2, h2, Hoja);
         var filas = Renglones(c2);
-        var malos = vigasDelPiso.Where(b => !filas.TryGetValue(b.Nombre, out var f) || !Igual(c2.Valor(Hoja, f, ColClaro), b.Nombre.StartsWith('T') ? 3000.0 : 800.0))
-            .Select(b => b.Nombre).ToList();
+
+        // Las secundarias (W12X26) se juntarían a través de la trabe si la trabe no las sostuviera: la trabe (W16X31) es más fuerte y pasa
+        // por su nudo. Su Lb es su claro; la de las trabes, la separación entre secundarias (3 m).
+        var malos = vigasDelPiso.Where(b => !filas.TryGetValue(b.Nombre, out var f) || !Igual(c2.Valor(Hoja, f, ColClaro), b.Nombre.StartsWith('T') ? 3000.0 : 800.0)
+                                            || !Igual(c2.Valor(Hoja, f, ColLb), b.Nombre.StartsWith('T') ? 300.0 : 800.0)
+                                            || T(c2.Valor(Hoja, f, ColNotaLb)) != (b.Nombre.StartsWith('T') ? "separación entre secundarias: 10 tramos, el mayor de 3.00 m" : SinSecundarias))
+            .Select(b => $"{b.Nombre} (claro {T(c2.Valor(Hoja, filas.GetValueOrDefault(b.Nombre, 9), ColClaro))}, Lb {T(c2.Valor(Hoja, filas.GetValueOrDefault(b.Nombre, 9), ColLb))})").ToList();
         Console.WriteLine($"        {vigasDelPiso.Count} vigas con secundarias en línea: LEER {r3.Tiempo.TotalSeconds:0.00} s ({r3.Pasos} instrucciones, {ModeloFalsoDeClaros.LlamadasDeGetRestraint} GetRestraint)");
-        Check($"{vigasDelPiso.Count} vigas con secundarias en línea a través de las trabes: LEER en {r3.Tiempo.TotalSeconds:0.00} s, y ninguna se junta (secundarias 800, trabes 3000; " +
-              $"{ModeloFalsoDeClaros.LlamadasDeGetRestraint} nudos donde se unen dos secundarias en línea, uno por uno)",
-            r3.Estado == EstadoMacro.Terminada && filas.Count == vigasDelPiso.Count && malos.Count == 0 && ModeloFalsoDeClaros.LlamadasDeGetRestraint == 3 * 4 * 9
+        Check($"{vigasDelPiso.Count} vigas con secundarias en línea a través de las trabes: LEER en {r3.Tiempo.TotalSeconds:0.00} s; las secundarias no se juntan (la trabe, más fuerte, " +
+              $"las sostiene: 800, y Lb 800) y las trabes llevan su claro (3000) y la Lb de la separación entre secundarias (300); los nudos se ven por su geometría " +
+              $"({ModeloFalsoDeClaros.LlamadasDeGetRestraint} GetRestraint: ninguno, la trabe ya decide)",
+            r3.Estado == EstadoMacro.Terminada && filas.Count == vigasDelPiso.Count && malos.Count == 0 && ModeloFalsoDeClaros.LlamadasDeGetRestraint == 0
             && r3.Tiempo.TotalSeconds < 60, string.Join(", ", malos.Take(8)) + " " + (h2.Mensajes.LastOrDefault() ?? string.Empty));
     }
 
@@ -1065,20 +1093,20 @@ internal static class PruebaAcero
     {
         const double z = 350;
         static string N(double x, double y) => string.Create(Inv, $"n{x:0}_{y:0}");
-        Barra V(string nombre, double xa, double ya, double xb, double yb) =>
-            new(nombre, nombre, "N1", "W12X26", xa, ya, z, xb, yb, z, Wd: 2.0, Wl: 1.0, Wmax: 1.5, S: 50_000, I: N(xa, ya), J: N(xb, yb));
+        Barra V(string nombre, double xa, double ya, double xb, double yb, string seccion = "W12X26") =>
+            new(nombre, nombre, "N1", seccion, xa, ya, z, xb, yb, z, Wd: 2.0, Wl: 1.0, Wmax: 1.5, S: 50_000, I: N(xa, ya), J: N(xb, yb));
         var b = new List<Barra>
         {
             V("A1", 0, 0, 450, 0), V("A2", 450, 0, 900, 0),                                            // partida en un nudo sin nada: 900
-            V("B1", 0, 600, 450, 600), V("B2", 450, 600, 900, 600),                                    // donde le llega S1: 450 cada una
-            V("G1", 0, 1200, 900, 1200),                                                               // la trabe, de una pieza
+            V("B1", 0, 600, 450, 600), V("B2", 450, 600, 900, 600),                                    // partida donde le llega S1: 900, y Lb 450
+            V("G1", 0, 1200, 900, 1200, "W16X31"),                                                     // la trabe, de una pieza y más fuerte: Lb 450
             V("S2", 450, 1200, 450, 1800),                                                             // S1 y S2 en línea; G1 pasa por su nudo
             V("E1", 0, 2400, 450, 2400), V("E2", 450, 2400, 900, 2400),                                // con un apoyo en medio: 450
             V("F1", 0, 3000, 450, 3000), V("F2", 450, 3000, 900, 3060),                                // con un quiebre de 7.6°: la suya
             V("H1", 0, 3600, 300, 3600), V("H2", 300, 3600, 600, 3600), V("H3", 600, 3600, 900, 3600), // tres tramos: 900
             V("K1", 0, 4200, 450, 4200), V("K2", 450, 4200, 900, 4200),                                // una columna de corrido pasa por su nudo
-            V("M1", 0, 4800, 450, 4800), V("M2", 450, 4800, 900, 4800),                                // una viga en diagonal pasa por su nudo
-            V("DG", 150, 4500, 750, 5100),
+            V("M1", 0, 4800, 450, 4800), V("M2", 450, 4800, 900, 4800),                                // una trabe en diagonal (más fuerte) pasa por su nudo
+            V("DG", 150, 4500, 750, 5100, "W16X31"),
         };
 
         if (conS1)
@@ -1094,13 +1122,22 @@ internal static class PruebaAcero
         return b;
     }
 
-    /// <summary>El claro que debe salir para cada viga de PisoConTramos y de cuántas barras es.</summary>
-    private static readonly Dictionary<string, (double Claro, int Tramos)> ClarosEsperados = new()
+    /// <summary>
+    /// El claro que debe salir para cada viga de PisoConTramos, de cuántas barras es, su Lb y lo que dice «Lb: de dónde sale». B1 y B2:
+    /// la secundaria S1 que les llega no corta su claro (S1 se apoya en ellas), y su Lb es la separación; G1: le llegan S1 y S2 a la
+    /// mitad; DG: le llegan M1 y M2 a la mitad (DG, más fuerte, las sostiene).
+    /// </summary>
+    private static readonly Dictionary<string, (double Claro, int Tramos, double Lb, string Nota)> ClarosEsperados = new()
     {
-        ["A1"] = (900, 2), ["A2"] = (900, 2), ["B1"] = (450, 1), ["B2"] = (450, 1), ["G1"] = (900, 1), ["S1"] = (600, 1), ["S2"] = (600, 1),
-        ["E1"] = (450, 1), ["E2"] = (450, 1), ["F1"] = (450, 1), ["F2"] = (Math.Sqrt((450 * 450) + (60 * 60)), 1),
-        ["H1"] = (900, 3), ["H2"] = (900, 3), ["H3"] = (900, 3), ["K1"] = (450, 1), ["K2"] = (450, 1), ["M1"] = (450, 1), ["M2"] = (450, 1),
-        ["DG"] = (Math.Sqrt(2 * 600 * 600), 1),
+        ["A1"] = (900, 2, 900, SinSecundarias), ["A2"] = (900, 2, 900, SinSecundarias),
+        ["B1"] = (900, 2, 450, "separación entre secundarias: 2 tramos, el mayor de 4.50 m"), ["B2"] = (900, 2, 450, "separación entre secundarias: 2 tramos, el mayor de 4.50 m"),
+        ["G1"] = (900, 1, 450, "separación entre secundarias: 2 tramos, el mayor de 4.50 m"),
+        ["S1"] = (600, 1, 600, SinSecundarias), ["S2"] = (600, 1, 600, SinSecundarias),
+        ["E1"] = (450, 1, 450, SinSecundarias), ["E2"] = (450, 1, 450, SinSecundarias), ["F1"] = (450, 1, 450, SinSecundarias),
+        ["F2"] = (Math.Sqrt((450 * 450) + (60 * 60)), 1, Math.Sqrt((450 * 450) + (60 * 60)), SinSecundarias),
+        ["H1"] = (900, 3, 900, SinSecundarias), ["H2"] = (900, 3, 900, SinSecundarias), ["H3"] = (900, 3, 900, SinSecundarias),
+        ["K1"] = (450, 1, 450, SinSecundarias), ["K2"] = (450, 1, 450, SinSecundarias), ["M1"] = (450, 1, 450, SinSecundarias), ["M2"] = (450, 1, 450, SinSecundarias),
+        ["DG"] = (Math.Sqrt(2 * 600 * 600), 1, Math.Sqrt(2 * 300 * 300), "separación entre secundarias: 2 tramos, el mayor de 4.24 m"),
     };
 
     /// <summary>El renglón de la hoja ETABS de cada viga, por su nombre (columna D).</summary>
@@ -1109,7 +1146,7 @@ internal static class PruebaAcero
 
     private static void Claros(string plantilla, string salida)
     {
-        Console.WriteLine("[acero] el claro de cada viga, su Lb: las partidas en tramos por un nudo sin nada se juntan; por un nudo que la sostiene, no");
+        Console.WriteLine("[acero] el claro de cada viga y su Lb: las partidas en tramos por un nudo que no las sostiene se juntan (también donde les llega una secundaria); por uno que las sostiene, no");
         Modelo(PisoConTramos());
         ModeloFalsoDeClaros.Apoyos["n450_2400"] = new[] { true, true, true, false, false, false };
         var copia = Path.Combine(salida, "acero-claros.xlsm");
@@ -1123,7 +1160,7 @@ internal static class PruebaAcero
         var filas = Renglones(calc);
         var malos = new List<string>();
 
-        foreach (var (nombre, (claro, _)) in ClarosEsperados)
+        foreach (var (nombre, (claro, _, lb, nota)) in ClarosEsperados)
         {
             if (!filas.TryGetValue(nombre, out var f))
             {
@@ -1133,33 +1170,39 @@ internal static class PruebaAcero
 
             var l = (double)calc.Valor(Hoja, f, 7)!;
 
-            if (!Igual(calc.Valor(Hoja, f, ColClaro), claro) || !Igual(calc.Valor(Hoja, f, ColLb), claro) || !Igual(calc.Valor(Hoja, f, ColLbL), claro / l))
+            if (!Igual(calc.Valor(Hoja, f, ColClaro), claro) || !Igual(calc.Valor(Hoja, f, ColLb), lb) || !Igual(calc.Valor(Hoja, f, ColLbL), lb / l)
+                || !Igual(calc.Valor(Hoja, f, ColLbLeida), lb) || T(calc.Valor(Hoja, f, ColNotaLb)) != nota || T(calc.Valor(Hoja, f, ColTextoLb)) != nota)
             {
-                malos.Add($"{nombre}: L {T(l)}, claro {T(calc.Valor(Hoja, f, ColClaro))} (se esperaba {claro:0.##}), Lb {T(calc.Valor(Hoja, f, ColLb))}, Lb/L {T(calc.Valor(Hoja, f, ColLbL))}");
+                malos.Add($"{nombre}: L {T(l)}, claro {T(calc.Valor(Hoja, f, ColClaro))} (se esperaba {claro:0.##}), Lb {T(calc.Valor(Hoja, f, ColLb))} (se esperaba {lb:0.##}), " +
+                          $"Lb/L {T(calc.Valor(Hoja, f, ColLbL))}, «{T(calc.Valor(Hoja, f, ColNotaLb))}»");
             }
         }
 
         Check($"LEER terminó con las {ClarosEsperados.Count} vigas del piso ({r.Estado}) y no lee las columnas", r.Estado == EstadoMacro.Terminada && filas.Count == ClarosEsperados.Count
             && aviso.StartsWith($"{ClarosEsperados.Count} vigas de acero leídas de ETABS", StringComparison.Ordinal) && aviso.Contains("No son vigas (no se leen): 3 columnas", StringComparison.Ordinal), aviso);
-        Check("el claro de cada viga, su Lb y Lb/L: A1 y A2, partidas por un nudo sin nada, 900 (Lb/L 2.00); H1, H2 y H3, tres tramos, 900 (3.00); " +
-              "B1 y B2 (les llega S1), S1 y S2 (pasa la trabe G1), E1 y E2 (un apoyo), F1 y F2 (un quiebre), K1 y K2 (pasa una columna) y M1 y M2 " +
-              "(pasa una viga en diagonal) se quedan con lo suyo", malos.Count == 0, string.Join(" · ", malos));
-        Check("el cuadro dice cuáles vigas están partidas en tramos, con su claro",
-            aviso.Contains("Vigas partidas en tramos en el modelo (su claro suma los tramos que siguen en línea recta por nudos sin apoyo ni otra barra): " +
-                           "A1 (N1): 2 tramos, 900 cm · A2 (N1): 2 tramos, 900 cm · H1 (N1): 3 tramos, 900 cm · H2 (N1): 3 tramos, 900 cm · H3 (N1): 3 tramos, 900 cm.",
-                StringComparison.Ordinal), aviso);
-        Check($"el apoyo se ve con PointObj.GetRestraint, una vez por nudo ({ModeloFalsoDeClaros.LlamadasDeGetRestraint} llamadas: los nudos donde solo se unen dos tramos en línea)",
+        Check("el claro de cada viga, su Lb, Lb/L y de dónde salió la Lb: A1 y A2, partidas por un nudo sin nada, 900 (Lb/L 2.00); H1, H2 y H3, tres tramos, 900 (3.00); " +
+              "B1 y B2, partidas donde les llega la secundaria S1: su claro sigue (900) y su Lb es la separación (450); G1, la trabe de una pieza donde llegan S1 y S2: " +
+              "900 y Lb 450; S1 y S2 (pasa la trabe G1, más fuerte), E1 y E2 (un apoyo), F1 y F2 (un quiebre), K1 y K2 (pasa una columna) y M1 y M2 (pasa la " +
+              "trabe en diagonal DG, más fuerte) se quedan con lo suyo; DG, Lb 424 (le llegan M1 y M2 a la mitad)", malos.Count == 0, string.Join(" · ", malos));
+        Check("el cuadro dice cuáles vigas están partidas en tramos, con su claro, y cuáles tienen secundarias, con su Lb",
+            aviso.Contains("Vigas partidas en tramos en el modelo (su claro suma los tramos que siguen en línea recta por nudos que no la sostienen): " +
+                           "A1 (N1): 2 tramos, 900 cm · A2 (N1): 2 tramos, 900 cm · B1 (N1): 2 tramos, 900 cm · B2 (N1): 2 tramos, 900 cm · " +
+                           "H1 (N1): 3 tramos, 900 cm · H2 (N1): 3 tramos, 900 cm · H3 (N1): 3 tramos, 900 cm.", StringComparison.Ordinal)
+            && aviso.Contains("Con secundarias (su Lb es menor que su claro): B1 (N1): 4.50 de 9.00 m · B2 (N1): 4.50 de 9.00 m · DG (N1): 4.24 de 8.49 m · " +
+                              "G1 (N1): 4.50 de 9.00 m.", StringComparison.Ordinal), aviso);
+        Check($"el apoyo se ve con PointObj.GetRestraint, una vez por nudo y solo donde la geometría no decide ({ModeloFalsoDeClaros.LlamadasDeGetRestraint} llamadas: " +
+              "los nudos donde siguen dos tramos en línea sin una columna ni una trabe más fuerte)",
             ModeloFalsoDeClaros.LlamadasDeGetRestraint is > 0 and <= 9, ModeloFalsoDeClaros.LlamadasDeGetRestraint.ToString(Inv));
 
-        // CALCULAR con esas Lb: el resumen de A1 es el de REVISION DE VIGAS con Lb = 900 escrita a mano; el de B1, con 450.
+        // CALCULAR con esas Lb: el resumen de A1 es el de REVISION DE VIGAS con Lb = 900 escrita a mano; el de B1, con 450 (la separación).
         var r2 = macros.Correr(MacrosDeCadLink.CalcularVigasDeAcero, calc, fmt, copia, host, Hoja);
         var distintos = new List<string>();
 
-        foreach (var nombre in new[] { "A1", "B1", "H2", "F2" })
+        foreach (var nombre in new[] { "A1", "B1", "G1", "H2", "F2" })
         {
             var f = filas[nombre];
             var fila = Enumerable.Range(2, 23).Select(c => calc.Valor(Hoja, f, c)).ToArray();
-            var esperado = AMano(plantilla, salida, fila, ClarosEsperados[nombre].Claro);
+            var esperado = AMano(plantilla, salida, fila, ClarosEsperados[nombre].Lb);
 
             for (var j = 0; j < 10; j++)
             {
@@ -1170,8 +1213,9 @@ internal static class PruebaAcero
             }
         }
 
-        Check($"CALCULAR revisa cada viga con la Lb de su renglón: A1 con 900, B1 con 450, H2 con 900 y F2 con la suya, como a mano ({r2.Estado})",
-            r2.Estado == EstadoMacro.Terminada && distintos.Count == 0 && Igual(calc.Valor(Hoja, filas["A1"], ColRes + 8), 900.0), string.Join(" · ", distintos.Take(4)));
+        Check($"CALCULAR revisa cada viga con la Lb de su renglón: A1 con 900, B1 y G1 con 450 (la separación entre secundarias), H2 con 900 y F2 con la suya, como a mano ({r2.Estado})",
+            r2.Estado == EstadoMacro.Terminada && distintos.Count == 0 && Igual(calc.Valor(Hoja, filas["A1"], ColRes + 8), 900.0) && Igual(calc.Valor(Hoja, filas["B1"], ColRes + 8), 450.0),
+            string.Join(" · ", distintos.Take(4)));
         calc.Guardar(copia);
     }
 
@@ -1179,7 +1223,7 @@ internal static class PruebaAcero
 
     private static void LbQueSeQueda(string plantilla, string salida)
     {
-        Console.WriteLine("[acero] la Lb escrita a mano se queda al volver a leer; la del claro se vuelve a medir; la de otra viga no se usa");
+        Console.WriteLine("[acero] la Lb escrita a mano se queda al volver a leer; la leída se vuelve a medir; la de otra viga no se usa");
         Modelo(PisoConTramos());
         var copia = Path.Combine(salida, "acero-lb-escrita.xlsm");
         File.Copy(plantilla, copia, overwrite: true);
@@ -1189,10 +1233,12 @@ internal static class PruebaAcero
         var host = new Anfitrion();
         macros.Correr(MacrosDeCadLink.LeerVigasDeAcero, calc, fmt, copia, host, Hoja);
         var filas = Renglones(calc);
+        var antes = (B1: calc.Valor(Hoja, filas["B1"], ColLb) as double?, B2: calc.Valor(Hoja, filas["B2"], ColLb) as double?);
         calc.Escribir(Hoja, filas["A1"], ColLb, "120", out _);
         calc.Escribir(Hoja, filas["G1"], ColLb, "300", out _);
+        var notaA1 = T(calc.Valor(Hoja, filas["A1"], ColNotaLb));
 
-        // El modelo cambia: sin S1, B1 y B2 se juntan (su claro pasa de 450 a 900).
+        // El modelo cambia: sin S1, a B1 y B2 ya no les llega una secundaria (su Lb pasa de 450 a 900, su claro sigue en 900).
         Modelo(PisoConTramos(conS1: false));
         var h2 = new Anfitrion();
         var r = macros.Correr(MacrosDeCadLink.LeerVigasDeAcero, calc, fmt, copia, h2, Hoja);
@@ -1200,11 +1246,36 @@ internal static class PruebaAcero
         filas = Renglones(calc);
         double? Z(string nombre) => calc.Valor(Hoja, filas[nombre], ColLb) as double?;
         double? Y(string nombre) => calc.Valor(Hoja, filas[nombre], ColClaro) as double?;
-        Check($"al volver a leer, la Lb escrita se queda (A1 {Z("A1")}, G1 {Z("G1")}) y la que era el claro se vuelve a medir (B1 {Z("B1")} y B2 {Z("B2")}: sin S1 se juntan; A2 {Z("A2")}), " +
-              "con el claro nuevo en Y; y el cuadro lo dice",
-            r.Estado == EstadoMacro.Terminada && Z("A1") == 120 && Z("G1") == 300 && Y("A1") == 900 && Y("G1") == 900 && Z("B1") == 900 && Z("B2") == 900 && Y("B1") == 900
-            && Z("A2") == 900 && Igual(calc.Valor(Hoja, filas["A1"], ColLbL), 120.0 / 450)
+        string AO(string nombre) => T(calc.Valor(Hoja, filas[nombre], ColNotaLb));
+        Check($"al volver a leer, la Lb escrita se queda (A1 {Z("A1")}, G1 {Z("G1")}) y la leída se vuelve a medir (B1 {antes.B1} → {Z("B1")} y B2 {antes.B2} → {Z("B2")}: " +
+              $"sin S1 ya no les llega una secundaria; A2 {Z("A2")}), con el claro en Y; y el cuadro lo dice",
+            r.Estado == EstadoMacro.Terminada && Z("A1") == 120 && Z("G1") == 300 && Y("A1") == 900 && Y("G1") == 900 && antes.B1 == 450 && antes.B2 == 450
+            && Z("B1") == 900 && Z("B2") == 900 && Y("B1") == 900 && Z("A2") == 900 && Igual(calc.Valor(Hoja, filas["A1"], ColLbL), 120.0 / 450)
             && aviso.Contains("2 vigas se quedaron con la Lb que ya tenían escrita en la hoja (por su nombre).", StringComparison.Ordinal), aviso);
+        Check($"«Lb: de dónde sale» dice que la escribió el usuario y cuál se había leído, en cuanto se escribe («{notaA1}») y después de volver a leer (A1 «{AO("A1")}», " +
+              $"G1 «{AO("G1")}»: la trabe sigue con S2 a la mitad); la leída queda en AP",
+            notaA1 == "escrita a mano (la leída: 900 cm)" && AO("A1") == "escrita a mano (la leída: 900 cm)" && AO("G1") == "escrita a mano (la leída: 450 cm)"
+            && Igual(calc.Valor(Hoja, filas["G1"], ColLbLeida), 450.0) && AO("B1") == SinSecundarias
+            && T(calc.Valor(Hoja, filas["G1"], ColTextoLb)) == "separación entre secundarias: 2 tramos, el mayor de 4.50 m");
+
+        // Una hoja leída antes de que hubiera AP (la Lb leída) y AQ: su Lb leída era su claro (Y). G1, de 900, con su Lb = el claro, se vuelve a
+        // medir (450, le llega S2); B2, con 300 escrita a mano, se queda.
+        foreach (var c in new[] { ColNotaLb, ColLbLeida, ColTextoLb })
+        {
+            calc.Escribir(Hoja, filas["G1"], c, string.Empty, out _);
+            calc.Escribir(Hoja, filas["B2"], c, string.Empty, out _);
+        }
+
+        calc.Escribir(Hoja, filas["G1"], ColLb, "900", out _);
+        calc.Escribir(Hoja, filas["B2"], ColLb, "300", out _);
+        var h7 = new Anfitrion();
+        macros.Correr(MacrosDeCadLink.LeerVigasDeAcero, calc, fmt, copia, h7, Hoja);
+        filas = Renglones(calc);
+        Check($"con una hoja leída antes de que hubiera la Lb leída (AP), la del claro se vuelve a medir (G1 {Z("G1")}) y la escrita a mano se queda (B2 {Z("B2")})",
+            Z("G1") == 450 && Z("B2") == 300 && AO("G1") == "separación entre secundarias: 2 tramos, el mayor de 4.50 m" && AO("B2") == "escrita a mano (la leída: 900 cm)",
+            h7.Mensajes.LastOrDefault() ?? string.Empty);
+        calc.Escribir(Hoja, filas["B2"], ColLb, "900", out _);
+        calc.Escribir(Hoja, filas["G1"], ColLb, "300", out _);
 
         var r2 = macros.Correr(MacrosDeCadLink.CalcularVigasDeAcero, calc, fmt, copia, h2, Hoja);
         var obsA1 = T(calc.Valor(Hoja, filas["A1"], ColRes + 9));
@@ -1223,13 +1294,16 @@ internal static class PruebaAcero
         var r4 = macros.Correr(MacrosDeCadLink.CalcularVigasDeAcero, calc, fmt, copia, h3, Hoja);
         var cuadro = h3.Mensajes.LastOrDefault() ?? string.Empty;
         var limpias = Enumerable.Range(Fila0 + 2, 30).All(f => calc.Valor(Hoja, f, ColClaro) is null && calc.Valor(Hoja, f, ColLb) is null && calc.Valor(Hoja, f, ColLbL) is null
-                                                             && calc.Valor(Hoja, f, ColLeida) is null && calc.Valor(Hoja, f, ColRes) is null);
+                                                             && calc.Valor(Hoja, f, ColLeida) is null && calc.Valor(Hoja, f, ColRes) is null
+                                                             && calc.Valor(Hoja, f, ColNotaLb) is null && calc.Valor(Hoja, f, ColLbLeida) is null && calc.Valor(Hoja, f, ColTextoLb) is null);
+        var sinLoDeOtra = Enumerable.Range(Fila0, 2).All(f => T(calc.Valor(Hoja, f, ColNotaLb)).Length == 0 && calc.EsFormula(Hoja, f, ColNotaLb)
+                                                             && calc.Valor(Hoja, f, ColLbLeida) is null && calc.Valor(Hoja, f, ColTextoLb) is null);
         Check($"después del botón 1 ({r3.Estado}; los renglones 10 y 11 son H1 y K2 con la Lb de A1 y A2: {ajenas}), CALCULAR no usa esa Lb: la borra, revisa con Lb = L y lo dice; " +
               "lo de CadLink de los renglones que ya no tienen viga se borra",
             r3.Estado == EstadoMacro.Terminada && ajenas && r4.Estado == EstadoMacro.Terminada && cuadro.StartsWith("2 vigas calculadas", StringComparison.Ordinal)
             && Igual(calc.Valor(Hoja, Fila0, ColRes + 8), 300.0) && Igual(calc.Valor(Hoja, Fila0 + 1, ColRes + 8), 450.0)
             && T(calc.Valor(Hoja, Fila0, ColRes + 9)).StartsWith("Lb = L (su Lb era de otra viga)", StringComparison.Ordinal)
-            && calc.Valor(Hoja, Fila0, ColLb) is null && calc.Valor(Hoja, Fila0, ColLeida) is null && limpias
+            && calc.Valor(Hoja, Fila0, ColLb) is null && calc.Valor(Hoja, Fila0, ColLeida) is null && limpias && sinLoDeOtra
             && cuadro.Contains("La Lb de estos renglones era de otras vigas («1. LEER VIGAS SELECCIONADAS EN ETABS» cambió las vigas de la hoja): se borró y se revisaron con Lb = L. " +
                                "Escriba su Lb o vuelva a leerlas con «LEER DE ETABS TODAS LAS VIGAS DE ACERO»: H1 (N1), K2 (N1).", StringComparison.Ordinal), cuadro);
 
@@ -1254,6 +1328,348 @@ internal static class PruebaAcero
         Check($"con el modelo de otro archivo (otra obra, con las mismas barras) la Lb escrita no se toma (A1: Lb {Z("A1")}, el claro) y se dice; AN dice el archivo nuevo",
             Z("A1") == 900 && (h6.Mensajes.LastOrDefault() ?? string.Empty).Contains(noSeTomo, StringComparison.Ordinal)
             && T(calc.Valor(Hoja, filas["A1"], ColLeida)) == "ETABS A1 | Otra obra.EDB", h6.Mensajes.LastOrDefault() ?? string.Empty);
+    }
+
+    // ------------------------------------------------------------------ la Lb: la separación entre secundarias
+
+    /// <summary>El nudo de un punto, por su lugar: dos barras que acaban en el mismo punto lo comparten.</summary>
+    private static string En(double x, double y, double z) => string.Create(Inv, $"p{x:0}_{y:0}_{z:0}");
+
+    /// <summary>Una viga horizontal a 3.50 m, con cargas (para que tenga resultados), de un nudo a otro por su lugar.</summary>
+    private static Barra Vh(string nombre, string seccion, double xa, double ya, double xb, double yb) =>
+        new(nombre, nombre, "N1", seccion, xa, ya, 350, xb, yb, 350, Wd: 2.0, Wl: 1.0, Wmax: 1.5, S: 50_000, I: En(xa, ya, 350), J: En(xb, yb, 350));
+
+    /// <summary>Una barra cualquiera (una columna, un contraviento) de un punto a otro.</summary>
+    private static Barra Bx(string nombre, string seccion, double xa, double ya, double za, double xb, double yb, double zb) =>
+        new(nombre, nombre, "N1", seccion, xa, ya, za, xb, yb, zb, Wd: 1, Wl: 1, Wmax: 1, I: En(xa, ya, za), J: En(xb, yb, zb));
+
+    /// <summary>Una viga horizontal con una columna W14X90 abajo de cada extremo.</summary>
+    private static IEnumerable<Barra> ConColumnas(Barra v) => new[]
+    {
+        v, Bx(v.Nombre + "-c1", "W14X90", v.X1, v.Y1, 0, v.X1, v.Y1, 350), Bx(v.Nombre + "-c2", "W14X90", v.X2, v.Y2, 0, v.X2, v.Y2, 350),
+    };
+
+    /// <summary>
+    /// Una trabe de 9 m (W16X31) del eje y = «y» con sus columnas, partida en los puntos «cortes» (o de una pieza), y la trabe de enfrente
+    /// (y + 600, de una pieza) con sus columnas; entre las dos, secundarias W12X26 en las x de «secundarias», que acaban en las dos.
+    /// </summary>
+    private static List<Barra> TrabeConSecundarias(string nombre, double y, double[] secundarias, bool partida)
+    {
+        var b = new List<Barra>();
+        var cortes = partida ? secundarias : Array.Empty<double>();
+        var xs = new[] { 0.0 }.Concat(cortes).Append(900).ToList();
+
+        for (var k = 0; k + 1 < xs.Count; k++)
+        {
+            b.Add(Vh(xs.Count > 2 ? $"{nombre}-{k + 1}" : nombre, "W16X31", xs[k], y, xs[k + 1], y));
+        }
+
+        b.Add(Bx(nombre + "-c1", "W14X90", 0, y, 0, 0, y, 350));
+        b.Add(Bx(nombre + "-c2", "W14X90", 900, y, 0, 900, y, 350));
+        b.AddRange(ConColumnas(Vh(nombre + "E", "W16X31", 0, y + 600, 900, y + 600)));
+        b.AddRange(secundarias.Select((x, k) => Vh($"{nombre}S{k + 1}", "W12X26", x, y, x, y + 600)));
+        return b;
+    }
+
+    /// <summary>Una lectura de la hoja ETABS de una copia del libro: el libro, sus macros, el cuadro y el renglón de cada viga.</summary>
+    private sealed record Lectura(LibroCalculo Calc, LibroConFormato Fmt, MacrosDelLibro Macros, string Ruta)
+    {
+        public string Aviso { get; set; } = string.Empty;
+
+        public ResultadoMacro? Resultado { get; set; }
+
+        public Dictionary<string, int> Filas { get; set; } = new();
+    }
+
+    private static Lectura Copia(string plantilla, string salida, string archivo)
+    {
+        var copia = Path.Combine(salida, archivo);
+        File.Copy(plantilla, copia, overwrite: true);
+        return new Lectura(LibroCalculo.Abrir(copia), LibroConFormato.Abrir(copia), MacrosDelLibro.Leer(copia), copia);
+    }
+
+    /// <summary>Corre «LEER DE ETABS (o DE SAP2000) TODAS LAS VIGAS DE ACERO» con el modelo que ya está puesto.</summary>
+    private static Lectura LeerVigas(Lectura l, bool sap = false)
+    {
+        var h = new Anfitrion();
+        l.Resultado = l.Macros.Correr(sap ? MacrosDeCadLink.LeerVigasDeAceroSap2000 : MacrosDeCadLink.LeerVigasDeAcero, l.Calc, l.Fmt, l.Ruta, h, Hoja);
+        l.Aviso = h.Mensajes.LastOrDefault() ?? string.Empty;
+        l.Filas = Renglones(l.Calc);
+        return l;
+    }
+
+    private static string Separacion(int tramos, double lb, string de = "secundarias") =>
+        string.Create(Inv, $"separación entre {de}: {tramos} tramos, el mayor de {lb / 100:0.00} m");
+
+    /// <summary>
+    /// Lo que no salió como se esperaba: de cada viga, su claro, su Lb (la de Z y la leída de AP) y lo que dice «Lb: de dónde sale» (AO, la
+    /// fórmula, y AQ, la nota que muestra).
+    /// </summary>
+    private static List<string> Distintas(Lectura l, IEnumerable<(string Nombre, double Claro, double Lb, string Nota)> esperadas)
+    {
+        var malos = new List<string>();
+
+        foreach (var (n, claro, lb, nota) in esperadas)
+        {
+            if (!l.Filas.TryGetValue(n, out var f))
+            {
+                malos.Add("falta " + n);
+                continue;
+            }
+
+            var (c, z, ao, ap, aq) = (l.Calc.Valor(Hoja, f, ColClaro), l.Calc.Valor(Hoja, f, ColLb), T(l.Calc.Valor(Hoja, f, ColNotaLb)), l.Calc.Valor(Hoja, f, ColLbLeida),
+                T(l.Calc.Valor(Hoja, f, ColTextoLb)));
+
+            if (!Igual(c, claro) || !Igual(z, lb) || !Igual(ap, lb) || ao != nota || aq != nota || !l.Calc.EsFormula(Hoja, f, ColNotaLb))
+            {
+                malos.Add($"{n}: claro {T(c)} (se esperaba {claro:0.##}), Lb {T(z)} (se esperaba {lb:0.##}), «{ao}»" + (ao == nota ? string.Empty : $" (se esperaba «{nota}»)"));
+            }
+        }
+
+        return malos;
+    }
+
+    private static void Secundarias(string plantilla, string salida)
+    {
+        Console.WriteLine("[acero] la Lb de cada viga: la mayor separación entre las secundarias que le llegan (una trabe de una pieza o partida, secundarias continuas, vigas que se cruzan, contravientos)");
+        var en2 = new[] { 200.0, 500 };
+        var en3 = new[] { 100.0, 350, 700 };
+
+        // Dos trabes de una pieza: a la de y = 0 le llegan dos secundarias (en x = 200 y 500: tramos de 2, 3 y 4 m) y a la de y = 1500, tres (en
+        // x = 100, 350 y 700: tramos de 1, 2.5, 3.5 y 2 m). Y una sin secundarias.
+        var unaPieza = TrabeConSecundarias("G", 0, en2, partida: false).Concat(TrabeConSecundarias("H", 1500, en3, partida: false))
+            .Concat(ConColumnas(Vh("SOLA", "W16X31", 0, 3000, 900, 3000))).ToList();
+        Modelo(unaPieza);
+        var a = LeerVigas(Copia(plantilla, salida, "acero-secundarias-1.xlsm"));
+        var esperadasA = new List<(string, double, double, string)>
+        {
+            ("G", 900, 400, Separacion(3, 400)), ("GE", 900, 400, Separacion(3, 400)), ("GS1", 600, 600, SinSecundarias), ("GS2", 600, 600, SinSecundarias),
+            ("H", 900, 350, Separacion(4, 350)), ("HE", 900, 350, Separacion(4, 350)), ("HS1", 600, 600, SinSecundarias), ("HS2", 600, 600, SinSecundarias),
+            ("HS3", 600, 600, SinSecundarias), ("SOLA", 900, 900, SinSecundarias),
+        };
+        var malos = Distintas(a, esperadasA);
+        Check($"una trabe de una pieza con 2 secundarias a 2, 3 y 4 m: Lb = 400, la mayor separación; con 3 (1, 2.5, 3.5 y 2 m): Lb = 350; las secundarias, con su claro " +
+              $"(600); una trabe sin secundarias, con su claro (900); «Lb: de dónde sale» lo dice ({a.Resultado?.Estado})",
+            a.Resultado?.Estado == EstadoMacro.Terminada && malos.Count == 0 && a.Filas.Count == esperadasA.Count, string.Join(" · ", malos) + " " + a.Aviso);
+        Check("el cuadro de LEER nombra las vigas con secundarias, con su Lb y su claro, y no dice que estén partidas",
+            a.Aviso.Contains("Con secundarias (su Lb es menor que su claro): GE (N1): 4.00 de 9.00 m · G (N1): 4.00 de 9.00 m · HE (N1): 3.50 de 9.00 m · " +
+                             "H (N1): 3.50 de 9.00 m.", StringComparison.Ordinal)
+            && !a.Aviso.Contains("Vigas partidas en tramos", StringComparison.Ordinal), a.Aviso);
+
+        // Las mismas trabes partidas en los nudos de sus secundarias: el mismo claro y la misma Lb en cada tramo.
+        Modelo(TrabeConSecundarias("G", 0, en2, partida: true).Concat(TrabeConSecundarias("H", 1500, en3, partida: true))
+            .Concat(ConColumnas(Vh("SOLA", "W16X31", 0, 3000, 900, 3000))));
+        var b = LeerVigas(Copia(plantilla, salida, "acero-secundarias-2.xlsm"));
+        var esperadasB = esperadasA.Where(e => e.Item1 is not ("G" or "H"))
+            .Concat(Enumerable.Range(1, 3).Select(k => ($"G-{k}", 900.0, 400.0, Separacion(3, 400))))
+            .Concat(Enumerable.Range(1, 4).Select(k => ($"H-{k}", 900.0, 350.0, Separacion(4, 350)))).ToList();
+        malos = Distintas(b, esperadasB);
+        Check("las mismas trabes partidas en los nudos de sus secundarias (3 y 4 tramos): la secundaria que llega no corta el claro (se apoya en la trabe): cada tramo con " +
+              "el claro de la trabe (900) y la misma Lb (400 y 350)",
+            b.Resultado?.Estado == EstadoMacro.Terminada && malos.Count == 0 && b.Filas.Count == esperadasB.Count
+            && b.Aviso.Contains("G-1 (N1): 3 tramos, 900 cm · G-2 (N1): 3 tramos, 900 cm · G-3 (N1): 3 tramos, 900 cm · H-1 (N1): 4 tramos, 900 cm", StringComparison.Ordinal),
+            string.Join(" · ", malos) + " " + b.Aviso);
+
+        // CALCULAR con la Lb de la separación, como a mano; y la Lb escrita a mano se queda al volver a leer.
+        var hc = new Anfitrion();
+        var rc = a.Macros.Correr(MacrosDeCadLink.CalcularVigasDeAcero, a.Calc, a.Fmt, a.Ruta, hc, Hoja);
+        var distintos = new List<string>();
+
+        foreach (var (n, lb) in new[] { ("G", 400.0), ("H", 350.0), ("GS1", 600.0) })
+        {
+            var f = a.Filas[n];
+            var fila = Enumerable.Range(2, 23).Select(c => a.Calc.Valor(Hoja, f, c)).ToArray();
+            var esperado = AMano(plantilla, salida, fila, lb);
+
+            for (var j = 0; j < 10; j++)
+            {
+                if (!Igual(a.Calc.Valor(Hoja, f, ColRes + j), esperado[j]))
+                {
+                    distintos.Add($"{n} {LibroConFormato.NombreColumna(ColRes + j)}: «{T(a.Calc.Valor(Hoja, f, ColRes + j))}» y a mano «{T(esperado[j])}»");
+                }
+            }
+        }
+
+        Check($"CALCULAR revisa la trabe con la separación entre secundarias (G con 400, H con 350) y la secundaria con su claro, como a mano ({rc.Estado})",
+            rc.Estado == EstadoMacro.Terminada && distintos.Count == 0 && Igual(a.Calc.Valor(Hoja, a.Filas["G"], ColRes + 8), 400.0), string.Join(" · ", distintos.Take(4)));
+        a.Calc.Escribir(Hoja, a.Filas["G"], ColLb, "120", out _);
+        Modelo(unaPieza);
+        LeerVigas(a);
+        Check($"la Lb escrita a mano se queda al volver a leer (G: {T(a.Calc.Valor(Hoja, a.Filas["G"], ColLb))}, «{T(a.Calc.Valor(Hoja, a.Filas["G"], ColNotaLb))}») y la leída se " +
+              $"vuelve a medir (GE: {T(a.Calc.Valor(Hoja, a.Filas["GE"], ColLb))})",
+            Igual(a.Calc.Valor(Hoja, a.Filas["G"], ColLb), 120.0) && T(a.Calc.Valor(Hoja, a.Filas["G"], ColNotaLb)) == "escrita a mano (la leída: 400 cm)"
+            && Igual(a.Calc.Valor(Hoja, a.Filas["G"], ColLbLeida), 400.0) && Igual(a.Calc.Valor(Hoja, a.Filas["GE"], ColLb), 400.0)
+            && a.Aviso.Contains("Una viga se quedó con la Lb que ya tenía escrita en la hoja (por su nombre).", StringComparison.Ordinal), a.Aviso);
+
+        // En la app de la hoja, «Lb: de dónde sale» es una columna más de la tabla de vigas.
+        a.Calc.Guardar(a.Ruta);
+        var vuelto = LibroCalculo.Abrir(a.Ruta);
+        var app = AppDeHoja.Armar(vuelto, LibroConFormato.Abrir(a.Ruta), Hoja, "acero-secundarias-1.xlsm", BotonesMacro.Leer(a.Ruta).GetValueOrDefault(Hoja));
+        var tabla = app.Bloques.SelectMany(x => x.Partes).OfType<TablaApp>().FirstOrDefault(t => t.Columnas.Contains(ColNotaLb) && t.Columnas.Contains(4));
+        var notas = tabla is null ? new List<string>() : tabla.Filas.Select(f => f[tabla.Columnas.ToList().IndexOf(ColNotaLb)]).Select(x => x is CampoApp c ? c.Texto : T(x)).ToList();
+        Check($"en la app de la hoja, «Lb: de dónde sale» sale en la tabla de las vigas, un renglón por viga ({notas.Count} de {esperadasA.Count}: «{string.Join("» · «", notas.Take(3))}»…)",
+            tabla is not null && notas.Count == esperadasA.Count && notas.Contains(Separacion(3, 400)) && notas.Contains("escrita a mano (la leída: 400 cm)")
+            && tabla.Columnas.Contains(ColLb) && !tabla.Columnas.Contains(ColLbLeida) && !tabla.Columnas.Contains(ColTextoLb),
+            tabla is null ? "sin tabla" : string.Join(" | ", tabla.Encabezados));
+
+        // El libro se queda calculado (para verlo como app: acero-secundarias-1.xlsm en la carpeta de la prueba).
+        a.Macros.Correr(MacrosDeCadLink.CalcularVigasDeAcero, a.Calc, a.Fmt, a.Ruta, new Anfitrion(), Hoja);
+        a.Calc.Guardar(a.Ruta);
+
+        // Secundarias continuas sobre varias trabes. Cuatro trabes (W16X31, de 9 m, en y = 0, 8, 16 y 24 m) y una secundaria W12X26 en x = 4.5 m:
+        //  - de una pieza que cruza las trabes de una pieza, sin nudo en el cruce: ETABS las une ahí al analizar;
+        //  - partida en las trabes (tres barras en línea): la trabe, más fuerte, la sostiene;
+        //  - de una pieza, con las trabes partidas donde las cruza: la secundaria pasa sin partirse por su nudo.
+        List<Barra> Continua(int como)
+        {
+            var b2 = new List<Barra>();
+
+            foreach (var (n, yy) in new[] { ("TA", 0.0), ("TB", 800.0), ("TC", 1600.0), ("TD", 2400.0) })
+            {
+                if (como == 3 && n is "TB" or "TC")
+                {
+                    b2.AddRange(new[] { Vh(n + "1", "W16X31", 0, yy, 450, yy), Vh(n + "2", "W16X31", 450, yy, 900, yy) });
+                    b2.Add(Bx(n + "-c1", "W14X90", 0, yy, 0, 0, yy, 350));
+                    b2.Add(Bx(n + "-c2", "W14X90", 900, yy, 0, 900, yy, 350));
+                }
+                else
+                {
+                    b2.AddRange(ConColumnas(Vh(n, "W16X31", 0, yy, 900, yy)));
+                }
+            }
+
+            b2.AddRange(como == 2
+                ? new[] { Vh("SC1", "W12X26", 450, 0, 450, 800), Vh("SC2", "W12X26", 450, 800, 450, 1600), Vh("SC3", "W12X26", 450, 1600, 450, 2400) }
+                : new[] { Vh("SC", "W12X26", 450, 0, 450, 2400) });
+            return b2;
+        }
+
+        Modelo(Continua(1));
+        var c1 = LeerVigas(Copia(plantilla, salida, "acero-secundarias-3.xlsm"));
+        var deTrabes = new[] { "TA", "TB", "TC", "TD" }.Select(n => (n, 900.0, 450.0, Separacion(2, 450))).ToList();
+        malos = Distintas(c1, deTrabes.Append(("SC", 2400.0, 800.0, Separacion(3, 800, "trabes"))));
+        Check("una secundaria continua de una pieza sobre cuatro trabes de una pieza (se cruzan sin nudo: ETABS las une al analizar): su Lb es la separación entre trabes " +
+              "(800 de su largo de 2400) y la de cada trabe, la separación hasta la secundaria (450)", c1.Resultado?.Estado == EstadoMacro.Terminada && malos.Count == 0,
+            string.Join(" · ", malos) + " " + c1.Aviso);
+        Modelo(Continua(2));
+        var c2 = LeerVigas(Copia(plantilla, salida, "acero-secundarias-4.xlsm"));
+        malos = Distintas(c2, deTrabes.Concat(new[] { "SC1", "SC2", "SC3" }.Select(n => (n, 800.0, 800.0, SinSecundarias))));
+        Check("la misma secundaria partida en las trabes (tres barras en línea): no se junta a través de ellas (la trabe, más fuerte, la sostiene): claro y Lb de 800; " +
+              "las trabes, 450", c2.Resultado?.Estado == EstadoMacro.Terminada && malos.Count == 0, string.Join(" · ", malos) + " " + c2.Aviso);
+        Modelo(Continua(3));
+        var c3 = LeerVigas(Copia(plantilla, salida, "acero-secundarias-5.xlsm"));
+        malos = Distintas(c3, new[] { ("TA", 900.0, 450.0, Separacion(2, 450)), ("TD", 900.0, 450.0, Separacion(2, 450)) }
+            .Concat(new[] { "TB1", "TB2", "TC1", "TC2" }.Select(n => (n, 900.0, 450.0, Separacion(2, 450))))
+            .Append(("SC", 2400.0, 800.0, Separacion(3, 800, "trabes"))));
+        Check("la secundaria de una pieza con las trabes partidas donde las cruza: la secundaria, más débil, pasa por su nudo sin sostenerlas (claro 900 y Lb 450) y " +
+              "las trabes la arriostran (Lb 800)", c3.Resultado?.Estado == EstadoMacro.Terminada && malos.Count == 0, string.Join(" · ", malos) + " " + c3.Aviso);
+
+        // Dos vigas que se cruzan y siguen las dos, partidas en el cruce: X (W16X31) de x = 0 a 9 m en y = 450 y Y de y = 0 a 9 m en x = 450, que
+        // acaba en dos trabes. Sostiene la de mayor I33: con Y W12X26, X; con Y W16X31 (igual), ninguna (las dos siguen); con Y W18X50, Y.
+        List<Barra> Cruce(string seccionY) =>
+            ConColumnas(Vh("X1", "W16X31", 0, 450, 450, 450)).Take(2).Concat(ConColumnas(Vh("X2", "W16X31", 450, 450, 900, 450)).Where(x => x.Nombre != "X2-c1"))
+                .Concat(new[] { Vh("Y1", seccionY, 450, 0, 450, 450), Vh("Y2", seccionY, 450, 450, 450, 900) })
+                .Concat(ConColumnas(Vh("YA", "W18X50", 0, 0, 900, 0))).Concat(ConColumnas(Vh("YB", "W18X50", 0, 900, 900, 900))).ToList();
+        var cruces = new List<string>();
+
+        foreach (var (seccion, x, y) in new[]
+                 {
+                     ("W12X26", (900.0, 450.0, Separacion(2, 450)), (450.0, 450.0, SinSecundarias)),
+                     ("W16X31", (900.0, 450.0, Separacion(2, 450)), (900.0, 450.0, Separacion(2, 450))),
+                     ("W18X50", (450.0, 450.0, SinSecundarias), (900.0, 450.0, Separacion(2, 450))),
+                 })
+        {
+            Modelo(Cruce(seccion));
+            var l = LeerVigas(Copia(plantilla, salida, "acero-cruce.xlsm"));
+            cruces.AddRange(Distintas(l, new[] { ("X1", x.Item1, x.Item2, x.Item3), ("X2", x.Item1, x.Item2, x.Item3), ("Y1", y.Item1, y.Item2, y.Item3), ("Y2", y.Item1, y.Item2, y.Item3) })
+                .Select(m => $"Y {seccion}: {m}"));
+        }
+
+        Check("dos vigas que se cruzan y siguen las dos: sostiene la de mayor I33 (la otra acaba ahí su claro, y las dos se arriostran en el cruce); si son iguales, " +
+              "ninguna: las dos siguen (claro 900 y Lb 450)", cruces.Count == 0, string.Join(" · ", cruces));
+
+        // Lo que arriostra y lo que no, a la mitad de una trabe de una pieza: un contraviento que llega fuera de su plano, sí; uno en su plano (un
+        // marco en V invertida), no; una columna que llega abajo o que pasa de corrido, no. Y uno en su plano que llega donde la trabe está
+        // partida la sostiene (corta su claro, como antes).
+        Modelo(ConColumnas(Vh("CF", "W16X31", 0, 0, 900, 0)).Append(Bx("CF-d", "HSS6X6X3/8", 450, -400, 0, 450, 0, 350))
+            .Concat(ConColumnas(Vh("CP", "W16X31", 0, 1500, 900, 1500))).Append(Bx("CP-d", "HSS6X6X3/8", 0, 1500, 0, 450, 1500, 350))
+            .Concat(ConColumnas(Vh("CL", "W16X31", 0, 3000, 900, 3000))).Append(Bx("CL-c", "W14X90", 450, 3000, 0, 450, 3000, 350))
+            .Concat(ConColumnas(Vh("CC", "W16X31", 0, 4500, 900, 4500))).Append(Bx("CC-c", "W14X90", 450, 4500, 0, 450, 4500, 700))
+            .Concat(new[] { Vh("CV1", "W16X31", 0, 6000, 450, 6000), Vh("CV2", "W16X31", 450, 6000, 900, 6000), Bx("CV-d", "HSS6X6X3/8", 0, 6000, 0, 450, 6000, 350) })
+            .Append(Bx("CV-c1", "W14X90", 0, 6000, 0, 0, 6000, 350)).Append(Bx("CV-c2", "W14X90", 900, 6000, 0, 900, 6000, 350)));
+        var d = LeerVigas(Copia(plantilla, salida, "acero-secundarias-6.xlsm"));
+        malos = Distintas(d, new[]
+        {
+            ("CF", 900.0, 450.0, Separacion(2, 450, "contravientos")), ("CP", 900.0, 900.0, SinSecundarias), ("CL", 900.0, 900.0, SinSecundarias),
+            ("CC", 900.0, 900.0, SinSecundarias), ("CV1", 450.0, 450.0, SinSecundarias), ("CV2", 450.0, 450.0, SinSecundarias),
+        });
+        Check("a la mitad de una trabe de una pieza, la arriostra un contraviento que llega fuera de su plano (Lb 450, «contravientos») y no uno en su plano, ni una columna " +
+              "que llega abajo o pasa de corrido (Lb 900); uno en su plano que llega donde la trabe está partida la sostiene (450 y 450)",
+            d.Resultado?.Estado == EstadoMacro.Terminada && malos.Count == 0, string.Join(" · ", malos) + " " + d.Aviso);
+    }
+
+    /// <summary>
+    /// Lo mismo con SAP2000: la trabe de una pieza con dos secundarias y partida en sus nudos, el cruce de dos vigas partidas, y la secundaria
+    /// continua. Lo que cambia: dos barras que se cruzan sin un nudo en el cruce no están unidas en SAP2000 (si no se dividen), y no cuentan.
+    /// </summary>
+    private static void SecundariasEnSap2000(string plantilla, string salida)
+    {
+        Console.WriteLine("[acero] la Lb con SAP2000: la misma regla, con su geometría");
+        Modelo(Array.Empty<Barra>());
+        Simulador.Cerrado = true;
+        var malos = new List<string>();
+        var en2 = new[] { 200.0, 500 };
+
+        foreach (var partida in new[] { false, true })
+        {
+            ModeloSap(TrabeConSecundarias("G", 0, en2, partida));
+            var l = LeerVigas(Copia(plantilla, salida, "acero-secundarias-sap.xlsm"), sap: true);
+            var trabe = partida ? new[] { "G-1", "G-2", "G-3" } : new[] { "G" };
+            malos.AddRange(Distintas(l, trabe.Append("GE").Select(n => (n, 900.0, 400.0, Separacion(3, 400)))
+                .Concat(new[] { ("GS1", 600.0, 600.0, SinSecundarias), ("GS2", 600.0, 600.0, SinSecundarias) })).Select(m => (partida ? "partida: " : "de una pieza: ") + m));
+
+            if (l.Resultado?.Estado != EstadoMacro.Terminada)
+            {
+                malos.Add(l.Aviso);
+            }
+        }
+
+        Check("con SAP2000, la trabe de una pieza con 2 secundarias y la misma partida en sus nudos: el mismo claro (900) y la misma Lb (400, la mayor separación)",
+            malos.Count == 0, string.Join(" · ", malos));
+
+        // La secundaria continua de una pieza sobre trabes de una pieza: en SAP2000 no están unidas donde se cruzan sin nudo; cuentan solo las
+        // trabes donde acaba (TA y TD, sus nudos están sobre ellas).
+        var cont = new List<Barra>();
+
+        foreach (var (n, yy) in new[] { ("TA", 0.0), ("TB", 800.0), ("TC", 1600.0), ("TD", 2400.0) })
+        {
+            cont.AddRange(ConColumnas(Vh(n, "W16X31", 0, yy, 900, yy)));
+        }
+
+        cont.Add(Vh("SC", "W12X26", 450, 0, 450, 2400));
+        ModeloSap(cont);
+        var c = LeerVigas(Copia(plantilla, salida, "acero-secundarias-sap-2.xlsm"), sap: true);
+        malos = Distintas(c, new[]
+        {
+            ("TA", 900.0, 450.0, Separacion(2, 450)), ("TB", 900.0, 900.0, SinSecundarias), ("TC", 900.0, 900.0, SinSecundarias), ("TD", 900.0, 450.0, Separacion(2, 450)),
+            ("SC", 2400.0, 2400.0, SinSecundarias),
+        });
+        Check("con SAP2000, la secundaria de una pieza que cruza trabes de una pieza sin nudo en el cruce no las arriostra ni la arriostran (SAP2000 no las une): Lb = su " +
+              "largo (2400) y 900 en las trabes que cruza; las trabes donde acaba, 450", c.Resultado?.Estado == EstadoMacro.Terminada && malos.Count == 0,
+            string.Join(" · ", malos) + " " + c.Aviso);
+
+        // El cruce de dos vigas partidas en un nudo que comparten: la de mayor I33 sostiene a la otra, como con ETABS.
+        ModeloSap(ConColumnas(Vh("X1", "W16X31", 0, 450, 450, 450)).Take(2).Concat(ConColumnas(Vh("X2", "W16X31", 450, 450, 900, 450)).Where(x => x.Nombre != "X2-c1"))
+            .Concat(new[] { Vh("Y1", "W12X26", 450, 0, 450, 450), Vh("Y2", "W12X26", 450, 450, 450, 900) })
+            .Concat(ConColumnas(Vh("YA", "W18X50", 0, 0, 900, 0))).Concat(ConColumnas(Vh("YB", "W18X50", 0, 900, 900, 900))));
+        var cr = LeerVigas(Copia(plantilla, salida, "acero-secundarias-sap-3.xlsm"), sap: true);
+        malos = Distintas(cr, new[]
+        {
+            ("X1", 900.0, 450.0, Separacion(2, 450)), ("X2", 900.0, 450.0, Separacion(2, 450)), ("Y1", 450.0, 450.0, SinSecundarias), ("Y2", 450.0, 450.0, SinSecundarias),
+        });
+        Check("con SAP2000, dos vigas que se cruzan en un nudo que comparten: la de mayor I33 (X) sigue con Lb 450 y sostiene a la otra (Y1 y Y2, 450)",
+            cr.Resultado?.Estado == EstadoMacro.Terminada && malos.Count == 0, string.Join(" · ", malos) + " " + cr.Aviso);
+        Simulador.Cerrado = false;
     }
 
     /// <summary>El archivo de una ruta de Windows («C:\Modelos\Edificio.EDB» → «Edificio.EDB»), como lo da GetModelFilename(False).</summary>
@@ -1414,7 +1830,7 @@ internal static class PruebaAcero
             && aviso.Contains("1 viga IR cuyo perfil no está en la hoja IMCA5 (W14X176: 1): revísela con su perfil escrito a mano en REVISION DE VIGAS.", StringComparison.Ordinal)
             && aviso.Contains("Inclinadas que se tratan como vigas por la nota «VIGA DE ACERO» de su sección: W12X26 LARGUERO: 1.", StringComparison.Ordinal)
             && aviso.Contains("No son vigas (no se leen): 2 columnas y 2 contravientos de acero, por su inclinación (SAP2000 no da la orientación de diseño).", StringComparison.Ordinal)
-            && aviso.Contains("Vigas partidas en tramos en el modelo (su claro suma los tramos que siguen en línea recta por nudos sin apoyo ni otra barra): " +
+            && aviso.Contains("Vigas partidas en tramos en el modelo (su claro suma los tramos que siguen en línea recta por nudos que no la sostienen): " +
                               "103 (Z = 3.50 m): 2 tramos, 800 cm · 104 (Z = 3.50 m): 2 tramos, 800 cm.", StringComparison.Ordinal)
             && aviso.Contains("Sin deflexión de la combinación de servicio («sin resultado» en la columna O): 106 (Z = 3.50 m)", StringComparison.Ordinal)
             && !aviso.Contains("T25X50", StringComparison.Ordinal), aviso);

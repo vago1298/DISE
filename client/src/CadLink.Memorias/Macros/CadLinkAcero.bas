@@ -16,8 +16,10 @@ Attribute VB_Name = "CadLinkAcero"
 '       las combinaciones de C3 y C5 y los casos de Q3 a Q6: etiqueta, piso, nombre, sección, perfil de
 '       IMCA5, L, Pu, Vu, Mu+ y Mu− con sus combinaciones, la deflexión con la combinación de servicio
 '       y las cargas uniformes equivalentes. A la derecha, lo que agrega CadLink: el claro de la viga
-'       (Y), su Lb (Z: el claro, o la que ya había escrito el usuario), Lb/L (AC, una fórmula) y de qué
-'       programa, barra y archivo son Y y Z (AN, oculta). Una viga de acero es una barra cuya sección es de un
+'       (Y), su Lb (Z: la mayor separación entre sus secundarias o su claro, o la que ya había escrito el
+'       usuario), Lb/L (AC, una fórmula), de qué programa, barra y archivo son Y y Z (AN, oculta) y de dónde
+'       salió la Lb (AO, una fórmula que muestra AQ, oculta, o dice que es del usuario si Z no es la que se
+'       leyó, AP, oculta). Una viga de acero es una barra cuya sección es de un
 '       material de acero (Steel o formado en frío) y cuya orientación de diseño en ETABS es viga
 '       (Beam: las horizontales; FrameObj.GetDesignOrientation), o una inclinada (Brace) cuya sección
 '       IR dice «VIGA DE ACERO» en sus notas (los largueros de una cubierta a dos aguas). Las columnas y
@@ -45,19 +47,16 @@ Attribute VB_Name = "CadLinkAcero"
 '       la zona de pandeo lateral, la Lb con que se revisó y las observaciones. Al final REVISION DE
 '       VIGAS queda como estaba. Los renglones de SAP2000 se calculan igual.
 '
-'   EL CLARO Y Lb. La Lb de cada viga es su claro en el modelo, de apoyo a apoyo. Casi siempre es la
-'   longitud de la barra; pero si el modelo la parte en tramos en un nudo que no la sostiene (un eje sin
-'   columna ni viga que llegue, una barra dividida para ponerle una carga), el claro sigue por el tramo
-'   que continúa en línea recta hasta un nudo que sí la sostenga (ClaroDe). Un nudo la sostiene si le
-'   llega otra barra (una viga, una columna, un contraviento), si otra barra pasa por él sin partirse (la
-'   trabe principal que ETABS divide por dentro donde le llegan las secundarias) o si tiene un apoyo (una
-'   restricción). Medir solo el tramo daría una Lb más corta que la de verdad: del lado inseguro. Las
-'   losas y los muros no cuentan como apoyos del claro: una losa sostiene el patín a todo lo largo, y eso
-'   lo dice el usuario escribiendo su Lb en el renglón. Al volver a leer el mismo modelo, la Lb que el
-'   usuario escribió (distinta del claro que había) se queda, por el programa, el nombre de la barra y el
-'   archivo del modelo (AN); la que era el claro se vuelve a medir. La de otro archivo no se toma: un libro
-'   copiado de otra obra tiene barras con los mismos nombres («12») que son otras vigas. La regla de antes
-'   («Lb de la hoja, sin pasar de L») ya no existe: cada viga lleva la suya.
+'   EL CLARO Y Lb. El claro de cada viga es el del modelo, de apoyo a apoyo; su Lb, al leer, la mayor
+'   distancia entre dos puntos arriostrados seguidos a lo largo de ella: sus apoyos y cada punto donde le
+'   llega una secundaria (o la cruza otra viga, o le llega un contraviento fuera de su plano). Sin
+'   secundarias, su Lb es su claro. Lo explica la sección «EL CLARO Y LA Lb DE CADA VIGA», abajo. Las losas
+'   y los muros no cuentan: una losa sostiene el patín a todo lo largo, y eso lo dice el usuario escribiendo
+'   su Lb en el renglón. Al volver a leer el mismo modelo, la Lb que el usuario escribió (distinta de la que
+'   se había leído, AP) se queda, por el programa, el nombre de la barra y el archivo del modelo (AN); la
+'   que era la leída se vuelve a medir. La de otro archivo no se toma: un libro copiado de otra obra tiene
+'   barras con los mismos nombres («12») que son otras vigas. La regla de antes («Lb de la hoja, sin pasar
+'   de L») ya no existe: cada viga lleva la suya.
 '
 '   Lo que se usa del libro (sin cambiarlo): PerfilIMCA5 de ETABS_Vigas (cómo se pasa «W12X14» al
 '   perfil «W - 12'' x 14.04 lb/ft» de IMCA5), por Application.Run. Lo demás de la lectura se hace
@@ -76,17 +75,35 @@ Private Const H_VIG As String = "REVISION DE VIGAS"
 Private Const FILA0 As Long = 10          ' primer renglón de vigas en la hoja ETABS (FILA_INI de ETABS_Vigas)
 Private Const NC As Long = 23             ' columnas de un renglón: B..X (las que escribe la macro del libro)
 Private Const COL_CLARO As Long = 25      ' Y: el claro de la viga en el modelo, de apoyo a apoyo
-Private Const COL_LB As Long = 26         ' Z: su Lb (al leer, el claro; el usuario la cambia)
+Private Const COL_LB As Long = 26         ' Z: su Lb (al leer, la mayor separación entre secundarias, o el claro; el usuario la cambia)
 Private Const COL_CASOS As Long = 27      ' AA y AB: los casos y las combinaciones del modelo, como la macro
 Private Const COL_RELLB As Long = 29      ' AC: Lb/L, una fórmula (con ella la app ve Lb como un dato que se escribe)
 Private Const COL_RES As Long = 30        ' AD: aquí empieza el resumen
 Private Const NRES As Long = 10           ' columnas del resumen: AD..AM
 Private Const COL_LEIDA As Long = 40      ' AN (oculta): «ETABS 1174 | Edificio.EDB»: de qué programa, barra y archivo son Y y Z
+Private Const COL_NOTALB As Long = 41     ' AO: de dónde salió la Lb (una fórmula: la nota de AQ, o que la escribió el usuario)
+Private Const COL_LBLEIDA As Long = 42    ' AP (oculta): la Lb que se leyó (para saber si la de Z la escribió el usuario)
+Private Const COL_TEXTOLB As Long = 43    ' AQ (oculta): la nota de la lectura, «separación entre secundarias: 3 tramos, el mayor de 2.40 m»
 Private Const MARCA As String = "VIGA DE ACERO"
 Private Const MAX_NOMBRES As Long = 30    ' cuántos nombres caben en un cuadro antes de decir «y N más»
 Private Const PROGID_SAP As String = "CSI.SAP2000.API.SapObject"
 Private Const TOLG As Double = 1#         ' cm: un nudo está sobre una barra si se aparta de ella esto o menos
 Private Const COS_RECTA As Double = -0.9998   ' dos tramos siguen en línea recta si el ángulo entre ellos se aparta menos de 1.1° de 180°
+Private Const SEN_ARRIOSTRA As Double = 0.1736 ' una barra arriostra de lado a una viga si se aparta 10° o más de su plano vertical
+Private Const DIF_I As Double = 0.01      ' de dos vigas que se cruzan, sostiene la de I33 mayor en más de 1 %; si no, las dos siguen
+Private Const CELDA As Double = 100#      ' cm: el lado de las celdas para buscar lo que toca a una barra (IndiceDeCeldas)
+Private Const DESFASE As Double = 13.7    ' cm: cuánto se corren las celdas (los ejes redondos no caen en un borde)
+Private Const MAX_CELDAS As Long = 400    ' una barra que ocuparía más celdas (una diagonal muy larga) se ve aparte
+Private Const MAX_TRAMOS As Long = 200    ' cuántas barras puede tener una viga por cada lado
+
+' Lo que es cada barra por su geometría (ClaseGeometrica) y lo que arriostra a una viga (TipoDeArriostre, sumados).
+Private Const CL_NADA As Long = 0         ' sin largo
+Private Const CL_HORIZONTAL As Long = 1   ' una viga
+Private Const CL_VERTICAL As Long = 2     ' una columna
+Private Const CL_INCLINADA As Long = 3    ' un contraviento (o un larguero inclinado)
+Private Const AR_SECUNDARIA As Long = 1   ' una viga que le llega o la cruza y no es más fuerte
+Private Const AR_TRABE As Long = 2        ' una viga más fuerte que la cruza a media barra (y la sostiene ahí)
+Private Const AR_CONTRAVIENTO As Long = 4 ' una barra inclinada que llega fuera de su plano
 
 ' La orientación de diseño de ETABS (eFrameDesignOrientation), el tipo de sección (eFramePropType) y
 ' el tipo de material (eMatType). Los números son los mismos en SAP2000.
@@ -128,19 +145,26 @@ Private vFlexion As Long, vCortante As Long, vDeflexion As Long, vArea As Long, 
 Private gSap As Boolean, gPrograma As String, gArchivo As String
 
 ' Lo leído de cada viga (Calcular) y lo que se dice de ellas, para escribirlo al final (Escribir). Cada
-' renglón lleva, después de sus NC datos, su claro (NC + 1) y de cuántas barras es (NC + 2).
+' renglón lleva, después de sus NC datos, su claro (NC + 1), de cuántas barras es (NC + 2), su Lb (NC + 3) y
+' de dónde salió (NC + 4). gSecciones: el área y el I33 de cada sección (AreaEInercia).
 Private gFilas() As Variant, gClaves() As String, gN As Long, gPorSec As Object, gSinRes As Long, gSinResNom As String, gSinDef As Long, gSinDefNom As String
-Private gSuyas As Long, gNoTomadas As Long, gPartidas As Long, gPartidasNom As String
+Private gSuyas As Long, gNoTomadas As Long, gPartidas As Long, gPartidasNom As String, gConSec As Long, gConSecNom As String, gSecciones As Object
 
 ' Todas las barras del modelo (BarrasDeEtabs o BarrasDeSap2000), en cm: nombre, sección, piso (o
 ' elevación), nudos y coordenadas de sus extremos.
 Private bN As Long, bNom() As String, bSec() As String, bPis() As String, bP1() As String, bP2() As String
 Private bX1() As Double, bY1() As Double, bZ1() As Double, bX2() As Double, bY2() As Double, bZ2() As Double
 
-' Para los claros (ClaroDe): cuántas barras acaban en cada nudo y las dos primeras; si un nudo deja
-' seguir el claro (se ve una vez por nudo); y las barras por su línea, para ver cuáles pasan por un nudo
-' sin partirse (IndiceDeCruces: las paralelas a x, a y y a z por su línea; las demás, en una lista).
-Private cExtremos As Object, cLibres As Object, cCruces As Object, cOtras() As Long, cNOtras As Long
+' Para el claro y la Lb (ClaroYLb): la clase de cada barra por su geometría y su sección de análisis; las barras
+' que acaban en cada nudo (cNudos); lo que hace cada nudo con la viga que pasa por él (cJuntas) y si tiene apoyo
+' (cApoyos), vistos una vez; las barras por celdas (cCeldas, y aparte las muy grandes), para ver lo que toca a una
+' barra o pasa por un nudo, con su marca (cMarca, para ver cada barra una vez) y la lista de las que pasan (cPasan);
+' lo calculado de cada viga, en cada una de sus barras; y los puntos arriostrados de la viga que se está viendo.
+Private bClase() As Long, bSecA() As String
+Private cNudos As Object, cJuntas As Object, cApoyos As Object, cCeldas As Object, cGrandes() As Long, cNGrandes As Long, cPasan() As Long
+Private cMarca() As Long, cSello As Long
+Private cHecho() As Boolean, cClaro() As Double, cTramos() As Long, cLb() As Double, cSegs() As Long, cTipos() As Long
+Private cPos() As Double, cNPos As Long, cTiposPos As Long
 
 '========================================================================== LEER DE ETABS O DE SAP2000
 Public Sub LeerTodasLasVigasDeAcero()
@@ -164,6 +188,8 @@ Private Sub Leer(ByVal sap As Boolean)
     gSap = sap
     If sap Then gPrograma = "SAP2000" Else gPrograma = "ETABS"
     gN = 0: gSinRes = 0: gSinResNom = "": gSinDef = 0: gSinDefNom = "": gSuyas = 0: gNoTomadas = 0: gPartidas = 0: gPartidasNom = "": bN = 0
+    gConSec = 0: gConSecNom = ""
+    Set gSecciones = CreateObject("Scripting.Dictionary")
     Set we = ThisWorkbook.Worksheets(H_ETB)
     falta = HojaEtabsConocida(we)
     If Len(falta) > 0 Then MsgBox "La hoja ETABS no es la que conoce CadLink: " & falta & "." & vbCrLf & "No se leyó nada.", vbExclamation: Exit Sub
@@ -227,7 +253,7 @@ Private Sub Leer(ByVal sap As Boolean)
     On Error GoTo Falla
 
     ' Todas las barras: nombre, sección, piso (o elevación), nudos y coordenadas; y sus etiquetas. Con eso
-    ' se miden los claros (PrepararClaros y ClaroDe).
+    ' se miden los claros y las Lb (PrepararClaros y ClaroYLb).
     Set etq = CreateObject("Scripting.Dictionary")
     If sap Then BarrasDeSap2000 sm, etq Else BarrasDeEtabs sm, etq
     PrepararClaros
@@ -260,6 +286,8 @@ Private Sub Leer(ByVal sap As Boolean)
                 cl = Clase(sm, clases, s)
                 If cl(0) = C_AUTO Then cl = Array(C_NO): CadLinkEtabs.Contar sinAuto, bSec(i)
             End If
+            ' Para ver, donde se cruzan dos vigas, cuál sostiene a la otra: el I33 de su sección de análisis.
+            bSecA(i) = s
         End If
         If cl(0) = C_ILEGIBLE Then CadLinkEtabs.Contar ilegibles, s
         If cl(0) = C_IR Or cl(0) = C_NOIR Or cl(0) = C_SINIMCA Then
@@ -334,7 +362,12 @@ Restaurar:
         msg = msg & vbCrLf & vbCrLf & "El caso de carga '" & faltaCaso & "' (celdas Q3 a Q6) no existe en el modelo: se leyeron Mu, Vu, L y la deflexión, " & _
               "pero no las cargas wCM, wCM,d y wCV. Los nombres de los casos del modelo quedaron en la columna AA."
     End If
-    msg = msg & vbCrLf & vbCrLf & "Lb (columna «Lb (cm)»): el claro de cada viga en el modelo, de apoyo a apoyo (columna «Claro (cm)»)."
+    msg = msg & vbCrLf & vbCrLf & "Lb (columna «Lb (cm)»): la mayor separación entre los puntos donde está arriostrada cada viga, sus apoyos y " & _
+          "donde le llegan las secundarias (o la cruza otra viga, o le llega un contraviento fuera de su plano); sin secundarias, su claro " & _
+          "(columna «Claro (cm)», de apoyo a apoyo). De dónde salió cada una: columna «Lb: de dónde sale»."
+    If gConSec > 0 Then
+        msg = msg & " Con secundarias (su Lb es menor que su claro): " & gConSecNom & Mas(gConSec) & "."
+    End If
     If gSuyas > 0 Then msg = msg & " " & IIf(gSuyas = 1, "Una viga se quedó con la Lb que ya tenía escrita", gSuyas & " vigas se quedaron con la Lb que ya tenían escrita") & " en la hoja (por su nombre)."
     msg = msg & " Donde el patín de compresión tenga soporte lateral (una losa o una lámina bien conectada), escriba su Lb en el renglón."
     If gNoTomadas > 0 Then
@@ -342,8 +375,8 @@ Restaurar:
               "(de otro archivo, del botón 1 del libro o de una barra que ya no está): escríbala otra vez si sigue valiendo."
     End If
     If gPartidas > 0 Then
-        msg = msg & vbCrLf & vbCrLf & "Vigas partidas en tramos en el modelo (su claro suma los tramos que siguen en línea recta por nudos sin apoyo " & _
-              "ni otra barra): " & gPartidasNom & Mas(gPartidas) & "."
+        msg = msg & vbCrLf & vbCrLf & "Vigas partidas en tramos en el modelo (su claro suma los tramos que siguen en línea recta por nudos que no " & _
+              "la sostienen): " & gPartidasNom & Mas(gPartidas) & "."
     End If
     msg = msg & vbCrLf & vbCrLf & "Pulse «CALCULAR TODAS LAS VIGAS» para revisarlas con la hoja REVISION DE VIGAS."
     MsgBox msg, vbInformation
@@ -578,80 +611,365 @@ Private Function Orientacion(sm As Object, ByVal nombre As String, ByVal xa As D
     End If
 End Function
 
-'========================================================================== EL CLARO DE CADA VIGA
-' Cuántas barras acaban en cada nudo (y las dos primeras), para seguir los claros (ClaroDe). El índice de
-' las barras que pasan por un nudo sin partirse se arma después, solo si hace falta (IndiceDeCruces).
+'========================================================================== EL CLARO Y LA Lb DE CADA VIGA
+' EL CLARO. Una viga va de apoyo a apoyo: es su barra y las que la siguen en línea recta por nudos que no la
+' sostienen (BarrasDeLaViga y Sigue). Un nudo sostiene a la viga que pasa por él (Junta) si:
+'   - tiene un apoyo (una restricción, PointObj.GetRestraint);
+'   - le llega o pasa por él una columna o una barra inclinada (un contraviento);
+'   - pasa por él otra viga más fuerte, de una pieza o en dos barras en línea: la de mayor I33 (el de su sección).
+' No la sostiene una viga que le llega y ahí acaba: es una secundaria, que se apoya en ella y no al revés, con la
+' viga partida en ese nudo o de una pieza. De dos vigas que se cruzan y siguen las dos, sostiene la de mayor I33; si
+' son iguales (la misma sección, o una diferencia de DIF_I o menos), ninguna sostiene a la otra: las dos siguen, y
+' cada una arriostra a la otra en el cruce. Así, en una viga que se partió en tramos donde no la sostiene nada (un
+' eje sin columna, una barra dividida para ponerle una carga, donde le llega una secundaria) el claro sigue: medir
+' solo el tramo daría una Lb más corta que la de verdad, del lado inseguro. Las losas y los muros no cuentan.
+'
+' LA Lb. La mayor distancia entre dos puntos arriostrados seguidos a lo largo de la viga (ClaroYLb): sus extremos
+' (los apoyos del claro) y cada punto entre ellos donde una barra la arriostra lateralmente (Lateral): una viga que
+' le llega o la cruza (una secundaria; o una trabe más fuerte que la cruza a media barra y la sostiene ahí) o un
+' contraviento, si la barra se aparta 10° o más del plano vertical de la viga. No la arriostran las columnas (no la
+' detienen de lado; si la sostienen, son un extremo del claro) ni un contraviento en el plano vertical de la viga
+' (el de un marco en V invertida, que la sostiene de abajo). Cuenta lo que la toca entre los extremos de una de sus
+' barras, por la geometría a TOLG o menos (Toques): la secundaria que llega a la trabe de una pieza, que ETABS divide
+' por dentro ahí. Dos barras que se cruzan sin un nudo en el cruce cuentan con ETABS, que las une ahí al analizar
+' (salvo que a una se le quite la división automática); con SAP2000 no, porque SAP2000 solo las une si se dividen en
+' el cruce o tienen la división automática, y sin unirlas el modelo corre igual. Todas las barras de una viga llevan
+' su claro y su Lb: partida en los nudos de sus secundarias da lo mismo que de una pieza.
+
+' Lo de cada barra que usan el claro y la Lb: su clase por su geometría (ClaseGeometrica), su sección de análisis
+' (la cambia Leer en las de selección automática), las barras que acaban en cada nudo y lo ya calculado de cada viga.
+' Las celdas (IndiceDeCeldas) se arman después, solo si hacen falta.
 Private Sub PrepararClaros()
-    Dim i As Long
-    Set cExtremos = CreateObject("Scripting.Dictionary")
-    Set cLibres = CreateObject("Scripting.Dictionary")
-    Set cCruces = Nothing
-    cNOtras = 0
+    Dim i As Long, claves As Variant, j As Long
+    Set cNudos = CreateObject("Scripting.Dictionary")
+    Set cJuntas = CreateObject("Scripting.Dictionary")
+    Set cApoyos = CreateObject("Scripting.Dictionary")
+    Set cCeldas = Nothing
+    cNGrandes = 0: cSello = 0
+    If bN = 0 Then Exit Sub
+    ReDim bClase(0 To bN - 1): ReDim bSecA(0 To bN - 1): ReDim cMarca(0 To bN - 1)
+    ReDim cHecho(0 To bN - 1): ReDim cClaro(0 To bN - 1): ReDim cTramos(0 To bN - 1)
+    ReDim cLb(0 To bN - 1): ReDim cSegs(0 To bN - 1): ReDim cTipos(0 To bN - 1)
     For i = 0 To bN - 1
-        Extremo bP1(i), i
-        Extremo bP2(i), i
+        bClase(i) = ClaseGeometrica(i)
+        bSecA(i) = bSec(i)
+        AlNudo bP1(i), i
+        If bP2(i) <> bP1(i) Then AlNudo bP2(i), i
     Next i
+    ' Cada lista, ya partida, para no partirla en cada nudo.
+    claves = cNudos.Keys
+    For j = 0 To cNudos.Count - 1
+        cNudos(claves(j)) = Split(CStr(cNudos(claves(j))), ",")
+    Next j
 End Sub
 
-Private Sub Extremo(ByVal nudo As String, ByVal i As Long)
-    Dim e As Variant
-    If cExtremos.Exists(nudo) Then
-        e = cExtremos(nudo)
-        e(0) = e(0) + 1
-        If e(0) = 2 Then e(2) = i
-        cExtremos(nudo) = e
+Private Sub AlNudo(ByVal nudo As String, ByVal i As Long)
+    If cNudos.Exists(nudo) Then
+        cNudos(nudo) = cNudos(nudo) & "," & i
     Else
-        cExtremos.Add nudo, Array(1, i, -1)
+        cNudos.Add nudo, CStr(i)
     End If
 End Sub
 
-' El claro de la barra i (cm): su largo más el de los tramos que la siguen en línea recta por nudos que no
-' la sostienen (Sigue), por sus dos lados. «tramos»: de cuántas barras es.
-Private Function ClaroDe(sm As Object, ByVal i As Long, ByRef tramos As Long) As Double
-    Dim total As Double, lado As Long, actual As Long, nudo As String, sig As Long, pasos As Long
-    total = LargoDe(i)
-    tramos = 1
-    For lado = 1 To 2
-        actual = i
-        If lado = 1 Then nudo = bP1(i) Else nudo = bP2(i)
-        pasos = 0
-        Do While pasos < 200
-            sig = Sigue(sm, nudo, actual)
-            If sig < 0 Or sig = i Then Exit Do
-            total = total + LargoDe(sig)
-            tramos = tramos + 1
-            If bP1(sig) = nudo Then nudo = bP2(sig) Else nudo = bP1(sig)
-            actual = sig
-            pasos = pasos + 1
-        Loop
-    Next lado
-    ClaroDe = total
+' La clase de una barra por su geometría, con la regla de Orientacion (la misma con ETABS y con SAP2000): vertical si
+' su parte vertical es al menos 0.7 de su largo, horizontal si es a lo más 0.1, inclinada entre las dos.
+Private Function ClaseGeometrica(ByVal i As Long) As Long
+    Dim largo As Double, dz As Double
+    largo = LargoDe(i)
+    dz = Abs(bZ2(i) - bZ1(i))
+    If largo <= TOLG Then
+        ClaseGeometrica = CL_NADA
+    ElseIf dz >= 0.7 * largo Then
+        ClaseGeometrica = CL_VERTICAL
+    ElseIf dz <= 0.1 * largo Then
+        ClaseGeometrica = CL_HORIZONTAL
+    Else
+        ClaseGeometrica = CL_INCLINADA
+    End If
 End Function
 
 Private Function LargoDe(ByVal i As Long) As Double
     LargoDe = Sqr((bX2(i) - bX1(i)) ^ 2 + (bY2(i) - bY1(i)) ^ 2 + (bZ2(i) - bZ1(i)) ^ 2)
 End Function
 
-' La barra que sigue a «actual» por el nudo, si el nudo no la sostiene; -1 si ahí acaba el claro. Lo
-' sigue solo si al nudo llegan exactamente dos barras, en línea recta, sin apoyo y sin otra barra que pase
-' por él. Lo del apoyo y las que pasan se ve una vez por nudo.
+' El claro y la Lb de la viga de la barra i, una vez por viga (van a todas sus barras): sus barras, su claro (la suma),
+' y los puntos arriostrados a lo largo de ella: sus extremos, los nudos entre sus barras donde algo la arriostra
+' (Junta) y lo que la toca entre los extremos de cada barra (Toques). Lb es la mayor separación entre dos seguidos.
+Private Sub ClaroYLb(sm As Object, ByVal i As Long)
+    Dim barras() As Long, desde1() As Boolean, m As Long, k As Long, o() As Double, j As Variant, sep As Double, lb As Double
+    Dim segs As Long, previo As Double, q As Long, r As Long
+    If cHecho(i) Then Exit Sub
+    m = BarrasDeLaViga(sm, i, barras, desde1)
+    ReDim o(0 To m)
+    For k = 0 To m - 1
+        o(k + 1) = o(k) + LargoDe(barras(k))
+    Next k
+    cNPos = 0: cTiposPos = 0
+    ReDim cPos(1 To 16)
+    MasPunto 0
+    MasPunto o(m)
+    For k = 1 To m - 1
+        j = Junta(sm, NudoComun(barras(k - 1), barras(k)), barras(k - 1), barras(k))
+        If j(1) <> 0 Then
+            MasPunto o(k)
+            cTiposPos = cTiposPos Or j(1)
+        End If
+    Next k
+    For k = 0 To m - 1
+        Toques sm, barras(k), desde1(k), o(k)
+    Next k
+    ' En orden; dos puntos a TOLG o menos son el mismo.
+    OrdenarPuntos
+    previo = cPos(1)
+    For q = 2 To cNPos
+        sep = cPos(q) - previo
+        If sep > TOLG Then
+            segs = segs + 1
+            If sep > lb Then lb = sep
+            previo = cPos(q)
+        End If
+    Next q
+    If segs <= 1 Then segs = 1: lb = o(m): cTiposPos = 0
+    For k = 0 To m - 1
+        r = barras(k)
+        cHecho(r) = True: cClaro(r) = o(m): cTramos(r) = m: cLb(r) = lb: cSegs(r) = segs: cTipos(r) = cTiposPos
+    Next k
+End Sub
+
+Private Sub MasPunto(ByVal v As Double)
+    cNPos = cNPos + 1
+    If cNPos > UBound(cPos) Then ReDim Preserve cPos(1 To 2 * cNPos)
+    cPos(cNPos) = v
+End Sub
+
+Private Sub OrdenarPuntos()
+    Dim a As Long, b As Long, v As Double
+    For a = 2 To cNPos
+        v = cPos(a)
+        b = a - 1
+        Do While b >= 1
+            If cPos(b) <= v Then Exit Do
+            cPos(b + 1) = cPos(b)
+            b = b - 1
+        Loop
+        cPos(b + 1) = v
+    Next a
+End Sub
+
+' De dónde salió la Lb de una viga, para su renglón: «separación entre secundarias: 3 tramos, el mayor de 2.40 m», o
+' «el claro: no le llegan secundarias». «trabes»: las más fuertes que la cruzan a media barra (una secundaria
+' continua sobre varias trabes); «contravientos»: los que llegan fuera de su plano.
+Private Function NotaDeLb(ByVal segs As Long, ByVal lb As Double, ByVal tipos As Long) As String
+    Dim q As String
+    If segs <= 1 Or tipos = 0 Then NotaDeLb = "el claro: no le llegan secundarias": Exit Function
+    If (tipos And AR_SECUNDARIA) <> 0 Then q = "secundarias"
+    If (tipos And AR_TRABE) <> 0 Then q = q & IIf(Len(q) > 0, IIf((tipos And AR_CONTRAVIENTO) <> 0, ", ", " y "), "") & "trabes"
+    If (tipos And AR_CONTRAVIENTO) <> 0 Then q = q & IIf(Len(q) > 0, " y ", "") & "contravientos"
+    NotaDeLb = "separación entre " & q & ": " & segs & " tramos, el mayor de " & Format(lb / 100, "0.00") & " m"
+End Function
+
+' Las barras de la viga de la barra i, de un extremo al otro (barras), y si cada una va de su nudo 1 a su nudo 2 en ese
+' orden (desde1); regresa cuántas son.
+Private Function BarrasDeLaViga(sm As Object, ByVal i As Long, ByRef barras() As Long, ByRef desde1() As Boolean) As Long
+    Dim izq() As Long, izq1() As Boolean, der() As Long, der1() As Boolean, nI As Long, nD As Long, lado As Long
+    Dim nudo As String, actual As Long, sig As Long, k As Long, m As Long
+    ReDim izq(1 To MAX_TRAMOS): ReDim izq1(1 To MAX_TRAMOS): ReDim der(1 To MAX_TRAMOS): ReDim der1(1 To MAX_TRAMOS)
+    For lado = 1 To 2
+        actual = i
+        If lado = 1 Then nudo = bP1(i) Else nudo = bP2(i)
+        Do
+            sig = Sigue(sm, nudo, actual)
+            If sig < 0 Or sig = i Then Exit Do
+            If lado = 1 Then
+                If nI >= MAX_TRAMOS Then Exit Do
+                nI = nI + 1
+                izq(nI) = sig: izq1(nI) = (bP2(sig) = nudo)
+            Else
+                If nD >= MAX_TRAMOS Then Exit Do
+                nD = nD + 1
+                der(nD) = sig: der1(nD) = (bP1(sig) = nudo)
+            End If
+            If bP1(sig) = nudo Then nudo = bP2(sig) Else nudo = bP1(sig)
+            actual = sig
+        Loop
+    Next lado
+    m = nI + 1 + nD
+    ReDim barras(0 To m - 1): ReDim desde1(0 To m - 1)
+    For k = 1 To nI
+        barras(nI - k) = izq(k): desde1(nI - k) = izq1(k)
+    Next k
+    barras(nI) = i: desde1(nI) = True
+    For k = 1 To nD
+        barras(nI + k) = der(k): desde1(nI + k) = der1(k)
+    Next k
+    BarrasDeLaViga = m
+End Function
+
+' La barra que sigue a «actual» por el nudo (la que acaba en él en línea recta con ella), si el nudo no la sostiene
+' (Junta); -1 si ahí acaba el claro.
 Private Function Sigue(sm As Object, ByVal nudo As String, ByVal actual As Long) As Long
-    Dim e As Variant, otra As Long, libre As Boolean
+    Dim lista As Variant, k As Long, c As Long, j As Variant
     Sigue = -1
-    If Not cExtremos.Exists(nudo) Then Exit Function
-    e = cExtremos(nudo)
-    If e(0) <> 2 Then Exit Function
-    If e(1) = actual Then otra = e(2) Else otra = e(1)
-    If otra < 0 Or otra = actual Then Exit Function
-    If Not EnLineaRecta(nudo, actual, otra) Then Exit Function
-    If cLibres.Exists(nudo) Then
-        libre = cLibres(nudo)
-    Else
-        libre = Not NudoApoyado(sm, nudo)
-        If libre Then libre = Not LoCruza(nudo, actual, otra)
-        cLibres.Add nudo, libre
+    If Not cNudos.Exists(nudo) Then Exit Function
+    lista = cNudos(nudo)
+    For k = 0 To UBound(lista)
+        c = CLng(lista(k))
+        If c <> actual Then
+            If EnLineaRecta(nudo, actual, c) Then
+                j = Junta(sm, nudo, actual, c)
+                If Not j(0) Then Sigue = c
+                Exit Function
+            End If
+        End If
+    Next k
+End Function
+
+' Lo que hace el nudo con la viga que pasa por él en las barras a y b (las dos acaban en él, en línea recta):
+' Array(si la sostiene, qué la arriostra ahí). La sostiene (ahí acaba su claro): una columna o una barra inclinada que
+' acaba en él o pasa por él; otra viga más fuerte que pasa por él, de una pieza o en dos barras en línea; o un apoyo.
+' Una viga que acaba en él sin seguir no la sostiene (se apoya en ella). Si no la sostiene, lo que la arriostra ahí: lo
+' que acaba en él o pasa por él y se aparta de su plano (Lateral y TipoDeArriostre; 0 si nada). Se ve una vez por nudo
+' y viga; el apoyo, al final y solo si hace falta (es una llamada al programa por nudo).
+Private Function Junta(sm As Object, ByVal nudo As String, ByVal a As Long, ByVal b As Long) As Variant
+    Dim clave As String, lista As Variant, k As Long, c As Long, d As Long, fuerza As Double, sostiene As Boolean, arr As Long, nP As Long
+    Dim pt As Variant, r As Variant
+    If a > b Then k = a: a = b: b = k
+    clave = nudo & "|" & a & "|" & b
+    If cJuntas.Exists(clave) Then Junta = cJuntas(clave): Exit Function
+    fuerza = FuerzaDe(sm, a, b)
+    lista = cNudos(nudo)
+    For k = 0 To UBound(lista)
+        c = CLng(lista(k))
+        If c <> a And c <> b And bClase(c) <> CL_NADA Then
+            If bClase(c) <> CL_HORIZONTAL Then
+                sostiene = True
+            Else
+                d = EnLineaConOtra(nudo, c, a, b)
+                If d >= 0 Then
+                    If MasFuerte(FuerzaDe(sm, c, d), fuerza) Then sostiene = True
+                End If
+                If Not sostiene Then
+                    If Lateral(c, a) Then arr = arr Or TipoDeArriostre(sm, c, fuerza)
+                End If
+            End If
+        End If
+        If sostiene Then Exit For
+    Next k
+    If Not sostiene Then
+        pt = NudoXYZ(nudo, a)
+        nP = QuePasan(pt, a, b)
+        For k = 1 To nP
+            c = cPasan(k)
+            If bClase(c) <> CL_HORIZONTAL Then
+                sostiene = True
+            ElseIf MasFuerte(FuerzaDe(sm, c, c), fuerza) Then
+                sostiene = True
+            ElseIf Lateral(c, a) Then
+                arr = arr Or TipoDeArriostre(sm, c, fuerza)
+            End If
+            If sostiene Then Exit For
+        Next k
     End If
-    If libre Then Sigue = otra
+    If Not sostiene Then sostiene = Apoyado(sm, nudo)
+    If sostiene Then arr = 0
+    r = Array(sostiene, arr)
+    cJuntas.Add clave, r
+    Junta = r
+End Function
+
+' Otra barra que acaba en el nudo en línea recta con la barra c (las dos son una viga que pasa por él), fuera de a y b;
+' -1 si no hay.
+Private Function EnLineaConOtra(ByVal nudo As String, ByVal c As Long, ByVal a As Long, ByVal b As Long) As Long
+    Dim lista As Variant, k As Long, d As Long
+    EnLineaConOtra = -1
+    lista = cNudos(nudo)
+    For k = 0 To UBound(lista)
+        d = CLng(lista(k))
+        If d <> a And d <> b And d <> c Then
+            If EnLineaRecta(nudo, c, d) Then EnLineaConOtra = d: Exit Function
+        End If
+    Next k
+End Function
+
+' Si la barra c arriostra lateralmente a la viga de la barra a donde la toca: si se aparta SEN_ARRIOSTRA o más (10°)
+' del plano vertical de la viga. Una columna nunca: va en el plano vertical de cualquier viga.
+Private Function Lateral(ByVal c As Long, ByVal a As Long) As Boolean
+    Dim ux As Double, uy As Double, h As Double, dx As Double, dy As Double, dz As Double, largo As Double
+    If bClase(c) = CL_NADA Or bClase(c) = CL_VERTICAL Then Exit Function
+    ux = bX2(a) - bX1(a): uy = bY2(a) - bY1(a)
+    h = Sqr(ux * ux + uy * uy)
+    If h <= TOLG Then Exit Function
+    dx = bX2(c) - bX1(c): dy = bY2(c) - bY1(c): dz = bZ2(c) - bZ1(c)
+    largo = Sqr(dx * dx + dy * dy + dz * dz)
+    ' La parte de c en la dirección horizontal perpendicular a la viga, (−uy, ux)/h.
+    Lateral = (Abs(ux * dy - uy * dx) >= SEN_ARRIOSTRA * h * largo)
+End Function
+
+' Qué es la barra c que arriostra a una viga de fuerza «fuerza» (Lateral ya lo vio): AR_CONTRAVIENTO si es inclinada;
+' una horizontal, AR_TRABE si es más fuerte que la viga (la cruza y la sostiene ahí) o AR_SECUNDARIA si no.
+Private Function TipoDeArriostre(sm As Object, ByVal c As Long, ByVal fuerza As Double) As Long
+    If bClase(c) = CL_INCLINADA Then
+        TipoDeArriostre = AR_CONTRAVIENTO
+    ElseIf bClase(c) = CL_HORIZONTAL Then
+        If MasFuerte(FuerzaDe(sm, c, c), fuerza) Then TipoDeArriostre = AR_TRABE Else TipoDeArriostre = AR_SECUNDARIA
+    End If
+End Function
+
+' La fuerza de una viga en un nudo, para ver cuál de dos sostiene a la otra: el mayor I33 de sus barras a y b ahí (el
+' de su sección de análisis, PropFrame.GetSectProps); -1 si de alguna no se sabe.
+Private Function FuerzaDe(sm As Object, ByVal a As Long, ByVal b As Long) As Double
+    Dim fa As Double, fb As Double
+    fa = Inercia(sm, a)
+    fb = fa
+    If b <> a Then fb = Inercia(sm, b)
+    If fa < 0 Or fb < 0 Then
+        FuerzaDe = -1
+    ElseIf fa >= fb Then
+        FuerzaDe = fa
+    Else
+        FuerzaDe = fb
+    End If
+End Function
+
+' Si una viga de fuerza f1 es más fuerte que una de f2: su I33 es mayor en más de DIF_I. Si de una no se sabe, ninguna
+' es más fuerte (las dos siguen: su claro sale más largo, del lado seguro).
+Private Function MasFuerte(ByVal f1 As Double, ByVal f2 As Double) As Boolean
+    If f1 > 0 And f2 > 0 Then MasFuerte = (f1 > f2 * (1 + DIF_I))
+End Function
+
+' El I33 de la sección de análisis de la barra i; -1 si no se sabe.
+Private Function Inercia(sm As Object, ByVal i As Long) As Double
+    Dim sp As Variant
+    sp = AreaEInercia(sm, bSecA(i))
+    If sp(1) > 0 Then Inercia = sp(1) Else Inercia = -1
+End Function
+
+' El área y el I33 de una sección (PropFrame.GetSectProps), pedidos una vez por sección para el claro (Inercia) y para
+' la deflexión (Propiedades): Array(A, I33), con ceros si no contesta.
+Private Function AreaEInercia(sm As Object, ByVal s As String) As Variant
+    Dim ret As Long, a As Double, as2 As Double, as3 As Double, tors As Double, i22 As Double, i33 As Double, s22 As Double, s33 As Double
+    Dim z22 As Double, z33 As Double, r22 As Double, r33 As Double
+    If gSecciones.Exists(s) Then AreaEInercia = gSecciones(s): Exit Function
+    If Len(s) > 0 Then
+        On Error Resume Next
+        ret = -1
+        ret = sm.PropFrame.GetSectProps(s, a, as2, as3, tors, i22, i33, s22, s33, z22, z33, r22, r33)
+        If Err.Number <> 0 Or ret <> 0 Then a = 0: i33 = 0
+        Err.Clear
+        On Error GoTo 0
+    End If
+    gSecciones.Add s, Array(a, i33)
+    AreaEInercia = gSecciones(s)
+End Function
+
+' El nudo que comparten dos barras seguidas de una viga.
+Private Function NudoComun(ByVal a As Long, ByVal b As Long) As String
+    If bP1(a) = bP1(b) Or bP1(a) = bP2(b) Then NudoComun = bP1(a) Else NudoComun = bP2(a)
+End Function
+
+' Las coordenadas del nudo, de la barra a que acaba en él: Array(x, y, z).
+Private Function NudoXYZ(ByVal nudo As String, ByVal a As Long) As Variant
+    If bP1(a) = nudo Then NudoXYZ = Array(bX1(a), bY1(a), bZ1(a)) Else NudoXYZ = Array(bX2(a), bY2(a), bZ2(a))
 End Function
 
 ' Si las barras a y b, que acaban en el nudo, siguen en línea recta.
@@ -674,6 +992,12 @@ Private Function HaciaElOtroExtremo(ByVal nudo As String, ByVal i As Long) As Va
     End If
 End Function
 
+' Si el nudo tiene un apoyo, una vez por nudo (NudoApoyado).
+Private Function Apoyado(sm As Object, ByVal nudo As String) As Boolean
+    If Not cApoyos.Exists(nudo) Then cApoyos.Add nudo, NudoApoyado(sm, nudo)
+    Apoyado = cApoyos(nudo)
+End Function
+
 ' Si el nudo tiene un apoyo (alguna restricción, PointObj.GetRestraint). Si el programa no lo dice, se toma
 ' como que no: el claro sale más largo, del lado seguro.
 Private Function NudoApoyado(sm As Object, ByVal nudo As String) As Boolean
@@ -692,42 +1016,34 @@ Private Function NudoApoyado(sm As Object, ByVal nudo As String) As Boolean
     On Error GoTo 0
 End Function
 
-' Si alguna barra que no sea a ni b pasa por el nudo sin partirse: la trabe principal donde se apoyan dos
-' secundarias en línea, o una columna de corrido. Las paralelas a x, a y y a z se buscan por su línea
-' (IndiceDeCruces, en las cajas vecinas); las demás, una por una.
-Private Function LoCruza(ByVal nudo As String, ByVal a As Long, ByVal b As Long) As Boolean
-    Dim xp As Double, yp As Double, zp As Double, d1 As Long, d2 As Long, j As Long, k As Long
-    If cCruces Is Nothing Then IndiceDeCruces
-    If bP1(a) = nudo Then
-        xp = bX1(a): yp = bY1(a): zp = bZ1(a)
-    Else
-        xp = bX2(a): yp = bY2(a): zp = bZ2(a)
+' Las barras que pasan por el punto p sin partirse (PasaPor: a TOLG o menos y adentro, no en un extremo), fuera de a y
+' b, en cPasan(1 To n); regresa n.
+Private Function QuePasan(p As Variant, ByVal a As Long, ByVal b As Long) As Long
+    Dim clave As String, lista As Variant, j As Long, k As Long, n As Long
+    If cCeldas Is Nothing Then IndiceDeCeldas
+    clave = EnCelda(p(0)) & "|" & EnCelda(p(1)) & "|" & EnCelda(p(2))
+    If cCeldas.Exists(clave) Then
+        lista = cCeldas(clave)
+        For j = 0 To UBound(lista)
+            k = CLng(lista(j))
+            If k <> a And k <> b Then
+                If PasaPor(k, p(0), p(1), p(2)) Then
+                    n = n + 1
+                    cPasan(n) = k
+                End If
+            End If
+        Next j
     End If
-    For d1 = -1 To 1
-        For d2 = -1 To 1
-            If Cruza("X|" & (Caja(zp) + d1) & "|" & (Caja(yp) + d2), xp, yp, zp, a, b) Then LoCruza = True: Exit Function
-            If Cruza("Y|" & (Caja(zp) + d1) & "|" & (Caja(xp) + d2), xp, yp, zp, a, b) Then LoCruza = True: Exit Function
-            If Cruza("Z|" & (Caja(xp) + d1) & "|" & (Caja(yp) + d2), xp, yp, zp, a, b) Then LoCruza = True: Exit Function
-        Next d2
-    Next d1
-    For j = 1 To cNOtras
-        k = cOtras(j)
+    For j = 1 To cNGrandes
+        k = cGrandes(j)
         If k <> a And k <> b Then
-            If PasaPor(k, xp, yp, zp) Then LoCruza = True: Exit Function
+            If PasaPor(k, p(0), p(1), p(2)) Then
+                n = n + 1
+                cPasan(n) = k
+            End If
         End If
     Next j
-End Function
-
-Private Function Cruza(ByVal clave As String, ByVal xp As Double, ByVal yp As Double, ByVal zp As Double, ByVal a As Long, ByVal b As Long) As Boolean
-    Dim lista As Variant, j As Long, k As Long
-    If Not cCruces.Exists(clave) Then Exit Function
-    lista = cCruces(clave)
-    For j = 0 To UBound(lista)
-        k = CLng(lista(j))
-        If k <> a And k <> b Then
-            If PasaPor(k, xp, yp, zp) Then Cruza = True: Exit Function
-        End If
-    Next j
+    QuePasan = n
 End Function
 
 ' Si el punto está sobre la barra k y adentro de ella (a más de TOLG de sus extremos).
@@ -749,49 +1065,159 @@ Private Function PasaPor(ByVal k As Long, ByVal xp As Double, ByVal yp As Double
     PasaPor = (ex * ex + ey * ey + ez * ez <= TOLG * TOLG)
 End Function
 
-' Las barras por su línea: las paralelas a x por su elevación y su y («X|z|y»), las paralelas a y por su
-' elevación y su x («Y|z|x»), las verticales por su x y su y («Z|x|y»), en cajas de 2·TOLG; las demás
-' (inclinadas o en diagonal en planta) en cOtras.
-Private Sub IndiceDeCruces()
-    Dim k As Long, clave As String, claves As Variant, j As Long
-    Set cCruces = CreateObject("Scripting.Dictionary")
-    cNOtras = 0
-    If bN > 0 Then ReDim cOtras(1 To bN)
-    For k = 0 To bN - 1
-        clave = ""
-        If Abs(bZ2(k) - bZ1(k)) <= TOLG And Abs(bY2(k) - bY1(k)) <= TOLG Then
-            clave = "X|" & Caja(bZ1(k)) & "|" & Caja(bY1(k))
-        ElseIf Abs(bZ2(k) - bZ1(k)) <= TOLG And Abs(bX2(k) - bX1(k)) <= TOLG Then
-            clave = "Y|" & Caja(bZ1(k)) & "|" & Caja(bX1(k))
-        ElseIf Abs(bX2(k) - bX1(k)) <= TOLG And Abs(bY2(k) - bY1(k)) <= TOLG Then
-            clave = "Z|" & Caja(bX1(k)) & "|" & Caja(bY1(k))
+' Lo que toca a la barra k de una viga entre sus extremos y la arriostra (Toque), con la barra que va del punto «o» de
+' la viga (cm desde su principio) en el sentido de «desde1». Las barras candidatas son las de las celdas de su caja.
+Private Sub Toques(sm As Object, ByVal k As Long, ByVal desde1 As Boolean, ByVal o As Double)
+    Dim x0 As Long, x1 As Long, y0 As Long, y1 As Long, z0 As Long, z1 As Long, cx As Long, cy As Long, cz As Long, clave As String
+    Dim lista As Variant, j As Long, c As Long, fuerza As Double
+    If cCeldas Is Nothing Then IndiceDeCeldas
+    cSello = cSello + 1
+    cMarca(k) = cSello
+    fuerza = -2
+    x0 = EnCelda(MinimoDe(bX1(k), bX2(k))): x1 = EnCelda(MaximoDe(bX1(k), bX2(k)))
+    y0 = EnCelda(MinimoDe(bY1(k), bY2(k))): y1 = EnCelda(MaximoDe(bY1(k), bY2(k)))
+    z0 = EnCelda(MinimoDe(bZ1(k), bZ2(k))): z1 = EnCelda(MaximoDe(bZ1(k), bZ2(k)))
+    For cx = x0 To x1
+        For cy = y0 To y1
+            For cz = z0 To z1
+                clave = cx & "|" & cy & "|" & cz
+                If cCeldas.Exists(clave) Then
+                    lista = cCeldas(clave)
+                    For j = 0 To UBound(lista)
+                        c = CLng(lista(j))
+                        If cMarca(c) <> cSello Then
+                            cMarca(c) = cSello
+                            Toque sm, k, c, desde1, o, fuerza
+                        End If
+                    Next j
+                End If
+            Next cz
+        Next cy
+    Next cx
+    For j = 1 To cNGrandes
+        c = cGrandes(j)
+        If cMarca(c) <> cSello Then
+            cMarca(c) = cSello
+            Toque sm, k, c, desde1, o, fuerza
         End If
-        If Len(clave) = 0 Then
-            cNOtras = cNOtras + 1
-            cOtras(cNOtras) = k
-        ElseIf cCruces.Exists(clave) Then
-            cCruces(clave) = cCruces(clave) & "," & k
-        Else
-            cCruces.Add clave, CStr(k)
-        End If
-    Next k
-    ' Cada lista, ya partida, para no partirla en cada nudo.
-    claves = cCruces.Keys
-    For j = 0 To cCruces.Count - 1
-        cCruces(claves(j)) = Split(CStr(cCruces(claves(j))), ",")
     Next j
 End Sub
 
-' La caja de 2·TOLG en que cae una coordenada: un punto a TOLG o menos de ella cae en esa caja o en una vecina.
-Private Function Caja(ByVal v As Double) As Long
-    Caja = Int(v / (2 * TOLG))
+' Si la barra c toca a la barra k entre sus extremos y la arriostra: el punto, medido desde el principio de la viga, va
+' a cPos y lo que es, a cTiposPos. En un extremo de k no cuenta: es un nudo de la viga (Junta) o uno de sus apoyos. Con
+' SAP2000, dos barras que se cruzan sin nudo en el cruce no están unidas: no cuenta. «fuerza»: la de la viga, que se pide
+' la primera vez que hace falta (-2 si todavía no).
+Private Sub Toque(sm As Object, ByVal k As Long, ByVal c As Long, ByVal desde1 As Boolean, ByVal o As Double, ByRef fuerza As Double)
+    Dim s As Double, u As Double, lk As Double, lc As Double
+    If Not Lateral(c, k) Then Exit Sub
+    If Cercania(k, c, s, u) > TOLG Then Exit Sub
+    lk = LargoDe(k)
+    If s * lk <= TOLG Or (1 - s) * lk <= TOLG Then Exit Sub
+    lc = LargoDe(c)
+    If gSap And u * lc > TOLG And (1 - u) * lc > TOLG Then Exit Sub
+    If desde1 Then MasPunto o + s * lk Else MasPunto o + (1 - s) * lk
+    If fuerza = -2 Then fuerza = FuerzaDe(sm, k, k)
+    cTiposPos = cTiposPos Or TipoDeArriostre(sm, c, fuerza)
+End Sub
+
+' La distancia más corta entre las barras k y c, y dónde están los puntos más cercanos (s en k, u en c, de 0 en su nudo 1
+' a 1 en su nudo 2). Las dos no son paralelas: Lateral lo vio antes.
+Private Function Cercania(ByVal k As Long, ByVal c As Long, ByRef s As Double, ByRef u As Double) As Double
+    Dim d1x As Double, d1y As Double, d1z As Double, d2x As Double, d2y As Double, d2z As Double, rx As Double, ry As Double, rz As Double
+    Dim aa As Double, ee As Double, ff As Double, cc As Double, bb As Double, den As Double, ex As Double, ey As Double, ez As Double
+    d1x = bX2(k) - bX1(k): d1y = bY2(k) - bY1(k): d1z = bZ2(k) - bZ1(k)
+    d2x = bX2(c) - bX1(c): d2y = bY2(c) - bY1(c): d2z = bZ2(c) - bZ1(c)
+    rx = bX1(k) - bX1(c): ry = bY1(k) - bY1(c): rz = bZ1(k) - bZ1(c)
+    aa = d1x * d1x + d1y * d1y + d1z * d1z
+    ee = d2x * d2x + d2y * d2y + d2z * d2z
+    ff = d2x * rx + d2y * ry + d2z * rz
+    cc = d1x * rx + d1y * ry + d1z * rz
+    bb = d1x * d2x + d1y * d2y + d1z * d2z
+    den = aa * ee - bb * bb
+    If den <= 0 Or aa <= 0 Or ee <= 0 Then Cercania = 1000000000#: Exit Function
+    s = EntreCeroYUno((bb * ff - cc * ee) / den)
+    u = (bb * s + ff) / ee
+    If u < 0 Then
+        u = 0
+        s = EntreCeroYUno(-cc / aa)
+    ElseIf u > 1 Then
+        u = 1
+        s = EntreCeroYUno((bb - cc) / aa)
+    End If
+    ex = rx + s * d1x - u * d2x: ey = ry + s * d1y - u * d2y: ez = rz + s * d1z - u * d2z
+    Cercania = Sqr(ex * ex + ey * ey + ez * ez)
+End Function
+
+Private Function EntreCeroYUno(ByVal v As Double) As Double
+    If v < 0 Then
+        EntreCeroYUno = 0
+    ElseIf v > 1 Then
+        EntreCeroYUno = 1
+    Else
+        EntreCeroYUno = v
+    End If
+End Function
+
+' Las barras por celdas de CELDA cm de lado: cada una en las celdas de su caja crecida TOLG por cada lado (así una barra
+' que pasa a TOLG o menos de un punto está en la celda del punto); la que ocuparía más de MAX_CELDAS (una diagonal muy
+' larga) va en cGrandes, que se ve siempre. Con eso se encuentran rápido lo que toca a una viga (Toques) y lo que pasa
+' por un nudo (QuePasan), sin ver todas las barras cada vez.
+Private Sub IndiceDeCeldas()
+    Dim k As Long, x0 As Long, x1 As Long, y0 As Long, y1 As Long, z0 As Long, z1 As Long, cx As Long, cy As Long, cz As Long
+    Dim clave As String, claves As Variant, j As Long, cuantas As Double
+    Set cCeldas = CreateObject("Scripting.Dictionary")
+    cNGrandes = 0
+    ReDim cGrandes(1 To bN): ReDim cPasan(1 To bN)
+    For k = 0 To bN - 1
+        If bClase(k) <> CL_NADA Then
+            x0 = EnCelda(MinimoDe(bX1(k), bX2(k)) - TOLG): x1 = EnCelda(MaximoDe(bX1(k), bX2(k)) + TOLG)
+            y0 = EnCelda(MinimoDe(bY1(k), bY2(k)) - TOLG): y1 = EnCelda(MaximoDe(bY1(k), bY2(k)) + TOLG)
+            z0 = EnCelda(MinimoDe(bZ1(k), bZ2(k)) - TOLG): z1 = EnCelda(MaximoDe(bZ1(k), bZ2(k)) + TOLG)
+            cuantas = CDbl(x1 - x0 + 1) * CDbl(y1 - y0 + 1) * CDbl(z1 - z0 + 1)
+            If cuantas > MAX_CELDAS Then
+                cNGrandes = cNGrandes + 1
+                cGrandes(cNGrandes) = k
+            Else
+                For cx = x0 To x1
+                    For cy = y0 To y1
+                        For cz = z0 To z1
+                            clave = cx & "|" & cy & "|" & cz
+                            If cCeldas.Exists(clave) Then
+                                cCeldas(clave) = cCeldas(clave) & "," & k
+                            Else
+                                cCeldas.Add clave, CStr(k)
+                            End If
+                        Next cz
+                    Next cy
+                Next cx
+            End If
+        End If
+    Next k
+    claves = cCeldas.Keys
+    For j = 0 To cCeldas.Count - 1
+        cCeldas(claves(j)) = Split(CStr(cCeldas(claves(j))), ",")
+    Next j
+End Sub
+
+' La celda en que cae una coordenada (cm). Corridas DESFASE cm, para que los ejes redondos (0, 50, 600 cm) no caigan en
+' un borde y una barra no ocupe el doble de celdas.
+Private Function EnCelda(ByVal v As Double) As Long
+    EnCelda = Int((v - DESFASE) / CELDA)
+End Function
+
+Private Function MinimoDe(ByVal a As Double, ByVal b As Double) As Double
+    If a <= b Then MinimoDe = a Else MinimoDe = b
+End Function
+
+Private Function MaximoDe(ByVal a As Double, ByVal b As Double) As Double
+    If a >= b Then MaximoDe = a Else MaximoDe = b
 End Function
 
 ' Los renglones de las vigas, como los arma LeerVigasSeleccionadasETABS, en tres pasadas para no
 ' cambiar la salida de ETABS viga por viga: las combinaciones de diseño (la envolvente de Pu, Vu, Mu+ y
 ' Mu−), la de servicio (la deflexión) y cada caso de Q3, Q5 y Q6 (las cargas equivalentes). Cada
 ' FrameForce es el de la macro, con lo mismo seleccionado, así que los números son los mismos. Y el claro
-' de cada viga (ClaroDe), con de cuántas barras es.
+' y la Lb de cada viga (ClaroYLb), con de cuántas barras es y de dónde salió la Lb.
 Private Sub Calcular(sm As Object, ByVal nV As Long, idx() As Long, vSec() As String, nom() As String, pis() As String, pt1() As String, pt2() As String, _
                      x1() As Double, y1() As Double, z1() As Double, x2() As Double, y2() As Double, z2() As Double, etq As Object, clases As Object, props As Object, _
                      dis As Variant, ByVal comboDef As String, lCD As Variant, lCM As Variant, lCV As Variant, ByVal nCargas As Long, ByVal ppIncl As Boolean)
@@ -799,7 +1225,7 @@ Private Sub Calcular(sm As Object, ByVal nV As Long, idx() As Long, vSec() As St
     Dim rObj() As String, rObjSta() As Double, rElm() As String, rElmSta() As Double, rCaso() As String, rTipoPaso() As String, rPaso() As Double
     Dim P() As Double, V2() As Double, V3() As Double, T() As Double, M2() As Double, M3() As Double
     Dim Pmax As Double, Vmax As Double, Mpos As Double, Mneg As Double, cM As String, cV As String, cMp As String
-    Dim conRes() As Boolean, Lobj() As Double, EI() As Double, fW() As Double, f() As Variant, lab As String, piso As String, modO() As Double, fI As Double, fw_ As Double, tr As Long
+    Dim conRes() As Boolean, Lobj() As Double, EI() As Double, fW() As Double, f() As Variant, lab As String, piso As String, modO() As Double, fI As Double, fw_ As Double
     Dim u3 As Object, u3i As Double, u3j As Double, dRel As Double, dAbs As Double, okDef As Boolean, dR As Double, dA As Double
     Dim tot() As Double, lista As Variant, l As Long, wCMe As Double, wCDe As Double, wCVe As Double, nivel As Object, z As Double
 
@@ -813,7 +1239,7 @@ Private Sub Calcular(sm As Object, ByVal nV As Long, idx() As Long, vSec() As St
     If k = 0 Then Err.Raise 1004, , gPrograma & " no aceptó las combinaciones de diseño para la salida (Results.Setup)"
     For v = 1 To nV
         i = idx(v): s = vSec(v)
-        ReDim f(1 To NC + 2)
+        ReDim f(1 To NC + 4)
         lab = "": piso = ""
         If etq.Exists(nom(i)) Then
             lab = CStr(etq(nom(i))(0)): piso = CStr(etq(nom(i))(1))
@@ -861,7 +1287,8 @@ Private Sub Calcular(sm As Object, ByVal nV As Long, idx() As Long, vSec() As St
             f(1) = lab: f(2) = piso: f(3) = nom(i): f(4) = s: f(5) = cl(1): f(6) = Lobj(v)
             f(7) = Pmax: f(8) = Vmax: f(9) = Mpos: f(10) = Mneg: f(11) = IIf(Mpos >= -Mneg, Mpos, -Mneg)
             f(12) = cM: f(13) = cV: f(20) = cMp
-            f(NC + 1) = ClaroDe(sm, i, tr): f(NC + 2) = tr
+            ClaroYLb sm, i
+            f(NC + 1) = cClaro(i): f(NC + 2) = cTramos(i): f(NC + 3) = cLb(i): f(NC + 4) = NotaDeLb(cSegs(i), cLb(i), cTipos(i))
             gFilas(v) = f
             ' Lo alto del piso: el nudo más alto de sus vigas.
             z = z1(i)
@@ -958,14 +1385,12 @@ End Sub
 Private Function Propiedades(sm As Object, props As Object, clases As Object, ByVal s As String) As Variant
     Dim ret As Long, a As Double, as2 As Double, as3 As Double, tors As Double, i22 As Double, i33 As Double, s22 As Double, s33 As Double
     Dim z22 As Double, z33 As Double, r22 As Double, r33 As Double, mat As String, e As Double, nu As Double, alfa As Double, g As Double
-    Dim modS() As Double, conMod As Boolean, fI As Double, fW As Double, wDen As Double, mDen As Double, conPeso As Boolean
+    Dim modS() As Double, conMod As Boolean, fI As Double, fW As Double, wDen As Double, mDen As Double, conPeso As Boolean, ai As Variant
 
     If props.Exists(s) Then Propiedades = props(s): Exit Function
+    ai = AreaEInercia(sm, s)
+    a = ai(0): i33 = ai(1)
     On Error Resume Next
-    ret = -1
-    ret = sm.PropFrame.GetSectProps(s, a, as2, as3, tors, i22, i33, s22, s33, z22, z33, r22, r33)
-    If Err.Number <> 0 Or ret <> 0 Then a = 0: i33 = 0
-    Err.Clear
     mat = CStr(Clase(sm, clases, s)(3))
     ret = -1
     ret = sm.PropMaterial.GetMPIsotropic(mat, e, nu, alfa, g)
@@ -1101,13 +1526,14 @@ Private Function Deflexion(sta() As Double, M3() As Double, tipo() As String, pa
 End Function
 
 ' Los renglones en la hoja ETABS, ordenados, con las fórmulas de L/Δ y Δ ≤ L/240 de la macro en los que
-' tienen deflexión; antes se borra lo leído (B10:X, Y:Z, AC y AN) y el resumen de CALCULAR (AD:AM). En AA y
+' tienen deflexión; antes se borra lo leído (B10:X, Y:Z, AC y AN:AQ) y el resumen de CALCULAR (AD:AM). En AA y
 ' AB, los casos y las combinaciones del modelo, como los deja la macro (para copiar sus nombres en C3 a
-' Q6). En Y el claro, en Z la Lb (el claro, o la que el usuario ya había escrito para esa barra), en AC
-' Lb/L y en AN de qué programa y barra son.
+' Q6). En Y el claro, en Z la Lb (la leída, o la que el usuario ya había escrito para esa barra), en AC
+' Lb/L, en AN de qué programa y barra son, en AO de dónde salió la Lb (una fórmula), en AP la Lb leída y en AQ
+' la nota de la lectura.
 Private Sub Escribir(we As Object, ByVal nk As Long, combos() As String, ByVal nc_ As Long, casos() As String)
     Dim orden() As Long, i As Long, j As Long, f As Variant, datos() As Variant, ultima As Long, fila As Long, lst() As Variant, m As Long
-    Dim suyas As Object, clave As String, yz() As Variant, rel() As Variant, an() As Variant
+    Dim suyas As Object, clave As String, yz() As Variant, rel() As Variant, an() As Variant, nota() As Variant, leidas() As Variant
 
     ReDim orden(1 To gN)
     For i = 1 To gN
@@ -1124,9 +1550,10 @@ Private Sub Escribir(we As Object, ByVal nk As Long, combos() As String, ByVal n
     we.Range(we.Cells(FILA0, COL_CLARO), we.Cells(ultima, COL_LB)).ClearContents
     we.Range(we.Cells(FILA0, COL_RELLB), we.Cells(ultima, COL_RELLB)).ClearContents
     we.Range(we.Cells(FILA0, COL_RES), we.Cells(ultima, COL_RES + NRES - 1)).ClearContents
-    we.Range(we.Cells(FILA0, COL_LEIDA), we.Cells(ultima, COL_LEIDA)).ClearContents
+    we.Range(we.Cells(FILA0, COL_LEIDA), we.Cells(ultima, COL_TEXTOLB)).ClearContents
 
     ReDim datos(1 To gN, 1 To NC): ReDim yz(1 To gN, 1 To 2): ReDim rel(1 To gN, 1 To 1): ReDim an(1 To gN, 1 To 1)
+    ReDim nota(1 To gN, 1 To 1): ReDim leidas(1 To gN, 1 To 2)
     For i = 1 To gN
         f = gFilas(orden(i))
         fila = FILA0 + i - 1
@@ -1143,20 +1570,29 @@ Private Sub Escribir(we As Object, ByVal nk As Long, combos() As String, ByVal n
             yz(i, 2) = suyas(clave)
             gSuyas = gSuyas + 1
         Else
-            yz(i, 2) = f(NC + 1)
+            yz(i, 2) = f(NC + 3)
         End If
         rel(i, 1) = FormulaLbL(fila)
         an(i, 1) = clave
+        nota(i, 1) = FormulaNotaLb(fila)
+        leidas(i, 1) = f(NC + 3): leidas(i, 2) = f(NC + 4)
         If f(NC + 2) > 1 Then
             gPartidas = gPartidas + 1
             If gPartidas <= MAX_NOMBRES Then gPartidasNom = gPartidasNom & IIf(gPartidas > 1, " · ", "") & CStr(f(1)) & " (" & CStr(f(2)) & "): " & _
                                                             f(NC + 2) & " tramos, " & Format(f(NC + 1), "0") & " cm"
+        End If
+        If f(NC + 3) < f(NC + 1) - TOLG Then
+            gConSec = gConSec + 1
+            If gConSec <= MAX_NOMBRES Then gConSecNom = gConSecNom & IIf(gConSec > 1, " · ", "") & CStr(f(1)) & " (" & CStr(f(2)) & "): " & _
+                                                        Format(f(NC + 3) / 100, "0.00") & " de " & Format(f(NC + 1) / 100, "0.00") & " m"
         End If
     Next i
     we.Range(we.Cells(FILA0, 2), we.Cells(FILA0 + gN - 1, 1 + NC)).Formula = datos
     we.Range(we.Cells(FILA0, COL_CLARO), we.Cells(FILA0 + gN - 1, COL_LB)).Value = yz
     we.Range(we.Cells(FILA0, COL_RELLB), we.Cells(FILA0 + gN - 1, COL_RELLB)).Formula = rel
     we.Range(we.Cells(FILA0, COL_LEIDA), we.Cells(FILA0 + gN - 1, COL_LEIDA)).Value = an
+    we.Range(we.Cells(FILA0, COL_NOTALB), we.Cells(FILA0 + gN - 1, COL_NOTALB)).Formula = nota
+    we.Range(we.Cells(FILA0, COL_LBLEIDA), we.Cells(FILA0 + gN - 1, COL_TEXTOLB)).Value = leidas
     EncabezadosDeLb we, FILA0 + gN - 1
     gNoTomadas = suyas.Count - gSuyas
 
@@ -1178,30 +1614,31 @@ Private Sub Escribir(we As Object, ByVal nk As Long, combos() As String, ByVal n
 End Sub
 
 ' La Lb que el usuario escribió en las vigas de la hoja (columna Z), por lo que dice AN («ETABS 1174 |
-' Edificio.EDB»): la que no es el claro que se leyó para esa barra (columna Y). Si AN es de otra barra (el
-' botón 1 cambió el renglón), su Lb no se toma: era de otra viga. Un renglón del botón 1 (sin AN) con una Lb
-' escrita va con una clave que no coincide con ninguna: no se sabe de qué modelo es, y se cuenta entre las que
-' no se tomaron.
+' Edificio.EDB»): la que no es la que se leyó para esa barra (columna AP; en una hoja leída antes de que
+' hubiera AP, la del claro, Y, que era la Lb que se leía). Si AN es de otra barra (el botón 1 cambió el
+' renglón), su Lb no se toma: era de otra viga. Un renglón del botón 1 (sin AN) con una Lb escrita va con una
+' clave que no coincide con ninguna: no se sabe de qué modelo es, y se cuenta entre las que no se tomaron.
 Private Function LbEscritas(we As Object) As Object
-    Dim d As Object, ultima As Long, viejos As Variant, i As Long, nombre As String, leida As String, lb As Variant, claro As Variant, clave As String
+    Dim d As Object, ultima As Long, viejos As Variant, i As Long, nombre As String, leida As String, lb As Variant, lbLeida As Variant, clave As String
     Set d = CreateObject("Scripting.Dictionary")
     Set LbEscritas = d
     ultima = we.Cells(we.Rows.Count, 4).End(xlUp).Row
     If ultima < FILA0 Then Exit Function
-    viejos = we.Range(we.Cells(FILA0, 4), we.Cells(ultima, COL_LEIDA)).Value
+    viejos = we.Range(we.Cells(FILA0, 4), we.Cells(ultima, COL_TEXTOLB)).Value
     For i = 1 To ultima - FILA0 + 1
         nombre = Texto(viejos(i, 1))
         lb = Numero(viejos(i, COL_LB - 3))
         If Len(nombre) > 0 And Not IsEmpty(lb) Then
             leida = Texto(viejos(i, COL_LEIDA - 3))
-            claro = Numero(viejos(i, COL_CLARO - 3))
+            lbLeida = Numero(viejos(i, COL_LBLEIDA - 3))
+            If IsEmpty(lbLeida) Then lbLeida = Numero(viejos(i, COL_CLARO - 3))
             clave = ""
             If Len(leida) = 0 Then
                 clave = "?|" & nombre
             ElseIf EsDeLaBarra(leida, nombre) Then
-                If IsEmpty(claro) Then
+                If IsEmpty(lbLeida) Then
                     clave = leida
-                ElseIf Abs(lb - claro) > 0.05 Then
+                ElseIf Abs(lb - lbLeida) > 0.05 Then
                     clave = leida
                 End If
             End If
@@ -1241,13 +1678,22 @@ Private Function FormulaLbL(ByVal fila As Long) As String
     FormulaLbL = "=IF(AND(ISNUMBER(Z" & fila & "),ISNUMBER(G" & fila & ")),IF(G" & fila & ">0,Z" & fila & "/G" & fila & ",""""),"""")"
 End Function
 
-' Los encabezados de Y, Z, AC y AN (renglón 9, con el estilo de X9), sus anchos (AN, oculta) y sus formatos
-' hasta el renglón «hasta».
+' Lo que dice la columna AO, «Lb: de dónde sale»: la nota de la lectura (AQ) si la Lb del renglón es la que se leyó
+' (AP); si no, que la escribió el usuario, y cuál se había leído. Es una fórmula a propósito: en la app de la hoja
+' cambia en cuanto se escribe otra Lb, y la nota queda fuera de los textos escritos (uno de más de 80 letras sacaría
+' el renglón de la tabla de la app).
+Private Function FormulaNotaLb(ByVal fila As Long) As String
+    FormulaNotaLb = "=IF(AQ" & fila & "="""","""",IF(NOT(ISNUMBER(Z" & fila & ")),""sin Lb: se revisa con L""," & _
+                    "IF(ABS(Z" & fila & "-AP" & fila & ")<=0.05,AQ" & fila & ",""escrita a mano (la leída: ""&TEXT(AP" & fila & ",""0"")&"" cm)"")))"
+End Function
+
+' Los encabezados de Y, Z, AC y AN:AQ (renglón 9, con el estilo de X9), sus anchos (AN, AP y AQ, ocultas) y sus
+' formatos hasta el renglón «hasta».
 Private Sub EncabezadosDeLb(we As Object, ByVal hasta As Long)
     Dim cols As Variant, textos As Variant, anchos As Variant, j As Long
-    cols = Array(COL_CLARO, COL_LB, COL_RELLB, COL_LEIDA)
-    textos = Array("Claro (cm)", "Lb (cm)", "Lb/L", "Leída de")
-    anchos = Array(9, 9, 7, 0)
+    cols = Array(COL_CLARO, COL_LB, COL_RELLB, COL_LEIDA, COL_NOTALB, COL_LBLEIDA, COL_TEXTOLB)
+    textos = Array("Claro (cm)", "Lb (cm)", "Lb/L", "Leída de", "Lb: de dónde sale", "Lb leída (cm)", "Nota de la Lb")
+    anchos = Array(9, 9, 7, 0, 40, 0, 0)
     For j = 0 To UBound(cols)
         we.Range("X9").Copy we.Cells(9, cols(j))
         we.Cells(9, cols(j)).Value = textos(j)
@@ -1339,11 +1785,11 @@ Public Sub CalcularTodasLasVigas()
     If hasta > ultima Then
         we.Range(we.Cells(ultima + 1, COL_CLARO), we.Cells(hasta, COL_LB)).ClearContents
         we.Range(we.Cells(ultima + 1, COL_RELLB), we.Cells(hasta, COL_RES + NRES - 1)).ClearContents
-        we.Range(we.Cells(ultima + 1, COL_LEIDA), we.Cells(hasta, COL_LEIDA)).ClearContents
+        we.Range(we.Cells(ultima + 1, COL_LEIDA), we.Cells(hasta, COL_TEXTOLB)).ClearContents
     End If
 
     ' Los encabezados, en el renglón de los de la tabla y con su estilo (el de X9), y los anchos; también los
-    ' de Y, Z, AC y AN, por si las vigas vienen del botón 1 (así se ve dónde va su Lb).
+    ' de Y, Z, AC y AN:AQ, por si las vigas vienen del botón 1 (así se ve dónde va su Lb).
     encabezados = Array("Resultado", "No cumple", "D/C flexión", "D/C cortante", "D/C deflexión", "Gobierna", "Sección", "Pandeo lateral", "Lb (cm)", "Observaciones")
     anchos = Array(13, 44, 9, 9, 10, 11, 9, 30, 8, 44)
     For j = 0 To NRES - 1
@@ -1365,15 +1811,15 @@ Public Sub CalcularTodasLasVigas()
         If Len(nomD) > 0 Then
             nombre = Texto(datos(i, 1)) & " (" & Texto(datos(i, 2)) & ")"
             ' Su Lb, la de la columna Z, si es de esta barra: AN dice de qué programa, barra y archivo son Y y Z. Si
-            ' AN es de otra barra (el botón 1 del libro cambió las vigas de la hoja: borra B:X y no Y:Z ni AN), lo de
-            ' Y y Z era de otra viga y se borra.
+            ' AN es de otra barra (el botón 1 del libro cambió las vigas de la hoja: borra B:X y no Y:Z ni AN:AQ), lo
+            ' de Y, Z y AN:AQ era de otra viga y se borra.
             leida = Texto(extra(i, COL_LEIDA - COL_CLARO + 1))
             lb = Numero(extra(i, COL_LB - COL_CLARO + 1))
             obsLb = ""
             programa = "ETABS"
             If Len(leida) > 0 And Not EsDeLaBarra(leida, nomD) Then
                 we.Range(we.Cells(fila, COL_CLARO), we.Cells(fila, COL_LB)).ClearContents
-                we.Cells(fila, COL_LEIDA).ClearContents
+                we.Range(we.Cells(fila, COL_LEIDA), we.Cells(fila, COL_TEXTOLB)).ClearContents
                 lb = Empty
                 obsLb = "Lb = L (su Lb era de otra viga)"
                 ajenas = ajenas + 1
@@ -1393,6 +1839,7 @@ Public Sub CalcularTodasLasVigas()
                 End If
             End If
             we.Cells(fila, COL_RELLB).Formula = FormulaLbL(fila)
+            we.Cells(fila, COL_NOTALB).Formula = FormulaNotaLb(fila)
             If programa = "SAP2000" Then deSap = deSap + 1 Else deEtabs = deEtabs + 1
             r = UnaViga(datos, i, wv, revisiones, lb, obsLb, programa)
             Select Case r(R_EST)
@@ -1418,7 +1865,7 @@ Public Sub CalcularTodasLasVigas()
             ' Un renglón sin viga no lleva nada de CadLink.
             we.Range(we.Cells(fila, COL_CLARO), we.Cells(fila, COL_LB)).ClearContents
             we.Range(we.Cells(fila, COL_RELLB), we.Cells(fila, COL_RES + NRES - 1)).ClearContents
-            we.Cells(fila, COL_LEIDA).ClearContents
+            we.Range(we.Cells(fila, COL_LEIDA), we.Cells(fila, COL_TEXTOLB)).ClearContents
         End If
         If i Mod 10 = 0 Then Application.StatusBar = "Calculando la viga " & i & " de " & n & "…"
     Next i
@@ -1442,7 +1889,8 @@ Public Sub CalcularTodasLasVigas()
     If sinDelta > 0 Then lista = lista & vbCrLf & vbCrLf & "Sin deflexión " & delModelo & " (no se revisó su deflexión): " & sinDeltaNom & Mas(sinDelta) & "."
     If conAxial > 0 Then lista = lista & vbCrLf & vbCrLf & "Con carga axial mayor que 0.1·A·Fy (16.1.2.1: no trabajan solo en flexión; esta hoja no revisa la flexocompresión ni " & _
                                 "la flexotensión, revíselas aparte): " & conAxialNom & Mas(conAxial) & "."
-    lista = lista & vbCrLf & vbCrLf & "Lb es la de cada renglón (columna «Lb (cm)» de la hoja ETABS): al leer las vigas con CadLink, su claro en el modelo, de apoyo a apoyo. " & _
+    lista = lista & vbCrLf & vbCrLf & "Lb es la de cada renglón (columna «Lb (cm)» de la hoja ETABS): al leer las vigas con CadLink, la mayor separación entre " & _
+            "las secundarias que le llegan, o su claro (de apoyo a apoyo) si no le llega ninguna. " & _
             "Donde el patín de compresión tenga soporte lateral (una losa o una lámina bien conectada), escriba ahí su Lb y vuelva a calcular. El factor Cb («" & _
             Texto(wv.Cells(vCb, 3).Value) & "») es el de REVISION DE VIGAS, el mismo para todas las vigas."
     If sinLb > 0 Then lista = lista & vbCrLf & vbCrLf & "Sin Lb en su renglón (se revisaron con Lb = L, su longitud): " & sinLbNom & Mas(sinLb) & "."
@@ -1454,10 +1902,10 @@ Public Sub CalcularTodasLasVigas()
     MsgBox lista, IIf(noCumplen + noCalc > 0, vbExclamation, vbInformation)
 End Sub
 
-' El último renglón con algo en las columnas de CadLink de la hoja ETABS (Y, Z, AC a AM y AN).
+' El último renglón con algo en las columnas de CadLink de la hoja ETABS (Y, Z, AC a AM y AN a AQ).
 Private Function UltimoDeCadLink(we As Object) As Long
     Dim c As Long, u As Long
-    For c = COL_CLARO To COL_LEIDA
+    For c = COL_CLARO To COL_TEXTOLB
         If c < COL_CASOS Or c > COL_CASOS + 1 Then
             u = we.Cells(we.Rows.Count, c).End(xlUp).Row
             If u > UltimoDeCadLink Then UltimoDeCadLink = u

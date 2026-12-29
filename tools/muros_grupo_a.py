@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """
-La «CARGA MAX» del grupo A en las macros de «Rev. Muros.Mampo.xlsm»: el arreglo listo, PARA CORRERLO SOLO
-CON EL PERMISO DEL USUARIO. Su regla es «DEJA LAS MACROS INTACTAS TODAS»: este script no se corre sobre el
-libro de client/src/CadLink.App/Plantillas/Hojas mientras él no lo autorice.
+La «CARGA MAX» del grupo A en las macros de «Rev. Muros.Mampo.xlsm». YA SE APLICÓ al libro de
+client/src/CadLink.App/Plantillas/Hojas en la ronda 7, con el permiso del usuario (a «¿Me das permiso de cambiar
+"1.4 CARGA MAX" por "1.5 CARGA MAX" en las macros M2, M4 y M8?» contestó «sí haz el cambio»): es una de las dos
+excepciones a «DEJA LAS MACROS INTACTAS TODAS» de esa ronda. Sirve todavía para las copias de antes del libro (las
+que ya estaban en una memoria) y, con --deshacer, para hacer una copia con las macros como venían (la prueba del
+aviso del grupo A de CadLinkMampo.bas, tools/prueba-macros-etabs/Mampo.cs).
 
 LO QUE DIJO EL USUARIO: «Es 1.5 CARGA MAX para grupo A y 1.4 CARGA MAX para grupo B». El PANEL ya lo dice
 (E7 y E9: «1.5CM+1.7CVMAX, 1.5 CARGA MAX»; E8 y E10: «1.3CM+1.5CVMAX, 1.4 CARGA MAX»), pero las macros del
@@ -36,6 +39,7 @@ CadLink (LEER TODO DE ETABS, CadLinkMampo.bas) se da cuenta solo: lee en el enca
 «CARGA MAX» tomó la macro, y el aviso del grupo A deja de salir con el libro corregido.
 
 Uso: python3 tools/muros_grupo_a.py ORIGEN.xlsm DESTINO.xlsm
+     python3 tools/muros_grupo_a.py --deshacer ORIGEN.xlsm DESTINO.xlsm   (lo contrario: las macros como venían)
 """
 import os
 import sys
@@ -44,9 +48,11 @@ import zipfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import vba_proyecto  # noqa: E402
 
-if len(sys.argv) != 3:
-    sys.exit('Uso: python3 tools/muros_grupo_a.py ORIGEN.xlsm DESTINO.xlsm')
-ORIGEN, DESTINO = sys.argv[1], sys.argv[2]
+ARGS = [a for a in sys.argv[1:] if a != '--deshacer']
+DESHACER = len(ARGS) < len(sys.argv) - 1
+if len(ARGS) != 2:
+    sys.exit('Uso: python3 tools/muros_grupo_a.py [--deshacer] ORIGEN.xlsm DESTINO.xlsm')
+ORIGEN, DESTINO = ARGS
 if os.path.abspath(ORIGEN) == os.path.abspath(DESTINO):
     sys.exit('muros_grupo_a: DESTINO tiene que ser otro archivo (el original se queda como está).')
 
@@ -76,6 +82,10 @@ if 'xl/vbaProject.bin' not in partes:
 vba = partes['xl/vbaProject.bin']
 codigo = {n: c for n, _, c in vba_proyecto.modulos_de(vba)}
 
+# Con --deshacer, al revés: de lo corregido a como venía.
+if DESHACER:
+    CAMBIOS = [(m, r, nuevo, viejo, g) for m, r, viejo, nuevo, g in CAMBIOS]
+
 nuevos = {}
 for modulo, renglon, viejo, nuevo, (r_grupo, t_grupo) in CAMBIOS:
     if modulo not in codigo:
@@ -85,7 +95,7 @@ for modulo, renglon, viejo, nuevo, (r_grupo, t_grupo) in CAMBIOS:
         actual = lineas[renglon - 1] if len(lineas) >= renglon else '(no hay)'
         hecho = actual == nuevo
         falla('%s, renglón %d: %s.\n  está:     %s\n  esperado: %s'
-              % (modulo, renglon, 'ya está corregido' if hecho else 'no es el esperado', actual, viejo))
+              % (modulo, renglon, ('ya está como venía' if DESHACER else 'ya está corregido') if hecho else 'no es el esperado', actual, viejo))
     if lineas[r_grupo - 1] != t_grupo:
         falla('%s, renglón %d: no es el del grupo A.\n  está:     %s\n  esperado: %s' % (modulo, r_grupo, lineas[r_grupo - 1], t_grupo))
     lineas[renglon - 1] = nuevo
@@ -121,7 +131,7 @@ for i in infos:
     if i.filename != 'xl/vbaProject.bin' and zout.read(i.filename) != partes[i.filename]:
         falla('la parte %s cambió' % i.filename)
 
-print('Listo:', DESTINO)
+print('Listo:', DESTINO + (' (las macros como venían)' if DESHACER else ''))
 for modulo, renglon, viejo, nuevo, _ in CAMBIOS:
     print('  %-24s renglón %3d: %s' % (modulo, renglon, nuevo.strip()))
 print('  %d módulos más, iguales; %d partes del libro más, iguales' % (len(codigo) - len(CAMBIOS), len(infos) - 1))

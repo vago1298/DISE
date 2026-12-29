@@ -231,7 +231,7 @@ public sealed class LibroConFormato
     /// dibujos (xl/media) no se guardan en memoria con lo demas: pesan megas en el libro de sismo y
     /// casi nunca hacen falta; el dibujante de la hoja (DibujosDeHoja) las lee de aqui cuando dibuja.
     /// </summary>
-    internal string? Ruta { get; private set; }
+    internal string? Ruta { get; set; }
 
     /// <summary>La parte del tema del libro (xl/theme/theme1.xml), la que leyo EstilosExcel.</summary>
     internal string RutaDelTema { get; private init; } = "xl/theme/theme1.xml";

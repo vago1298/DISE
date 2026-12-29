@@ -22,6 +22,9 @@ namespace CadLink.Memorias.Macros;
 //  Los argumentos ByRef se escriben de vuelta en las variables de la macro (como VBA), con los
 //  arreglos de .NET convertidos a arreglos de VBA (limite 0) y al reves. Las enumeraciones de la
 //  API (eUnits, eItemType) entran como el numero que escribe la macro.
+//
+//  Cada llamada a ETABS o SAP2000 va con reloj (EsperaDeOtroPrograma): si el programa no contesta,
+//  CadLink lo dice, pregunta si seguir esperando y «Detener macro» deja de esperar.
 // ============================================================================
 
 /// <summary>Un objeto de otro programa (ETABS, SAP2000) con la interfaz por la que se le habla.</summary>
@@ -54,6 +57,12 @@ public sealed class PuenteNet
     /// <summary>Lo que se hizo (para el diagnostico, como la bitacora de CadLink.Etabs).</summary>
     public List<string> Bitacora { get; } = new();
 
+    /// <summary>Quien dice que ETABS no contesta y pregunta si seguir esperando (el anfitrion de la macro).</summary>
+    public IAnfitrionVba? Anfitrion { get; set; }
+
+    /// <summary>«Detener macro»: deja de esperar a ETABS (EsperaDeOtroPrograma).</summary>
+    public CancellationToken Detener { get; set; }
+
     public object? Leer(ObjetoExterno o, string miembro, ArgsVba args)
     {
         if (miembro.Length == 0)
@@ -83,7 +92,7 @@ public sealed class PuenteNet
 
                     if (idx.Length == 0)
                     {
-                        v = p.GetValue(o.Real);
+                        v = EsperaDeOtroPrograma.Llamar(this, o, p.Name, () => p.GetValue(o.Real));
 
                         if (args.Count > 0)
                         {
@@ -93,7 +102,8 @@ public sealed class PuenteNet
                     }
                     else
                     {
-                        v = p.GetValue(o.Real, idx.Select((q, i) => AlTipo(args[i], q.ParameterType)).ToArray());
+                        var indices = idx.Select((q, i) => AlTipo(args[i], q.ParameterType)).ToArray();
+                        v = EsperaDeOtroPrograma.Llamar(this, o, p.Name, () => p.GetValue(o.Real, indices));
                     }
 
                     return AVba(v, p.PropertyType);
@@ -145,7 +155,12 @@ public sealed class PuenteNet
 
                 try
                 {
-                    p.SetValue(o.Real, AlTipo(valor, p.PropertyType));
+                    var nuevo = AlTipo(valor, p.PropertyType);
+                    EsperaDeOtroPrograma.Llamar(this, o, p.Name, () =>
+                    {
+                        p.SetValue(o.Real, nuevo);
+                        return null;
+                    });
                     return;
                 }
                 catch (Exception ex) when (ex is TargetInvocationException or InvalidCastException or ArgumentException)
@@ -301,7 +316,7 @@ public sealed class PuenteNet
 
         try
         {
-            r = m.Invoke(o.Real, valores);
+            r = EsperaDeOtroPrograma.Llamar(this, o, m.Name, () => m.Invoke(o.Real, valores));
         }
         catch (TargetInvocationException ex)
         {

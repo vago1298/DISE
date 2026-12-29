@@ -152,10 +152,18 @@ public sealed class ErrorQueSeRepite : Exception
     public ErrorVba Error { get; }
 }
 
-/// <summary>El usuario detuvo la macro.</summary>
+/// <summary>El usuario detuvo la macro (con «Detener macro» o porque no quiso seguir esperando a ETABS).</summary>
 public sealed class MacroDetenida : Exception
 {
-    public MacroDetenida() : base("La macro se detuvo.")
+    /// <summary>Lo que dice cuando no hay mas que decir.</summary>
+    public const string PorOmision = "La macro se detuvo.";
+
+    public MacroDetenida() : base(PorOmision)
+    {
+    }
+
+    /// <summary>Con el porque (EsperaDeOtroPrograma: CadLink dejo de esperar a ETABS).</summary>
+    public MacroDetenida(string porque) : base(porque)
     {
     }
 }

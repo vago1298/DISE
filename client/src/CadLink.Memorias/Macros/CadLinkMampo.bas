@@ -38,13 +38,13 @@ Attribute VB_Name = "CadLinkMampo"
 '   encabezado) y el cuadro final lo dice. Un par de envolventes completo gana a uno incompleto. Todo se
 '   decide antes de leer: «Cancelar» no cambia nada.
 '
-'   EL AVISO DEL GRUPO A. Las macros del grupo A del libro (M2 y M4, renglón 15, y M8, renglón 95) toman
-'   «1.4 CARGA MAX», la del grupo B, en lugar de «1.5 CARGA MAX». Las macros no se tocan sin el permiso del
-'   usuario («DEJA LAS MACROS INTACTAS TODAS»; el arreglo listo es tools/muros_grupo_a.py), así que aquí
-'   solo se dice: qué «CARGA MAX» tomó la macro se lee en el encabezado que escribió (ELEM. MECA. B2) y, si
-'   es la del grupo B, el cuadro final dice qué pasó en este modelo (si no la tiene, se saltó sin aviso y
-'   «1.5 CARGA MAX» no entró en los máximos; si la tiene, entró y en cuántos rige). Con el libro corregido
-'   el encabezado dice «1.5 CARGA MAX» y el aviso ya no sale.
+'   EL AVISO DEL GRUPO A. Las macros del grupo A del libro (M2 y M4, renglón 15, y M8, renglón 95) tomaban
+'   «1.4 CARGA MAX», la del grupo B, en lugar de «1.5 CARGA MAX». En la ronda 7, con el permiso del usuario
+'   («sí haz el cambio»), el libro de CadLink se corrigió con tools/muros_grupo_a.py: su encabezado dice
+'   «1.5 CARGA MAX» y el aviso no sale. Queda para las copias de antes que ya estaban en una memoria: qué
+'   «CARGA MAX» tomó la macro se lee en el encabezado que escribió (ELEM. MECA. B2) y, si es la del grupo B,
+'   el cuadro final dice qué pasó en este modelo (si no la tiene, se saltó sin aviso y «1.5 CARGA MAX» no
+'   entró en los máximos; si la tiene, entró y en cuántos rige) y que con una copia nueva del libro ya no pasa.
 '
 '   UNA CONEXIÓN Y UN CUADRO. Cada macro del libro hace su propio GetObject: en CadLink todas reciben la
 '   conexión que hizo este módulo al empezar (CadLink.Etabs/ObjetosCsi: una por corrida) y al final ETABS
@@ -138,9 +138,10 @@ Public Sub LeerTodoDeEtabs()
     End If
 
     ' ---- 2. ELEM. MECA. y los antepechos. La «CARGA MAX» que toma la macro del grupo B es «1.4 CARGA MAX»; la
-    ' del grupo A la dice el encabezado que escribió (CargaQueTomo): «1.4» con las macros como vienen, «1.5»
-    ' con el libro corregido (tools/muros_grupo_a.py). Si la macro del grupo A se detuvo antes de escribirlo,
-    ' no se sabe cuál toma y no se dice qué combinaciones le faltan al modelo (el error ya va en el cuadro).
+    ' del grupo A la dice el encabezado que escribió (CargaQueTomo): «1.5» con el libro de ahora (corregido en
+    ' la ronda 7, tools/muros_grupo_a.py), «1.4» en una copia de antes. Si la macro del grupo A se detuvo antes
+    ' de escribirlo, no se sabe cuál toma y no se dice qué combinaciones le faltan al modelo (el error ya va en
+    ' el cuadro).
     If CorrerPaso(2, "2 de 4, ELEM. MECA.", "ELEM. MECA. (" & macroEM & ")", tipo, dijo) Then
         hecho = hecho & "   · ELEM. MECA. (" & macroEM & "): " & Dicho(dijo) & vbCrLf
         If grupo = "A" Then carga = CargaQueTomo()
@@ -453,8 +454,9 @@ Private Function CargaQueTomo() As String
 Fin:
 End Function
 
-' El aviso del grupo A (ver el encabezado del módulo): las macros del grupo A del libro toman «1.4 CARGA MAX»,
-' la del grupo B, y lo que eso hizo con este modelo. Solo cuando la macro de ELEM. MECA. la tomó.
+' El aviso del grupo A (ver el encabezado del módulo): las macros del grupo A de una copia de antes del libro
+' toman «1.4 CARGA MAX», la del grupo B, y lo que eso hizo con este modelo. Solo cuando la macro de ELEM. MECA.
+' la tomó.
 Private Function AvisoDelGrupoA(sm As Object) As String
     Dim conB As Boolean, conA As Boolean, n As Long, t As String
 
@@ -474,7 +476,8 @@ Private Function AvisoDelGrupoA(sm As Object) As String
     Else
         t = t & "El modelo no tiene ninguna de las dos: las macros saltaron «" & CARGA_B & "» sin avisar."
     End If
-    AvisoDelGrupoA = t & " Para corregirlo hay que cambiar esas tres macros del libro, y no se cambian sin tu permiso."
+    AvisoDelGrupoA = t & " Este libro es una copia de antes de la corrección: el libro de CadLink ya toma «" & CARGA_A & _
+        "» en esas tres macros. Haz una copia nueva del libro (pestaña Hojas de cálculo) y vuelve a pulsar «" & TITULO & "»."
 End Function
 
 ' En cuántos de los máximos de ELEM. MECA. rige esa combinación: las columnas «Combo P», «Combo V2» y «Combo

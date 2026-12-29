@@ -132,7 +132,7 @@ public partial interface cLoadCases
     int GetTypeOAPI(string Name, ref eLoadCaseType CaseType, ref int SubType);
 }
 
-public interface cLoadPatterns
+public partial interface cLoadPatterns
 {
     int GetNameList(ref int NumberNames, ref string[] MyName);
 
@@ -716,7 +716,7 @@ public partial class wLoadCases : cLoadCases
     }
 }
 
-public class wLoadPatterns : cLoadPatterns
+public partial class wLoadPatterns : cLoadPatterns
 {
     int cLoadPatterns.GetNameList(ref int NumberNames, ref string[] MyName)
     {
@@ -838,7 +838,9 @@ public class wSelect : cSelect
     int cSelect.GetSelected(ref int NumberItems, ref int[] ObjectType, ref string[] ObjectName)
     {
         ObjectName = ModeloFalsoDeFuerzas.Seleccion.ToArray();
-        ObjectType = ObjectName.Select(_ => 2).ToArray();
+
+        // Como en ETABS: 2 = frame, 5 = área (las losas de AsignarLoadSet del libro de cargas).
+        ObjectType = ObjectName.Select(n => ModeloFalsoDeFuerzas.Areas.Any(a => a.Nombre == n) ? 5 : 2).ToArray();
         NumberItems = ObjectName.Length;
         return 0;
     }

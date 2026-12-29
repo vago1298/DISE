@@ -30,7 +30,9 @@ namespace CadLink.Etabs;
 //  LAS UNIDADES. Muchas macros cambian las unidades de ETABS y no las regresan («Conectar ETABS»
 //  de MODOS deja Ton-m). CadLink guarda las que tenia el programa cuando la macro se conecto y se
 //  las regresa al terminar la macro (AlTerminarLaMacro, en el hilo de la macro): en Excel el
-//  ingeniero encontraba ETABS en otras unidades; con CadLink, no.
+//  ingeniero encontraba ETABS en otras unidades; con CadLink, no. Si el programa no contesta en 10 s
+//  (EsperaAlTerminar), la macro termina igual y se dice que se revisen las unidades; si la macro se
+//  detuvo porque el programa no contestaba (NoContesto), ni se intenta.
 //
 //  UNA CONEXION POR CORRIDA. Una corrida es lo que pasa desde que se pulsa un boton hasta que su
 //  macro termina, con todas las macros que esta llame. Cada macro del libro hace su propio «New
@@ -74,7 +76,17 @@ public static class ObjetosCsi
 
         /// <summary>La libreria con que se conecto la macro la ultima vez: sus objetos son de esa.</summary>
         public ModoConexion? Libreria { get; set; }
+
+        /// <summary>Los programas a los que CadLink dejo de esperar en esta macro (NoContesto).</summary>
+        public HashSet<string> NoContestaron { get; } = new(StringComparer.OrdinalIgnoreCase);
     }
+
+    /// <summary>
+    /// La macro de este hilo dejo de esperar a ese programa porque no contestaba («ETABS», «SAP2000» o, con la
+    /// libreria comun de CSI, «ETABS o SAP2000»: CadLink.Memorias/Macros/EsperaDeOtroPrograma). Al terminar la
+    /// macro no se le regresan sus unidades (AlTerminarLaMacro).
+    /// </summary>
+    public static void NoContesto(string programa) => _macro?.NoContestaron.Add(programa);
 
     /// <summary>
     /// La libreria para las macros de un programa: la del modo (o, si la macro ya se conecto, la de su
@@ -411,7 +423,33 @@ public static class ObjetosCsi
                 // son las que le hablan.
                 cx.UsarSuLibreria();
 
-                if (cx.RegresarUnidades() is { } cambio)
+                // La macro se detuvo porque el programa no contestaba (CadLink.Memorias/Macros/EsperaDeOtroPrograma):
+                // no se le pide nada. Tampoco contestaria, «Detener macro» tardaria EsperaAlTerminar mas, y si la
+                // llamada se quedara pendiente, el cambio de unidades le llegaria cuando conteste, quiza a la mitad de
+                // la siguiente macro (que ya puso las suyas). El cuadro de la macro detenida dice que se revisen.
+                if (estado.NoContestaron.Contains(cx.NombreDelDestino) || estado.NoContestaron.Contains("ETABS o SAP2000"))
+                {
+                    var sinUnidades = $"{cx.NombreDelDestino} no contestaba (CadLink dejó de esperarlo): no se le regresaron sus unidades; " +
+                                      $"revísalas en {cx.NombreDelDestino}.";
+                    Bitacora.Add(sinUnidades);
+                    anotar?.Invoke(sinUnidades);
+                    continue;
+                }
+
+                // Con tiempo, en otro hilo: si el programa deja de contestar justo aqui, la macro no puede
+                // quedarse esperando al terminar.
+                string? cambio = null;
+
+                if (!AntesDe(EsperaAlTerminar, () => cambio = cx.RegresarUnidades()))
+                {
+                    var noContesto = $"{cx.NombreDelDestino} no contestó en {EsperaAlTerminar.TotalSeconds:0} s cuando CadLink le iba a regresar " +
+                                     $"sus unidades: revísalas en {cx.NombreDelDestino}.";
+                    Bitacora.Add(noContesto);
+                    anotar?.Invoke(noContesto);
+                    continue;
+                }
+
+                if (cambio is not null)
                 {
                     var texto = $"CadLink regresó {cx.NombreDelDestino} a sus unidades ({cambio}): la macro no las dejó como estaban.";
                     Bitacora.Add(texto);
@@ -426,6 +464,48 @@ public static class ObjetosCsi
             Bitacora.Add(aviso);
             anotar?.Invoke(aviso);
         }
+    }
+
+    /// <summary>Lo que se espera al programa cuando la macro termina (regresarle sus unidades).</summary>
+    public static TimeSpan EsperaAlTerminar { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// Hace algo con el programa en otro hilo y lo espera a lo mas ese tiempo. False si no termino (se
+    /// queda en su hilo hasta que el programa conteste). El hilo de las macros es MTA: los objetos del
+    /// programa que tiene la conexion se pueden usar desde ahi.
+    /// </summary>
+    private static bool AntesDe(TimeSpan espera, Action accion)
+    {
+        var listo = new ManualResetEventSlim(false);
+        Exception? error = null;
+
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            try
+            {
+                accion();
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+            finally
+            {
+                listo.Set();
+            }
+        });
+
+        if (!listo.Wait(espera))
+        {
+            return false;
+        }
+
+        if (error is not null)
+        {
+            ExceptionDispatchInfo.Capture(error).Throw();
+        }
+
+        return true;
     }
 
     /// <summary>

@@ -112,8 +112,11 @@ public sealed record MuroDeMamposteriaTipico
 
     public double FyEstribo { get; init; } = 2100;
 
-    /// <summary>Espesor de la junta de mortero, hj.</summary>
-    public double Junta { get; init; } = 1;
+    /// <summary>
+    /// Espesor de la junta de mortero, hj. La de omisión es la del libro (DATOS E22): 1.2 cm, la que deja 10.2.4.1.2 si la junta
+    /// lleva refuerzo horizontal (el usuario, ronda 7), para que quepa la #2.5 (Ø ≤ 0.75 hj, 4.2.2.2.1).
+    /// </summary>
+    public double Junta { get; init; } = 1.2;
 
     /// <summary>Altura de la hilada (pieza y junta).</summary>
     public double Hilada { get; init; } = 7;
@@ -139,7 +142,11 @@ public sealed record MuroDeMamposteriaTipico
     /// <summary>Cada cuantas hiladas va una junta con varillas.</summary>
     public int Hiladas { get; init; } = 3;
 
-    public double FyVarillas { get; init; } = 6000;
+    /// <summary>
+    /// fyh de las varillas en las juntas. La de omisión es la del libro (CS BD7, una lista de las dos que pidió el usuario en la
+    /// ronda 7): 4 200, de la varilla corrugada de grado 42; la otra es 6 000, la del alambre laminado en frío (el máximo de 6.5.3.1.3).
+    /// </summary>
+    public double FyVarillas { get; init; } = 4200;
 
     /// <summary>La separacion sh = hiladas × altura de la hilada.</summary>
     public double SeparacionVarillas => Hiladas * Hilada;
@@ -514,7 +521,7 @@ internal static class RefuerzoDeHoja
         var barra = Varilla("CASTILLO: NUMERO DE BARRA LONGITUDINAL", "3");
         var estribo = Varilla("CASTILLO: NUMERO DE ESTRIBO", "2");
         var sEst = DeDatos("CASTILLO: SEPARACION DE ESTRIBOS", 20, "Castillo: separación de estribos");
-        var hj = DeDatos("HJ ESPESOR DE JUNTA", 1, "hj, espesor de la junta");
+        var hj = DeDatos("HJ ESPESOR DE JUNTA", 1.2, "hj, espesor de la junta");
         var fc = DeDatos("F'C CONCRETO DE CASTILLOS", 200, "f'c de castillos y dalas");
         var fy = DeDatos("FY BARRAS CORRUGADAS", 4200, "fy de las barras");
         var fyEst = DeDatos("FY ESTRIBOS", 2100, "fy de los estribos");
@@ -620,7 +627,7 @@ internal static class RefuerzoDeHoja
             DbVarilla = Diametro(varilla, porOmision.DbVarilla, "La varilla de las juntas"),
             VarillasPorJunta = (int)Math.Clamp(Math.Round(NumCs(cs?.PorJunta, 0, 1, "Varillas por junta", 1)), 1, 4),
             Hiladas = (int)Math.Clamp(Math.Round(NumCs(cs?.Varilla, 1, 3, "Separación en hiladas", 1)), 1, 40),
-            FyVarillas = NumCs(cs?.FyVarillas, 0, 6000, "fyh de las varillas"),
+            FyVarillas = NumCs(cs?.FyVarillas, 0, 4200, "fyh de las varillas"),
             Malla = malla.ToUpperInvariant(),
             DbAlambre = alambre,
             SeparacionMalla = separacion,

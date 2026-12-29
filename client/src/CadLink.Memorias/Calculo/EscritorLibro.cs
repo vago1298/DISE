@@ -17,6 +17,11 @@ namespace CadLink.Memorias.Calculo;
 //  Los textos nuevos van «en linea» (t="inlineStr") para no tocar la tabla de textos del
 //  libro; Excel los acomoda solo al guardar. Al abrirlo, Excel recalcula todo
 //  (fullCalcOnLoad): asi, aunque alguna cuenta saliera distinta, en Excel queda la suya.
+//
+//  Las partes del archivo que no cambian (las macros, las imagenes, las hojas sin valores nuevos)
+//  se copian tal cual, comprimidas como venian: solo se leen y se vuelven a comprimir las que
+//  cambian. Antes se descomprimia y se volvia a comprimir todo el libro en cada guardado (casi 2 s
+//  en el sismico, por sus imagenes) y el usuario lo esperaba al escribir el dato siguiente.
 // ============================================================================
 
 internal static class EscritorLibro
@@ -27,27 +32,35 @@ internal static class EscritorLibro
     private static readonly Regex CeldaRx = new("<c\\b[^>]*?(?:/>|>.*?</c>)", RegexOptions.Singleline | RegexOptions.CultureInvariant);
     private static readonly Regex FormulaRx = new("<f\\b[^>]*?(?:/>|>.*?</f>)", RegexOptions.Singleline | RegexOptions.CultureInvariant);
 
-    public static void Guardar(LibroCalculo libro, string origen, string destino)
+    // Las que se usan en cada renglon y en cada celda, ya leidas: con Regex.Match(texto, patron) .NET
+    // guarda solo las ultimas 15 y las demas se vuelven a leer en cada llamada (era casi todo el tiempo
+    // de guardar en las hojas grandes).
+    private static readonly Regex AbreRenglon = new("^<row\\b[^>]*?/?>", RegexOptions.CultureInvariant);
+    private static readonly Regex AbreCelda = new("^<c\\b[^>]*?/?>", RegexOptions.CultureInvariant);
+    private static readonly Regex AbreCeldaCierre = new("^<c\\b[^>]*?(/?)>", RegexOptions.CultureInvariant);
+    private static readonly Regex AtributosDeCelda = new("^<c\\b([^>]*?)/?>", RegexOptions.CultureInvariant);
+    private static readonly Regex UnAtributo = new("\\s+([\\w:]+)=\"([^\"]*)\"", RegexOptions.CultureInvariant);
+    private static readonly Regex Spans = new("\\s+spans=\"[^\"]*\"", RegexOptions.CultureInvariant);
+    private static readonly Regex EstiloS = new("\\s+s=\"[^\"]*\"", RegexOptions.CultureInvariant);
+    private static readonly Dictionary<string, Regex> AtributoDeRenglon = new(StringComparer.Ordinal)
     {
-        var cambios = libro.Cambios();
-        var partes = new List<(string Nombre, byte[] Datos)>();
+        ["ht"] = new("\\s+ht=\"[^\"]*\"", RegexOptions.CultureInvariant),
+        ["customHeight"] = new("\\s+customHeight=\"[^\"]*\"", RegexOptions.CultureInvariant),
+        ["hidden"] = new("\\s+hidden=\"[^\"]*\"", RegexOptions.CultureInvariant),
+    };
 
-        using (var fs = new FileStream(origen, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-        using (var zip = new ZipArchive(fs, ZipArchiveMode.Read))
-        {
-            foreach (var e in zip.Entries)
-            {
-                using var s = e.Open();
-                using var ms = new MemoryStream();
-                s.CopyTo(ms);
-                partes.Add((e.FullName, ms.ToArray()));
-            }
-        }
-
-        int Indice(string nombre) => partes.FindIndex(p => string.Equals(p.Nombre, nombre, StringComparison.OrdinalIgnoreCase));
+    /// <summary>
+    /// Guarda en «destino» el libro «origen» con lo calculado. «cancelar» (un dato nuevo que no debe esperar):
+    /// se revisa entre formula y formula, entre hoja y hoja y antes de escribir; si se cancela no se escribe
+    /// nada y lo que falta guardar sigue pendiente (OperationCanceledException).
+    /// </summary>
+    public static void Guardar(LibroCalculo libro, string origen, string destino, CancellationToken cancelar = default)
+    {
+        var cambios = libro.Cambios(cancelar);
         var formulasCambiaron = false;
         var formato = libro.FormatoPendiente;
         var vacias = new Dictionary<(int Fila, int Columna), Celda>();
+        var partes = new PartesNuevas();
 
         // Las hojas con valores nuevos y las que solo cambiaron de formato (una macro).
         var hojas = cambios.Keys.ToList();
@@ -63,73 +76,139 @@ internal static class EscritorLibro
             }
         }
 
-        foreach (var hoja in hojas)
+        // Solo se leen las partes que cambian.
+        using (var fs = new FileStream(origen, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        using (var zip = new ZipArchive(fs, ZipArchiveMode.Read))
         {
-            var ix = hoja.Parte is null ? -1 : Indice(hoja.Parte);
+            partes.Leer(zip);
 
-            if (ix < 0)
+            foreach (var hoja in hojas)
             {
-                continue;
+                cancelar.ThrowIfCancellationRequested();
+
+                if (hoja.Parte is null || partes.Texto(hoja.Parte) is not { } xml)
+                {
+                    continue;
+                }
+
+                var celdas = cambios.TryGetValue(hoja, out var c) ? c : vacias;
+                CambiosDeHoja? fh = null;
+                formato?.Hojas.TryGetValue(hoja.Nombre, out fh);
+                partes.Cambiar(hoja.Parte, ReescribirHoja(xml, celdas, fh, ref formulasCambiaron));
             }
 
-            var xml = Encoding.UTF8.GetString(partes[ix].Datos);
-            var celdas = cambios.TryGetValue(hoja, out var c) ? c : vacias;
-            CambiosDeHoja? fh = null;
-            formato?.Hojas.TryGetValue(hoja.Nombre, out fh);
-            partes[ix] = (partes[ix].Nombre, Encoding.UTF8.GetBytes(ReescribirHoja(xml, celdas, fh, ref formulasCambiaron)));
-        }
-
-        if (formato is not null && formato.Estilos.Cambiaron && Indice("xl/styles.xml") is var ie && ie >= 0)
-        {
-            partes[ie] = (partes[ie].Nombre, Encoding.UTF8.GetBytes(formato.Estilos.Xml()));
-        }
-
-        if ((formato is not null && formato.EstadoDeHojas.Count > 0) || libro.NombresDeMacro.Count > 0)
-        {
-            var iw = Indice("xl/workbook.xml");
-
-            if (iw >= 0)
+            if (formato is not null && formato.Estilos.Cambiaron && partes.Existe("xl/styles.xml"))
             {
-                var wb = Encoding.UTF8.GetString(partes[iw].Datos);
-                wb = LibroConCambios(wb, libro, formato);
-                partes[iw] = (partes[iw].Nombre, Encoding.UTF8.GetBytes(wb));
-            }
-        }
-
-        if (cambios.Count > 0 || formato is not null)
-        {
-            // Que Excel recalcule todo al abrirlo.
-            var iw = Indice("xl/workbook.xml");
-
-            if (iw >= 0)
-            {
-                var wb = Encoding.UTF8.GetString(partes[iw].Datos);
-                partes[iw] = (partes[iw].Nombre, Encoding.UTF8.GetBytes(RecalcularAlAbrir(wb)));
+                partes.Cambiar("xl/styles.xml", formato.Estilos.Xml());
             }
 
-            // Si una celda dejo de tener formula (o se escribio una nueva), la cadena de calculo
-            // de Excel ya no es la del libro: se quita y Excel la rehace.
-            if (formulasCambiaron)
+            if (((formato is not null && formato.EstadoDeHojas.Count > 0) || libro.NombresDeMacro.Count > 0) && partes.Texto("xl/workbook.xml") is { } wb0)
             {
-                QuitarCadenaDeCalculo(partes);
+                partes.Cambiar("xl/workbook.xml", LibroConCambios(wb0, libro, formato));
+            }
+
+            if (cambios.Count > 0 || formato is not null)
+            {
+                // Que Excel recalcule todo al abrirlo.
+                if (partes.Texto("xl/workbook.xml") is { } wb)
+                {
+                    partes.Cambiar("xl/workbook.xml", RecalcularAlAbrir(wb));
+                }
+
+                // Si una celda dejo de tener formula (o se escribio una nueva), la cadena de calculo
+                // de Excel ya no es la del libro: se quita y Excel la rehace.
+                if (formulasCambiaron)
+                {
+                    QuitarCadenaDeCalculo(partes);
+                }
             }
         }
 
+        // El archivo de antes, byte por byte, y encima las partes nuevas: ZipArchive en modo Update
+        // vuelve a escribir tal cual (sin descomprimirlas) las entradas que no se abren.
+        cancelar.ThrowIfCancellationRequested();
         var tmp = destino + ".cadlink.tmp";
 
-        using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
-        using (var zip = new ZipArchive(fs, ZipArchiveMode.Create))
+        using (var de = new FileStream(origen, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.ReadWrite, FileShare.None))
         {
-            foreach (var (nombre, datos) in partes)
-            {
-                var e = zip.CreateEntry(nombre, CompressionLevel.Optimal);
-                using var s = e.Open();
-                s.Write(datos, 0, datos.Length);
-            }
+            de.CopyTo(fs);
+            fs.Position = 0;
+
+            using var zip = new ZipArchive(fs, ZipArchiveMode.Update, leaveOpen: true);
+            partes.Escribir(zip);
         }
 
         File.Move(tmp, destino, overwrite: true);
         libro.Guardado();
+    }
+
+    /// <summary>
+    /// Las partes del archivo que cambian al guardar: su contenido nuevo y las que se quitan. Los nombres
+    /// se buscan sin distinguir mayusculas, como antes; se escriben con el nombre que traen en el archivo.
+    /// </summary>
+    private sealed class PartesNuevas
+    {
+        private readonly Dictionary<string, ZipArchiveEntry> _entradas = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, string> _nuevas = new(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _quitadas = new(StringComparer.OrdinalIgnoreCase);
+
+        public void Leer(ZipArchive zip)
+        {
+            foreach (var e in zip.Entries)
+            {
+                _entradas.TryAdd(e.FullName, e);
+            }
+        }
+
+        public bool Existe(string parte) => _entradas.ContainsKey(parte) && !_quitadas.Contains(parte);
+
+        /// <summary>El texto de la parte: el nuevo si ya se cambio, si no el del archivo; null si no esta.</summary>
+        public string? Texto(string parte)
+        {
+            if (_nuevas.TryGetValue(parte, out var t))
+            {
+                return t;
+            }
+
+            if (!Existe(parte))
+            {
+                return null;
+            }
+
+            using var s = _entradas[parte].Open();
+            using var r = new StreamReader(s, Encoding.UTF8);
+            return r.ReadToEnd();
+        }
+
+        public void Cambiar(string parte, string texto) => _nuevas[parte] = texto;
+
+        public void Borrar(string parte)
+        {
+            _quitadas.Add(parte);
+            _nuevas.Remove(parte);
+        }
+
+        /// <summary>Sobre la copia del archivo (en modo Update): cambia lo nuevo y borra lo que se quita.</summary>
+        public void Escribir(ZipArchive zip)
+        {
+            foreach (var e in zip.Entries.ToList())
+            {
+                if (_quitadas.Contains(e.FullName))
+                {
+                    e.Delete();
+                    continue;
+                }
+
+                if (_nuevas.TryGetValue(e.FullName, out var texto))
+                {
+                    var datos = Encoding.UTF8.GetBytes(texto);
+                    using var s = e.Open();
+                    s.SetLength(0);
+                    s.Write(datos, 0, datos.Length);
+                }
+            }
+        }
     }
 
     internal static string RecalcularAlAbrir(string wb)
@@ -157,24 +236,18 @@ internal static class EscritorLibro
         return wb;
     }
 
-    private static void QuitarCadenaDeCalculo(List<(string Nombre, byte[] Datos)> partes)
+    private static void QuitarCadenaDeCalculo(PartesNuevas partes)
     {
-        partes.RemoveAll(p => string.Equals(p.Nombre, "xl/calcChain.xml", StringComparison.OrdinalIgnoreCase));
+        partes.Borrar("xl/calcChain.xml");
 
-        for (var i = 0; i < partes.Count; i++)
+        if (partes.Texto("xl/_rels/workbook.xml.rels") is { } rels)
         {
-            if (string.Equals(partes[i].Nombre, "xl/_rels/workbook.xml.rels", StringComparison.OrdinalIgnoreCase))
-            {
-                var t = Encoding.UTF8.GetString(partes[i].Datos);
-                t = Regex.Replace(t, "<Relationship\\b[^>]*calcChain[^>]*/>", string.Empty);
-                partes[i] = (partes[i].Nombre, Encoding.UTF8.GetBytes(t));
-            }
-            else if (partes[i].Nombre == "[Content_Types].xml")
-            {
-                var t = Encoding.UTF8.GetString(partes[i].Datos);
-                t = Regex.Replace(t, "<Override\\b[^>]*calcChain[^>]*/>", string.Empty);
-                partes[i] = (partes[i].Nombre, Encoding.UTF8.GetBytes(t));
-            }
+            partes.Cambiar("xl/_rels/workbook.xml.rels", Regex.Replace(rels, "<Relationship\\b[^>]*calcChain[^>]*/>", string.Empty));
+        }
+
+        if (partes.Texto("[Content_Types].xml") is { } tipos)
+        {
+            partes.Cambiar("[Content_Types].xml", Regex.Replace(tipos, "<Override\\b[^>]*calcChain[^>]*/>", string.Empty));
         }
     }
 
@@ -213,12 +286,23 @@ internal static class EscritorLibro
             d.TryAdd(c, null);
         }
 
-        // Los renglones que solo cambian de alto o se ocultan tambien se visitan.
+        // Los renglones que cambian de alto o se ocultan tambien se visitan. Los que solo se muestran
+        // (oculto = no) se arreglan donde ya estan en el XML: un renglon que no esta ya se ve. Una macro
+        // que muestra todos los renglones de una hoja (wa.Rows.Hidden = False, la del filtro de CARGAS)
+        // dejaba antes un millon de renglones vacios en el archivo (23 MB): tardaba en guardarse y en leerse.
         if (formato is not null)
         {
-            foreach (var f in formato.Altos.Keys.Concat(formato.FilasOcultas.Keys))
+            foreach (var f in formato.Altos.Keys)
             {
                 porFila.TryAdd(f, new SortedDictionary<int, Celda?>());
+            }
+
+            foreach (var (f, oculta) in formato.FilasOcultas)
+            {
+                if (oculta)
+                {
+                    porFila.TryAdd(f, new SortedDictionary<int, Celda?>());
+                }
             }
         }
 
@@ -250,7 +334,7 @@ internal static class EscritorLibro
         {
             sb.Append(contenido, pos, m.Index - pos);
             pos = m.Index + m.Length;
-            var etiqueta = Regex.Match(m.Value, "^<row\\b[^>]*?/?>").Value;
+            var etiqueta = AbreRenglon.Match(m.Value).Value;
             var r = int.TryParse(LibroCalculo.Atributo(etiqueta, "r"), NumberStyles.Integer, Inv, out var rr) ? rr : -1;
 
             // Los renglones nuevos que van antes de este.
@@ -264,10 +348,23 @@ internal static class EscritorLibro
             {
                 pendientes.Dequeue();
                 sb.Append(Renglon(m.Value, etiqueta, r, porFila[r], estilosColumna, formato, estilosForzados, ref cambio));
+                continue;
             }
-            else
+
+            var renglon = m.Value;
+
+            // Un renglon que la macro mostro: el mismo, sin «hidden».
+            if (r > 0 && formato is not null && formato.FilasOcultas.TryGetValue(r, out var ocultaR) && !ocultaR)
             {
-                sb.Append(m.Value);
+                var abre = AtributosDeRenglon(etiqueta, r, formato);
+                renglon = abre + renglon[etiqueta.Length..];
+                etiqueta = abre;
+            }
+
+            // Un renglon sin celdas ni formato propio no dice nada (los que dejaba la macro de arriba): se quita.
+            if (!RenglonVacio(etiqueta, renglon))
+            {
+                sb.Append(renglon);
             }
         }
 
@@ -452,7 +549,7 @@ internal static class EscritorLibro
             return abre;
         }
 
-        string Quitar(string t, string atributo) => Regex.Replace(t, "\\s+" + atributo + "=\"[^\"]*\"", string.Empty);
+        string Quitar(string t, string atributo) => AtributoDeRenglon[atributo].Replace(t, string.Empty);
 
         string Poner(string t, string atributo, string valor)
         {
@@ -564,6 +661,27 @@ internal static class EscritorLibro
         return res;
     }
 
+    private static readonly Regex SoloNumeroDeRenglon = new("^<row(?:\\s+(?:r|spans|x14ac:dyDescent)=\"[^\"]*\")*\\s*/?>$", RegexOptions.CultureInvariant);
+
+    /// <summary>Un renglon que no dice nada: sin nada adentro y sin mas atributos que su numero (y las pistas spans y dyDescent).</summary>
+    private static bool RenglonVacio(string etiqueta, string renglon)
+    {
+        if (!etiqueta.EndsWith("/>", StringComparison.Ordinal))
+        {
+            var fin = renglon.Length - "</row>".Length;
+
+            for (var i = etiqueta.Length; i < fin; i++)
+            {
+                if (!char.IsWhiteSpace(renglon[i]))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return SoloNumeroDeRenglon.IsMatch(etiqueta);
+    }
+
     private static string? EstiloNuevo(int columna, string? estiloFila, List<(int Min, int Max, string Estilo)> columnas) =>
         estiloFila ?? columnas.FirstOrDefault(x => columna >= x.Min && columna <= x.Max).Estilo;
 
@@ -571,7 +689,15 @@ internal static class EscritorLibro
         CambiosDeHoja? formato, Dictionary<(int Fila, int Columna), int> forzados, ref bool cambio)
     {
         var sb = new StringBuilder();
-        sb.Append(AtributosDeRenglon("<row r=\"" + fila.ToString(Inv) + "\">", fila, formato));
+        var abre = AtributosDeRenglon("<row r=\"" + fila.ToString(Inv) + "\">", fila, formato);
+
+        // Un renglon nuevo sin celdas ni alto ni oculto no dice nada: no se escribe.
+        if (celdas.Count == 0 && SoloNumeroDeRenglon.IsMatch(abre))
+        {
+            return string.Empty;
+        }
+
+        sb.Append(abre);
 
         foreach (var (c, cel) in celdas)
         {
@@ -591,7 +717,7 @@ internal static class EscritorLibro
         var estiloFila = LibroCalculo.Atributo(etiqueta, "customFormat") is "1" or "true" ? LibroCalculo.Atributo(etiqueta, "s") : null;
 
         // «spans» es solo una pista para Excel; con celdas nuevas podria quedar corta.
-        var abre = Regex.Replace(etiqueta, "\\s+spans=\"[^\"]*\"", string.Empty);
+        var abre = Spans.Replace(etiqueta, string.Empty);
 
         if (abre.EndsWith("/>", StringComparison.Ordinal))
         {
@@ -610,7 +736,7 @@ internal static class EscritorLibro
         {
             sb.Append(interior, pos, m.Index - pos);
             pos = m.Index + m.Length;
-            var tag = Regex.Match(m.Value, "^<c\\b[^>]*?/?>").Value;
+            var tag = AbreCelda.Match(m.Value).Value;
             var col = LibroCalculo.Atributo(tag, "r") is { } refe && LibroConFormato.Referencia(refe, out _, out var cc) ? cc : -1;
 
             while (pendientes.Count > 0 && col > 0 && pendientes.Peek() < col)
@@ -659,8 +785,8 @@ internal static class EscritorLibro
                 return original;
             }
 
-            var tag = Regex.Match(original, "^<c\\b[^>]*?(/?)>");
-            var sinS = Regex.Replace(tag.Value, "\\s+s=\"[^\"]*\"", string.Empty);
+            var tag = AbreCeldaCierre.Match(original);
+            var sinS = EstiloS.Replace(tag.Value, string.Empty);
             var cierre = tag.Groups[1].Value.Length > 0 ? sinS.Length - 2 : sinS.Length - 1;
             return sinS[..cierre].TrimEnd() + " s=\"" + estiloForzado + "\"" + sinS[cierre..] + original[tag.Length..];
         }
@@ -676,10 +802,10 @@ internal static class EscritorLibro
 
         if (original is not null)
         {
-            var tag = Regex.Match(original, "^<c\\b([^>]*?)/?>").Groups[1].Value;
+            var tag = AtributosDeCelda.Match(original).Groups[1].Value;
 
             // Sus atributos menos r y t (el tipo depende del valor nuevo); s, el nuevo si lo hay.
-            foreach (Match a in Regex.Matches(tag, "\\s+([\\w:]+)=\"([^\"]*)\""))
+            foreach (Match a in UnAtributo.Matches(tag))
             {
                 if (a.Groups[1].Value is not ("r" or "t") && !(a.Groups[1].Value == "s" && estiloForzado is not null))
                 {

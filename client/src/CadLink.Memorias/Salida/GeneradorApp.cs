@@ -406,8 +406,10 @@ public static class GeneradorApp
                         Campo(sb, c, enTabla: true);
                         break;
                     case string texto:
-                        // Un texto de la tabla (el nivel, el muro).
-                        sb.Append("<td class=\"rotulo\">").Append(H(texto));
+                        // Un texto de la tabla (el nivel, el muro). Uno largo (la referencia de una
+                        // revisión en un RESUMEN) se parte en renglones: así la D/C y el estado no se
+                        // van a la derecha, fuera de la vista.
+                        sb.Append(texto.Length > 40 ? "<td class=\"rotulo largo\">" : "<td class=\"rotulo\">").Append(H(texto));
                         break;
                     default:
                         sb.Append("<td>");
@@ -743,14 +745,17 @@ public static class GeneradorApp
 
   // CadLink manda los valores nuevos despues de calcular.
   window.cadlink=function(v){
+    var cambian=[];
     Object.keys(v).forEach(function(id){
       if(id==='f3d'){ f3Nuevo(v[id].h); return; }
       if(GR[id]){ GR[id].s=v[id].s; dibujar(id); return; }
       var el=document.getElementById(id); if(!el) return; var n=v[id];
       if(el.classList.contains('dato')){ el.classList.remove('calculando'); if(document.activeElement!==el){ el.value=n.v; } el.title=n.t; return; }
-      if(el.textContent!==n.t){ el.textContent=n.t; el.classList.add('cambio'); setTimeout(function(){ el.classList.remove('cambio'); },900); }
+      if(el.textContent!==n.t){ el.textContent=n.t; el.classList.add('cambio'); cambian.push(el); }
       el.classList.remove('cumple','no-cumple'); if(n.e) el.classList.add(n.e);
     });
+    // Un solo reloj para todas las que cambiaron (no uno por celda).
+    if(cambian.length) setTimeout(function(){ cambian.forEach(function(el){ el.classList.remove('cambio'); }); },900);
     document.querySelectorAll('.dato.calculando').forEach(function(x){ x.classList.remove('calculando'); });
   };
 })();
@@ -907,6 +912,7 @@ select.dato.chico{{width:auto;}}
 .tabla tr:nth-child(even) td{{background:{panel};}}
 .tabla td{{border-bottom:1px solid {borde};padding:2px 6px;text-align:right;white-space:nowrap;}}
 .tabla td.rotulo{{text-align:left;color:{texto};}}
+.tabla td.largo{{white-space:normal;min-width:12em;}}
 ";
     }
 }

@@ -36,7 +36,18 @@ public partial class MainWindow
                 return;
             }
 
-            secciones = SeccionesDelLibro.Leer(LibroConFormato.Abrir(ruta));
+            var libro = LibroConFormato.Abrir(ruta);
+            secciones = SeccionesDelLibro.Leer(libro);
+
+            // Si no trae la tabla, el guardado de CadLink no la vuelve a buscar (MainWindow.Rapidez.cs).
+            if (secciones.Count == 0 && !SeccionesDelLibro.TieneLaTabla(libro))
+            {
+                _sinSeccionesDeLibro.Add(ruta);
+            }
+            else
+            {
+                _sinSeccionesDeLibro.Remove(ruta);
+            }
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or System.Xml.XmlException)
         {
@@ -44,6 +55,15 @@ public partial class MainWindow
             return;
         }
 
+        PasarSeccionesDeLibro(ruta, secciones);
+    }
+
+    /// <summary>
+    /// Las secciones ya leidas del libro, a la pestaña (las lee SincronizarSeccionesDeLibro, o el guardado de
+    /// CadLink en segundo plano: MainWindow.Rapidez.cs).
+    /// </summary>
+    private void PasarSeccionesDeLibro(string ruta, List<SeccionDelLibro> secciones)
+    {
         if (secciones.Count == 0)
         {
             return;

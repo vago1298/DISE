@@ -1,0 +1,196 @@
+tabla;grupo;subgrupo;material;unidad;minimo;maximo;por_espesor_cm;nota
+1.A;Piedras naturales;;Basalto;t/m3;2.35;2.6;;
+1.A;Piedras naturales;;Granito;t/m3;2.4;3.2;;
+1.A;Piedras naturales;;Mármol;t/m3;2.6;2.6;;
+1.A;Piedras naturales;;Pizarras;t/m3;2.3;2.8;;
+1.A;Piedras naturales;;Calizas;t/m3;2.4;2.4;;
+1.A;Piedras naturales;;Cantera de la región;t/m3;2.0;2.2;;
+1.A;Suelos;;Arena;t/m3;1.4;1.7;;
+1.A;Suelos;;Gravas de río;t/m3;1.4;1.6;;
+1.A;Suelos;;Gravas trituradas de caliza;t/m3;1.6;1.9;;
+1.A;Suelos;;Arcillas;t/m3;1.2;1.5;;
+1.A;Piedras artificiales, concretos y morteros;;Concreto simple con agregados de peso normal;t/m3;2.35;2.6;;
+1.A;Piedras artificiales, concretos y morteros;;Concreto reforzado;t/m3;2.2;2.4;;
+1.A;Piedras artificiales, concretos y morteros;;Mortero de cal y arena;t/m3;1.4;1.5;;
+1.A;Piedras artificiales, concretos y morteros;;Mortero de cemento y arena;t/m3;1.9;2.1;;
+1.A;Piedras artificiales, concretos y morteros;;Aplanado de yeso;t/m3;1.1;1.5;;
+1.A;Piedras artificiales, concretos y morteros;;Tabique macizo hecho a mano;t/m3;1.3;1.5;;
+1.A;Piedras artificiales, concretos y morteros;;Tabique macizo prensado;t/m3;1.6;2.2;;
+1.A;Madera;;Caoba;t/m3;0.55;0.65;;
+1.A;Madera;;Cedro;t/m3;0.45;0.55;;
+1.A;Madera;;Encino;t/m3;0.80;0.90;;
+1.A;Madera;;Pino;t/m3;0.70;0.95;;
+1.A;Recubrimientos;;Azulejo;kg/m2;10;15;;En la tabla 1.A van junto a los pesos volumetricos, pero son kg/m2 (peso por area del recubrimiento)
+1.A;Recubrimientos;;Loseta de cerámica;kg/m2;20;30;;Idem: kg/m2
+1.A;Recubrimientos;;Mosaico de pasta;kg/m2;25;35;;Idem: kg/m2
+1.A;Recubrimientos;;Loseta asfáltica o vinílica;kg/m2;5;15;;Idem: kg/m2
+1.A;Recubrimientos;Granito;Granito de 20 × 20 cm;kg/m2;35;45;;Idem: kg/m2
+1.A;Recubrimientos;Granito;Granito de 30 × 30 cm;kg/m2;45;55;;Idem: kg/m2
+1.A;Recubrimientos;Granito;Granito de 40 × 40 cm;kg/m2;55;65;;Idem: kg/m2
+1.A;Metales y aleaciones;;Acero;t/m3;7.8;7.8;;
+1.A;Metales y aleaciones;;Aluminio;t/m3;2.7;2.7;;
+1.A;Metales y aleaciones;;Bronce;t/m3;8.8;8.8;;
+1.A;Metales y aleaciones;;Cobre;t/m3;8.9;8.9;;
+1.A;Metales y aleaciones;;Latón;t/m3;8.5;8.5;;
+1.A;Metales y aleaciones;;Plomo;t/m3;11.4;11.4;;
+1.A;Metales y aleaciones;;Zinc;t/m3;7.2;7.2;;
+1.B;Cielos rasos;;Plafón acústico;kg/m2;5;5;;
+1.B;Cielos rasos;;Panel de yeso (tabla-roca);kg/m2;2.75;2.75;0.32;Por cada 0.32 cm (1/8") de espesor
+1.B;Cielos rasos;;Ductos;kg/m2;20;20;;
+1.B;Cielos rasos;;Aplanado en concreto;kg/m2;25;25;;
+1.B;Cielos rasos;;Aplanado en emparrillado de madera;kg/m2;40;40;;
+1.B;Cielos rasos;;Sistema de suspensión con canal de acero;kg/m2;10;10;;
+1.B;Cielos rasos;;Metal desplegado y aplanado de cemento;kg/m2;75;75;;
+1.B;Cielos rasos;;Metal desplegado y aplanado de yeso;kg/m2;50;50;;
+1.B;Recubrimientos para techumbre y muros;;Teja de asbesto-cemento;kg/m2;20;20;;
+1.B;Recubrimientos para techumbre y muros;;Teja de asfalto;kg/m2;10;10;;
+1.B;Recubrimientos para techumbre y muros;;Teja de cemento;kg/m2;80;80;;
+1.B;Recubrimientos para techumbre y muros;Teja de barro;Teja de barro Ludovica;kg/m2;50;50;;
+1.B;Recubrimientos para techumbre y muros;Teja de barro;Teja de barro Romana;kg/m2;60;60;;
+1.B;Recubrimientos para techumbre y muros;Teja de barro;Teja de barro Española;kg/m2;95;95;;
+1.B;Recubrimientos para techumbre y muros;Sistemas compuestos;Tres capas sobre techo;kg/m2;5;5;;
+1.B;Recubrimientos para techumbre y muros;Sistemas compuestos;Cuatro capas de fieltros y grava;kg/m2;28;28;;
+1.B;Recubrimientos para techumbre y muros;Sistemas compuestos;Cinco capas de fieltros y grava;kg/m2;30;30;;
+1.B;Recubrimientos para techumbre y muros;Sistemas compuestos;Lámina corrugada de asbesto-cemento;kg/m2;20;20;;
+1.B;Recubrimientos para techumbre y muros;Sistemas compuestos;Lámina metálica calibre 20;kg/m2;12.5;12.5;;
+1.B;Recubrimientos para techumbre y muros;Sistemas compuestos;Lámina metálica calibre 18;kg/m2;15;15;;
+1.B;Recubrimientos para techumbre y muros;Sistemas compuestos;Cubierta de madera de 5.08 cm (2");kg/m2;25;25;;
+1.B;Recubrimientos para techumbre y muros;Sistemas compuestos;Cubierta de madera de 7.62 cm (3");kg/m2;40;40;;
+1.B;Recubrimientos para techumbre y muros;Sistemas compuestos;Aglomerado de 1.27 cm (1/2");kg/m2;3.75;3.75;;
+1.B;Recubrimientos para techumbre y muros;Sistemas compuestos;Paneles de yeso de 1.27 cm (1/2");kg/m2;10;10;;
+1.B;Recubrimientos para techumbre y muros;Aislamiento en techos;Aislamiento en techos de fibra de vidrio;kg/m2;5;5;2.54;Por cada 2.54 cm (1")
+1.B;Recubrimientos para techumbre y muros;Aislamiento en techos;Aislamiento en techos de fibra de cartón;kg/m2;7.5;7.5;2.54;Por cada 2.54 cm (1")
+1.B;Recubrimientos para techumbre y muros;Aislamiento en techos;Aislamiento en techos de perlita;kg/m2;4;4;2.54;Por cada 2.54 cm (1")
+1.B;Recubrimientos para techumbre y muros;Aislamiento en techos;Aislamiento en techos de poliestireno;kg/m2;1;1;2.54;Por cada 2.54 cm (1")
+1.B;Recubrimientos para techumbre y muros;Aislamiento en techos;Aislamiento en techos de poliuretano espreado recubierto;kg/m2;2.5;2.5;2.54;Por cada 2.54 cm (1")
+1.B;Recubrimientos para techumbre y muros;;Madera contrachapada (triplay);kg/m2;2;2;0.32;Por cada 0.32 cm (1/8") de espesor
+1.B;Recubrimientos para techumbre y muros;;Aislamiento rígido de 1.27 cm (1/2");kg/m2;3.75;3.75;;
+1.B;Recubrimientos para techumbre y muros;;Domos con marco metálico y vidrio de 0.95 cm (3/8");kg/m2;40;40;;
+1.B;Recubrimientos para techumbre y muros;;Pizarra de 0.48 cm (3/16");kg/m2;35;35;;
+1.B;Recubrimientos para techumbre y muros;;Pizarra de 0.63 cm (1/4");kg/m2;50;50;;
+1.B;Recubrimientos para techumbre y muros;Membranas impermeabilizantes;Asfalto (cubierto de grava);kg/m2;27.5;27.5;;
+1.B;Recubrimientos para techumbre y muros;Membranas impermeabilizantes;Asfalto (cubierto con pintura);kg/m2;7.5;7.5;;
+1.B;Recubrimientos para techumbre y muros;Membranas impermeabilizantes;Impermeabilizante líquido;kg/m2;5;5;;
+1.B;Recubrimientos para techumbre y muros;Membranas impermeabilizantes;Papel mineralizado;kg/m2;3.5;3.5;;
+1.B;Recubrimientos para techumbre y muros;Membranas impermeabilizantes;Recubrimiento de madera;kg/m2;15;15;;
+1.B;Recubrimientos para techumbre y muros;;Tejas de madera;kg/m2;15;15;;
+1.B;Terraplenes y/o rellenos de piso;;Relleno de concreto normal;kg/m2;60;60;2.54;Por cada 2.54 cm (1")
+1.B;Terraplenes y/o rellenos de piso;;Relleno de concreto ligero;kg/m2;40;40;2.54;Por cada 2.54 cm (1")
+1.B;Terraplenes y/o rellenos de piso;;Relleno de arena;kg/m2;40;40;2.54;Por cada 2.54 cm (1")
+1.B;Pisos y recubrimientos de piso;;Loseta de cerámica de 1.9 cm (3/4") sobre 1.27 cm (1/2") de mortero;kg/m2;80;80;;
+1.B;Pisos y recubrimientos de piso;;Loseta de cerámica de 1.9 cm (3/4") sobre 2.54 cm (1") de mortero;kg/m2;115;115;;
+1.B;Pisos y recubrimientos de piso;;Acabado de concreto;kg/m2;60;60;2.54;Por cada 2.54 cm (1")
+1.B;Pisos y recubrimientos de piso;;Pisos de madera de 2.22 cm (7/8");kg/m2;20;20;;
+1.B;Pisos y recubrimientos de piso;;Loseta de asfalto o linóleum de 0.63 cm (1/4");kg/m2;5;5;;
+1.B;Pisos y recubrimientos de piso;;Mármol y mortero sobre relleno de concreto;kg/m2;165;165;;
+1.B;Pisos y recubrimientos de piso;;Pizarra (piso);kg/m2;75;75;2.54;Por cada 2.54 cm (1")
+1.B;Pisos y recubrimientos de piso;;Terrazo de 3.81 cm (1 1/2") directamente sobre losa;kg/m2;95;95;;
+1.B;Pisos y recubrimientos de piso;;Terrazo de 2.54 cm (1") sobre relleno de concreto con piedra;kg/m2;160;160;;
+1.B;Entramados de madera para pisos;;Entramado de madera 5×15 cm (2×6") a cada 30 cm (12");kg/m2;30;30;;
+1.B;Entramados de madera para pisos;;Entramado de madera 5×15 cm (2×6") a cada 40 o 60 cm (16" o 24");kg/m2;25;25;;
+1.B;Entramados de madera para pisos;;Entramado de madera 5×20 cm (2×8") a cada 30 a 40 cm (12 o 16");kg/m2;30;30;;
+1.B;Entramados de madera para pisos;;Entramado de madera 5×20 cm (2×8") a cada 60 cm (24");kg/m2;25;25;;
+1.B;Entramados de madera para pisos;;Entramado de madera 5×25 cm (2×10") a cada 30 cm (12");kg/m2;35;35;;
+1.B;Entramados de madera para pisos;;Entramado de madera 5×25 cm (2×10") a cada 40 o 60 cm (16" o 24");kg/m2;30;30;;
+1.B;Entramados de madera para pisos;;Entramado de madera 5×30 cm (2×12") a cada 30 cm (12");kg/m2;40;40;;
+1.B;Entramados de madera para pisos;;Entramado de madera 5×30 cm (2×12") a cada 40 cm (16");kg/m2;35;35;;
+1.B;Entramados de madera para pisos;;Entramado de madera 5×30 cm (2×12") a cada 60 cm (24");kg/m2;30;30;;
+1.B;Particiones;;Particiones móviles de acero;kg/m2;20;20;;
+1.B;Particiones;;Entramados de acero o madera con paneles de tablaroca de 1/2" a cada lado;kg/m2;40;40;;
+1.B;Particiones;;Entramados de madera de 5×10 cm (2×4") sin recubrimiento;kg/m2;20;20;;
+1.B;Particiones;;Entramados de madera de 5×10 cm (2×4") con recubrimiento en un solo lado;kg/m2;60;60;;
+1.B;Particiones;;Entramados de madera de 5×10 cm (2×4") con recubrimiento en dos lados;kg/m2;75;75;;
+1.B;Muros exteriores;;Entramado de 5×10 cm (2×4") a cada 40 cm (16") con tablaroca, aislado;kg/m2;55;55;;Paneles de tablaroca de 1.59 cm (5/8") y 0.95 cm (3/8")
+1.B;Muros exteriores;;Entramado de 5×15 cm (2×6") a cada 40 cm (16") con tablaroca, aislado;kg/m2;60;60;;Paneles de tablaroca de 1.59 cm (5/8") y 0.95 cm (3/8")
+1.B;Muros exteriores;;Muros recubiertos de ladrillo;kg/m2;240;240;;
+1.B;Muros exteriores;;Ventanas y vidrio;kg/m2;140;140;;
+1.B;Muros de ladrillo industrial;;Muro de ladrillo industrial de 10 cm;kg/m2;195;195;;
+1.B;Muros de ladrillo industrial;;Muro de ladrillo industrial de 20 cm;kg/m2;395;395;;
+1.B;Muros de ladrillo industrial;;Muro de ladrillo industrial de 30 cm;kg/m2;575;575;;
+1.B;Muros de bloque de concreto;Bloque de 1 680 kg/m3;Muro de bloque de concreto de 10 cm, 1 680 kg/m3, sin refuerzo;kg/m2;110;110;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 1 680 kg/m3;Muro de bloque de concreto de 15 cm, 1 680 kg/m3, sin refuerzo;kg/m2;120;120;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 1 680 kg/m3;Muro de bloque de concreto de 20 cm, 1 680 kg/m3, sin refuerzo;kg/m2;155;155;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 1 680 kg/m3;Muro de bloque de concreto de 25 cm, 1 680 kg/m3, sin refuerzo;kg/m2;185;185;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 1 680 kg/m3;Muro de bloque de concreto de 30 cm, 1 680 kg/m3, sin refuerzo;kg/m2;215;215;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 1 680 kg/m3;Muro de bloque de concreto de 15 cm, 1 680 kg/m3, refuerzo a cada 122 cm (48");kg/m2;145;145;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 1 680 kg/m3;Muro de bloque de concreto de 20 cm, 1 680 kg/m3, refuerzo a cada 122 cm (48");kg/m2;190;190;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 1 680 kg/m3;Muro de bloque de concreto de 25 cm, 1 680 kg/m3, refuerzo a cada 122 cm (48");kg/m2;235;235;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 1 680 kg/m3;Muro de bloque de concreto de 30 cm, 1 680 kg/m3, refuerzo a cada 122 cm (48");kg/m2;275;275;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 1 680 kg/m3;Muro de bloque de concreto de 15 cm, 1 680 kg/m3, refuerzo a cada 102 cm (40");kg/m2;150;150;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 1 680 kg/m3;Muro de bloque de concreto de 20 cm, 1 680 kg/m3, refuerzo a cada 102 cm (40");kg/m2;200;200;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 1 680 kg/m3;Muro de bloque de concreto de 25 cm, 1 680 kg/m3, refuerzo a cada 102 cm (40");kg/m2;245;245;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 1 680 kg/m3;Muro de bloque de concreto de 30 cm, 1 680 kg/m3, refuerzo a cada 102 cm (40");kg/m2;285;285;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 1 680 kg/m3;Muro de bloque de concreto de 15 cm, 1 680 kg/m3, refuerzo a cada 82 cm (32");kg/m2;160;160;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 1 680 kg/m3;Muro de bloque de concreto de 20 cm, 1 680 kg/m3, refuerzo a cada 82 cm (32");kg/m2;210;210;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 1 680 kg/m3;Muro de bloque de concreto de 25 cm, 1 680 kg/m3, refuerzo a cada 82 cm (32");kg/m2;260;260;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 1 680 kg/m3;Muro de bloque de concreto de 30 cm, 1 680 kg/m3, refuerzo a cada 82 cm (32");kg/m2;305;305;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 1 680 kg/m3;Muro de bloque de concreto de 15 cm, 1 680 kg/m3, refuerzo a cada 61 cm (24");kg/m2;170;170;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 1 680 kg/m3;Muro de bloque de concreto de 20 cm, 1 680 kg/m3, refuerzo a cada 61 cm (24");kg/m2;230;230;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 1 680 kg/m3;Muro de bloque de concreto de 25 cm, 1 680 kg/m3, refuerzo a cada 61 cm (24");kg/m2;285;285;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 1 680 kg/m3;Muro de bloque de concreto de 30 cm, 1 680 kg/m3, refuerzo a cada 61 cm (24");kg/m2;335;335;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 1 680 kg/m3;Muro de bloque de concreto de 15 cm, 1 680 kg/m3, refuerzo a cada 41 cm (16");kg/m2;200;200;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 1 680 kg/m3;Muro de bloque de concreto de 20 cm, 1 680 kg/m3, refuerzo a cada 41 cm (16");kg/m2;265;265;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 1 680 kg/m3;Muro de bloque de concreto de 25 cm, 1 680 kg/m3, refuerzo a cada 41 cm (16");kg/m2;330;330;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 1 680 kg/m3;Muro de bloque de concreto de 30 cm, 1 680 kg/m3, refuerzo a cada 41 cm (16");kg/m2;395;395;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 1 680 kg/m3;Muro de bloque de concreto de 15 cm, 1 680 kg/m3, reforzado en todas las celdas;kg/m2;275;275;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 1 680 kg/m3;Muro de bloque de concreto de 20 cm, 1 680 kg/m3, reforzado en todas las celdas;kg/m2;375;375;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 1 680 kg/m3;Muro de bloque de concreto de 25 cm, 1 680 kg/m3, reforzado en todas las celdas;kg/m2;475;475;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 1 680 kg/m3;Muro de bloque de concreto de 30 cm, 1 680 kg/m3, reforzado en todas las celdas;kg/m2;575;575;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 000 kg/m3;Muro de bloque de concreto de 10 cm, 2 000 kg/m3, sin refuerzo;kg/m2;130;130;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 000 kg/m3;Muro de bloque de concreto de 15 cm, 2 000 kg/m3, sin refuerzo;kg/m2;140;140;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 000 kg/m3;Muro de bloque de concreto de 20 cm, 2 000 kg/m3, sin refuerzo;kg/m2;180;180;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 000 kg/m3;Muro de bloque de concreto de 25 cm, 2 000 kg/m3, sin refuerzo;kg/m2;220;220;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 000 kg/m3;Muro de bloque de concreto de 30 cm, 2 000 kg/m3, sin refuerzo;kg/m2;250;250;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 000 kg/m3;Muro de bloque de concreto de 15 cm, 2 000 kg/m3, refuerzo a cada 122 cm (48");kg/m2;165;165;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 000 kg/m3;Muro de bloque de concreto de 20 cm, 2 000 kg/m3, refuerzo a cada 122 cm (48");kg/m2;220;220;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 000 kg/m3;Muro de bloque de concreto de 25 cm, 2 000 kg/m3, refuerzo a cada 122 cm (48");kg/m2;270;270;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 000 kg/m3;Muro de bloque de concreto de 30 cm, 2 000 kg/m3, refuerzo a cada 122 cm (48");kg/m2;310;310;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 000 kg/m3;Muro de bloque de concreto de 15 cm, 2 000 kg/m3, refuerzo a cada 102 cm (40");kg/m2;170;170;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 000 kg/m3;Muro de bloque de concreto de 20 cm, 2 000 kg/m3, refuerzo a cada 102 cm (40");kg/m2;225;225;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 000 kg/m3;Muro de bloque de concreto de 25 cm, 2 000 kg/m3, refuerzo a cada 102 cm (40");kg/m2;280;280;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 000 kg/m3;Muro de bloque de concreto de 30 cm, 2 000 kg/m3, refuerzo a cada 102 cm (40");kg/m2;325;325;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 000 kg/m3;Muro de bloque de concreto de 15 cm, 2 000 kg/m3, refuerzo a cada 82 cm (32");kg/m2;180;180;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 000 kg/m3;Muro de bloque de concreto de 20 cm, 2 000 kg/m3, refuerzo a cada 82 cm (32");kg/m2;235;235;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 000 kg/m3;Muro de bloque de concreto de 25 cm, 2 000 kg/m3, refuerzo a cada 82 cm (32");kg/m2;290;290;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 000 kg/m3;Muro de bloque de concreto de 30 cm, 2 000 kg/m3, refuerzo a cada 82 cm (32");kg/m2;340;340;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 000 kg/m3;Muro de bloque de concreto de 15 cm, 2 000 kg/m3, refuerzo a cada 61 cm (24");kg/m2;195;195;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 000 kg/m3;Muro de bloque de concreto de 20 cm, 2 000 kg/m3, refuerzo a cada 61 cm (24");kg/m2;255;255;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 000 kg/m3;Muro de bloque de concreto de 25 cm, 2 000 kg/m3, refuerzo a cada 61 cm (24");kg/m2;315;315;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 000 kg/m3;Muro de bloque de concreto de 30 cm, 2 000 kg/m3, refuerzo a cada 61 cm (24");kg/m2;375;375;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 000 kg/m3;Muro de bloque de concreto de 15 cm, 2 000 kg/m3, refuerzo a cada 41 cm (16");kg/m2;220;220;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 000 kg/m3;Muro de bloque de concreto de 20 cm, 2 000 kg/m3, refuerzo a cada 41 cm (16");kg/m2;295;295;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 000 kg/m3;Muro de bloque de concreto de 25 cm, 2 000 kg/m3, refuerzo a cada 41 cm (16");kg/m2;365;365;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 000 kg/m3;Muro de bloque de concreto de 30 cm, 2 000 kg/m3, refuerzo a cada 41 cm (16");kg/m2;435;435;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 000 kg/m3;Muro de bloque de concreto de 15 cm, 2 000 kg/m3, reforzado en todas las celdas;kg/m2;295;295;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 000 kg/m3;Muro de bloque de concreto de 20 cm, 2 000 kg/m3, reforzado en todas las celdas;kg/m2;405;405;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 000 kg/m3;Muro de bloque de concreto de 25 cm, 2 000 kg/m3, reforzado en todas las celdas;kg/m2;510;510;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 000 kg/m3;Muro de bloque de concreto de 30 cm, 2 000 kg/m3, reforzado en todas las celdas;kg/m2;615;615;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 200 kg/m3;Muro de bloque de concreto de 10 cm, 2 200 kg/m3, sin refuerzo;kg/m2;145;145;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 200 kg/m3;Muro de bloque de concreto de 15 cm, 2 200 kg/m3, sin refuerzo;kg/m2;150;150;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 200 kg/m3;Muro de bloque de concreto de 20 cm, 2 200 kg/m3, sin refuerzo;kg/m2;195;195;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 200 kg/m3;Muro de bloque de concreto de 25 cm, 2 200 kg/m3, sin refuerzo;kg/m2;235;235;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 200 kg/m3;Muro de bloque de concreto de 30 cm, 2 200 kg/m3, sin refuerzo;kg/m2;270;270;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 200 kg/m3;Muro de bloque de concreto de 15 cm, 2 200 kg/m3, refuerzo a cada 122 cm (48");kg/m2;180;180;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 200 kg/m3;Muro de bloque de concreto de 20 cm, 2 200 kg/m3, refuerzo a cada 122 cm (48");kg/m2;235;235;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 200 kg/m3;Muro de bloque de concreto de 25 cm, 2 200 kg/m3, refuerzo a cada 122 cm (48");kg/m2;285;285;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 200 kg/m3;Muro de bloque de concreto de 30 cm, 2 200 kg/m3, refuerzo a cada 122 cm (48");kg/m2;330;330;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 200 kg/m3;Muro de bloque de concreto de 15 cm, 2 200 kg/m3, refuerzo a cada 102 cm (40");kg/m2;185;185;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 200 kg/m3;Muro de bloque de concreto de 20 cm, 2 200 kg/m3, refuerzo a cada 102 cm (40");kg/m2;240;240;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 200 kg/m3;Muro de bloque de concreto de 25 cm, 2 200 kg/m3, refuerzo a cada 102 cm (40");kg/m2;295;295;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 200 kg/m3;Muro de bloque de concreto de 30 cm, 2 200 kg/m3, refuerzo a cada 102 cm (40");kg/m2;345;345;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 200 kg/m3;Muro de bloque de concreto de 15 cm, 2 200 kg/m3, refuerzo a cada 82 cm (32");kg/m2;190;190;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 200 kg/m3;Muro de bloque de concreto de 20 cm, 2 200 kg/m3, refuerzo a cada 82 cm (32");kg/m2;250;250;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 200 kg/m3;Muro de bloque de concreto de 25 cm, 2 200 kg/m3, refuerzo a cada 82 cm (32");kg/m2;310;310;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 200 kg/m3;Muro de bloque de concreto de 30 cm, 2 200 kg/m3, refuerzo a cada 82 cm (32");kg/m2;360;360;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 200 kg/m3;Muro de bloque de concreto de 15 cm, 2 200 kg/m3, refuerzo a cada 61 cm (24");kg/m2;205;205;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 200 kg/m3;Muro de bloque de concreto de 20 cm, 2 200 kg/m3, refuerzo a cada 61 cm (24");kg/m2;270;270;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 200 kg/m3;Muro de bloque de concreto de 25 cm, 2 200 kg/m3, refuerzo a cada 61 cm (24");kg/m2;335;335;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 200 kg/m3;Muro de bloque de concreto de 30 cm, 2 200 kg/m3, refuerzo a cada 61 cm (24");kg/m2;390;390;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 200 kg/m3;Muro de bloque de concreto de 15 cm, 2 200 kg/m3, refuerzo a cada 41 cm (16");kg/m2;230;230;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 200 kg/m3;Muro de bloque de concreto de 20 cm, 2 200 kg/m3, refuerzo a cada 41 cm (16");kg/m2;305;305;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 200 kg/m3;Muro de bloque de concreto de 25 cm, 2 200 kg/m3, refuerzo a cada 41 cm (16");kg/m2;380;380;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 200 kg/m3;Muro de bloque de concreto de 30 cm, 2 200 kg/m3, refuerzo a cada 41 cm (16");kg/m2;450;450;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 200 kg/m3;Muro de bloque de concreto de 15 cm, 2 200 kg/m3, reforzado en todas las celdas;kg/m2;310;310;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 200 kg/m3;Muro de bloque de concreto de 20 cm, 2 200 kg/m3, reforzado en todas las celdas;kg/m2;415;415;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 200 kg/m3;Muro de bloque de concreto de 25 cm, 2 200 kg/m3, reforzado en todas las celdas;kg/m2;525;525;;Peso por m2 de muro, para su espesor
+1.B;Muros de bloque de concreto;Bloque de 2 200 kg/m3;Muro de bloque de concreto de 30 cm, 2 200 kg/m3, reforzado en todas las celdas;kg/m2;635;635;;Peso por m2 de muro, para su espesor

@@ -254,6 +254,46 @@ internal static partial class Programa
         Casi("a mano: el nudo interior pide 38.1 cm de 50", Num(alta, "td_rv_nudo_d"), 20 * 1.905 / 50, 1e-9);
     }
 
+    [Seccion(58, "Trabes dúctiles: el #2 solo en estribos (las listas de las varillas longitudinales y su revisión)")]
+    private static void TdNumero2()
+    {
+        // «Quita la varilla del #2 de las trabes en acero longitudinal, déjala en estribos porque luego hay que
+        // revisar trabes existentes» (el usuario, ronda 7).
+        var l = Calculo(LibroTd);
+        var longitudinales = new[] { "td_vcs", "td_vci", "td_vbsi", "td_vbsd", "td_vbii", "td_vbid", "td_vbic", "td_vpiel" };
+        var listas = longitudinales.Select(n => (n, Donde(l, n))).Select(x => (x.n, Lista: l.Opciones(x.Item2.Hoja, x.Item2.Fila, x.Item2.Columna))).ToList();
+        Check("trabes dúctiles: las ocho varillas longitudinales (corridas, bastones y piel) se eligen de una lista del #2.5 al #12, sin el #2",
+            listas.All(x => x.Lista is { } o && o.SequenceEqual(new[] { "2.5", "3", "4", "5", "6", "8", "10", "12" })),
+            string.Join(" · ", listas.Select(x => $"{x.n}: {(x.Lista is null ? "sin lista" : string.Join(",", x.Lista))}")));
+        var (he, fe, ce) = Donde(l, "td_vest");
+        Check("trabes dúctiles: el estribo sigue sin lista: acepta el #2", l.Opciones(he, fe, ce) is null);
+        Igual("trabes dúctiles: con el armado del ejemplo, ninguna longitudinal es del #2", (Txt(l, "td_rv_n2"), TdEstado(l, "td_rv_n2")),
+            ("Ninguna del #2", "CUMPLE"));
+
+        // Un #2 pegado en las corridas superiores: NO CUMPLE, dice dónde, y el estado global lo cuenta.
+        var corridas = Calculo(LibroTd);
+        TdEscribir(corridas, ("td_vcs", 2));
+        Igual("trabes dúctiles: un #2 en las corridas superiores, NO CUMPLE y dice dónde",
+            (Txt(corridas, "td_rv_n2"), TdEstado(corridas, "td_rv_n2"), EstadoGlobalTd(corridas)),
+            ("El #2 es solo para estribos: corridas superiores", "NO CUMPLE", "NO CUMPLE"));
+
+        // Un #2 en un grupo que no lleva varillas (cantidad 0) no cuenta; en dos que sí, salen los dos.
+        var grupos = Calculo(LibroTd);
+        TdEscribir(grupos, ("td_nbid", 0), ("td_vbid", 2));
+        Igual("trabes dúctiles: un #2 en bastones que no van (cantidad 0) no cuenta", TdEstado(grupos, "td_rv_n2"), "CUMPLE");
+        TdEscribir(grupos, ("td_nbii", 2), ("td_vbii", 2), ("td_npiel", 2), ("td_vpiel", 2));
+        Igual("trabes dúctiles: con bastones y piel del #2, salen los dos", Txt(grupos, "td_rv_n2"),
+            "El #2 es solo para estribos: bastones inferiores izquierdos, varillas de piel");
+
+        // El estribo del #2 (una trabe existente): la hoja lo calcula, sin la revisión del #2, y 14.7.3.3 pide el #3;
+        // con ese estribo la hoja sigue dando lo mismo que el motor.
+        var estribo = Calculo(LibroTd);
+        TdEscribir(estribo, ("td_vest", 2));
+        Igual("trabes dúctiles: el estribo del #2 no es «del #2 en el acero longitudinal»", TdEstado(estribo, "td_rv_n2"), "CUMPLE");
+        Casi("trabes dúctiles: el estribo del #2: 14.7.3.3 pide el #3 (D/C = 3/2)", Num(estribo, "td_rv_dest"), 1.5, 1e-12);
+        TdComparar(estribo, "estribo #2");
+    }
+
     // ------------------------------------------------------------------ la trabe en el motor
 
     /// <summary>La trabe del motor con los datos que tiene la hoja, y lo que dice.</summary>

@@ -59,6 +59,16 @@ public interface IAnfitrionVba
     void AlTerminar()
     {
     }
+
+    /// <summary>
+    /// CadLink dejo de esperar a ese programa en esta macro («ETABS», «SAP2000» o «ETABS o SAP2000»: lo que dice
+    /// EsperaDeOtroPrograma), porque se pulso «Detener macro» o porque no se quiso seguir esperando. Llega en el
+    /// hilo de la macro, antes de AlTerminar: la App ya no le pide nada mas a ese programa al terminar (regresarle
+    /// sus unidades), porque tampoco contestaria y la macro tardaria en detenerse. Por omision no hace nada.
+    /// </summary>
+    void NoContesto(string programa)
+    {
+    }
 }
 
 public sealed partial class Interprete
@@ -78,6 +88,7 @@ public sealed partial class Interprete
     {
         _anfitrion = anfitrion;
         Puente.QuienDeclara = anfitrion.QuienDeclara;
+        Puente.Anfitrion = anfitrion;
 
         foreach (var m in modulos)
         {
@@ -119,6 +130,7 @@ public sealed partial class Interprete
         {
             _anfitrion = value;
             Puente.QuienDeclara = value.QuienDeclara;
+            Puente.Anfitrion = value;
         }
     }
 
@@ -134,7 +146,12 @@ public sealed partial class Interprete
 
     public PuenteNet Puente { get; } = new();
 
-    public CancellationToken Detener { get; set; }
+    /// <summary>«Detener macro»: se revisa entre instrucciones y mientras se espera a ETABS (PuenteNet).</summary>
+    public CancellationToken Detener
+    {
+        get => Puente.Detener;
+        set => Puente.Detener = value;
+    }
 
     public IEnumerable<ModuloVba> Modulos => _orden.Select(e => e.M);
 

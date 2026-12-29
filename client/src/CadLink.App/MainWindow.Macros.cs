@@ -47,6 +47,13 @@ namespace CadLink.App;
 /// anfitrion le regresa al programa sus unidades (AlTerminar). El permiso para abrir el modelo en
 /// otra ventana, el ultimo recurso, lo pide App.ConfirmarAbrirModelo.
 /// </para>
+/// <para>
+/// Cada llamada de la macro a ETABS o SAP2000 va con reloj (CadLink.Memorias/Macros/EsperaDeOtroPrograma):
+/// si el programa no contesta (un cuadro suyo abierto detras de CadLink, el analisis corriendo), la barra de
+/// estado lo dice, a los 30 s se pregunta si seguir esperando y «Detener macro» deja de esperar. Antes la
+/// macro se quedaba esperando para siempre y CadLink se veia congelado («SINCRONIZAR CON ETABS» del libro
+/// de cargas).
+/// </para>
 /// </remarks>
 public partial class MainWindow
 {
@@ -259,6 +266,15 @@ public partial class MainWindow
                 break;
             case EstadoMacro.Detenida:
                 HojaEstadoText.Text = $"«{leyenda}» se detuvo. Lo que alcanzó a hacer se quedó, como en Excel.";
+
+                // CadLink dejó de esperar a ETABS o SAP2000, que no contestaba (EsperaDeOtroPrograma):
+                // se dice por qué y qué revisar antes de volver a pulsar el botón.
+                if (resultado.Mensaje is { Length: > 0 } porque && porque != MacroDetenida.PorOmision)
+                {
+                    HojaEstadoText.Text = $"«{leyenda}» se detuvo: " + porque.Split('\n')[0];
+                    MessageBox.Show(this, porque, "Macro «" + leyenda + "»", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+
                 break;
             default:
                 HojaEstadoText.Text = $"«{leyenda}» se detuvo por un error ({resultado.Donde}).";
@@ -466,6 +482,9 @@ public partial class MainWindow
 
         /// <summary>Al terminar la macro, en su hilo: ETABS y SAP2000 vuelven a las unidades que tenían.</summary>
         public void AlTerminar() => ObjetosCsi.AlTerminarLaMacro(Anotar);
+
+        /// <summary>CadLink dejó de esperar a ese programa (en el hilo de la macro): al terminar no se le piden sus unidades.</summary>
+        public void NoContesto(string programa) => ObjetosCsi.NoContesto(programa);
     }
 
     /// <summary>El InputBox de una macro: el texto, una caja con lo que propone, Aceptar y Cancelar. Null si se cancela.</summary>

@@ -691,9 +691,13 @@ tr.afectado td{background:{{afectado}} !important;}
       cambiados=[];
       var por=ultimoDato!=null?' · cambió con «'+sim(ultimoDato)+'»':'';
       ultimoDato=null;
-      nuevos.forEach(function(x){ var e=x[0]; e.classList.add('cambiado'); e.classList.remove('destello'); void e.offsetWidth; e.classList.add('destello');
-        if(e.dataset) e.dataset.antes=x[1]; e.title='antes: '+x[1]+por; cambiados.push(e);
-        setTimeout(function(){ e.classList.remove('destello'); },1500); });
+      nuevos.forEach(function(x){ var e=x[0]; e.classList.add('cambiado'); e.classList.remove('destello');
+        if(e.dataset) e.dataset.antes=x[1]; e.title='antes: '+x[1]+por; cambiados.push(e); });
+      // Un solo reflujo para que el destello vuelva a empezar en todas, y un solo reloj para quitarlo (con
+      // uno por celda, las 1 800 del espectro tardaban 0.2 s en ponerse).
+      void document.body.offsetWidth;
+      var destellan=nuevos.map(function(x){ x[0].classList.add('destello'); return x[0]; });
+      setTimeout(function(){ destellan.forEach(function(e){ e.classList.remove('destello'); }); },1500);
     }
     refrescar();
     if(abierto!=null) mostrar(abierto,false,true);

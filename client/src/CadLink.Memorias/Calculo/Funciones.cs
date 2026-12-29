@@ -2077,8 +2077,17 @@ internal static class FuncionesExcel
         t["T"] = (l, a, c) => Uno(l, a, 0, c) is string s ? s : string.Empty;
 
         // --- fechas
-        t["TODAY"] = (_, _, _) => Math.Floor(SerialDe(DateTime.Today));
-        t["NOW"] = (_, _, _) => SerialDe(DateTime.Now);
+        // Cambian sin que cambie ningun dato: la formula se vuelve a calcular con cualquier dato (LibroCalculo.Volatil).
+        t["TODAY"] = (l, _, _) =>
+        {
+            l.Volatil();
+            return Math.Floor(SerialDe(DateTime.Today));
+        };
+        t["NOW"] = (l, _, _) =>
+        {
+            l.Volatil();
+            return SerialDe(DateTime.Now);
+        };
         t["DATE"] = (l, a, c) =>
         {
             var y = Num(l, a, 0, c);

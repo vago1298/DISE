@@ -17,8 +17,9 @@ namespace CadLink.Memorias.Salida;
 //      estribos, con H0 en cada extremo; dalas; el tabique con su aparejo cuatrapeado y su dentado; las
 //      varillas en las juntas a su separacion, continuas de castillo a castillo y con su doblez a 90°
 //      dentro de cada castillo); el corte A-A (la varilla en la junta de mortero, con hj, la hilada, sh
-//      y su recubrimiento) y la planta del anclaje en el castillo (la seccion critica, Ldh y lo que da el
-//      castillo), como la figura 4.2.6.2.2 de la norma;
+//      y su recubrimiento) y la planta del anclaje en el castillo (el doblez a 90° junto al estribo de
+//      afuera y lo que entra la varilla en el castillo), como la figura 4.2.6.2.2 de la norma. El
+//      desarrollo del doblez (Ldh) no se revisa: el usuario lo pidio («omite la revision», ronda 7);
 //    - MALLA ELECTROSOLDADA (6.5.4): el alzado con la malla sobre la cara, encima de castillos y dalas,
 //      sus fijadores y el aplanado de mortero roto en diagonal para ver el tabique y la malla (la misma
 //      idea que el detalle de Revit de CadLink: CadLink.Revit.Nucleo/MallaDeMuro.AplanadoRoto); y el
@@ -99,12 +100,9 @@ public static partial class DibujoDeRefuerzo
                 "no más de 6 hiladas ni de 45 cm (6.5.3.2.1).", m.Hiladas <= 6 && sh <= 45 + 1e-9 ? "cumple" : "no-cumple"),
             new($"Diámetro de {Mm(m.DbVarilla)} mm: no menos de 3.5 mm ni más de 0.75 hj = {Mm(0.75 * m.Junta)} mm, para que quepa en la junta (4.2.2.2.1).",
                 m.DbVarilla >= 0.35 - 1e-9 && m.DbVarilla <= (0.75 * m.Junta) + 1e-9 ? "cumple" : "no-cumple"),
-            new($"fyh = {Kg(m.FyVarillas)} kg/cm²: no más de 6 000 (6.5.3.1.3).", m.FyVarillas <= 6000 + 1e-9 ? "cumple" : "no-cumple"),
+            new($"fyh = {Kg(m.FyVarillas)} kg/cm²{DeQueAcero(m.FyVarillas)}: no más de 6 000 (6.5.3.1.3).", m.FyVarillas <= 6000 + 1e-9 ? "cumple" : "no-cumple"),
             new("Continuas de castillo a castillo, sin traslapes (4.2.6.2.1 y 4.2.6.2.4); ancladas con un doblez a 90° vertical dentro de cada castillo, " +
                 $"lo más lejos de la mampostería, con tramo recto de 12 db = {Cm(a.Gancho)} cm (4.2.6.2.2 y 4.2.5.1).", string.Empty),
-            new($"Desarrollo desde la cara del castillo (sección crítica, 4.2.6.2.5): Ldh = {Cm(a.Requerido)} cm (NTC-Concreto 14.4.3.1, con los factores en 1, f'c = {Kg(m.Fc)}); " +
-                $"el castillo de {Cm(m.Hc)} cm da {Cm(a.Disponible)} cm{(a.Desarrolla ? "." : ": el doblez no desarrolla fyh (la hoja no revisa el anclaje).")}",
-                a.Desarrolla ? "cumple" : "no-cumple"),
             NotaDeEstribos(m),
         };
         return new LaminaDeRefuerzo("varillas", "Refuerzo horizontal con varillas en las juntas (NTC-Mampostería 6.5.3)", dibujos, notas);
@@ -153,6 +151,9 @@ public static partial class DibujoDeRefuerzo
             yield return new NotaDelRefuerzo("La barra longitudinal del castillo es del #2, y el #2 es solo para estribos: DATOS lo marca NO CUMPLE.", "no-cumple");
         }
     }
+
+    /// <summary>Qué acero es el fyh de la hoja CS (BD7, una lista de las dos): « (varilla de grado 42)», « (alambre laminado en frío)» u otro, nada.</summary>
+    private static string DeQueAcero(double fyh) => Math.Abs(fyh - 4200) < 1e-6 ? " (varilla de grado 42)" : Math.Abs(fyh - 6000) < 1e-6 ? " (alambre laminado en frío)" : string.Empty;
 
     /// <summary>«2», «#2» o «2.0»: la varilla del #2.</summary>
     private static bool EsDelNumero2(string varilla) =>
@@ -640,8 +641,6 @@ public static partial class DibujoDeRefuerzo
         {
             new(new P2(a.EjeDelGancho, ys[^1]), new[] { "Doblez a 90° hacia abajo, dentro del castillo,", "junto al estribo de afuera (4.2.6.2.2)" }),
             new(new P2(hc + (0.7 * visto), ys[0]), new[] { $"Varilla #{m.Varilla} continua de castillo a castillo,", "sin traslapes (4.2.6.2.1 y 4.2.6.2.4)" }, Arriba: false),
-            new(new P2(hc, -bc / 2), new[] { "Sección crítica: la cara del castillo (4.2.6.2.5)", $"Ldh = {Cm(a.Requerido)} (NTC-C 14.4.3.1); el castillo da {Cm(a.Disponible)}" },
-                a.Desarrolla ? null : P.Falla, Arriba: false),
             new(new P2(hc / 2, -(bc / 2) + 1), new[] { $"Castillo {Cm(m.Bc)} × {Cm(hc)}: {m.BarrasCastillo}{m.BarraCastillo}, E{m.EstriboCastillo}" }, Arriba: false),
         };
         var izquierda = 48.0;
@@ -657,9 +656,6 @@ public static partial class DibujoDeRefuerzo
         ParedEnPlanta(lz, m, hc, hc + visto, t);
         CastilloEnPlanta(lz, m, 0, bc);
 
-        // La seccion critica, a trazos.
-        lz.Linea(hc, (bc / 2) + 3, hc, -(bc / 2) - 3, P.Tenue, 0.7, "seccion-critica", punteada: true);
-
         // Las varillas de la junta, del corte hasta el doblez (que baja: en planta se ve su tramo vertical).
         foreach (var y in ys)
         {
@@ -669,15 +665,15 @@ public static partial class DibujoDeRefuerzo
 
         lz.CorteVertical(hc + visto, (t / 2) + 2, -(t / 2) - 2);
 
-        // Cotas: arriba lo que da el castillo (en rojo si no alcanza) y el castillo; a la izquierda bc; a la derecha t.
+        // Cotas: arriba lo que entra la varilla en el castillo y el castillo; a la izquierda bc; a la derecha t.
         var fila = lz.Y(bc / 2) - 16;
-        lz.CotaHorizontal(a.EjeDelGancho - (m.DbVarilla / 2), hc, fila, Cm(a.Disponible), haciaArriba: false, color: a.Desarrolla ? null : P.Falla);
+        lz.CotaHorizontal(a.EjeDelGancho - (m.DbVarilla / 2), hc, fila, Cm(a.DentroDelCastillo), haciaArriba: false);
         lz.CotaHorizontal(0, hc, fila - 18, "hc = " + Cm(hc), haciaArriba: false);
         lz.CotaVertical(-bc / 2, bc / 2, lz.X(0) - 14, Cm(bc), textoALaDerecha: false);
         lz.CotaVertical(-t / 2, t / 2, lz.X(hc + visto) + 12, Cm(t), textoALaDerecha: true);
         filas.Dibujar(lz, lz.Y(bc / 2) - cotasArriba - 6, lz.Y(-bc / 2) + 12);
         return new DibujoDelRefuerzo("Planta · anclaje en el castillo", lz.Escena,
-            $"Planta del anclaje: la varilla #{m.Varilla} entra {Cm(a.Disponible)} cm al castillo de {Cm(hc)} cm y dobla a 90°; Ldh = {Cm(a.Requerido)} cm.");
+            $"Planta del anclaje: la varilla #{m.Varilla} entra {Cm(a.DentroDelCastillo)} cm al castillo de {Cm(hc)} cm y dobla a 90° junto al estribo de afuera.");
     }
 
     /// <summary>La y de cada varilla de la junta en planta (cm, desde el eje del muro).</summary>

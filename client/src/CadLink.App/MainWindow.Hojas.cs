@@ -99,8 +99,19 @@ public partial class MainWindow
         // La celda que se toco es la «activa» para las macros que usan ActiveCell.
         _celdaActivaApp = (fila, columna);
 
-        // La primera vez se hace la copia de trabajo: la hoja de la empresa no se toca.
-        _hojaRuta ??= CopiaDeTrabajo(_hojaEntrada) ?? NuevaCopia(_hojaEntrada);
+        // La primera vez se hace la copia de trabajo: la hoja de la empresa no se toca. Si la copia es nueva,
+        // se queda con lo ya leido y calculado de la hoja que se estaba viendo (MainWindow.Rapidez.cs).
+        if (_hojaRuta is null)
+        {
+            var mostrada = LibroMostrado();
+            var existente = CopiaDeTrabajo(_hojaEntrada);
+            _hojaRuta = existente ?? NuevaCopia(_hojaEntrada);
+
+            if (existente is null && mostrada is not null && _hojaRuta is not null)
+            {
+                AdoptarCalculo(mostrada, _hojaRuta);
+            }
+        }
 
         if (_hojaRuta is null)
         {
@@ -111,7 +122,7 @@ public partial class MainWindow
         // este abierto en el Excel del usuario: ahi se escribe con Excel, en vivo.
         if (CalculaCadLink(_hojaRuta))
         {
-            _ = EscribirEnCadLinkAsync(_hojaRuta, hoja, fila, columna, valor);
+            _ = EscribirConTusMaterialesAsync(_hojaRuta, hoja, fila, columna, valor);
             return;
         }
 
@@ -326,7 +337,7 @@ public partial class MainWindow
             _timerGuardarHoja?.Start();
         }
 
-        ProgramarVista();
+        ProgramarVistaSiSeVe();
     }
 
     /// <summary>Un libro elegido desde la memoria (puede ser uno propio, fuera del catalogo).</summary>
@@ -495,6 +506,7 @@ public partial class MainWindow
         }
 
         _ = PintarHojaAsync();
+        _ = PonerTusMaterialesAsync(LibroMostrado());
     }
 
     /// <summary>
@@ -1005,11 +1017,21 @@ public partial class MainWindow
         return res;
     }
 
+    /// <summary>Se pidio pintar mientras se pintaba (otro dato, el reloj): se pinta otra vez al terminar.</summary>
+    private bool _pintarOtraVez;
+
     private async Task PintarHojaAsync()
     {
         var ruta = LibroMostrado();
 
-        if (_pintandoHoja || ruta is null || (HojaPestanaCombo.SelectedItem as ComboBoxItem)?.Tag is not string nombreHoja)
+        if (_pintandoHoja)
+        {
+            // Antes se perdia: el resultado del segundo dato tardaba hasta la vuelta del reloj (1.5 s).
+            _pintarOtraVez = true;
+            return;
+        }
+
+        if (ruta is null || (HojaPestanaCombo.SelectedItem as ComboBoxItem)?.Tag is not string nombreHoja)
         {
             return;
         }
@@ -1129,6 +1151,12 @@ public partial class MainWindow
         finally
         {
             _pintandoHoja = false;
+
+            if (_pintarOtraVez)
+            {
+                _pintarOtraVez = false;
+                _ = PintarHojaAsync();
+            }
         }
     }
 

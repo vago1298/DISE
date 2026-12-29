@@ -15,7 +15,8 @@ namespace CadLink.App;
 /// recalculaba. Ahora lo calcula CadLink con las formulas del libro (CadLink.Memorias.Calculo):
 /// el resultado sale al momento, sin abrir Excel, y unos segundos despues se guarda en el
 /// archivo cambiando solo esas celdas. El libro conserva su formato, sus macros y sus botones,
-/// asi que «Exportar a Excel» lo entrega como lo subio la empresa.
+/// asi que «Exportar a Excel» lo entrega como lo subio la empresa. El guardado va en segundo plano
+/// y un dato nuevo no lo espera: lo deja para la siguiente pausa (MainWindow.Rapidez.cs).
 /// </para>
 /// <para>
 /// Sigue haciendolo Excel cuando el libro esta abierto en el Excel del usuario (para no pisar lo
@@ -48,6 +49,9 @@ public partial class MainWindow
 
         /// <summary>Una cosa a la vez: escribir, leer valores o guardar (las dos ultimas en segundo plano).</summary>
         public SemaphoreSlim Turno { get; } = new(1, 1);
+
+        /// <summary>El guardado en segundo plano que esta corriendo, o null: un dato nuevo lo cancela y no lo espera.</summary>
+        public CancellationTokenSource? Guardando { get; set; }
     }
 
     private readonly Dictionary<string, MotorDeLibro> _motores = new(StringComparer.OrdinalIgnoreCase);
@@ -144,6 +148,9 @@ public partial class MainWindow
             return;
         }
 
+        // Si se esta guardando el libro, el guardado se deja para la siguiente pausa: el dato no lo espera.
+        m.Guardando?.Cancel();
+        var desde = Environment.TickCount64;
         string? error = null;
         var ok = await Task.Run(() =>
         {
@@ -178,6 +185,12 @@ public partial class MainWindow
         _hojaFirma = string.Empty;
         _firmaVivos = string.Empty;
         await PintarHojaAsync();
+
+        // Lo que tardo, para saber que libro o que dato se siente lento (docs/memorias-de-calculo.md).
+        if (HojaEstadoText.Text.StartsWith("● Calculado en CadLink", StringComparison.Ordinal))
+        {
+            HojaEstadoText.Text = $"● Calculado en CadLink en {(Environment.TickCount64 - desde) / 1000.0:0.00} s · {LibroConFormato.NombreColumna(columna)}{fila} = {valor} · se guarda solo en unos segundos";
+        }
     }
 
     /// <summary>Los valores de un rango calculados por CadLink, o null si no hay calculo de ese libro.</summary>
@@ -211,7 +224,11 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Guarda en el archivo lo calculado en CadLink (en segundo plano). False si no se pudo.</summary>
+    /// <summary>
+    /// Guarda en el archivo lo calculado en CadLink (en segundo plano). Un dato nuevo lo cancela (no espera a
+    /// que termine) y queda para la siguiente pausa. Lo guardado se vuelve a leer aqui mismo, fuera del hilo
+    /// de la ventana, para las caches (Guardado). False si no se guardo.
+    /// </summary>
     private async Task<bool> GuardarCalculoAsync(string ruta)
     {
         if (!_motores.TryGetValue(ruta, out var m) || !m.Libro.HayCambios)
@@ -220,28 +237,73 @@ public partial class MainWindow
             return true;
         }
 
+        // Ya se esta guardando: ese guardado se encarga (si un dato lo cancela, el reloj lo vuelve a pedir).
+        if (m.Guardando is not null)
+        {
+            return false;
+        }
+
         HojaEstadoText.Text = "Guardando lo calculado en CadLink…";
         string? error = null;
+        var guardado = false;
+        var cancelado = false;
+        LoGuardado? leido = null;
+        var buscarSecciones = !_sinSeccionesDeLibro.Contains(ruta);
+        using var cancelar = new CancellationTokenSource();
+        m.Guardando = cancelar;
+        _guardandoEnCadLink.Add(ruta);
 
-        await Task.Run(() =>
+        try
         {
-            m.Turno.Wait();
+            await Task.Run(() =>
+            {
+                m.Turno.Wait();
 
-            try
-            {
-                m.Libro.Guardar(ruta);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
-            {
-                error = ex.Message;
-            }
-            finally
-            {
-                m.Turno.Release();
-            }
-        });
+                try
+                {
+                    // Si llego un dato mientras se esperaba el turno, ya no se guarda ahora.
+                    cancelar.Token.ThrowIfCancellationRequested();
 
-        return Guardado(ruta, m, error);
+                    if (m.Libro.HayCambios)
+                    {
+                        m.Libro.Guardar(ruta, null, cancelar.Token);
+                        guardado = true;
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    cancelado = true;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+                {
+                    error = ex.Message;
+                }
+                finally
+                {
+                    m.Turno.Release();
+                }
+
+                // Lo guardado, leido una vez y sin el turno (un dato nuevo no espera a esto).
+                if (guardado)
+                {
+                    leido = LeerLoGuardado(ruta, buscarSecciones);
+                }
+            });
+        }
+        finally
+        {
+            m.Guardando = null;
+            _guardandoEnCadLink.Remove(ruta);
+        }
+
+        if (cancelado)
+        {
+            // Sigue pendiente: lo vuelve a pedir el reloj tras la pausa que sigue al dato.
+            _hojasPorGuardar.Add(ruta);
+            return false;
+        }
+
+        return Guardado(ruta, m, error, leido);
     }
 
     /// <summary>
@@ -264,12 +326,21 @@ public partial class MainWindow
         }
 
         string? error = null;
+        LoGuardado? leido = null;
         Cursor = System.Windows.Input.Cursors.Wait;
+
+        // El que iba en segundo plano se deja (este guarda ya): asi no se espera a que termine.
+        m.Guardando?.Cancel();
         m.Turno.Wait();
 
         try
         {
-            m.Libro.Guardar(ruta);
+            // El de segundo plano pudo terminar mientras se esperaba el turno.
+            if (m.Libro.HayCambios)
+            {
+                m.Libro.Guardar(ruta);
+                leido = LeerLoGuardado(ruta, !_sinSeccionesDeLibro.Contains(ruta));
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
@@ -281,7 +352,7 @@ public partial class MainWindow
             Cursor = null;
         }
 
-        Guardado(ruta, m, error);
+        Guardado(ruta, m, error, leido);
     }
 
     // ---------------------------------------------------------------- la hoja como app
@@ -347,7 +418,9 @@ public partial class MainWindow
     private async Task<bool> PintarAppAsync(string ruta, string nombreHoja)
     {
         var motor = await MotorAsync(ruta);
-        var libro = _armadorHojas.Libro(ruta, out _);
+
+        // El libro con su formato (de la cache casi siempre; si no, se lee fuera del hilo de la ventana).
+        var libro = await Task.Run(() => _armadorHojas.Libro(ruta, out _));
         var hoja = libro?.Hoja(nombreHoja);
 
         if (motor is null || libro is null || hoja is null || motor.Libro.Hoja(hoja.Nombre) is null)
@@ -378,16 +451,18 @@ public partial class MainWindow
 
         var botones = BotonesDeApp(ruta, hoja.Nombre, fi.LastWriteTimeUtc);
         AppDeHoja app;
+        string firmaDeLaApp;
 
         try
         {
-            app = await Task.Run(() =>
+            (app, firmaDeLaApp) = await Task.Run(() =>
             {
                 motor.Turno.Wait();
 
                 try
                 {
-                    return AppDeHoja.Armar(motor.Libro, libro, hoja.Nombre, Path.GetFileName(ruta), botones, vivos);
+                    var armada = AppDeHoja.Armar(motor.Libro, libro, hoja.Nombre, Path.GetFileName(ruta), botones, vivos);
+                    return (armada, armada.Firma);
                 }
                 finally
                 {
@@ -407,7 +482,7 @@ public partial class MainWindow
         }
 
         _appClave = clave;
-        var firma = ruta + "|" + app.Firma + "|" + Tema.Oscuro;
+        var firma = ruta + "|" + firmaDeLaApp + "|" + Tema.Oscuro;
 
         if (firma == _appFirma)
         {
@@ -462,7 +537,14 @@ public partial class MainWindow
             ? null
             : "Este libro usa funciones que CadLink todavía no calcula (" + string.Join(", ", motor.Libro.NoSoportadas.Take(5)) + "): sus datos se calculan con Excel.";
         var destino = Path.Combine(Path.GetDirectoryName(RutaVista())!, "app.html");
-        await File.WriteAllTextAsync(destino, GeneradorApp.Html(app, titulo, hojas, Tema.Oscuro, aviso, m => MotivoExcel(ruta, m)), new System.Text.UTF8Encoding(false));
+
+        // La pagina se escribe fuera del hilo de la ventana; lo de las macros (MotivoExcel usa lo de la
+        // ventana) se pregunta antes, aqui.
+        var oscuro = Tema.Oscuro;
+        var motivos = app.Botones.Select(b => b.Macro).Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(x => x, x => MotivoExcel(ruta, x), StringComparer.OrdinalIgnoreCase);
+        var html = await Task.Run(() => GeneradorApp.Html(app, titulo, hojas, oscuro, aviso, x => motivos.TryGetValue(x, out var mo) ? mo : "no se revisó"));
+        await File.WriteAllTextAsync(destino, html, new System.Text.UTF8Encoding(false));
         core.Navigate(new Uri(destino).AbsoluteUri + "?v=" + (++_vueltaVista).ToString(System.Globalization.CultureInfo.InvariantCulture));
         HojaEstadoText.Text = vivos is not null
             ? $"● En vivo con Excel: {Path.GetFileName(ruta)} · «{hoja.Nombre}» (el libro está abierto en tu Excel: ahí se calcula)."
@@ -477,7 +559,13 @@ public partial class MainWindow
         return MostrarExcelIntegrado();
     }
 
-    private bool Guardado(string ruta, MotorDeLibro m, string? error)
+    /// <summary>
+    /// Despues de guardar lo calculado en CadLink. «leido»: lo guardado ya leido en segundo plano
+    /// (LeerLoGuardado): lo toman la cache de la pestaña, la de la memoria y las secciones del libro, y nada
+    /// se vuelve a leer en este hilo. Sin el (o si el archivo ya cambio), como antes: se olvida y se lee
+    /// cuando se pida.
+    /// </summary>
+    private bool Guardado(string ruta, MotorDeLibro m, string? error, LoGuardado? leido = null)
     {
         if (error is not null)
         {
@@ -493,13 +581,42 @@ public partial class MainWindow
         m.Fecha = fi.LastWriteTimeUtc;
         m.Tamano = fi.Length;
         _hojasPorGuardar.Remove(ruta);
-        _armador?.Olvidar(ruta);
-        _armadorHojas.Olvidar(ruta);
-        SincronizarSeccionesDeLibro(ruta);
+        _guardadoPorCadLink[ruta] = (fi.LastWriteTimeUtc, fi.Length);
+
+        if (leido is not null && _armadorHojas.Recordar(ruta, leido.Libro, leido.Fecha, leido.Tamano))
+        {
+            if (_armador is not null && !_armador.Recordar(ruta, leido.Libro, leido.Fecha, leido.Tamano))
+            {
+                _armador.Olvidar(ruta);
+            }
+
+            if (leido.Secciones is { } secciones)
+            {
+                if (!leido.ConTabla)
+                {
+                    _sinSeccionesDeLibro.Add(ruta);
+                }
+
+                PasarSeccionesDeLibro(ruta, secciones);
+            }
+        }
+        else
+        {
+            _armador?.Olvidar(ruta);
+            _armadorHojas.Olvidar(ruta);
+            SincronizarSeccionesDeLibro(ruta);
+        }
+
+        // Guardar no cambia los dibujos: los botones leidos siguen siendo los del archivo.
+        if (_botonesApp.TryGetValue(ruta, out var b))
+        {
+            _botonesApp[ruta] = (fi.LastWriteTimeUtc, b.Botones);
+        }
+
         HojaEstadoText.Text = $"Guardado {DateTime.Now:HH:mm:ss}: {Path.GetFileName(ruta)} · calculado en CadLink" +
                               (_memoria is null ? string.Empty : " · la memoria ya tiene los cambios.");
         _hojaFirma = string.Empty;
-        ProgramarVista();
+        ProgramarVistaSiSeVe();
         return true;
     }
 }

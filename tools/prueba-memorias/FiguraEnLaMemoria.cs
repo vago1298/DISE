@@ -641,7 +641,7 @@ internal static class PruebaFiguraEnLaMemoria
             && Firma(sinAncla.Cuerpo.Where(x => x is BloqueTabla)) == Firma(con.Cuerpo.Where(x => x is BloqueTabla bt && bt.Libro == Columnas)),
             string.Join(" | ", sinAncla.Avisos));
 
-        // Los 11 libros de la empresa: con la casilla encendida o apagada, la misma memoria, la misma vista previa y el mismo Word.
+        // Los 13 libros de la empresa: con la casilla encendida o apagada, la misma memoria, la misma vista previa y el mismo Word.
         var carpeta = Path.Combine(salida, "Casa con los libros de la empresa");
 
         if (Directory.Exists(carpeta))
@@ -653,7 +653,7 @@ internal static class PruebaFiguraEnLaMemoria
         var p = EditorMemoria.Nueva(new DatosMemoria { Proyecto = "CASA DE PRUEBA" });
         var libros = 0;
 
-        foreach (var entrada in CatalogoMemoria.Hojas.Where(h => h.Archivo.Length > 0 && !h.Archivo.EndsWith(" - NTC 2023.xlsx", StringComparison.Ordinal)))
+        foreach (var entrada in CatalogoMemoria.Hojas.Where(h => h.Archivo.Length > 0 && !Program.EsLibroNuevo(h.Archivo)))
         {
             var rel = ExportadorExcel.CopiarPlantilla(Path.Combine(carpetaHojas, entrada.Archivo), carpeta);
             var libro = LibroConFormato.Abrir(ArchivoMemoria.Absoluta(carpeta, rel));
@@ -681,7 +681,7 @@ internal static class PruebaFiguraEnLaMemoria
         }
 
         Check($"los {libros} libros de la empresa no traen el bloque: la memoria, la vista previa y el Word son los mismos con «Diagramas» encendido o apagado",
-            libros == 11 && Diagramas(encendida).Count == 0 && Firma(encendida.Cuerpo) == Firma(apagadaEmpresa.Cuerpo)
+            libros == 13 && Diagramas(encendida).Count == 0 && Firma(encendida.Cuerpo) == Firma(apagadaEmpresa.Cuerpo)
             && encendida.Avisos.SequenceEqual(apagadaEmpresa.Avisos) && GeneradorHtml.Escribir(encendida) == GeneradorHtml.Escribir(apagadaEmpresa)
             && Documento(encendida, "empresa-con-diagramas.docx") == Documento(apagadaEmpresa, "empresa-sin-diagramas.docx"),
             $"{libros} · {Diagramas(encendida).Count} diagramas");

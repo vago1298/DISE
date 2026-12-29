@@ -51,9 +51,13 @@ public sealed class MacrosDelLibro
     private readonly List<string> _errores = new();
     private Interprete? _interprete;
 
-    // Todas las macros del libro corren en UN hilo (STA, con pila grande), como en Excel: los
-    // objetos COM que deja una macro en una variable del modulo (la conexion con ETABS de
-    // «Conectar Etabs») pertenecen al hilo que los creo, y solo desde ese se pueden seguir usando.
+    // Todas las macros del libro corren en UN hilo (con pila grande), como en Excel: lo que deja una
+    // macro en una variable del modulo (la conexion con ETABS de «Conectar Etabs») lo encuentra la
+    // siguiente. El hilo es MTA, no STA. Un STA tiene que atender sus mensajes para que otros hilos usen
+    // sus objetos COM, y este no lo hace mientras corre la macro. En un MTA, los objetos de ETABS y
+    // SAP2000 (procesos aparte) que recibe la macro se pueden usar desde cualquier hilo MTA: asi cada
+    // llamada al programa va en otro hilo, con reloj, y si el programa no contesta la macro deja de
+    // esperarla (EsperaDeOtroPrograma), en lugar de quedarse aqui para siempre.
     private readonly System.Collections.Concurrent.BlockingCollection<Action> _trabajo = new();
     private Thread? _hilo;
 
@@ -75,7 +79,7 @@ public sealed class MacrosDelLibro
 
             if (OperatingSystem.IsWindows())
             {
-                _hilo.SetApartmentState(ApartmentState.STA);
+                _hilo.SetApartmentState(ApartmentState.MTA);
             }
 
             _hilo.Start();
@@ -446,9 +450,10 @@ public sealed class MacrosDelLibro
             {
                 res = new ResultadoMacro(EstadoMacro.NoSoportada, e.Message, it.Donde, reloj.Elapsed, it.Pasos - pasos0);
             }
-            catch (MacroDetenida)
+            catch (MacroDetenida e)
             {
-                res = new ResultadoMacro(EstadoMacro.Detenida, "La macro se detuvo.", it.Donde, reloj.Elapsed, it.Pasos - pasos0);
+                // El porque, si CadLink dejo de esperar a ETABS (EsperaDeOtroPrograma).
+                res = new ResultadoMacro(EstadoMacro.Detenida, e.Message, it.Donde, reloj.Elapsed, it.Pasos - pasos0);
             }
             catch (ErrorQueSeRepite e)
             {
@@ -462,11 +467,29 @@ public sealed class MacrosDelLibro
             finally
             {
                 calculo.Manual = false;
+                PonerAlDiaLaBase(calculo, anfitrion);
                 TerminarCuadros(it, res?.Estado != EstadoMacro.Detenida, anfitrion);
                 AlTerminar(anfitrion);
             }
         });
         return res ?? new ResultadoMacro(EstadoMacro.ConError, "La macro no terminó.", null, reloj.Elapsed, 0);
+    }
+
+    /// <summary>
+    /// El libro de cargas: las macros que limpian un bloque de ANALISIS (ResetBloque) le vuelven a escribir las
+    /// formulas de antes, que no buscan en la BASE DE MATERIALES; CadLink las pone al dia
+    /// (Proyecto/BaseDeMateriales.cs). Un fallo ahi no tapa lo que paso en la macro.
+    /// </summary>
+    private static void PonerAlDiaLaBase(LibroCalculo calculo, IAnfitrionVba anfitrion)
+    {
+        try
+        {
+            Proyecto.BaseDeMateriales.AlTerminarMacro(calculo);
+        }
+        catch (Exception e) when (Interprete.Atendible(e))
+        {
+            anfitrion.Anotar("Al poner al día las fórmulas de la base de materiales: " + e.Message);
+        }
     }
 
     /// <summary>
@@ -506,6 +529,9 @@ public sealed class MacrosDelLibro
             it.Anfitrion = anfitrion;
             it.Excel = excel;
             it.ObjetoDelModulo = excel.ObjetoDelModulo;
+
+            // El evento no se detiene con el «Detener macro» de un boton anterior (el interprete es el mismo).
+            it.Detener = CancellationToken.None;
             excel.Interprete = it;
 
             try

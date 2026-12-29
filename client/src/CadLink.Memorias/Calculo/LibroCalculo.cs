@@ -25,8 +25,13 @@ namespace CadLink.Memorias.Calculo;
 //
 //  Como se calcula: cada formula se lee una vez por «forma» (las copiadas hacia abajo
 //  comparten el mismo arbol) y se evalua cuando hace falta su valor; un numero de
-//  «generacion» dice si un resultado ya esta al dia. Al escribir un dato cambia la generacion
-//  y todo se vuelve a calcular cuando se pide (lo que se ve en pantalla primero).
+//  «generacion» dice si un resultado ya esta al dia. Al calcular una formula se anota que celdas
+//  leyo (y que rangos recorrio contando solo las celdas que hay): al escribir un dato solo dejan de
+//  estar al dia las formulas que lo leyeron, las que leyeron a esas, y asi (y las de HOY y AHORA);
+//  las demas conservan su resultado, que es el mismo. Lo que ya no esta al dia se vuelve a calcular
+//  cuando se pide (lo que se ve en pantalla primero) y, al guardar, todo lo que falte. Lo que cambia
+//  la forma del libro (una formula escrita, una macro, una celda fuera de lo que ya ocupaba la hoja)
+//  cambia la generacion: todo se vuelve a calcular, como antes.
 // ============================================================================
 
 /// <summary>Una hoja del libro (o de un libro externo, con lo que Excel guardo de el).</summary>
@@ -61,6 +66,19 @@ public sealed class HojaCalculo
     internal int MaxFila { get; set; }
 
     internal int MaxColumna { get; set; }
+
+    /// <summary>
+    /// Que formulas leyeron cada celda (por su clave) la ultima vez que se calcularon: una Celda, o un
+    /// HashSet de Celda si son varias. Tambien las celdas vacias que se leyeron: si se escriben, esas
+    /// formulas se vuelven a calcular. Lo arma LibroCalculo.ValorCelda.
+    /// </summary>
+    internal Dictionary<long, object>? Lectores { get; set; }
+
+    /// <summary>
+    /// Las formulas que recorrieron un rango de esta hoja contando solo las celdas que hay (SUM de una
+    /// columna entera): una celda nueva adentro del rango las cambia.
+    /// </summary>
+    internal HashSet<(int F1, int C1, int F2, int C2, Celda Lector)>? LectoresDeRango { get; set; }
 
     internal static long Clave(int fila, int columna) => ((long)fila << 15) | (uint)columna;
 
@@ -105,6 +123,11 @@ internal sealed class Celda
     public bool Calculando;
 
     public int Generacion = -1;
+
+    /// <summary>La hoja y la clave de la celda (las pone el calculo al calcularla): para avisar a las que la leen.</summary>
+    public HojaCalculo? En;
+
+    public long Clave;
 
     /// <summary>Se escribio en CadLink y falta guardarlo.</summary>
     public bool Editada;
@@ -166,8 +189,50 @@ public sealed partial class LibroCalculo
 
     public int Formulas { get; private set; }
 
-    /// <summary>Cambia cada vez que se escribe un dato: si es la misma, lo que se ve sigue al dia.</summary>
-    public int Version => _generacion;
+    /// <summary>Cambia cada vez que se escribe un dato (o una macro cambia algo): si es la misma, lo que se ve sigue al dia.</summary>
+    public int Version => _version;
+
+    private int _version;
+
+    /// <summary>La formula que se esta calculando: a ella se le anota cada celda que lee (ValorCelda).</summary>
+    private Celda? _evaluando;
+
+    /// <summary>Las formulas con HOY() o AHORA(): cambian con cualquier dato, como en Excel.</summary>
+    private readonly HashSet<Celda> _volatiles = new();
+
+    /// <summary>
+    /// Se anota lo que lee cada formula y al escribir un dato solo se vuelve a calcular lo que depende de
+    /// el. False: cada dato vuelve a calcular todo lo que se pida (como antes); para las pruebas, que
+    /// comparan las dos maneras.
+    /// </summary>
+    public bool SoloLoQueDepende
+    {
+        get => _soloLoQueDepende;
+        set
+        {
+            // Lo que se calculo sin anotar lo que leia no se sabe de que depende: todo otra vez.
+            if (value && !_soloLoQueDepende)
+            {
+                TodoCambia();
+            }
+
+            _soloLoQueDepende = value;
+        }
+    }
+
+    private bool _soloLoQueDepende = true;
+
+    /// <summary>Todo deja de estar al dia (cambia la forma del libro, o una macro escribe): se calcula otra vez cuando se pida.</summary>
+    internal void TodoCambia()
+    {
+        _generacion++;
+        _version++;
+    }
+
+    /// <summary>Cuantas formulas ha calculado (una vez por formula y por dato escrito): para medir.</summary>
+    public long FormulasCalculadas => _calculadas;
+
+    private long _calculadas;
 
     /// <summary>Hay datos escritos en CadLink que todavia no se guardan en el archivo.</summary>
     public bool HayCambios => _cambiosSinGuardar;
@@ -295,9 +360,14 @@ public sealed partial class LibroCalculo
 
     internal static string? Atributo(string etiqueta, string nombre)
     {
-        var m = Regex.Match(etiqueta, "(?<![\\w:])" + Regex.Escape(nombre) + "=\"([^\"]*)\"");
+        // Una expresion ya leida por atributo: se pide por cada renglon y cada celda al guardar, y con
+        // Regex.Match(texto, patron) .NET solo guarda las ultimas 15 (las demas se vuelven a leer).
+        var rx = AtributosLeidos.GetOrAdd(nombre, n => new Regex("(?<![\\w:])" + Regex.Escape(n) + "=\"([^\"]*)\""));
+        var m = rx.Match(etiqueta);
         return m.Success ? m.Groups[1].Value : null;
     }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Regex> AtributosLeidos = new(StringComparer.Ordinal);
 
     private static List<string> LeerComunes(string xml)
     {
@@ -623,7 +693,7 @@ public sealed partial class LibroCalculo
         // lista sale de un calculo).
         var llave = (h.Indice, f);
 
-        if (_opciones.TryGetValue(llave, out var ya) && ya.Version == _generacion)
+        if (_opciones.TryGetValue(llave, out var ya) && ya.Version == _version)
         {
             return ya.Lista;
         }
@@ -647,7 +717,7 @@ public sealed partial class LibroCalculo
                 return null;
             }
         });
-        _opciones[llave] = (_generacion, lista);
+        _opciones[llave] = (_version, lista);
         return lista;
     }
 
@@ -739,6 +809,25 @@ public sealed partial class LibroCalculo
             }
         }
 
+        // Lo que nombra cada arbol (sus referencias y sus nombres, en el orden del arbol) se junta una vez por
+        // arbol: las formulas copiadas comparten el arbol y solo se mueven sus referencias. Da lo mismo que
+        // recorrer el arbol en cada celda (Rev. Muros: un millon de formulas, casi 6 s al abrir el libro).
+        var plantillas = new Dictionary<Nodo, Nodo[]>(ReferenceEqualityComparer.Instance);
+
+        Nodo[] Plantilla(Nodo arbol)
+        {
+            if (plantillas.TryGetValue(arbol, out var ya))
+            {
+                return ya;
+            }
+
+            var lista = new List<Nodo>();
+            NodosQueNombran(arbol, lista);
+            var p = lista.ToArray();
+            plantillas[arbol] = p;
+            return p;
+        }
+
         foreach (var h in _hojas)
         {
             foreach (var (k, cel) in h.Celdas.ToList())
@@ -751,9 +840,14 @@ public sealed partial class LibroCalculo
                 var (f, c) = HojaCalculo.DeClave(k);
                 Preparar(h, cel, f, c);
 
-                if (cel.Arbol is not null)
+                if (cel.Arbol is { } arbol)
                 {
-                    Recorrer(cel.Arbol, new Contexto(h, f, c, cel.DF, cel.DC, false));
+                    var ctx = new Contexto(h, f, c, cel.DF, cel.DC, false);
+
+                    foreach (var n in Plantilla(arbol))
+                    {
+                        Recorrer(n, ctx);
+                    }
                 }
             }
         }
@@ -768,6 +862,30 @@ public sealed partial class LibroCalculo
         }
 
         return res;
+    }
+
+    /// <summary>Las referencias y los nombres de un arbol, en el orden en que los recorre CeldasUsadas.</summary>
+    private static void NodosQueNombran(Nodo? nodo, List<Nodo> lista)
+    {
+        if (nodo is NReferencia or NNombre)
+        {
+            lista.Add(nodo);
+            return;
+        }
+
+        var hijos = nodo switch
+        {
+            NFuncion f => f.Args,
+            NBinario b => new[] { b.A, b.B },
+            NUnario u => new[] { u.A },
+            NEntre e => new[] { e.A, e.B },
+            _ => Array.Empty<Nodo>(),
+        };
+
+        foreach (var hijo in hijos)
+        {
+            NodosQueNombran(hijo, lista);
+        }
     }
 
     // ------------------------------------------------------------------ hojas y nombres
@@ -882,7 +1000,16 @@ public sealed partial class LibroCalculo
             return Hoja(h.Nombre) is { } propia ? ValorCelda(propia, f, c) : null;
         }
 
-        if (!h.Celdas.TryGetValue(HojaCalculo.Clave(f, c), out var cel))
+        var clave = HojaCalculo.Clave(f, c);
+
+        // Lo que lee la formula que se esta calculando, tambien si la celda esta vacia: si despues se
+        // escribe, esa formula deja de estar al dia (Invalidar).
+        if (_evaluando is { } lector && _seguir)
+        {
+            AnotarLector(h, clave, lector);
+        }
+
+        if (!h.Celdas.TryGetValue(clave, out var cel))
         {
             return null;
         }
@@ -901,6 +1028,7 @@ public sealed partial class LibroCalculo
         }
 
         cel.Calculando = true;
+        var antes = _evaluando;
 
         try
         {
@@ -908,6 +1036,10 @@ public sealed partial class LibroCalculo
 
             if (cel.Arbol is not null)
             {
+                _calculadas++;
+                cel.En = h;
+                cel.Clave = clave;
+                _evaluando = cel;
                 var ctx = new Contexto(h, f, c, cel.DF, cel.DC, cel.Matricial);
                 object? v;
 
@@ -927,11 +1059,133 @@ public sealed partial class LibroCalculo
         }
         finally
         {
+            _evaluando = antes;
             cel.Calculando = false;
         }
 
         return cel.Valor;
     }
+
+    /// <summary>Se anota lo que lee cada formula (SoloLoQueDepende, y no durante una macro en manual).</summary>
+    private bool _seguir => _soloLoQueDepende;
+
+    /// <summary>Que «lector» leyo la celda «clave» de «h».</summary>
+    private static void AnotarLector(HojaCalculo h, long clave, Celda lector)
+    {
+        var d = h.Lectores ??= new Dictionary<long, object>();
+        ref var ranura = ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(d, clave, out var existia);
+
+        if (!existia || ranura is null)
+        {
+            ranura = lector;
+        }
+        else if (!ReferenceEquals(ranura, lector))
+        {
+            if (ranura is HashSet<Celda> varias)
+            {
+                varias.Add(lector);
+            }
+            else
+            {
+                ranura = new HashSet<Celda> { (Celda)ranura, lector };
+            }
+        }
+    }
+
+    /// <summary>
+    /// La formula que se calcula recorrio un rango contando solo las celdas que hay: una celda nueva
+    /// adentro tambien la cambia (las que ya estaban las anota ValorCelda al leerlas).
+    /// </summary>
+    private void AnotarRango(Rango r)
+    {
+        if (_evaluando is { } lector && _seguir && !r.Hoja.Externa)
+        {
+            (r.Hoja.LectoresDeRango ??= new HashSet<(int F1, int C1, int F2, int C2, Celda Lector)>()).Add((r.F1, r.C1, r.F2, r.C2, lector));
+        }
+    }
+
+    /// <summary>HOY() y AHORA(): la formula que se calcula deja de estar al dia con cualquier dato, como en Excel.</summary>
+    internal void Volatil()
+    {
+        if (_evaluando is { } x)
+        {
+            _volatiles.Add(x);
+        }
+    }
+
+    /// <summary>
+    /// Se escribio la celda «clave» de «h» («nueva»: no existia): dejan de estar al dia las formulas que
+    /// la leyeron, las que leyeron a esas, y asi, y las de HOY y AHORA. Una formula que ya no estaba al
+    /// dia no se sigue: las que la leyeron tampoco lo estan (se calculan despues que ella). Cuantas
+    /// dejaron de estar al dia: para medir.
+    /// </summary>
+    private int Invalidar(HojaCalculo h, long clave, bool nueva)
+    {
+        var pila = new Stack<(HojaCalculo Hoja, long Clave)>();
+        var cuantas = 0;
+
+        void Sucia(Celda x)
+        {
+            if (x.Generacion != _generacion || x.En is null)
+            {
+                return;
+            }
+
+            x.Generacion = -1;
+            cuantas++;
+            pila.Push((x.En, x.Clave));
+        }
+
+        pila.Push((h, clave));
+
+        if (nueva && h.LectoresDeRango is { } rangos)
+        {
+            var (f, c) = HojaCalculo.DeClave(clave);
+
+            foreach (var (f1, c1, f2, c2, x) in rangos)
+            {
+                if (f >= f1 && f <= f2 && c >= c1 && c <= c2)
+                {
+                    Sucia(x);
+                }
+            }
+        }
+
+        foreach (var v in _volatiles)
+        {
+            Sucia(v);
+        }
+
+        while (pila.Count > 0)
+        {
+            var (hh, kk) = pila.Pop();
+
+            if (hh.Lectores is null || !hh.Lectores.TryGetValue(kk, out var quienes))
+            {
+                continue;
+            }
+
+            if (quienes is HashSet<Celda> varias)
+            {
+                foreach (var x in varias)
+                {
+                    Sucia(x);
+                }
+            }
+            else
+            {
+                Sucia((Celda)quienes);
+            }
+        }
+
+        _invalidadas = cuantas;
+        return cuantas;
+    }
+
+    /// <summary>Cuantas formulas dejaron de estar al dia con el ultimo dato escrito (-1: todas): para medir.</summary>
+    public int InvalidadasConElUltimoDato => _invalidadas;
+
+    private int _invalidadas = -1;
 
     private void Preparar(HojaCalculo h, Celda cel, int f, int c)
     {
@@ -1108,7 +1362,8 @@ public sealed partial class LibroCalculo
 
         if (area > 4 * Math.Max(1, h.Celdas.Count) && !h.Externa)
         {
-            // Mucho rango y pocas celdas: se recorren las celdas que hay.
+            // Mucho rango y pocas celdas: se recorren las celdas que hay (una celda nueva adentro cambia la cuenta).
+            AnotarRango(r);
             var claves = h.Celdas.Keys.Select(HojaCalculo.DeClave)
                 .Where(p => p.Fila >= r.F1 && p.Fila <= f2 && p.Columna >= r.C1 && p.Columna <= c2)
                 .OrderBy(p => p.Fila).ThenBy(p => p.Columna).ToList();
@@ -1163,6 +1418,11 @@ public sealed partial class LibroCalculo
         }, 512 * 1024 * 1024);
         hilo.Start();
         hilo.Join();
+
+        if (error is OperationCanceledException cancelado)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(cancelado).Throw();
+        }
 
         if (error is not null)
         {
@@ -1269,7 +1529,7 @@ public sealed partial class LibroCalculo
     /// <summary>Vuelve a calcular todas las formulas.</summary>
     public void Recalcular()
     {
-        _generacion++;
+        TodoCambia();
         EnPila(() =>
         {
             foreach (var h in _hojas)
@@ -1372,6 +1632,9 @@ public sealed partial class LibroCalculo
             return false;
         }
 
+        var existia = cel is not null;
+        var eraFormula = cel?.Formula == true;
+        var crece = fila > h.MaxFila || columna > h.MaxColumna;
         cel ??= new Celda();
         var t = (texto ?? string.Empty).Trim();
         cel.Formula = false;
@@ -1427,7 +1690,22 @@ public sealed partial class LibroCalculo
         h.Celdas[k] = cel;
         h.MaxFila = Math.Max(h.MaxFila, fila);
         h.MaxColumna = Math.Max(h.MaxColumna, columna);
-        _generacion++;
+
+        // Un numero, un texto o un vacio en una celda que ya ocupaba la hoja: solo deja de estar al dia
+        // lo que depende de ella. Una formula escrita (o que se quita) cambia lo que leen las formulas, y
+        // una celda fuera de lo que ocupaba la hoja cambia los rangos recortados (A:A llega hasta la ultima
+        // celda): ahi todo se vuelve a calcular, como antes.
+        if (_soloLoQueDepende && !Manual && !cel.Formula && !eraFormula && !crece)
+        {
+            _version++;
+            Invalidar(h, k, nueva: !existia);
+        }
+        else
+        {
+            TodoCambia();
+            _invalidadas = -1;
+        }
+
         return true;
     }
 
@@ -1457,9 +1735,9 @@ public sealed partial class LibroCalculo
     /// Lo que hay que escribir en el archivo: los datos escritos en CadLink y los resultados que
     /// cambiaron respecto de los que traia. Recalcula todo antes.
     /// </summary>
-    internal Dictionary<HojaCalculo, Dictionary<(int Fila, int Columna), Celda>> Cambios()
+    internal Dictionary<HojaCalculo, Dictionary<(int Fila, int Columna), Celda>> Cambios(CancellationToken cancelar = default)
     {
-        Recalcular();
+        CalcularLoQueFalta(cancelar);
         var res = new Dictionary<HojaCalculo, Dictionary<(int Fila, int Columna), Celda>>();
 
         foreach (var h in _hojas)
@@ -1479,6 +1757,32 @@ public sealed partial class LibroCalculo
         }
 
         return res;
+    }
+
+    /// <summary>
+    /// Calcula las formulas que no estan al dia (las que dependen de lo que se escribio, y las que nunca
+    /// se han pedido); las demas ya tienen su resultado. Da lo mismo que Recalcular, sin volver a hacer lo
+    /// que ya esta. «cancelar»: entre formula y formula (un dato nuevo no espera a que se guarde el libro).
+    /// </summary>
+    internal void CalcularLoQueFalta(CancellationToken cancelar = default)
+    {
+        EnPila(() =>
+        {
+            foreach (var h in _hojas)
+            {
+                foreach (var (k, c) in h.Celdas.ToList())
+                {
+                    if (c.Formula && !c.Fija && c.Generacion != _generacion)
+                    {
+                        cancelar.ThrowIfCancellationRequested();
+                        var (f, col) = HojaCalculo.DeClave(k);
+                        ValorCelda(h, f, col);
+                    }
+                }
+            }
+
+            return 0;
+        });
     }
 
     /// <summary>Despues de guardar: lo guardado es lo de ahora.</summary>
@@ -1505,4 +1809,10 @@ public sealed partial class LibroCalculo
     /// (EscritorLibro). «destino» null = el mismo archivo.
     /// </summary>
     public void Guardar(string origen, string? destino = null) => EscritorLibro.Guardar(this, origen, destino ?? origen);
+
+    /// <summary>
+    /// Como Guardar, pero se puede dejar a medias («cancelar»: llega un dato nuevo): entonces no se escribe
+    /// nada, lo calculado se queda y HayCambios sigue diciendo que falta guardar (OperationCanceledException).
+    /// </summary>
+    public void Guardar(string origen, string? destino, CancellationToken cancelar) => EscritorLibro.Guardar(this, origen, destino ?? origen, cancelar);
 }

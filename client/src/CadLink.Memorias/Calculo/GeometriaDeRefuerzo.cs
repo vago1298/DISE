@@ -14,11 +14,9 @@ namespace CadLink.Memorias.Calculo;
 //      verticalmente dentro del castillo, lo mas lejos posible de la cara en contacto con la mamposteria
 //      sin afectar el recubrimiento del lado opuesto (4.2.6.2.2): el paño externo del doblez queda
 //      junto al estribo de la cara de afuera (recubrimiento de 10 mm del estribo, 4.2.4.1.1). El doblez
-//      estandar de 90° lleva un tramo recto de 12 db (4.2.5.1: tabla 14.3.1 de la NTC-Concreto). La
-//      seccion critica para el desarrollo es la cara del castillo en contacto con la mamposteria
-//      (4.2.6.2.5) y Ldh se calcula con 14.4 de la NTC-Concreto (4.2.6.1.2; 14.4.3.1: el mayor de
-//      0.075 fy db/√f'c, 8 db y 150 mm, con los factores en 1). La hoja no revisa el anclaje: aqui
-//      solo se compara con lo que da el castillo;
+//      estandar de 90° lleva un tramo recto de 12 db (4.2.5.1: tabla 14.3.1 de la NTC-Concreto). El
+//      desarrollo del doblez (Ldh) no se revisa ni se compara con lo que da el castillo: el usuario lo
+//      pidio asi («omite la revision», ronda 7), y Rev. Muros tampoco lo revisa;
 //    - malla electrosoldada (6.5.4): alambres a su separacion en las dos direcciones, como los pone
 //      CadLink en Revit (CadLink.Revit.Nucleo/MallaDeMuro: centrada, con 5 cm libres en las orillas),
 //      sobre todo el muro: pasa por encima de los castillos y las dalas, que la anclan (4.2.6.3.1), y
@@ -37,15 +35,11 @@ namespace CadLink.Memorias.Calculo;
 //  Escrito desde cero para CadLink.
 // ============================================================================
 
-/// <summary>El anclaje de las varillas de las juntas en el castillo (NTC-Mamposteria 4.2.6.2), cm.</summary>
+/// <summary>Donde va el doblez de las varillas de las juntas en el castillo (NTC-Mamposteria 4.2.6.2.2), cm.</summary>
 /// <param name="Gancho">El tramo recto del doblez a 90° (12 db, tabla 14.3.1 de la NTC-Concreto).</param>
 /// <param name="EjeDelGancho">Del paño de afuera del castillo al eje del tramo vertical del doblez.</param>
-/// <param name="Disponible">De la cara del castillo contra la mamposteria (la seccion critica, 4.2.6.2.5) al paño externo del doblez.</param>
-/// <param name="Requerido">Ldh de 14.4.3.1 de la NTC-Concreto: el mayor de 0.075 fy db/√f'c, 8 db y 15 cm.</param>
-public sealed record AnclajeEnCastillo(double Gancho, double EjeDelGancho, double Disponible, double Requerido)
-{
-    public bool Desarrolla => Disponible >= Requerido - 1e-9;
-}
+/// <param name="DentroDelCastillo">Lo que entra la varilla en el castillo: de su cara contra la mamposteria al paño externo del doblez.</param>
+public sealed record AnclajeEnCastillo(double Gancho, double EjeDelGancho, double DentroDelCastillo);
 
 /// <summary>Las cuentas del dibujo del refuerzo (ver el encabezado del archivo).</summary>
 public static class GeometriaDeRefuerzo
@@ -92,14 +86,12 @@ public static class GeometriaDeRefuerzo
         return res;
     }
 
-    /// <summary>El anclaje de las varillas de las juntas en el castillo.</summary>
+    /// <summary>Donde va el doblez de las varillas de las juntas en el castillo: junto a su estribo de afuera.</summary>
     public static AnclajeEnCastillo Anclaje(MuroDeMamposteriaTipico m)
     {
         var db = m.DbVarilla;
         var eje = RecubrimientoEstribo + m.DbEstribo + (db / 2);
-        var disponible = Math.Max(0, m.Hc - (eje - (db / 2)));
-        var requerido = Math.Max(Math.Max(0.075 * m.FyVarillas * db / Math.Sqrt(Math.Max(1, m.Fc)), 8 * db), 15);
-        return new AnclajeEnCastillo(12 * db, eje, disponible, requerido);
+        return new AnclajeEnCastillo(12 * db, eje, Math.Max(0, m.Hc - (eje - (db / 2))));
     }
 
     /// <summary>

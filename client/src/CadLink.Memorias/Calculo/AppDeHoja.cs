@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.RegularExpressions;
 using CadLink.Memorias.Excel;
 
@@ -129,6 +130,13 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
     /// </summary>
     public ExplicacionDeHoja Explicacion { get; init; } = ExplicacionDeHoja.Vacia;
 
+    /// <summary>
+    /// Lo que tardo cada paso de Armar, en milisegundos y en orden («recalcular», «celdas», «renglones y
+    /// tablas», «graficas», «dibujos», «diagrama 3D», «refuerzo», «explicacion»...): para saber que pesa
+    /// en un libro (tools/prueba-memorias, modo «tiempos»). No entra en la firma.
+    /// </summary>
+    public IReadOnlyList<(string Paso, double Milisegundos)> Tiempos { get; init; } = Array.Empty<(string, double)>();
+
     public IEnumerable<CampoApp> Celdas => Bloques.SelectMany(b => b.Partes).SelectMany(p => p switch
     {
         RenglonApp r => r.Valores,
@@ -198,8 +206,21 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
             return new AppDeHoja(libro, hoja, Array.Empty<BloqueApp>());
         }
 
+        // Lo que tarda cada paso (AppDeHoja.Tiempos).
+        var reloj = Stopwatch.StartNew();
+        var tiempos = new List<(string Paso, double Milisegundos)>();
+        var ultimaMarca = 0.0;
+
+        void Marca(string paso)
+        {
+            var ahora = reloj.Elapsed.TotalMilliseconds;
+            tiempos.Add((paso, ahora - ultimaMarca));
+            ultimaMarca = ahora;
+        }
+
         var area = TablaDeHoja.RangoDeVista(formato, hf) ?? new RangoCeldas(1, 1, 1, 1);
         IReadOnlyDictionary<(int Fila, int Columna), object?> valores = vivos ?? calc.Valores(hf.Nombre, area);
+        Marca("recalcular");
         var columnas = Enumerable.Range(area.Columna1, area.Columnas)
             .Where(c => !hf.ColumnasOcultas.Contains(c) && hf.AnchoColumna(c) > 0.01).ToList();
         var filas = Enumerable.Range(area.Fila1, area.Filas)
@@ -242,6 +263,23 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
             colorDeDatos = color;
         }
 
+        // Un texto con el color de los datos junto a su nombre («Proyecto =», «Identificación =» de la
+        // losa nervada y de la viga HSS) también es dato: lo escribe quien llena la hoja aunque ninguna
+        // fórmula lo use. Sin un nombre con «=» a su izquierda, un texto con ese color es una leyenda
+        // («Dato de entrada»), no un dato.
+        bool TextoConNombre(int f, int c)
+        {
+            for (var k = c - 1; k >= area.Columna1; k--)
+            {
+                if (valores.TryGetValue((f, k), out var x) && x is string s && s.Trim().Length > 0)
+                {
+                    return Regex.IsMatch(s, @"=\s*$");
+                }
+            }
+
+            return false;
+        }
+
         // Lo que es cada celda para la app: un CampoApp (dato o resultado), un texto o nada.
         object? Celda(int f, int c)
         {
@@ -254,7 +292,9 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
             {
                 opciones = calc.Opciones(hf.Nombre, f, c);
                 dato = opciones is not null || clase == ClaseDeCelda.Escrita || calc.EsDato(hf.Nombre, f, c)
-                       || (v is double && colorDeDatos is not null && string.Equals(Relleno(f, c), colorDeDatos, StringComparison.OrdinalIgnoreCase));
+                       || (v is double && colorDeDatos is not null && string.Equals(Relleno(f, c), colorDeDatos, StringComparison.OrdinalIgnoreCase))
+                       || (v is string && clase == ClaseDeCelda.Valor && colorDeDatos is not null
+                           && string.Equals(Relleno(f, c), colorDeDatos, StringComparison.OrdinalIgnoreCase) && TextoConNombre(f, c));
             }
 
             var texto = v is null ? string.Empty : TextoDe(f, c, v);
@@ -303,6 +343,7 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
             }
         }
 
+        Marca("celdas");
         var combinadas = new Dictionary<(int Fila, int Columna), RangoCeldas>();
 
         foreach (var r in hf.Combinadas)
@@ -327,16 +368,24 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
         }
 
         lector.Bloques.RemoveAll(b => b.Partes.Count == 0 && b.Titulo is null);
+        Marca("renglones y tablas");
 
         // Los modos de vibrar animados reemplazan a la grafica de su ancla: esa ni se lee.
         var modos = ModosDeHoja.Leer(calc, formato, hf, vivos);
+        Marca("modos");
         PonerBotones(lector.Bloques, botones, hueco, area.Fila1);
         PonerGraficas(lector.Bloques, GraficasEnVivo(calc, formato, hf, vivos, modos is null ? null : g => ModosDeHoja.Reemplaza(modos, g)), hueco, area.Fila1);
+        Marca("graficas");
         PonerDibujos(lector.Bloques, DibujosEnVivo(calc, formato, hf, valores, vivos), hueco, area.Fila1);
+        Marca("dibujos");
         PonerFigura(lector.Bloques, FiguraDeHoja.Leer(calc, formato, hf, vivos), hueco, area.Fila1);
+        Marca("diagrama 3D");
         RefuerzoDeHoja.Poner(lector.Bloques, RefuerzoDeHoja.Leer(calc, formato, hf, vivos), hueco, area.Fila1);
+        Marca("refuerzo");
         PonerModos(lector.Bloques, modos, hueco, area.Fila1);
-        return new AppDeHoja(libro, hf.Nombre, lector.Bloques) { Explicacion = ExplicacionDeHoja.Leer(calc, formato, hf, lector.Bloques, vivos is not null) };
+        var explicacion = ExplicacionDeHoja.Leer(calc, formato, hf, lector.Bloques, vivos is not null);
+        Marca("explicacion");
+        return new AppDeHoja(libro, hf.Nombre, lector.Bloques) { Explicacion = explicacion, Tiempos = tiempos };
     }
 
     // ---------------------------------------------------------------- los modos de vibrar animados
@@ -994,6 +1043,9 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
         private readonly HashSet<int> _columnasTabla = new();
         private List<SortedDictionary<int, string>>? _encabezadoTabla;
 
+        // Si la tabla que se junta siguió con un renglón de texto largo (ver EsDeTabla).
+        private bool _conTextoLargo;
+
         // Los renglones de puros textos que pueden ser el encabezado de la tabla que sigue; si
         // no lo son, quedan como notas en su lugar (bloque e indice donde iban).
         private readonly List<(BloqueApp Bloque, int Indice, int Fila, SortedDictionary<int, string> Textos)> _pendientes = new();
@@ -1119,7 +1171,26 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
         /// </summary>
         private bool EsDeTabla(SortedDictionary<int, object> celdas, SortedDictionary<int, string> textos, List<CampoApp> campos)
         {
-            if (campos.Count == 0 || textos.Values.Any(t => t.Length > 80) || textos.Values.Count(t => Regex.IsMatch(t, @"[:=]\s*$")) >= 2)
+            // Un texto largo no va en tabla, salvo en un renglón que sigue a una tabla con encabezado con
+            // sus mismas celdas: la referencia larga de una revisión en el RESUMEN de la losa nervada
+            // («6.7.8.1.3 (interpretado como en ACI 318: …)») no corta la tabla en dos. Una tabla que
+            // siguió así llega a lo más al máximo de renglones que se ven: lo demás sigue como renglones,
+            // a la vista (no se esconde detrás de «… y N renglones más»).
+            if (_conTextoLargo && _tabla.Count >= MaximoFilasDeTabla)
+            {
+                return false;
+            }
+
+            var largo = textos.Values.Any(t => t.Length > 80);
+
+            if (largo && _previo == Previo.Tabla && _encabezadoTabla is not null && _tabla.Count > 0 && campos.Count > 0
+                && celdas.Keys.SequenceEqual(_tabla[^1].Celdas.Keys))
+            {
+                _conTextoLargo = true;
+                largo = false;
+            }
+
+            if (campos.Count == 0 || largo || textos.Values.Count(t => Regex.IsMatch(t, @"[:=]\s*$")) >= 2)
             {
                 return false;
             }
@@ -1301,9 +1372,16 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
 
             string? unidad = null;
 
+            // Si el formato del valor ya trae su unidad («#,##0.0 "kg/m²"»), un texto corto distinto a
+            // la derecha no es la unidad sino una nota: la fórmula («teq·γc», «bo·d», «t/2») o de dónde
+            // sale el valor («IMCA5»), como en la losa nervada y en la viga HSS.
+            var delFormato = UnidadDeFormato(Estilo(f, campos[^1].Columna).FormatoNumero);
+            var otraQueLaDelFormato = delFormato is not null && derecha.Count > 0
+                                      && !string.Equals(derecha[0].Trim(), delFormato, StringComparison.OrdinalIgnoreCase);
+
             // La unidad: un texto corto a la derecha que no es numero, ni articulo de la norma, ni
             // el nombre de otro valor («cm», «kg/m²», «t»; no «3.4.2.1» ni «Tr:»).
-            if (derecha.Count > 0 && derecha[0].Length <= 12 && !derecha[0].Contains(' ')
+            if (derecha.Count > 0 && !otraQueLaDelFormato && derecha[0].Length <= 12 && !derecha[0].Contains(' ')
                 && !char.IsDigit(derecha[0][0]) && !Regex.IsMatch(derecha[0], @"\d\.\d|[:=]$"))
             {
                 unidad = derecha[0];
@@ -1314,7 +1392,7 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
             // de la celda («0.0 "kg/m²"»), va a un lado.
             if (unidad is null && campos[^1].EsDato)
             {
-                unidad = UnidadDeFormato(Estilo(f, campos[^1].Columna).FormatoNumero);
+                unidad = delFormato;
             }
 
             var nota = string.Join(" · ", derecha);
@@ -1364,6 +1442,8 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
 
         private void CerrarTabla()
         {
+            _conTextoLargo = false;
+
             if (_tabla.Count == 0)
             {
                 return;

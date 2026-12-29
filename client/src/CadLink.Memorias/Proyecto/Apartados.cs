@@ -484,8 +484,11 @@ public static class ApartadosDeHojas
             Libro("losa-maciza", "Losa maciza (de la empresa)", "Tableros de entrepiso y azotea por el método de coeficientes (NTC-Concreto 2023)"),
             Libro("losa-una-direccion", "Losa maciza en una dirección", "Franjas continuas con alternancia de la carga viva (NTC-Concreto 2023)"),
             Libro("losa-dos-direcciones", "Losa maciza en dos direcciones", "Tableros perimetralmente apoyados, tabla 3.4.2.1 (NTC-Concreto 2023)"),
-            Pendiente("losa-aligerada", "Losa aligerada", "Losa aligerada, nervada o reticular",
-                Pend("DISEÑO DE LOSA ALIGERADA", "ALIGERADA", "NERVADA", "RETICULAR")),
+            // La losa aligerada que faltaba: en las NTC (6.7.2.6) es la losa plana con casetones, y
+            // este libro es esa, con sus nervaduras de 6.7.8, apoyada en columnas sin capitel. Otro
+            // libro de losa aligerada (con capitel, sobre trabes) entra solo al final de este apartado.
+            Libro("losa-nervada", "Losa aligerada (nervada en dos direcciones)",
+                "Losa encasetonada sin capitel sobre columnas: nervaduras, zona maciza, punzonamiento y firme (NTC-Concreto 2023)"),
             Pendiente("vigueta-bovedilla", "Vigueta y bovedilla", "Sistema de piso de vigueta y bovedilla",
                 Pend("DISEÑO DE LOSA DE VIGUETA Y BOVEDILLA", "VIGUETA", "BOVEDILLA")),
             Pendiente("losacero", "Losacero", "Losa de concreto sobre lámina de acero (sección compuesta)",
@@ -512,9 +515,10 @@ public static class ApartadosDeHojas
                 Pend("DISEÑO DE MÉNSULAS", "MENSULA")),
         };
 
-        // Todo lo de acero sale de un solo libro, «Conexiones de Acero.xlsm»: cada elemento abre
+        // Casi todo lo de acero sale de un solo libro, «Conexiones de Acero.xlsm»: cada elemento abre
         // su hoja. Las descripciones y los globos de ayuda resumen lo que dice la hoja PORTADA
-        // del libro. RESUMEN, ETABS, ACEROS, IMCA5 y PORTADA siguen en el selector de hojas.
+        // del libro. RESUMEN, ETABS, ACEROS, IMCA5 y PORTADA siguen en el selector de hojas. Las
+        // vigas HSS son otro libro («VIGA HSS - NTC 2023.xlsm») y van junto a las vigas.
         var acero = new List<ElementoDeHojas>
         {
             DeAcero("vigas", "Vigas de acero",
@@ -523,6 +527,8 @@ public static class ApartadosDeHojas
                 H("VIGAS SECUNDARIAS", "Vigas secundarias y terciarias simplemente apoyadas: etapa de construcción sin puntales (10.2.7), sección compuesta con conectores, cortante, deflexiones y reacción para la conexión"),
                 H("VIBRACIONES", "Vibraciones verticales de entrepiso (15.5): frecuencia del tablero y aceleración por caminar y por actividades rítmicas"),
                 H("ATIESADORES", "Atiesadores transversales intermedios por cortante y atiesadores de apoyo o bajo cargas concentradas")),
+            Libro("viga-hss", "Vigas de acero HSS (OR)",
+                "Vigas OR cuadradas o rectangulares: flexión en dos ejes con pandeo local y lateral, cortante, aplastamiento, deflexión e interacción; lee de ETABS lo más crítico"),
             Pendiente("columnas-acero", "Columnas de acero", "El libro de acero todavía no trae hoja de columnas",
                 Pend("DISEÑO DE COLUMNAS DE ACERO", "COLUMNA ACERO")),
             DeAcero("placa-base", "Placa base", "Placa base de columna W o HSS: aplastamiento, espesor, anclas, llave de cortante y soldadura (capítulo 13)",
@@ -592,7 +598,7 @@ public static class ApartadosDeHojas
             new("piso", "SISTEMA DE PISO", "Losas de entrepiso y azotea, y la losa de escalera", "piso", Palabras("piso"), piso),
             new("muros", "MUROS ESTRUCTURALES", "Muros de carga de mampostería y de concreto, castillos y cadenas", "elementos", Palabras("muros"), muros),
             new("concreto", "CONCRETO", "Trabes, columnas, muros de contención y ménsulas", "elementos", Palabras("concreto"), concreto),
-            new("acero", "ACERO", "Todo lo de acero, del libro «Conexiones de Acero» (NTC-Acero 2023)", "elementos", Palabras("acero"), acero),
+            new("acero", "ACERO", "Todo lo de acero (NTC-Acero 2023): el libro «Conexiones de Acero» y las vigas HSS", "elementos", Palabras("acero"), acero),
             new("cimentacion", "CIMENTACIÓN", "Zapatas, cimientos, losa de cimentación, pilas y pilotes", "cimentacion", Palabras("cimentacion"), cimentacion),
             new(Otros, "OTROS LIBROS", "Libros de Plantillas/Hojas que no entran en ningún apartado", "elementos", Array.Empty<string>(), new List<ElementoDeHojas>()),
         };

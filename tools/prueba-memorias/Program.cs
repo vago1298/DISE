@@ -103,6 +103,23 @@ internal static class Program
             return 0;
         }
 
+        // «dotnet run -- tiempos [LIBRO [HOJA]] [--n 10] [--sin-guardar] [--salida archivo.md]»: lo que tarda
+        // cada paso al escribir un dato en la hoja como app, como lo hace la ventana (Tiempos.cs).
+        if (args.Length >= 1 && args[0] == "tiempos")
+        {
+            return PruebaTiempos.Medir(Path.Combine(plantillas, "Hojas"), args);
+        }
+
+        // «dotnet run -- incremental [N] [LIBRO]»: solo la seccion [17], con N datos al azar por libro (12 si no se dice).
+        if (args.Length >= 1 && args[0] == "incremental")
+        {
+            Console.WriteLine("[17] Al escribir un dato solo se recalcula lo que depende de él, y da lo mismo");
+            PruebaIncremental.Todo(Path.Combine(plantillas, "Hojas"), Check, args.Length > 1 ? int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture) : 12,
+                args.Length > 2 ? args[2] : null);
+            Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
+            return Fallos.Count == 0 ? 0 : 1;
+        }
+
         // «dotnet run -- volcar LIBRO CARPETA»: escribe el codigo de cada modulo (para compararlo).
         if (args.Length >= 3 && args[0] == "volcar")
         {
@@ -172,6 +189,25 @@ internal static class Program
         {
             Console.WriteLine("[15] La hoja como app, más interactiva («¿De dónde sale?», lo que mueve cada dato, la D/C)");
             PruebaInteractiva.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(raiz, "tools", "prueba-memorias", "js", "pagina.js"), Check);
+            Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
+            return Fallos.Count == 0 ? 0 : 1;
+        }
+
+        // «dotnet run -- usuario»: solo la seccion [16] (la losa nervada, la viga HSS y el #2 en las trabes).
+        if (args.Length >= 1 && args[0] == "usuario")
+        {
+            Console.WriteLine("[16] La losa nervada y la viga HSS que subió el usuario, y el #2 en las trabes");
+            PruebaLibrosDelUsuario.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(Path.GetTempPath(), "prueba-memorias-usuario"), Check);
+            Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
+            return Fallos.Count == 0 ? 0 : 1;
+        }
+
+        // «dotnet run -- materiales»: solo la base de materiales del libro de cargas (seccion 18).
+        if (args.Length >= 1 && args[0] == "materiales")
+        {
+            Console.WriteLine("[18] La base de materiales del libro de cargas (NTC-CyA 2023, tablas 1.A y 1.B, y los tuyos)");
+            PruebaBaseDeMateriales.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(raiz, "tools", "datos", "materiales-ntc-cya.csv"),
+                Path.Combine(Path.GetTempPath(), "prueba-memorias-materiales"), Check);
             Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
             return Fallos.Count == 0 ? 0 : 1;
         }
@@ -410,6 +446,19 @@ internal static class Program
         Console.WriteLine();
         Console.WriteLine("[15] La hoja como app, más interactiva («¿De dónde sale?», lo que mueve cada dato, la D/C)");
         PruebaInteractiva.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(raiz, "tools", "prueba-memorias", "js", "pagina.js"), Check);
+
+        Console.WriteLine();
+        Console.WriteLine("[16] La losa nervada y la viga HSS que subió el usuario, y el #2 en las trabes");
+        PruebaLibrosDelUsuario.Todo(Path.Combine(plantillas, "Hojas"), salida, Check);
+
+        Console.WriteLine();
+        Console.WriteLine("[17] Al escribir un dato solo se recalcula lo que depende de él, y da lo mismo");
+        PruebaIncremental.Todo(Path.Combine(plantillas, "Hojas"), Check);
+
+        Console.WriteLine();
+        Console.WriteLine("[18] La base de materiales del libro de cargas (NTC-CyA 2023, tablas 1.A y 1.B, y los tuyos)");
+        PruebaBaseDeMateriales.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(raiz, "tools", "datos", "materiales-ntc-cya.csv"),
+            Path.Combine(salida, "materiales"), Check);
 
         Console.WriteLine();
         Console.WriteLine(new string('=', 60));
@@ -943,8 +992,9 @@ internal static class Program
     {
         var archivos = Directory.GetFiles(carpeta).Where(f => f.EndsWith(".xlsx") || f.EndsWith(".xlsm")).OrderBy(f => f).ToList();
         // Los de la empresa y los nuevos adaptados de STRUCTURAL DESIGN («... - NTC 2023.xlsx», tools/hojas_ntc).
-        var nuevos = archivos.Count(f => Path.GetFileName(f).EndsWith(" - NTC 2023.xlsx", StringComparison.Ordinal));
-        Check("hay los 11 libros de la empresa", archivos.Count - nuevos == 11, (archivos.Count - nuevos).ToString());
+        var nuevos = archivos.Count(EsLibroNuevo);
+        Check("hay los 13 libros de la empresa (con la losa nervada y la viga HSS que subió el usuario en la ronda 7)",
+            archivos.Count - nuevos == 13, (archivos.Count - nuevos).ToString());
         Check("y los 8 nuevos de las NTC 2023 (los adaptados de STRUCTURAL DESIGN y la losa en dos direcciones)", nuevos == 8, nuevos.ToString());
 
         foreach (var entrada in CatalogoMemoria.Hojas.Where(h => h.Archivo.Length > 0))
@@ -1356,7 +1406,7 @@ internal static class Program
             Solicitante = "la Arq. Amelia García López",
         });
 
-        // La memoria modelo de la empresa con sus 11 libros (los nuevos de las NTC 2023 van aparte, en
+        // La memoria modelo de la empresa con sus 13 libros (los nuevos de las NTC 2023 van aparte, en
         // MemoriaConLibrosNuevos: aqui se revisa la numeracion de la memoria modelo, 4.4 viga de acero...).
         foreach (var entrada in CatalogoMemoria.Hojas.Where(h => h.Archivo.Length > 0 && !EsLibroNuevo(h.Archivo)))
         {
@@ -1367,7 +1417,7 @@ internal static class Program
         }
 
         Check("las hojas se copian a la carpeta «hojas»",
-            Directory.GetFiles(Path.Combine(carpeta, ArchivoMemoria.CarpetaHojas)).Length == 11);
+            Directory.GetFiles(Path.Combine(carpeta, ArchivoMemoria.CarpetaHojas)).Length == 13);
 
         var rel2 = ExportadorExcel.CopiarPlantilla(Path.Combine(carpetaHojas, "TRABES DE CONCRETO - NTC 2023 - CORREGIDO.xlsm"), carpeta);
         Check("una segunda copia no pisa la primera", rel2.EndsWith("(2).xlsm"), rel2);
@@ -1661,15 +1711,21 @@ internal static class Program
 
         // Exportar a Excel = copiar los libros tal cual.
         var (copiados, faltantes) = ExportadorExcel.Copiar(p, carpeta, Path.Combine(salida, "exportado"));
-        Check($"exportar a Excel copia los {copiados.Count} libros", copiados.Count == 11 && copiados.All(File.Exists));
+        Check($"exportar a Excel copia los {copiados.Count} libros", copiados.Count == 13 && copiados.All(File.Exists));
         Check("y avisa el que falta", faltantes.Count == 1);
         var original = new FileInfo(Path.Combine(carpetaHojas, "Rev. Muros.Mampo.xlsm")).Length;
         var copia = new FileInfo(copiados.First(c => c.Contains("Muros"))).Length;
         Check("la copia es idéntica (con macros)", original == copia);
     }
 
-    /// <summary>Los libros nuevos adaptados de STRUCTURAL DESIGN con las NTC 2023 (tools/hojas_ntc).</summary>
-    private static bool EsLibroNuevo(string archivo) => Path.GetFileName(archivo).EndsWith(" - NTC 2023.xlsx", StringComparison.Ordinal);
+    /// <summary>
+    /// Los libros nuevos adaptados de STRUCTURAL DESIGN con las NTC 2023 (tools/hojas_ntc). La losa nervada
+    /// también termina en « - NTC 2023.xlsx», pero es un libro del usuario, guardado por Excel: va con los
+    /// de la empresa.
+    /// </summary>
+    internal static bool EsLibroNuevo(string archivo) =>
+        Path.GetFileName(archivo).EndsWith(" - NTC 2023.xlsx", StringComparison.Ordinal)
+        && Path.GetFileName(archivo) != "LOSA NERVADA 2D SIN CAPITEL - NTC 2023.xlsx";
 
     /// <summary>
     /// Los 8 libros nuevos en una memoria: cada uno va al final de su capitulo (sus claves no tienen

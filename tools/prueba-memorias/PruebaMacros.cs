@@ -18,6 +18,7 @@ internal static class PruebaMacros
         ComoVba(check);
         ExcelEnCadLink(carpetaHojas, check);
         Botones(carpetaHojas, check);
+        PruebaQuitarBlancos.Todo(carpetaHojas, check);
     }
 
     /// <summary>

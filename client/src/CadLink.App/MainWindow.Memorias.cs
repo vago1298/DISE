@@ -1969,6 +1969,12 @@ public partial class MainWindow
 
         if (ext is ".xlsx" or ".xlsm")
         {
+            // Lo que CadLink mismo acaba de guardar ya esta en sus caches (MainWindow.Rapidez.cs).
+            if (LoGuardoCadLink(ruta))
+            {
+                return;
+            }
+
             _armador.Olvidar(ruta);
 
             // Las secciones del libro (castillos y cadenas) pasan solas a «Secciones Concreto».

@@ -150,6 +150,11 @@ PruebaZapatas.Todo(hojas, salida, Check);
 // acero y calcularlas todas con REVISION DE VIGAS (Acero.cs).
 PruebaAcero.Todo(hojas, salida, Check);
 
+// ---------------------------------------------------------------- vigas HSS
+// La macro de ETABS del libro VIGA HSS - NTC 2023 que subió el usuario («LEER VIGAS DE ETABS (LO MÁS
+// CRÍTICO)»), sin tocarla, corrida por el intérprete de CadLink (VigaHss.cs).
+PruebaVigaHss.Todo(hojas, salida, Check);
+
 // ---------------------------------------------------------------- Rev. Muros.Mampo
 // Las macros de ETABS del libro de la empresa (longitud de muros y elementos mecánicos del grupo B),
 // sin tocarlas, corridas por el intérprete de CadLink (Mampo.cs).
@@ -169,6 +174,11 @@ PruebaModos.Todo(hojas, salida, Check);
 // «ETABS 21» (ETABSv1.dll y SAP2000v1.dll, por omision) o «ETABS 22+» (CSiAPIv1.dll, la libreria comun
 // de CSI), para los lectores y las macros, con la del otro modo de respaldo (ModoDeConexion.cs).
 PruebaModoDeConexion.Todo(hojas, salida, Check);
+
+// ---------------------------------------------------------------- el libro de cargas
+// «SINCRONIZAR CON ETABS» de 2. ANALISIS DE CARGAS («se queda congelado ahi»): la sincronizacion completa, «Cancelar»,
+// el modelo bloqueado y un ETABS que tarda o no contesta, con las llamadas a ETABS con reloj (Cargas.cs).
+PruebaCargas.Todo(hojas, salida, Check);
 
 Console.WriteLine();
 Console.WriteLine(new string('=', 60));

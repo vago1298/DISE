@@ -41,6 +41,36 @@ public static class SeccionesDelLibro
         return res;
     }
 
+    /// <summary>
+    /// Si alguna hoja del libro trae la tabla principal de secciones (ID, t, h y varillas), aunque todavia no
+    /// tenga ninguna seccion. Un libro sin la tabla no tiene que revisarse otra vez despues de cada guardado de
+    /// CadLink (buscarla lee todas las hojas del libro).
+    /// </summary>
+    public static bool TieneLaTabla(LibroConFormato libro) =>
+        libro.Hojas.Any(info => libro.Hoja(info.Nombre) is { } hoja
+                                && Tablas(hoja, (f, c) => Convert.ToString(hoja.Celdas.TryGetValue((f, c), out var cel) ? cel.Valor : null, CultureInfo.InvariantCulture) ?? string.Empty)
+                                    .Any(t => t.EsPrincipal));
+
+    /// <summary>
+    /// Si Norm(s) puede dar «id»: le quedan dos letras al quitarle lo que Norm quita. Es para no armar el
+    /// texto de cada celda de texto del libro (Rev. Muros: casi 1 s despues de cada guardado); da lo mismo,
+    /// porque Norm no cambia el largo de lo que deja.
+    /// </summary>
+    private static bool PuedeSerId(string s)
+    {
+        var quedan = 0;
+
+        foreach (var c in s)
+        {
+            if (!char.IsWhiteSpace(c) && c is not ('¿' or '?' or '°' or 'º') && ++quedan > 2)
+            {
+                return false;
+            }
+        }
+
+        return quedan == 2;
+    }
+
     private static string Norm(string s) =>
         string.Concat((s ?? string.Empty).ToLowerInvariant().Where(c => !char.IsWhiteSpace(c) && c != '¿' && c != '?'))
             .Replace("°", string.Empty).Replace("º", string.Empty).Replace("´", "'").Replace("’", "'");
@@ -169,7 +199,7 @@ public static class SeccionesDelLibro
         // con la principal por el ID.
         var tablas = new List<TablaDeSecciones>();
 
-        foreach (var ((fila, col), cel) in hoja.Celdas.Where(kv => kv.Value.Valor is string s && Norm(s) == "id")
+        foreach (var ((fila, col), cel) in hoja.Celdas.Where(kv => kv.Value.Valor is string s && PuedeSerId(s) && Norm(s) == "id")
                      .OrderBy(kv => kv.Key.Item1).ThenBy(kv => kv.Key.Item2).ToList())
         {
             var cols = new Dictionary<string, int>();

@@ -13,6 +13,8 @@ Option Explicit
 
 Private Const COL_ID As Long = 2      ' B
 Private Const COL_FIN As Long = 14    ' N
+Private Const COL_T As Long = 3       ' C: t (cm) de la tabla 1
+Private Const COL_H As Long = 4       ' D: h (cm) de la tabla 1
 Private Const ALTO_RENGLON As Double = 14.25
 Private Const ALTO_ENCABEZADO As Double = 38
 Private Const ALTO_BARRA As Double = 16
@@ -34,9 +36,11 @@ Public Sub AgregarCI()
     Agregar "CI", 15, 15
 End Sub
 
-' Quita los renglones sin ID de las dos tablas (deja al menos uno).
+' Quita de las dos tablas los renglones sin ID y los que no tienen ni t ni h aunque tengan ID (el usuario:
+' «si no tiene espesor ni altura, quitalos»). Un renglon con t o con h se queda. Deja al menos uno.
 Public Sub QuitarRenglonesEnBlanco()
     Dim h As Worksheet, h1 As Long, h2 As Long, n As Long, r As Long
+    Dim sinId As Boolean, sinMedidas As Boolean
     On Error GoTo Fallo
     Set h = Hoja()
     If h Is Nothing Then Exit Sub
@@ -45,7 +49,9 @@ Public Sub QuitarRenglonesEnBlanco()
     Application.ScreenUpdating = False
     For r = h1 + n To h1 + 1 Step -1
         If n <= 1 Then Exit For
-        If Len(Trim$(h.Cells(r, COL_ID).Text)) = 0 Then
+        sinId = Len(Trim$(h.Cells(r, COL_ID).Text)) = 0
+        sinMedidas = Len(Trim$(h.Cells(r, COL_T).Text)) = 0 And Len(Trim$(h.Cells(r, COL_H).Text)) = 0
+        If sinId Or sinMedidas Then
             ' Primero el de la tabla 2 (esta abajo y toma el ID de este renglon).
             Fila(h, h2 + (r - h1)).Delete Shift:=xlUp
             Fila(h, r).Delete Shift:=xlUp

@@ -32,6 +32,8 @@
   <ItemGroup>
     <Compile Include="..\..\prueba-espectros-etabs\EtabsFalso\Api.cs" Link="EtabsFalso\Api.cs" />
     <Compile Include="..\..\prueba-espectros-etabs\EtabsFalso\Resultados.cs" Link="EtabsFalso\Resultados.cs" />
+    <!-- Los Load Sets de las losas (libro 2. ANALISIS DE CARGAS): Api.cs los llama. -->
+    <Compile Include="..\..\prueba-espectros-etabs\EtabsFalso\Cargas.cs" Link="EtabsFalso\Cargas.cs" />
   </ItemGroup>
 
 </Project>
