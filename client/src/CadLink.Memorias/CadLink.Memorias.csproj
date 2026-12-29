@@ -34,6 +34,10 @@
          (Macros/MacrosDeCadLink.cs): se agrega en memoria a las macros de ese libro y nunca se
          escribe en el. -->
     <EmbeddedResource Include="Macros\CadLinkTrabes.bas" LogicalName="CadLink.Memorias.Macros.CadLinkTrabes.bas" />
+
+    <!-- El de los botones de SAP2000 de la hoja MODOS de MODOS DE VIBRACION («Conectar SAP2000» y
+         «Extraer modos de SAP2000»): igual, en memoria y nunca en el libro. -->
+    <EmbeddedResource Include="Macros\CadLinkModos.bas" LogicalName="CadLink.Memorias.Macros.CadLinkModos.bas" />
   </ItemGroup>
 
   <PropertyGroup>

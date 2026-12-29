@@ -23,10 +23,15 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 
+  <!-- Y un SAP2000 de prueba (Sap2000Falso: la libreria SAP2000v1 con las firmas de SAP2000), para
+       la conexion con SAP2000 y los botones de SAP2000 del libro MODOS DE VIBRACION. Se compila
+       aparte y no se mete en esta. -->
   <ItemGroup>
+    <Compile Remove="Sap2000Falso\**" />
     <ProjectReference Include="..\..\client\src\CadLink.Memorias\CadLink.Memorias.csproj" />
     <ProjectReference Include="..\..\client\src\CadLink.Etabs\CadLink.Etabs.csproj" />
     <ProjectReference Include="..\prueba-espectros-etabs\EtabsFalso\ETABSv1.csproj" />
+    <ProjectReference Include="Sap2000Falso\SAP2000v1.csproj" />
   </ItemGroup>
 
 </Project>

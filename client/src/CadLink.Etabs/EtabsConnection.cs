@@ -6,27 +6,40 @@ using System.Text;
 namespace CadLink.Etabs;
 
 /// <summary>
-/// Conexión a la instancia de ETABS que ya está abierta.
+/// Conexión a la instancia de ETABS (o SAP2000) que ya está abierta, con la secuencia de
+/// STRUCTURAL DESIGN.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Equivale al <c>ConnectToETABS</c> de la macro, pero probando <b>dos vías</b>,
-/// porque la que funciona depende de la versión de ETABS:
+/// Es <b>la única secuencia de conexión de CadLink</b>: la usan los lectores (EtabsReader,
+/// FuerzasEtabs, EspectrosCsi...) y también las macros de los libros que corre CadLink, porque su
+/// <c>GetObject(, "CSI.ETABS.API.ETABSObject")</c> y su <c>Helper.GetObject(...)</c> llegan aquí por
+/// <see cref="ObjetosCsi"/>. Es la de <c>ConectorEtabs.conectar</c> de STRUCTURAL DESIGN
+/// (motor/etabs/oapi/conector.py), en este orden:
 /// </para>
 /// <list type="number">
-///   <item>
-///     <b>Objeto activo por ProgID</b>, el equivalente exacto de
-///     <c>GetObject(, "CSI.ETABS.API.ETABSObject")</c> de VBA.
-///   </item>
-///   <item>
-///     <b>A través del Helper</b>, que es la forma que CSI documenta para las
-///     versiones recientes:
-///     <c>helper.GetObject("CSI.ETABS.API.ETABSObject")</c>.
-///   </item>
+///   <item>el <b>Helper de la librería</b> de CSI (ETABSv1.dll o SAP2000v1.dll):
+///     <c>helper.GetObject("CSI.ETABS.API.ETABSObject")</c>; y el Helper registrado por COM;</item>
+///   <item>el <b>objeto activo</b>: <c>GetActiveObject(ProgID)</c>, el <c>GetObject(, ...)</c> de VBA;</item>
+///   <item>con varias instancias abiertas, <c>GetObjectProcess(ProgID, pid)</c> con <b>cada proceso</b>
+///     del programa (STRUCTURAL DESIGN no lo hace; CadLink ya lo hacía y se queda);</item>
+///   <item>el <b>último recurso</b>: si el programa está abierto pero no se deja enganchar y se sabe qué
+///     modelo tiene (el pedido, o el .EDB / .SDB de la línea de comandos de su proceso), abrir ese
+///     modelo en <b>otra ventana</b> del programa por la API, <b>solo si el usuario acepta</b> (tarda y
+///     ocupa una licencia: lo pregunta <see cref="ConfirmarAbrirModelo"/>, que pone la App), para leer.
+///     CadLink nunca guarda sobre su archivo y la cierra sin guardar (<see cref="CerrarVentanasDeCadLink"/>).</item>
 /// </list>
 /// <para>
-/// A propósito <b>no</b> se lanza ETABS si no está abierto: arrancarlo consume una
-/// licencia y tarda mucho.
+/// Una vía sirve solo si entrega el <c>SapModel</c> (<see cref="IntentarSapModel"/>), y con un
+/// <see cref="ModeloPedido"/> solo si <c>GetModelFilename</c> dice que es ese: la sesión del usuario
+/// nunca se cambia de modelo (podría tener cambios sin guardar), como en <c>FuenteEtabs._conectar</c>.
+/// Las unidades se guardan al conectar y se regresan al cerrar (<see cref="RegresarUnidades"/>).
+/// </para>
+/// <para>
+/// A propósito <b>no</b> se arranca ETABS si el usuario no lo tiene abierto (salvo que se pida un
+/// modelo y se acepte): arrancarlo consume una licencia y tarda mucho. Lo que solo existe en Windows
+/// (GetActiveObject, los procesos con su línea de comandos, el registro) está en
+/// <see cref="SistemaCsi"/>, que la prueba reemplaza (<see cref="Sistema"/>).
 /// </para>
 /// </remarks>
 public sealed class EtabsConnection : IDisposable
@@ -74,12 +87,6 @@ public sealed class EtabsConnection : IDisposable
         ? "CSI.SAP2000.API.SapObject"
         : "CSI.ETABS.API.ETABSObject";
 
-    /// <summary>ProgIDs de Helper conocidos, del más nuevo al más viejo.</summary>
-    /// <remarks>
-    /// Cada programa tiene los suyos, y se prueban en ese orden porque el nombre cambió
-    /// entre versiones. Si el Helper no aparece, la conexión sigue por el camino del
-    /// objeto activo, que no lo necesita.
-    /// </remarks>
     /// <summary>
     /// Prefijo de los tipos del ensamblado de la API.
     /// </summary>
@@ -94,23 +101,35 @@ public sealed class EtabsConnection : IDisposable
     /// </remarks>
     private string PrefijoTipos => Destino == ProgramaCsi.Sap2000 ? "SAP2000v1" : "ETABSv1";
 
+    /// <summary>ProgIDs de Helper conocidos, del más nuevo al más viejo.</summary>
+    /// <remarks>
+    /// Cada programa tiene los suyos, y se prueban en ese orden porque el nombre cambió
+    /// entre versiones. Si el Helper no aparece, la conexión sigue por el camino del
+    /// objeto activo, que no lo necesita.
+    /// </remarks>
     private string[] ProgIdsHelper => Destino == ProgramaCsi.Sap2000
         ? new[] { "SAP2000v1.Helper", "CSI.SAP2000.API.Helper", "SAP2000v20.Helper" }
         : new[] { "ETABSv1.Helper", "CSI.ETABS.API.Helper", "ETABS2016.Helper" };
 
-    [DllImport("ole32.dll", PreserveSig = false)]
-    private static extern void CLSIDFromProgID(
-        [MarshalAs(UnmanagedType.LPWStr)] string lpszProgID, out Guid lpclsid);
-
-    [DllImport("oleaut32.dll", PreserveSig = false)]
-    private static extern void GetActiveObject(
-        ref Guid rclsid, IntPtr pvReserved,
-        [MarshalAs(UnmanagedType.IUnknown)] out object ppunk);
+    /// <summary>La extensión de los modelos del destino: la que se busca en la línea de comandos.</summary>
+    private string Extension => Destino == ProgramaCsi.Sap2000 ? ".sdb" : ".edb";
 
     private object? _etabs;
     private object? _sapModel;
     private int? _unidadesOriginales;
     private readonly List<string> _bitacora = new();
+
+    // El Helper de la librería y su tipo: los usa la vía de cada proceso y, en el último recurso,
+    // CreateObject para abrir el modelo en otra ventana.
+    private object? _helper;
+    private Type? _tipoHelper;
+    private bool _helperBuscado;
+
+    // Lo que se averiguó en esta conexión: los procesos del programa (se piden una vez), el modelo
+    // que tenía una sesión que sí respondió pero no era el pedido, y por qué no se abrió el modelo.
+    private IReadOnlyList<ProcesoCsi>? _procesos;
+    private string? _otroModelo;
+    private string? _motivo;
 
     /// <summary>
     /// La interfaz <c>cOAPI</c> del ensamblado, tomada del tipo de retorno de
@@ -127,12 +146,81 @@ public sealed class EtabsConnection : IDisposable
     /// </remarks>
     private Type? _tipoOapi;
 
+    // ==================================================================
+    // Lo que se le puede pedir a la secuencia
+    // ==================================================================
+
+    /// <summary>
+    /// Lo que solo existe en Windows (GetActiveObject, procesos y su línea de comandos, el
+    /// registro). La prueba lo reemplaza para recorrer la secuencia con el ETABS de prueba.
+    /// </summary>
+    public static SistemaCsi Sistema { get; set; } = new();
+
+    /// <summary>
+    /// Quién decide el último recurso (abrir el modelo en otra ventana) cuando la conexión no trae
+    /// el suyo: lo pone la App al arrancar con un cuadro de Sí/No. Sin nada, no se abre nunca.
+    /// </summary>
+    public static Func<AperturaPropuesta, bool>? ConfirmacionPorOmision { get; set; }
+
+    /// <summary>La vía que se prueba primero: la que pidió la macro (GetObject(, ...) es el objeto activo).</summary>
+    public ViaCsi Primera { get; init; } = ViaCsi.Helper;
+
+    /// <summary>
+    /// El modelo que se quiere (el «ruta_modelo» de STRUCTURAL DESIGN). Con él, una sesión con otro
+    /// modelo no se usa ni se toca, y si ninguna responde es ese el que se ofrece abrir.
+    /// </summary>
+    public string? ModeloPedido { get; init; }
+
+    /// <summary>Si se puede llegar al último recurso (con permiso del usuario).</summary>
+    public bool PuedeAbrirElModelo { get; init; } = true;
+
+    /// <summary>
+    /// Para el último recurso: true si el usuario acepta abrir el modelo en otra ventana. Si es
+    /// null, <see cref="ConfirmacionPorOmision"/>. Es un delegado para poder probarlo.
+    /// </summary>
+    public Func<AperturaPropuesta, bool>? ConfirmarAbrirModelo { get; init; }
+
+    /// <summary>
+    /// Los modelos que ya se ofreció abrir y no se quiso (en la misma macro): no se vuelve a
+    /// preguntar. Una macro suele probar dos vías seguidas (GetObject y el Helper).
+    /// </summary>
+    public ISet<string>? NoAbrir { get; init; }
+
+    /// <summary>
+    /// True: no se cambian las unidades al conectar, solo se guardan para regresarlas al final.
+    /// Es lo de las macros, que ponen las suyas.
+    /// </summary>
+    public bool SoloGuardarUnidades { get; init; }
+
+    // ==================================================================
+    // Lo que se encontró
+    // ==================================================================
+
     public object SapModel =>
         _sapModel ?? throw new EtabsException($"No hay conexión con {NombreDelDestino}.");
+
+    /// <summary>El objeto de la aplicación (<c>cOAPI</c>): lo que recibe una macro de su GetObject.</summary>
+    public object Aplicacion =>
+        _etabs ?? throw new EtabsException($"No hay conexión con {NombreDelDestino}.");
+
+    /// <summary>La interfaz <c>cOAPI</c> de la librería, si se supo.</summary>
+    public Type? InterfazOapi => _tipoOapi;
 
     public string Programa { get; private set; } = string.Empty;
 
     public string Modelo { get; private set; } = string.Empty;
+
+    /// <summary>Por dónde se conectó (para la bitácora y los mensajes).</summary>
+    public string Via { get; private set; } = string.Empty;
+
+    /// <summary>Si el modelo está en una ventana que abrió CadLink (el último recurso).</summary>
+    public bool AbiertoPorCadLink { get; private set; }
+
+    /// <summary>
+    /// Lo que respondió <c>GetObject</c> del Helper de la librería cuando falló: es lo que una macro
+    /// recibe si ninguna vía responde, para que diga lo mismo que en Excel.
+    /// </summary>
+    public Exception? ErrorDelHelper { get; private set; }
 
     /// <summary>
     /// Qué se intentó y qué pasó en cada intento. Se muestra al usuario cuando la
@@ -141,8 +229,8 @@ public sealed class EtabsConnection : IDisposable
     public string Diagnostico => string.Join(Environment.NewLine, _bitacora);
 
     /// <summary>
-    /// Se conecta a ETABS probando cada vía hasta que una entregue un
-    /// <c>SapModel</c> utilizable.
+    /// Se conecta con la secuencia de STRUCTURAL DESIGN, probando cada vía hasta que una entregue
+    /// un <c>SapModel</c> utilizable.
     /// </summary>
     /// <remarks>
     /// <b>La prueba de que una vía sirve es que entregue el SapModel</b>, no que
@@ -165,74 +253,98 @@ public sealed class EtabsConnection : IDisposable
         EtabsAssembly.ParaSap2000 = Destino == ProgramaCsi.Sap2000;
 
         _bitacora.Clear();
+        _helper = null;
+        _tipoHelper = null;
+        _helperBuscado = false;
+        _procesos = null;
+        _otroModelo = null;
+        _motivo = null;
+        Via = string.Empty;
+        AbiertoPorCadLink = false;
+        ErrorDelHelper = null;
 
-        var vias = new (string Nombre, Func<object?> Obtener)[]
+        // La librería se carga primero, venga por donde venga el objeto: sus interfaces son las que
+        // le sacan el SapModel (IntentarSapModel), también al objeto activo.
+        EtabsAssembly.Cargar();
+
+        // La secuencia de STRUCTURAL DESIGN: el Helper de la librería, el objeto activo y, con varias
+        // instancias, cada proceso. La librería va PRIMERO: es la vía que de verdad funciona; las
+        // demás se conservan de respaldo. Una macro que pidió otra (GetObject(, ...)) empieza por esa.
+        var vias = new (string Nombre, ViaCsi Via, Func<IEnumerable<object>> Candidatos)[]
         {
-            // La librería va PRIMERO: es la única vía que de verdad funciona.
-            // Las otras dos se conservan como respaldo por si en alguna versión
-            // de ETABS el enlace tardío sí alcanza.
-            ("Librería ETABSv1.dll", PorEnsamblado),
-            ("Helper de CSI", PorHelper),
-            ("Objeto activo por ProgID", PorObjetoActivo)
+            ("el Helper de la librería (GetObject)", ViaCsi.Helper, PorEnsamblado),
+            ("el Helper registrado por COM", ViaCsi.Helper, PorHelper),
+            ("el objeto activo por su ProgID (GetActiveObject)", ViaCsi.ObjetoActivo, PorObjetoActivo),
+            ("su proceso (GetObjectProcess)", ViaCsi.PorProceso, PorProceso)
         };
 
-        foreach (var (nombre, obtener) in vias)
+        foreach (var (nombre, _, candidatos) in vias.OrderBy(v => v.Via == Primera ? 0 : 1))
         {
-            var candidato = obtener();
-            if (candidato is null)
+            if (candidatos().Any(c => Aceptar(c, nombre)))
             {
-                continue;
-            }
-
-            var sap = IntentarSapModel(candidato);
-            if (sap is not null)
-            {
-                _etabs = candidato;
-                _sapModel = sap;
-                _bitacora.Add($"CONECTADO por: {nombre}.");
                 break;
             }
+        }
 
-            // Este candidato no sirve. Se suelta antes de probar el siguiente,
-            // para no dejar referencias COM colgando.
-            if (Marshal.IsComObject(candidato))
-            {
-                try
-                {
-                    Marshal.FinalReleaseComObject(candidato);
-                }
-                catch (Exception)
-                {
-                    // Soltar la referencia es limpieza; si falla no cambia nada.
-                }
-            }
+        // Una ventana que CadLink ya abrió con el modelo (en otra lectura o en otra macro): se usa
+        // sin volver a preguntar ni a abrir. Y si nada, el último recurso.
+        if (_sapModel is null && !UsarVentanaDeCadLink() && PuedeAbrirElModelo)
+        {
+            AbrirElModeloEnOtraVentana();
         }
 
         if (_sapModel is null)
         {
-            // Si ni siquiera se encontró la librería, ese es el problema de fondo y
-            // hay que decirlo así, en lugar de mandar a revisar ETABS.
-            if (string.IsNullOrEmpty(EtabsAssembly.RutaCargada))
-            {
-                throw new EtabsException(EtabsAssembly.MensajeNoEncontrada());
-            }
-
-            throw new EtabsException(
-                $"No pude obtener el modelo de {NombreDelDestino}.\n\n" +
-                "La librería de la API sí se cargó:\n  " + EtabsAssembly.RutaCargada + "\n\n" +
-                "Revisa que:\n" +
-                $"  1. {NombreDelDestino} esté abierto, con un modelo cargado.\n" +
-                $"  2. {NombreDelDestino} no tenga ningún cuadro de diálogo esperando " +
-                "respuesta.\n" +
-                $"  3. {NombreDelDestino} y esta aplicación corran igual: si " +
-                $"{NombreDelDestino} está como\n" +
-                "     administrador y esta aplicación no, o al revés, no se ven\n" +
-                "     entre sí. Ciérralos y abre los dos del mismo modo.\n\n" +
-                "Detalle de cada intento:\n" + Diagnostico);
+            throw new EtabsException(MensajeSinConexion());
         }
 
         LeerInfo();
-        FijarUnidades();
+
+        if (SoloGuardarUnidades)
+        {
+            GuardarUnidades();
+        }
+        else
+        {
+            FijarUnidades();
+        }
+    }
+
+    /// <summary>
+    /// Un candidato sirve si entrega el SapModel y, si se pidió un modelo, si es ese. Si sirve, es la
+    /// conexión; si no, se suelta.
+    /// </summary>
+    private bool Aceptar(object candidato, string via)
+    {
+        var sap = IntentarSapModel(candidato);
+
+        if (sap is null)
+        {
+            Soltar(candidato);
+            return false;
+        }
+
+        if (ModeloPedido is { Length: > 0 } pedido)
+        {
+            var archivo = Archivo(sap);
+
+            if (!MismoArchivo(archivo, pedido))
+            {
+                // Como STRUCTURAL DESIGN: nunca se cambia el modelo de la sesión del usuario.
+                _otroModelo ??= archivo.Length > 0 ? archivo : "un modelo sin guardar";
+                _bitacora.Add($"{NombreDelDestino} por {via} tiene abierto «{_otroModelo}», no «{pedido}»: esa sesión no se usa ni se toca.");
+                Soltar(sap);
+                Soltar(candidato);
+                return false;
+            }
+        }
+
+        _etabs = candidato;
+        _sapModel = sap;
+        Via = via;
+        AbiertoPorCadLink = EsVentanaDeCadLink(candidato);
+        _bitacora.Add($"CONECTADO por: {via}.");
+        return true;
     }
 
     /// <summary>
@@ -427,11 +539,12 @@ public sealed class EtabsConnection : IDisposable
     }
 
     // ==================================================================
-    // Estrategias de conexión
+    // Las vías de la secuencia
     // ==================================================================
 
     /// <summary>
-    /// Vía buena: se carga <c>ETABSv1.dll</c> y se usa su <c>Helper</c>.
+    /// 1. El <c>Helper</c> de la librería: <c>GetObject(ProgID)</c>, que se engancha a la instancia
+    /// que ya está abierta.
     /// </summary>
     /// <remarks>
     /// Al cargar el ensamblado, los objetos que devuelve son tipos .NET de verdad
@@ -439,8 +552,77 @@ public sealed class EtabsConnection : IDisposable
     /// <i>referencia</i> a ETABSv1.dll que tiene la macro de VBA, pero resuelta en
     /// tiempo de ejecución, para no atar el binario a una versión de ETABS.
     /// </remarks>
-    private object? PorEnsamblado()
+    private IEnumerable<object> PorEnsamblado()
     {
+        var obj = GetObjectDelHelper();
+
+        if (obj is not null)
+        {
+            yield return obj;
+        }
+    }
+
+    private object? GetObjectDelHelper()
+    {
+        var helper = HelperDeLaLibreria();
+
+        if (helper is null || _tipoHelper is null)
+        {
+            return null;
+        }
+
+        var tipoHelper = _tipoHelper;
+
+        try
+        {
+            var m = MetodoDe(tipoHelper, "GetObject", typeof(string));
+            if (m is not null)
+            {
+                // El tipo de RETORNO es la interfaz cOAPI. Se guarda porque es la
+                // única forma fiable de llegar después a SapModel.
+                _tipoOapi = m.ReturnType;
+                _bitacora.Add($"Librería: GetObject devuelve '{m.ReturnType.FullName}'.");
+
+                var obj = m.Invoke(helper, new object?[] { ProgIdApp });
+                if (obj is not null)
+                {
+                    _bitacora.Add($"Librería: GetObject entregó el objeto de {NombreDelDestino}.");
+                    return obj;
+                }
+
+                _bitacora.Add("Librería: GetObject devolvió vacío.");
+            }
+            else
+            {
+                // Si no se encuentra, se LISTA lo que el Helper sí tiene. Sin esto,
+                // el mensaje anterior («no tiene GetObject») dejaba el problema sin
+                // salida: no había modo de saber cómo se llama el método de verdad.
+                _bitacora.Add(
+                    "Librería: no se encontró GetObject(string) ni en el Helper ni en " +
+                    "sus interfaces. Métodos disponibles: " + MiembrosDe(tipoHelper));
+            }
+        }
+        catch (Exception ex)
+        {
+            // Lo que dijo el Helper es lo que verá una macro si ninguna vía responde.
+            ErrorDelHelper ??= ex is TargetInvocationException { InnerException: { } interna } ? interna : ex;
+            _bitacora.Add("Librería, GetObject: " + Detalle(ex));
+        }
+
+        return null;
+    }
+
+    /// <summary>El Helper de la librería, creado una vez por conexión. Null si no hay librería o no lo trae.</summary>
+    private object? HelperDeLaLibreria()
+    {
+        // Se busca una sola vez por conexión: lo piden tres vías y el último recurso, y sin librería
+        // cada búsqueda vuelve a recorrer los procesos y las carpetas de CSI.
+        if (_helperBuscado)
+        {
+            return _helper;
+        }
+
+        _helperBuscado = true;
         var asm = EtabsAssembly.Cargar();
 
         // La bitácora de la búsqueda se incorpora a la de la conexión
@@ -474,10 +656,9 @@ public sealed class EtabsConnection : IDisposable
             return null;
         }
 
-        object? helper;
         try
         {
-            helper = Activator.CreateInstance(tipoHelper);
+            _helper = Activator.CreateInstance(tipoHelper);
         }
         catch (Exception ex)
         {
@@ -485,88 +666,104 @@ public sealed class EtabsConnection : IDisposable
             return null;
         }
 
-        if (helper is null)
+        if (_helper is null)
         {
             _bitacora.Add("Librería: el Helper salió vacío.");
             return null;
         }
 
-        // GetObject(progId): se engancha a la instancia que ya está abierta
+        _tipoHelper = tipoHelper;
+        return _helper;
+    }
+
+    /// <summary>
+    /// 3. <c>GetObjectProcess(ProgID, pid)</c> con cada proceso del programa: hace falta cuando hay
+    /// VARIAS instancias abiertas, porque entonces GetObject no sabe a cuál engancharse, y cuando
+    /// GetObject falla con el programa abierto.
+    /// </summary>
+    private IEnumerable<object> PorProceso()
+    {
+        var helper = HelperDeLaLibreria();
+        var tipoHelper = _tipoHelper;
+        var m = helper is null || tipoHelper is null ? null : MetodoDe(tipoHelper, "GetObjectProcess", typeof(string), typeof(int));
+
+        if (helper is null || m is null)
+        {
+            yield break;
+        }
+
+        _tipoOapi ??= m.ReturnType;
+
+        foreach (var p in Procesos())
+        {
+            var obj = ObjetoDelProceso(helper, m, p.Pid);
+
+            if (obj is not null)
+            {
+                yield return obj;
+            }
+        }
+    }
+
+    private object? ObjetoDelProceso(object helper, MethodInfo m, int pid)
+    {
         try
         {
-            var m = MetodoDe(tipoHelper, "GetObject", typeof(string));
-            if (m is not null)
+            var obj = m.Invoke(helper, new object?[] { ProgIdApp, pid });
+            if (obj is not null)
             {
-                // El tipo de RETORNO es la interfaz cOAPI. Se guarda porque es la
-                // única forma fiable de llegar después a SapModel.
-                _tipoOapi = m.ReturnType;
-                _bitacora.Add($"Librería: GetObject devuelve '{m.ReturnType.FullName}'.");
-
-                var obj = m.Invoke(helper, new object?[] { ProgIdApp });
-                if (obj is not null)
-                {
-                    _bitacora.Add($"Librería: GetObject entregó el objeto de {NombreDelDestino}.");
-                    return obj;
-                }
-
-                _bitacora.Add("Librería: GetObject devolvió vacío.");
+                _bitacora.Add($"Librería: GetObjectProcess entregó {NombreDelDestino} (pid {pid}).");
+                return obj;
             }
-            else
-            {
-                // Si no se encuentra, se LISTA lo que el Helper sí tiene. Sin esto,
-                // el mensaje anterior («no tiene GetObject») dejaba el problema sin
-                // salida: no había modo de saber cómo se llama el método de verdad.
-                _bitacora.Add(
-                    "Librería: no se encontró GetObject(string) ni en el Helper ni en " +
-                    "sus interfaces. Métodos disponibles: " + MiembrosDe(tipoHelper));
-            }
+
+            _bitacora.Add($"Librería, GetObjectProcess(pid {pid}): devolvió vacío.");
         }
         catch (Exception ex)
         {
-            _bitacora.Add("Librería, GetObject: " + Detalle(ex));
-        }
-
-        // GetObjectProcess(progId, pid): hace falta cuando hay VARIAS instancias
-        // de ETABS abiertas, porque entonces GetObject no sabe a cuál engancharse.
-        try
-        {
-            var m = MetodoDe(tipoHelper, "GetObjectProcess", typeof(string), typeof(int));
-            if (m is null)
-            {
-                return null;
-            }
-
-            _tipoOapi ??= m.ReturnType;
-
-            foreach (var pid in ProcesosEtabs())
-            {
-                try
-                {
-                    var obj = m.Invoke(helper, new object?[] { ProgIdApp, pid });
-                    if (obj is not null)
-                    {
-                        _bitacora.Add($"Librería: GetObjectProcess entregó {NombreDelDestino} (pid {pid}).");
-                        return obj;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    _bitacora.Add($"Librería, GetObjectProcess(pid {pid}): " + Detalle(ex));
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            _bitacora.Add("Librería, GetObjectProcess: " + Detalle(ex));
+            _bitacora.Add($"Librería, GetObjectProcess(pid {pid}): " + Detalle(ex));
         }
 
         return null;
     }
 
-    /// <summary>Identificadores de los procesos de ETABS que están corriendo.</summary>
-    private static List<int> ProcesosEtabs()
+    /// <summary>Los procesos del programa, preguntados una vez por conexión.</summary>
+    private IReadOnlyList<ProcesoCsi> Procesos()
     {
-        var ids = new List<int>();
+        if (_procesos is not null)
+        {
+            return _procesos;
+        }
+
+        try
+        {
+            _procesos = Sistema.Procesos(Destino);
+        }
+        catch (Exception ex)
+        {
+            _bitacora.Add("No se pudo listar los procesos: " + Detalle(ex));
+            _procesos = Array.Empty<ProcesoCsi>();
+        }
+
+        _bitacora.Add(_procesos.Count == 0
+            ? $"No hay ningún proceso de {NombreDelDestino} corriendo."
+            : $"Procesos de {NombreDelDestino}: " + string.Join(", ", _procesos.Select(p => $"pid {p.Pid}")));
+        return _procesos;
+    }
+
+    /// <summary>
+    /// Los procesos del programa que están corriendo: su pid y, si se deja leer, su ejecutable.
+    /// La implementación de Windows de <see cref="SistemaCsi.Procesos"/>.
+    /// </summary>
+    internal static List<ProcesoCsi> ProcesosEtabs(ProgramaCsi programa)
+    {
+        var lista = new List<ProcesoCsi>();
+
+        // Se mira la bandera ESTÁTICA de EtabsAssembly, que Conectar fija con el destino antes de
+        // llegar aquí: si quien pregunta es de otro programa, no hay procesos que darle.
+        if ((programa == ProgramaCsi.Sap2000) != EtabsAssembly.ParaSap2000)
+        {
+            return lista;
+        }
 
         try
         {
@@ -574,15 +771,19 @@ public sealed class EtabsConnection : IDisposable
             {
                 try
                 {
-                    // El nombre del proceso depende del programa: 'ETABS' o 'SAP2000'.
-                    // Se mira la bandera ESTATICA porque este bloque lo es; Conectar la
-                    // fija antes de llegar aqui.
-                    if (p.ProcessName.Contains(
+                    // El nombre del proceso depende del programa: 'ETABS' o 'SAP2000', y EMPIEZA
+                    // con él (ETABS.exe, SAP2000.exe). Con «contiene» entraba cualquier proceso que
+                    // lo dijera en medio, como la prueba «prueba-macros-etabs».
+                    if (p.ProcessName.StartsWith(
                             EtabsAssembly.ParaSap2000 ? "sap2000" : "etabs",
                             StringComparison.OrdinalIgnoreCase))
                     {
-                        ids.Add(p.Id);
+                        lista.Add(new ProcesoCsi(p.Id, EjecutableDe(p)));
                     }
+                }
+                catch (InvalidOperationException)
+                {
+                    // El proceso terminó mientras se leía.
                 }
                 finally
                 {
@@ -595,62 +796,469 @@ public sealed class EtabsConnection : IDisposable
             // Sin la lista de procesos solo se pierde este respaldo.
         }
 
-        return ids;
+        return lista;
     }
 
-    private object? PorObjetoActivo()
+    /// <summary>El ejecutable de un proceso; null si no se deja leer (otro usuario, o administrador).</summary>
+    private static string? EjecutableDe(Process p)
     {
         try
         {
-            CLSIDFromProgID(ProgIdApp, out var clsid);
-            GetActiveObject(ref clsid, IntPtr.Zero, out var obj);
-            _bitacora.Add($"Objeto activo '{ProgIdApp}': encontrado.");
-            return obj;
+            return p.MainModule?.FileName;
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            _bitacora.Add($"Objeto activo '{ProgIdApp}': {Detalle(ex)}");
+            // MainModule falla si el proceso es de otra arquitectura o si no hay permisos.
             return null;
         }
     }
 
-    /// <summary>Vía Helper, la que documenta CSI para las versiones recientes.</summary>
-    private object? PorHelper()
+    /// <summary>2. El objeto activo: <c>GetActiveObject(ProgID)</c>, el <c>GetObject(, ...)</c> de VBA.</summary>
+    private IEnumerable<object> PorObjetoActivo()
+    {
+        object? obj = null;
+
+        try
+        {
+            obj = Sistema.ObjetoActivo(ProgIdApp);
+            _bitacora.Add(obj is null ? $"Objeto activo '{ProgIdApp}': no hay." : $"Objeto activo '{ProgIdApp}': encontrado.");
+        }
+        catch (Exception ex)
+        {
+            _bitacora.Add($"Objeto activo '{ProgIdApp}': {Detalle(ex)}");
+        }
+
+        if (obj is not null)
+        {
+            yield return obj;
+        }
+    }
+
+    /// <summary>El Helper registrado por COM con su ProgID: el <c>CreateObject</c> del Helper en VBA.</summary>
+    private IEnumerable<object> PorHelper()
     {
         foreach (var progId in ProgIdsHelper)
         {
-            var tipo = Type.GetTypeFromProgID(progId, throwOnError: false);
-            if (tipo is null)
+            var obj = GetObjectDelHelperRegistrado(progId);
+
+            if (obj is not null)
+            {
+                yield return obj;
+            }
+        }
+    }
+
+    private object? GetObjectDelHelperRegistrado(string progId)
+    {
+        try
+        {
+            var helper = Sistema.HelperRegistrado(progId);
+            if (helper is null)
             {
                 _bitacora.Add($"Helper '{progId}': no está registrado.");
-                continue;
+                return null;
             }
 
+            var obj = Com.Call(helper, "GetObject", new object?[] { ProgIdApp });
+            if (obj is not null)
+            {
+                _bitacora.Add($"Helper '{progId}': entregó el objeto de {NombreDelDestino}.");
+                return obj;
+            }
+
+            _bitacora.Add($"Helper '{progId}': devolvió vacío.");
+        }
+        catch (Exception ex)
+        {
+            _bitacora.Add($"Helper '{progId}': {Detalle(ex)}");
+        }
+
+        return null;
+    }
+
+    // ==================================================================
+    // 4. El último recurso: el modelo en otra ventana, por la API
+    // ==================================================================
+
+    /// <summary>
+    /// Si el programa está abierto pero no se deja enganchar y se sabe qué modelo tiene, se ofrece
+    /// abrirlo en otra ventana del programa, por la API. Solo con permiso: tarda y ocupa una licencia.
+    /// </summary>
+    /// <remarks>
+    /// Es el último paso de <c>ConectorEtabs.conectar</c>: <c>helper.CreateObject(ruta del exe)</c>,
+    /// <c>ApplicationStart()</c> y <c>SapModel.File.OpenFile(modelo)</c>. El modelo es el pedido o el
+    /// que dice la línea de comandos del proceso (<c>detectar_modelo_abierto_en_windows</c>), y el
+    /// ejecutable el del mismo proceso (la misma versión que tiene abierta el usuario) o el
+    /// instalado. Con el programa cerrado y sin modelo pedido no se ofrece nada: no hay qué leer.
+    /// </remarks>
+    private void AbrirElModeloEnOtraVentana()
+    {
+        // Sin el Helper de la librería no hay con qué abrirlo: no se le pregunta al usuario algo que
+        // no se puede hacer (el mensaje será el de la librería que falta).
+        if (HelperDeLaLibreria() is null || _tipoHelper is null)
+        {
+            return;
+        }
+
+        var procesos = Procesos();
+        var modelo = ModeloPedido;
+
+        if (_otroModelo is not null)
+        {
+            _motivo = $"{NombreDelDestino} tiene abierto «{_otroModelo}» y no «{ModeloPedido}». CadLink no le cambia el " +
+                      $"modelo a tu sesión (podría tener cambios sin guardar): abre «{ModeloPedido}» en {NombreDelDestino}, " +
+                      "o lee el que tienes abierto.";
+            return;
+        }
+
+        if (modelo is null)
+        {
+            if (procesos.Count == 0)
+            {
+                _motivo = $"{NombreDelDestino} no está abierto.";
+                return;
+            }
+
+            modelo = ModeloDeLaLineaDeComandos(procesos);
+
+            if (modelo is null)
+            {
+                _motivo = $"{NombreDelDestino} está abierto, pero no se deja enganchar y no se pudo saber qué modelo tiene: " +
+                          $"su línea de comandos no lo dice (el modelo se abrió desde {NombreDelDestino}, no con doble clic en el " +
+                          "archivo) o Windows no la deja leer (pasa cuando uno de los dos programas corre como administrador " +
+                          "y el otro no).";
+                return;
+            }
+        }
+
+        if (!File.Exists(modelo))
+        {
+            _motivo = $"No se encontró el archivo del modelo «{modelo}».";
+            return;
+        }
+
+        var clave = Normal(modelo);
+
+        if (NoAbrir?.Contains(clave) == true)
+        {
+            _motivo = $"{NombreDelDestino} está abierto con «{modelo}», pero no se deja enganchar, y no se quiso abrir ese modelo en otra ventana.";
+            return;
+        }
+
+        var exe = procesos.Select(p => p.Ejecutable).FirstOrDefault(e => !string.IsNullOrEmpty(e) && File.Exists(e));
+
+        if (exe is null)
+        {
             try
             {
-                var helper = Activator.CreateInstance(tipo);
-                if (helper is null)
-                {
-                    _bitacora.Add($"Helper '{progId}': no se pudo crear.");
-                    continue;
-                }
-
-                var obj = Com.Call(helper, "GetObject", new object?[] { ProgIdApp });
-                if (obj is not null)
-                {
-                    _bitacora.Add($"Helper '{progId}': entregó el objeto de {NombreDelDestino}.");
-                    return obj;
-                }
-
-                _bitacora.Add($"Helper '{progId}': devolvió vacío.");
+                exe = Sistema.Instalaciones(Destino).FirstOrDefault(File.Exists);
             }
             catch (Exception ex)
             {
-                _bitacora.Add($"Helper '{progId}': {Detalle(ex)}");
+                _bitacora.Add("No se pudo buscar dónde está instalado: " + Detalle(ex));
+            }
+        }
+
+        var propuesta = new AperturaPropuesta(Destino, modelo, exe, procesos.Count > 0);
+        var confirmar = ConfirmarAbrirModelo ?? ConfirmacionPorOmision;
+        bool si;
+
+        try
+        {
+            si = confirmar?.Invoke(propuesta) == true;
+        }
+        catch (Exception ex)
+        {
+            _bitacora.Add("No se pudo preguntar si se abre el modelo: " + Detalle(ex));
+            si = false;
+        }
+
+        var respuesta = si ? "Sí" : confirmar is null ? "nadie lo puede decidir aquí" : "No";
+        _bitacora.Add($"¿Abrir «{modelo}» en otra ventana de {NombreDelDestino}? {respuesta}.");
+
+        if (!si)
+        {
+            NoAbrir?.Add(clave);
+            _motivo = procesos.Count > 0
+                ? $"{NombreDelDestino} está abierto con «{modelo}», pero no se deja enganchar, y no se aceptó abrir ese modelo en otra ventana."
+                : $"{NombreDelDestino} no está abierto y no se aceptó abrir «{modelo}».";
+            return;
+        }
+
+        Abrir(modelo, exe);
+    }
+
+    /// <summary>El primer .EDB (o .SDB) que existe en la línea de comandos de los procesos.</summary>
+    private string? ModeloDeLaLineaDeComandos(IReadOnlyList<ProcesoCsi> procesos)
+    {
+        IReadOnlyDictionary<int, string> lineas;
+
+        try
+        {
+            lineas = Sistema.LineasDeComandos(procesos.Select(p => p.Pid).ToList());
+        }
+        catch (Exception ex)
+        {
+            _bitacora.Add("No se pudo leer la línea de comandos de los procesos: " + Detalle(ex));
+            return null;
+        }
+
+        foreach (var p in procesos)
+        {
+            if (!lineas.TryGetValue(p.Pid, out var linea))
+            {
+                _bitacora.Add($"Línea de comandos del pid {p.Pid}: no se pudo leer.");
+                continue;
+            }
+
+            _bitacora.Add($"Línea de comandos del pid {p.Pid}: {linea}");
+
+            if (SistemaCsi.ModelosEnLaLinea(linea, Extension).FirstOrDefault(File.Exists) is { } m)
+            {
+                return Path.GetFullPath(m);
             }
         }
 
         return null;
+    }
+
+    /// <summary>Abre el modelo en una ventana nueva del programa, por la API, y lo deja como la conexión.</summary>
+    private void Abrir(string modelo, string? exe)
+    {
+        var helper = HelperDeLaLibreria();
+        var reloj = Stopwatch.StartNew();
+        object? app = null;
+
+        if (helper is null || _tipoHelper is null)
+        {
+            _motivo = $"No se pudo abrir «{modelo}»: hace falta el Helper de la librería de {NombreDelDestino}.";
+            return;
+        }
+
+        try
+        {
+            // Con el ejecutable del proceso (la misma versión del usuario) o el instalado; si no se
+            // sabe ninguno, la versión que registró CSI para su ProgID.
+            if (exe is not null && MetodoDe(_tipoHelper, "CreateObject", typeof(string)) is { } crear)
+            {
+                app = crear.Invoke(helper, new object?[] { exe });
+                _bitacora.Add($"Librería: CreateObject({exe}).");
+            }
+
+            if (app is null && MetodoDe(_tipoHelper, "CreateObjectProgID", typeof(string)) is { } porProgId)
+            {
+                app = porProgId.Invoke(helper, new object?[] { ProgIdApp });
+                _bitacora.Add($"Librería: CreateObjectProgID({ProgIdApp}).");
+            }
+
+            if (app is null)
+            {
+                throw new EtabsException($"la librería no pudo crear {NombreDelDestino} (CreateObject).");
+            }
+
+            // ApplicationStart con lo que diga su firma: en ETABS no lleva nada y en SAP2000 trae
+            // unidades, visible y archivo, todos opcionales.
+            var arranque = Com.Call(app, "ApplicationStart", Array.Empty<object?>());
+            if (arranque is not null && Convert.ToInt32(arranque, System.Globalization.CultureInfo.InvariantCulture) != 0)
+            {
+                throw new EtabsException($"{NombreDelDestino} no arrancó (ApplicationStart devolvió {arranque}).");
+            }
+
+            var sap = IntentarSapModel(app) ?? throw new EtabsException($"la ventana nueva de {NombreDelDestino} no entregó el SapModel.");
+            var archivoDeLaApi = Com.TryGet(sap, "File") ?? throw new EtabsException($"{NombreDelDestino} no expone File para abrir el modelo.");
+            var abrio = Com.CallRet(archivoDeLaApi, "OpenFile", new object?[] { modelo });
+            if (abrio != 0)
+            {
+                throw new EtabsException($"{NombreDelDestino} no pudo abrir el modelo (OpenFile devolvió {abrio}).");
+            }
+
+            var abierto = Archivo(sap);
+            if (!MismoArchivo(abierto, modelo))
+            {
+                throw new EtabsException($"{NombreDelDestino} dice que tiene abierto «{abierto}» y no «{modelo}».");
+            }
+
+            lock (Ventanas)
+            {
+                Ventanas.Add(new VentanaDeCadLink(Destino, abierto, app, sap, _tipoOapi, MetodoParaCerrar()));
+            }
+
+            _etabs = app;
+            _sapModel = sap;
+            Via = $"una ventana nueva de {NombreDelDestino} que abrió CadLink con «{Path.GetFileName(abierto)}»";
+            AbiertoPorCadLink = true;
+            _bitacora.Add($"CONECTADO por: {Via} ({reloj.Elapsed.TotalSeconds:0.0} s). CadLink no guarda nada en ella y la cierra sin guardar.");
+        }
+        catch (Exception ex)
+        {
+            _motivo = $"No se pudo abrir «{modelo}» en otra ventana de {NombreDelDestino}: " +
+                      (ex is EtabsException ? ex.Message : Detalle(ex));
+            _bitacora.Add(_motivo);
+
+            // La ventana que alcanzó a arrancar no se queda ocupando una licencia.
+            if (app is not null)
+            {
+                try
+                {
+                    Com.Call(app, "ApplicationExit", new object?[] { false });
+                }
+                catch (Exception)
+                {
+                    // Si ya no responde, no hay nada que cerrar.
+                }
+
+                Soltar(app);
+            }
+        }
+    }
+
+    // ==================================================================
+    // Las ventanas que abrió CadLink
+    // ==================================================================
+
+    /// <summary>Una ventana del programa que abrió CadLink con un modelo (el último recurso).</summary>
+    private sealed record VentanaDeCadLink(ProgramaCsi Programa, string Modelo, object Aplicacion, object SapModel, Type? InterfazOapi, MethodInfo? Salir);
+
+    /// <summary>
+    /// Las ventanas que abrió CadLink: se reusan (no se vuelve a preguntar ni a abrir) hasta que
+    /// CadLink se cierra o el usuario las cierra.
+    /// </summary>
+    private static readonly List<VentanaDeCadLink> Ventanas = new();
+
+    /// <summary>Cuántas ventanas del programa tiene abiertas CadLink.</summary>
+    public static int VentanasDeCadLink
+    {
+        get
+        {
+            lock (Ventanas)
+            {
+                return Ventanas.Count;
+            }
+        }
+    }
+
+    private bool UsarVentanaDeCadLink()
+    {
+        VentanaDeCadLink[] candidatas;
+
+        lock (Ventanas)
+        {
+            candidatas = Ventanas.Where(v => v.Programa == Destino && (ModeloPedido is null || MismoArchivo(v.Modelo, ModeloPedido))).ToArray();
+        }
+
+        foreach (var v in candidatas)
+        {
+            string archivo;
+
+            try
+            {
+                archivo = Convert.ToString(Com.Call(v.SapModel, "GetModelFilename", new object?[] { true }), System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
+            }
+            catch (Exception ex)
+            {
+                // El usuario la cerró, o ya no responde: se olvida.
+                _bitacora.Add($"La ventana de {NombreDelDestino} que abrió CadLink con «{v.Modelo}» ya no responde ({Detalle(ex)}).");
+                lock (Ventanas)
+                {
+                    Ventanas.Remove(v);
+                }
+
+                continue;
+            }
+
+            _etabs = v.Aplicacion;
+            _sapModel = v.SapModel;
+            _tipoOapi ??= v.InterfazOapi;
+            Via = $"la ventana de {NombreDelDestino} que abrió CadLink con «{Path.GetFileName(archivo)}»";
+            AbiertoPorCadLink = true;
+            _bitacora.Add($"CONECTADO por: {Via}.");
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// ApplicationExit(bool) de la librería del programa, guardado al abrir la ventana: al cerrar
+    /// CadLink la librería cargada puede ser la del otro programa.
+    /// </summary>
+    private static MethodInfo? MetodoParaCerrar()
+    {
+        foreach (var t in EtabsAssembly.TiposQueDeclaran("ApplicationExit"))
+        {
+            try
+            {
+                if (t.GetMethods().FirstOrDefault(m => m.Name == "ApplicationExit" && m.GetParameters().Length == 1) is { } salir)
+                {
+                    return salir;
+                }
+            }
+            catch (Exception)
+            {
+                // Un tipo que no se puede reflejar no aporta.
+            }
+        }
+
+        return null;
+    }
+
+    private static bool EsVentanaDeCadLink(object obj)
+    {
+        lock (Ventanas)
+        {
+            return Ventanas.Any(v => ReferenceEquals(v.Aplicacion, obj) || ReferenceEquals(v.SapModel, obj));
+        }
+    }
+
+    /// <summary>
+    /// Cierra sin guardar (<c>ApplicationExit(false)</c>) las ventanas que abrió CadLink. Lo llama
+    /// la App al cerrarse. Devuelve cuántas cerró; lo que no responde en unos segundos se deja.
+    /// </summary>
+    public static int CerrarVentanasDeCadLink(Action<string>? anotar = null)
+    {
+        VentanaDeCadLink[] todas;
+
+        lock (Ventanas)
+        {
+            todas = Ventanas.ToArray();
+            Ventanas.Clear();
+        }
+
+        var cerradas = 0;
+
+        foreach (var v in todas)
+        {
+            var nombre = SistemaCsi.NombreDe(v.Programa);
+
+            if (v.Salir is not { } salir)
+            {
+                anotar?.Invoke($"La ventana de {nombre} con «{v.Modelo}» no trae ApplicationExit: ciérrala a mano, sin guardar.");
+                continue;
+            }
+
+            // En otro hilo y con tiempo: CadLink no se queda colgado al cerrarse si esa ventana no
+            // contesta (diez segundos; ETABS se cierra en menos).
+            var salida = Task.Run(() => salir.Invoke(v.Aplicacion, new object?[] { false }));
+
+            try
+            {
+                if (salida.Wait(TimeSpan.FromSeconds(10)))
+                {
+                    cerradas++;
+                    anotar?.Invoke($"Se cerró sin guardar la ventana de {nombre} que abrió CadLink con «{v.Modelo}».");
+                }
+                else
+                {
+                    anotar?.Invoke($"La ventana de {nombre} con «{v.Modelo}» no contestó: ciérrala a mano, sin guardar.");
+                }
+            }
+            catch (AggregateException ex)
+            {
+                anotar?.Invoke($"La ventana de {nombre} con «{v.Modelo}» no se pudo cerrar ({Detalle(ex.GetBaseException())}).");
+            }
+        }
+
+        return cerradas;
     }
 
     /// <summary>
@@ -697,7 +1305,7 @@ public sealed class EtabsConnection : IDisposable
     }
 
     /// <summary>Mensaje de error útil: tipo, HRESULT y texto, desenvolviendo el interno.</summary>
-    private static string Detalle(Exception ex)
+    internal static string Detalle(Exception ex)
     {
         var e = ex;
         while (e is TargetInvocationException && e.InnerException is not null)
@@ -715,6 +1323,33 @@ public sealed class EtabsConnection : IDisposable
 
         s.Append(": ").Append(e.Message.Replace(Environment.NewLine, " "));
         return s.ToString();
+    }
+
+    /// <summary>El mensaje cuando ninguna vía entregó el modelo.</summary>
+    private string MensajeSinConexion()
+    {
+        // Si ni siquiera se encontró la librería, ese es el problema de fondo y
+        // hay que decirlo así, en lugar de mandar a revisar ETABS.
+        if (string.IsNullOrEmpty(EtabsAssembly.RutaCargada))
+        {
+            return EtabsAssembly.MensajeNoEncontrada();
+        }
+
+        var motivo = string.IsNullOrEmpty(_motivo) ? string.Empty : _motivo + "\n\n";
+
+        return $"No pude obtener el modelo de {NombreDelDestino}.\n\n" + motivo +
+               "La librería de la API sí se cargó:\n  " + EtabsAssembly.RutaCargada + "\n\n" +
+               "Se probó, como STRUCTURAL DESIGN: el Helper de la librería, el objeto activo, cada proceso\n" +
+               $"de {NombreDelDestino} y, con su permiso, abrir el modelo en otra ventana.\n\n" +
+               "Revisa que:\n" +
+               $"  1. {NombreDelDestino} esté abierto, con un modelo cargado.\n" +
+               $"  2. {NombreDelDestino} no tenga ningún cuadro de diálogo esperando " +
+               "respuesta.\n" +
+               $"  3. {NombreDelDestino} y esta aplicación corran igual: si " +
+               $"{NombreDelDestino} está como\n" +
+               "     administrador y esta aplicación no, o al revés, no se ven\n" +
+               "     entre sí. Ciérralos y abre los dos del mismo modo.\n\n" +
+               "Detalle de cada intento:\n" + Diagnostico;
     }
 
     // ==================================================================
@@ -752,6 +1387,36 @@ public sealed class EtabsConnection : IDisposable
         }
     }
 
+    /// <summary>El archivo del modelo abierto (GetModelFilename), vacío si no contesta.</summary>
+    private string Archivo(object sap)
+    {
+        try
+        {
+            return Convert.ToString(Com.Call(sap, "GetModelFilename", new object?[] { true }), System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
+        }
+        catch (Exception ex)
+        {
+            _bitacora.Add("GetModelFilename: " + Detalle(ex));
+            return string.Empty;
+        }
+    }
+
+    /// <summary>Si dos rutas son el mismo archivo (Windows no distingue mayúsculas).</summary>
+    public static bool MismoArchivo(string? a, string? b) =>
+        !string.IsNullOrWhiteSpace(a) && !string.IsNullOrWhiteSpace(b) && string.Equals(Normal(a), Normal(b), StringComparison.OrdinalIgnoreCase);
+
+    private static string Normal(string ruta)
+    {
+        try
+        {
+            return Path.GetFullPath(ruta.Trim().Trim('"'));
+        }
+        catch (Exception)
+        {
+            return ruta.Trim();
+        }
+    }
+
     /// <summary>
     /// Pone kN·m·C para leer en metros, guardando las unidades del usuario.
     /// </summary>
@@ -761,18 +1426,7 @@ public sealed class EtabsConnection : IDisposable
     /// </remarks>
     private void FijarUnidades()
     {
-        try
-        {
-            var actuales = Com.Call(SapModel, "GetPresentUnits", Array.Empty<object?>());
-            if (actuales is not null)
-            {
-                _unidadesOriginales = Convert.ToInt32(actuales);
-            }
-        }
-        catch (Exception)
-        {
-            _unidadesOriginales = null;
-        }
+        GuardarUnidades();
 
         try
         {
@@ -784,29 +1438,102 @@ public sealed class EtabsConnection : IDisposable
         }
     }
 
+    private void GuardarUnidades()
+    {
+        _unidadesOriginales = UnidadesDe(SapModel);
+    }
+
+    private static int? UnidadesDe(object sap)
+    {
+        try
+        {
+            var actuales = Com.Call(sap, "GetPresentUnits", Array.Empty<object?>());
+            return actuales is null ? null : Convert.ToInt32(actuales, System.Globalization.CultureInfo.InvariantCulture);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Regresa al programa las unidades que tenía al conectar, si cambiaron (las cambió la lectura o
+    /// la macro). Devuelve qué hizo («de Ton-m-C a kgf-cm-C») o null si no hizo falta.
+    /// </summary>
+    public string? RegresarUnidades()
+    {
+        if (_sapModel is null || _unidadesOriginales is not { } antes)
+        {
+            return null;
+        }
+
+        var ahora = UnidadesDe(_sapModel);
+
+        if (ahora == antes)
+        {
+            return null;
+        }
+
+        try
+        {
+            Com.Call(_sapModel, "SetPresentUnits", new object?[] { antes });
+            return $"de {NombreDeUnidades(ahora)} a {NombreDeUnidades(antes)}";
+        }
+        catch (Exception)
+        {
+            // No vale la pena tapar el error real con este.
+            return null;
+        }
+    }
+
+    /// <summary>El nombre de unas unidades de la API (eUnits): 6 → «kN-m-C».</summary>
+    public static string NombreDeUnidades(int? unidades) => unidades switch
+    {
+        1 => "lb-in-F",
+        2 => "lb-ft-F",
+        3 => "kip-in-F",
+        4 => "kip-ft-F",
+        5 => "kN-mm-C",
+        6 => "kN-m-C",
+        7 => "kgf-mm-C",
+        8 => "kgf-m-C",
+        9 => "N-mm-C",
+        10 => "N-m-C",
+        11 => "Ton-mm-C",
+        12 => "Ton-m-C",
+        13 => "kN-cm-C",
+        14 => "kgf-cm-C",
+        15 => "N-cm-C",
+        16 => "Ton-cm-C",
+        null => "(unidades que no se pudieron leer)",
+        _ => $"unidades {unidades}",
+    };
+
+    /// <summary>Suelta una referencia COM que no se va a usar (nunca la de una ventana de CadLink).</summary>
+    private static void Soltar(object? obj)
+    {
+        if (obj is null || !Marshal.IsComObject(obj) || EsVentanaDeCadLink(obj))
+        {
+            return;
+        }
+
+        try
+        {
+            Marshal.FinalReleaseComObject(obj);
+        }
+        catch (Exception)
+        {
+            // Soltar la referencia es limpieza; si falla no cambia nada.
+        }
+    }
+
     public void Dispose()
     {
-        if (_sapModel is not null && _unidadesOriginales is not null)
-        {
-            try
-            {
-                Com.Call(SapModel, "SetPresentUnits", new object?[] { _unidadesOriginales.Value });
-            }
-            catch (Exception)
-            {
-                // No vale la pena tapar el error real con este.
-            }
-        }
+        RegresarUnidades();
 
-        if (_sapModel is not null && Marshal.IsComObject(_sapModel))
-        {
-            Marshal.FinalReleaseComObject(_sapModel);
-        }
-
-        if (_etabs is not null && Marshal.IsComObject(_etabs))
-        {
-            Marshal.FinalReleaseComObject(_etabs);
-        }
+        // La ventana que abrió CadLink no se suelta: se reusa hasta que CadLink se cierra.
+        Soltar(_sapModel);
+        Soltar(_etabs);
 
         _sapModel = null;
         _etabs = null;

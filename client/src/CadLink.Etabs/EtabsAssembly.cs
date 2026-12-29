@@ -210,10 +210,19 @@ public static class EtabsAssembly
         {
             var p = RutaConfigurada.Trim();
 
-            // Se admite tanto la carpeta como el archivo
+            // Se admite tanto la carpeta como el archivo. El archivo de la librería del OTRO
+            // programa (la de ETABS cuando se busca la de SAP2000) solo dice la carpeta: sin esto,
+            // con «rutaLibreriaEtabs» apuntando a ETABSv1.dll, SAP2000 se leía con la de ETABS.
+            var otra = ParaSap2000 ? "ETABSv1.dll" : "SAP2000v1.dll";
+
             if (Directory.Exists(p))
             {
                 p = Path.Combine(p, NombreDll);
+            }
+            else if (string.Equals(Path.GetFileName(p), otra, StringComparison.OrdinalIgnoreCase)
+                     && Path.GetDirectoryName(p) is { Length: > 0 } carpeta)
+            {
+                p = Path.Combine(carpeta, NombreDll);
             }
 
             var u = Unica(p);

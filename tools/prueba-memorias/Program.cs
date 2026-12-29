@@ -157,6 +157,21 @@ internal static class Program
             return Fallos.Count == 0 ? 0 : 1;
         }
 
+        // «dotnet run -- modos»: solo la prueba de los modos de vibrar animados (seccion 12); «modos-demo
+        // [CARPETA]» escribe sus paginas de ejemplo para verlas en el navegador.
+        if (args.Length >= 1 && args[0] == "modos")
+        {
+            Console.WriteLine("[12] Los modos de vibrar animados en la vista de la hoja");
+            PruebaModos.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(raiz, "tools", "prueba-memorias", "js", "pagina.js"), Check);
+            Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
+            return Fallos.Count == 0 ? 0 : 1;
+        }
+
+        if (args.Length >= 1 && args[0] == "modos-demo")
+        {
+            return PruebaModos.Demo(Path.Combine(plantillas, "Hojas"), args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "prueba-memorias", "modos-demo"));
+        }
+
         // «dotnet run -- dibujos [libro [hoja]]»: los dibujos de cada hoja como los dibuja CadLink (sin
         // Excel): cuantas formas hay y cuantas salen, cuanto tarda la primera vez y cuanto pesa el SVG;
         // escribe cada figura como .svg en la salida (prueba-memorias/dibujos) para verla.
@@ -233,6 +248,8 @@ internal static class Program
                                     CadLink.Memorias.Calculo.GraficaApp g => $"GRAFICA «{g.Definicion.Titulo}» ({g.Definicion.Tipo}) · " + string.Join(" | ", g.Series.Select(x => $"{x.Nombre} #{x.Color} {x.X.Count} pts")),
                                     CadLink.Memorias.Calculo.FiguraInteraccionApp f => $"DIAGRAMA 3D «{f.Titulo}» (ancla fila {f.Fila}) · "
                                         + (f.Diagrama is { } d ? $"{d.Demandas.Count} demandas · vista {f.Azimut}°/{f.Elevacion}° · D/C de la hoja {f.RelacionesDeLaHoja}" : "AVISO: " + f.Aviso),
+                                    CadLink.Memorias.Calculo.ModosApp m => $"MODOS DE VIBRAR (ancla fila {m.Fila}) · " + (m.Datos is null ? "AVISO: " + m.Aviso
+                                        : $"{m.Nudos} nudos · {m.Barras} barras · {m.Muros} muros · {m.Losas} losas · {m.ModosAnimados} de {m.Modos.Count} modos · modo {m.Modo} · λ {m.Factor} · {m.Velocidad} cuadros/s · {m.Datos.Length / 1024} KB"),
                                     _ => "?",
                                 }).TrimEnd());
                             }
@@ -333,6 +350,10 @@ internal static class Program
         Console.WriteLine();
         Console.WriteLine("[11] El diagrama de interacción 3D en la memoria (vista previa y Word)");
         PruebaFiguraEnLaMemoria.Todo(Path.Combine(plantillas, "Hojas"), salida, Check);
+
+        Console.WriteLine();
+        Console.WriteLine("[12] Los modos de vibrar animados en la vista de la hoja");
+        PruebaModos.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(raiz, "tools", "prueba-memorias", "js", "pagina.js"), Check);
 
         Console.WriteLine();
         Console.WriteLine(new string('=', 60));

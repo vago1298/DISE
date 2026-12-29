@@ -14,6 +14,11 @@ namespace ETABSv1;
 //  demás tipos no tienen aquí con qué leerse: son las «notas que no se pueden leer» de la prueba del
 //  libro de trabes.
 //
+//  Para el libro MODOS DE VIBRACION: los nombres de los nudos y de las barras (GetNameList), las areas
+//  (cAreaObj) y los resultados modales en las tablas de ETABS «Modal Participating Mass Ratios» y
+//  «Joint Displacements», con sus campos de ETABS (Case, Mode...; UniqueName, StepNumber, Ux...) y
+//  solo de los casos pedidos para las tablas (SetLoadCasesSelectedForDisplay).
+//
 //  ModeloFalsoDeFuerzas guarda el modelo en kgf y cm y lo ENTREGA EN LAS UNIDADES ACTUALES
 //  (Simulador.Unidades): así la prueba comprueba que CadLink pide kgf-cm y no recibe kN-m por
 //  descuido. Los resultados solo salen de lo que esté seleccionado para la salida (Results.Setup),
@@ -138,6 +143,9 @@ public interface cFrameObj
     // Lo que usa LeerFrame del libro de trabes, frame por frame.
     int GetLabelFromName(string Name, ref string Label, ref string Story);
 
+    // Lo que usa el libro MODOS DE VIBRACION (ModModelo.GuardarConectividad).
+    int GetNameList(ref int NumberNames, ref string[] MyName);
+
     int GetSection(string Name, ref string PropName, ref string SAuto);
 
     int GetPoints(string Name, ref string Point1, ref string Point2);
@@ -173,6 +181,16 @@ public interface cPierLabel
 public interface cPointObj
 {
     int GetCoordCartesian(string Name, ref double X, ref double Y, ref double Z, string CSys = "Global");
+
+    int GetNameList(ref int NumberNames, ref string[] MyName);
+}
+
+/// <summary>Las areas (muros y losas), para el libro MODOS DE VIBRACION.</summary>
+public interface cAreaObj
+{
+    int GetNameList(ref int NumberNames, ref string[] MyName);
+
+    int GetPoints(string Name, ref int NumberPoints, ref string[] Point);
 }
 
 public interface cGroup
@@ -252,6 +270,67 @@ public static class ModeloFalsoDeFuerzas
     /// <summary>Las unidades en que se pidió cada llamada de resultados (para la prueba).</summary>
     public static List<eUnits> UnidadesDeLasLlamadas { get; } = new();
 
+    /// <summary>Un modo de un caso modal, con sus razones de masa participativa.</summary>
+    public sealed record ModoFalso(string Caso, int Numero, double Periodo, double UX, double UY, double UZ, double RX, double RY, double RZ);
+
+    /// <summary>El desplazamiento de un nudo en un modo (tal cual: los modos no cambian con las unidades).</summary>
+    public sealed record DesplazamientoModal(string Caso, int Modo, string Nudo, double U1, double U2, double U3);
+
+    public const string TablaDeMasas = "Modal Participating Mass Ratios";
+
+    public const string TablaDeDesplazamientos = "Joint Displacements";
+
+    /// <summary>Las areas: nombre y sus nudos, en orden.</summary>
+    public static List<(string Nombre, string[] Nudos)> Areas { get; } = new();
+
+    /// <summary>El piso de cada nudo (el campo Story de la tabla de desplazamientos).</summary>
+    public static Dictionary<string, string> PisoDeNudo { get; } = new(StringComparer.Ordinal);
+
+    public static List<ModoFalso> Modos { get; } = new();
+
+    public static List<DesplazamientoModal> DesplazamientosModales { get; } = new();
+
+    /// <summary>
+    /// Las tablas de resultados modales como las da ETABS: un renglon por modo (o por nudo y modo),
+    /// los numeros como texto, solo de los casos pedidos para las tablas. Null si no es una de ellas.
+    /// </summary>
+    internal static (string[] Campos, string[] Datos)? TablaModal(string clave)
+    {
+        static string N(double x) => x.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+        bool Pedido(string caso) => Simulador.CasosParaMostrar is null || Simulador.CasosParaMostrar.Contains(caso, StringComparer.OrdinalIgnoreCase);
+        var datos = new List<string>();
+
+        if (clave == TablaDeMasas)
+        {
+            foreach (var g in Modos.Where(m => Pedido(m.Caso)).GroupBy(m => m.Caso))
+            {
+                double sx = 0, sy = 0, sz = 0, srx = 0, sry = 0, srz = 0;
+
+                foreach (var m in g.OrderBy(m => m.Numero))
+                {
+                    (sx, sy, sz, srx, sry, srz) = (sx + m.UX, sy + m.UY, sz + m.UZ, srx + m.RX, sry + m.RY, srz + m.RZ);
+                    datos.AddRange(new[] { m.Caso, m.Numero.ToString(System.Globalization.CultureInfo.InvariantCulture), N(m.Periodo), N(m.UX), N(m.UY), N(m.UZ),
+                        N(sx), N(sy), N(sz), N(m.RX), N(m.RY), N(m.RZ), N(srx), N(sry), N(srz) });
+                }
+            }
+
+            return (new[] { "Case", "Mode", "Period", "UX", "UY", "UZ", "SumUX", "SumUY", "SumUZ", "RX", "RY", "RZ", "SumRX", "SumRY", "SumRZ" }, datos.ToArray());
+        }
+
+        if (clave == TablaDeDesplazamientos)
+        {
+            foreach (var d in DesplazamientosModales.Where(d => Pedido(d.Caso)).OrderBy(d => d.Caso).ThenBy(d => d.Modo))
+            {
+                datos.AddRange(new[] { PisoDeNudo.GetValueOrDefault(d.Nudo, string.Empty), d.Nudo, d.Nudo, d.Caso, "LinModal", "Mode",
+                    d.Modo.ToString(System.Globalization.CultureInfo.InvariantCulture), N(d.U1), N(d.U2), N(d.U3), "0", "0", "0" });
+            }
+
+            return (new[] { "Story", "Label", "UniqueName", "OutputCase", "CaseType", "StepType", "StepNumber", "Ux", "Uy", "Uz", "Rx", "Ry", "Rz" }, datos.ToArray());
+        }
+
+        return null;
+    }
+
     public static void Reiniciar()
     {
         Pisos.Clear();
@@ -274,6 +353,10 @@ public static class ModeloFalsoDeFuerzas
         FrameForcePorGrupo = 0;
         FrameForcePorObjeto = 0;
         UnidadesDeLasLlamadas.Clear();
+        Areas.Clear();
+        PisoDeNudo.Clear();
+        Modos.Clear();
+        DesplazamientosModales.Clear();
     }
 
     /// <summary>Lo que vale un kgf en la fuerza de las unidades actuales.</summary>
@@ -309,6 +392,7 @@ public static class ModeloFalsoDeFuerzas
     internal static readonly wGroup GroupDef = new();
     internal static readonly wGridSys GridSys = new();
     internal static readonly wSelect SelectObj = new();
+    internal static readonly wAreaObj AreaObj = new();
 }
 
 /// <summary>Los objetos del modelo de prueba, para cSapModel (Api.cs).</summary>
@@ -326,6 +410,7 @@ internal static class ObjetosDeResultados
     internal static cGroup GroupDef => ModeloFalsoDeFuerzas.GroupDef;
     internal static cGridSys GridSys => ModeloFalsoDeFuerzas.GridSys;
     internal static cSelect SelectObj => ModeloFalsoDeFuerzas.SelectObj;
+    internal static cAreaObj AreaObj => ModeloFalsoDeFuerzas.AreaObj;
 
     /// <summary>GetStories_2 del modelo de prueba: la base aparte y los pisos, en las unidades actuales.</summary>
     internal static int Pisos(ref double BaseElevation, ref int NumberStories, ref string[] StoryNames, ref double[] StoryElevations, ref double[] StoryHeights,
@@ -648,6 +733,13 @@ public class wFrameObj : cFrameObj
         return 0;
     }
 
+    int cFrameObj.GetNameList(ref int NumberNames, ref string[] MyName)
+    {
+        MyName = ModeloFalsoDeFuerzas.Barras.Select(x => x.Nombre).ToArray();
+        NumberNames = MyName.Length;
+        return 0;
+    }
+
     int cFrameObj.GetLabelFromName(string Name, ref string Label, ref string Story)
     {
         var b = ModeloFalsoDeFuerzas.Barras.FirstOrDefault(x => x.Nombre == Name);
@@ -825,6 +917,38 @@ public class wPointObj : cPointObj
 
         var l = ModeloFalsoDeFuerzas.L;
         (X, Y, Z) = (p.X * l, p.Y * l, p.Z * l);
+        return 0;
+    }
+
+    int cPointObj.GetNameList(ref int NumberNames, ref string[] MyName)
+    {
+        // Como ETABS: todos los nudos del modelo, en el orden en que se crearon.
+        MyName = ModeloFalsoDeFuerzas.Puntos.Keys.ToArray();
+        NumberNames = MyName.Length;
+        return 0;
+    }
+}
+
+public class wAreaObj : cAreaObj
+{
+    int cAreaObj.GetNameList(ref int NumberNames, ref string[] MyName)
+    {
+        MyName = ModeloFalsoDeFuerzas.Areas.Select(a => a.Nombre).ToArray();
+        NumberNames = MyName.Length;
+        return 0;
+    }
+
+    int cAreaObj.GetPoints(string Name, ref int NumberPoints, ref string[] Point)
+    {
+        var a = ModeloFalsoDeFuerzas.Areas.FirstOrDefault(x => x.Nombre == Name);
+
+        if (a.Nombre is null)
+        {
+            return 1;
+        }
+
+        Point = a.Nudos.ToArray();
+        NumberPoints = Point.Length;
         return 0;
     }
 }

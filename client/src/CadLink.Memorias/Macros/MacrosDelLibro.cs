@@ -17,8 +17,12 @@ namespace CadLink.Memorias.Macros;
 //  encuentra la siguiente.
 //
 //  A algunos libros CadLink les suma, solo en memoria, un modulo suyo con botones que el libro no
-//  trae (MacrosDeCadLink: «LEER DE ETABS TODAS LAS TRABES DE CONCRETO» en TRABES). Se lee, se
-//  revisa y se corre igual que los del libro; en el archivo no se escribe nunca.
+//  trae (MacrosDeCadLink: «LEER DE ETABS TODAS LAS TRABES DE CONCRETO» en TRABES, «Extraer modos de
+//  SAP2000» en MODOS DE VIBRACION). Se lee, se revisa y se corre igual que los del libro; en el
+//  archivo no se escribe nunca.
+//
+//  Al terminar cada macro, en su hilo, el anfitrion deja como estaba lo que CadLink cuida aunque la
+//  macro no (IAnfitrionVba.AlTerminar: las unidades de ETABS y SAP2000).
 // ============================================================================
 
 public enum EstadoMacro
@@ -450,6 +454,7 @@ public sealed class MacrosDelLibro
             finally
             {
                 calculo.Manual = false;
+                AlTerminar(anfitrion);
             }
         });
         return res ?? new ResultadoMacro(EstadoMacro.ConError, "La macro no terminó.", null, reloj.Elapsed, 0);
@@ -500,9 +505,26 @@ public sealed class MacrosDelLibro
             finally
             {
                 calculo.Manual = false;
+                AlTerminar(anfitrion);
             }
         });
         return res;
+    }
+
+    /// <summary>
+    /// Lo que el anfitrion deja como estaba al terminar la macro (las unidades de ETABS y SAP2000),
+    /// en el hilo de la macro, sin que un fallo ahi tape lo que paso en la macro.
+    /// </summary>
+    private static void AlTerminar(IAnfitrionVba anfitrion)
+    {
+        try
+        {
+            anfitrion.AlTerminar();
+        }
+        catch (Exception e) when (Interprete.Atendible(e))
+        {
+            anfitrion.Anotar("Al terminar la macro: " + e.Message);
+        }
     }
 
     /// <summary>Un anfitrion que no muestra nada (para Revisar, que no corre nada).</summary>

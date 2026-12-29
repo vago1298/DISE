@@ -17,6 +17,21 @@
 //
 //      node pagina.js --ligados PAGINA.html VALORES1.json
 //
+//  Con «--modos» primero (seccion [12]), la pagina es la de la hoja de los modos de vibrar: el
+//  lienzo es de mentira (cuenta lo que se traza en cada cuadro), requestAnimationFrame va con el
+//  reloj de mentira, y se hace lo que haria el usuario: dejarla animar, pausar y seguir, girar con
+//  las flechas y con el raton, acercar con la rueda, cambiar de modo, el factor y la velocidad,
+//  pulsar los botones del libro (que no deben mandar nada a la ventana) y recibir de CadLink otros
+//  parametros de la hoja; en planta se mide si cada modo se traslada o gira:
+//
+//      node pagina.js --modos PAGINA.html
+//
+//  Con «--modos-lento», los cuadros llegan cada 100 ms (una maquina que no alcanza a pintar): se dice
+//  si la pagina deja de rellenar muros y losas mientras anima (solo en un modelo de miles de
+//  elementos) y si en pausa los rellena.
+//
+//      node pagina.js --modos-lento PAGINA.html
+//
 //  Escrito desde cero para CadLink.
 // ============================================================================
 'use strict';
@@ -24,7 +39,10 @@ const fs = require('fs');
 const vm = require('vm');
 
 const conLigados = process.argv[2] === '--ligados';
-const [rutaPagina, ...rutasValores] = process.argv.slice(conLigados ? 3 : 2);
+const conModos = process.argv[2] === '--modos';
+// «--modos-lento»: la misma pagina con cuadros que llegan cada 100 ms (una maquina que no alcanza).
+const conModosLento = process.argv[2] === '--modos-lento';
+const [rutaPagina, ...rutasValores] = process.argv.slice(conLigados || conModos || conModosLento ? 3 : 2);
 const pagina = fs.readFileSync(rutaPagina, 'utf8');
 const valores = rutasValores.map((r) => JSON.parse(fs.readFileSync(r, 'utf8')));
 
@@ -96,6 +114,13 @@ class Elemento {
 
   addEventListener(tipo, fn) { (this.escuchas[tipo] = this.escuchas[tipo] || []).push(fn); }
 
+  // Lo que haria el navegador al pasar un evento: los escuchas y el on… del elemento.
+  disparar(tipo, ev = {}) {
+    const e = Object.assign({ target: this, preventDefault() {} }, ev);
+    (this.escuchas[tipo] || []).forEach((fn) => fn(e));
+    if (typeof this['on' + tipo] === 'function') this['on' + tipo](e);
+  }
+
   querySelector(sel) {
     const m = /^button\.b3d\[data-a="(\w+)"\]$/.exec(sel);
     // Lo demas que se pide (el svg, el cursor y el cuadro de una grafica) se contesta con un elemento suelto.
@@ -126,6 +151,36 @@ pagina.replace(/<span (?:class="([^"]*)" id="(v\d+_\d+)"|id="(v\d+_\d+)" class="
 });
 pagina.replace(/<div class="grafica" id="(g\d+)"><\/div>/g, (m, id) => { porId.set(id, new Elemento('div', { class: 'grafica', id })); return m; });
 
+// Lo de la animacion de los modos: cada elemento con id «mv…» (el recuadro, el lienzo, la lista, las
+// cajas, los textos y los botones) y los botones de accion (los del libro y los de la pagina).
+const acciones = [];
+let trazos = null;
+pagina.replace(/<(\w+)((?:\s+[\w-]+(?:="[^"]*")?)*)\s*>/g, (m, et, at) => {
+  const a = atributos(at);
+  const esAccion = et === 'button' && (a.class || '').split(' ').includes('mv-accion');
+  if (!esAccion && !/^mv(-|$)/.test(a.id || '')) return m;
+  const e = new Elemento(et, a);
+  if (et === 'canvas') {
+    e.parentNode = { clientWidth: 1000 };
+    e.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 600 });
+    e.setPointerCapture = () => {};
+    trazos = { cuadros: 0, nan: 0, actual: null };
+    const ctx = {
+      setTransform() {}, fillRect() {}, beginPath() {}, closePath() {}, arc() {}, fillText() {},
+      clearRect() { trazos.cuadros++; trazos.actual = { lineas: 0, trazos: 0, rellenos: 0, colores: {} }; },
+      moveTo(x, y) { if (!Number.isFinite(x) || !Number.isFinite(y)) trazos.nan++; },
+      lineTo(x, y) { if (!Number.isFinite(x) || !Number.isFinite(y)) trazos.nan++; trazos.actual.lineas++; },
+      stroke() { trazos.actual.trazos++; },
+      fill() { trazos.actual.rellenos++; trazos.actual.colores[this.fillStyle] = (trazos.actual.colores[this.fillStyle] || 0) + 1; },
+    };
+    e.getContext = () => ctx;
+  }
+  if (et === 'select') e.value = (/<option value="([^"]*)"[^>]*selected/.exec(pagina.slice(pagina.indexOf(m))) || [])[1] || '';
+  if (e.id) porId.set(e.id, e);
+  if (esAccion) acciones.push(e);
+  return m;
+});
+
 // Los textos ligados de los dibujos (dentro del SVG de cada figura).
 const ligados = [];
 pagina.replace(/<span class="dl" id="(dl\d+)">([^<]*)<\/span>/g, (m, id, t) => {
@@ -152,13 +207,17 @@ if (inicio >= 0) {
 
 const enviados = [];
 const chrome = { webview: { postMessage: (o) => enviados.push(JSON.parse(JSON.stringify(o))) } };
-const ventana = { chrome, addEventListener() {} };
+// requestAnimationFrame con el reloj de mentira: un cuadro cada 16 ms (o cada pasoRaf ms).
+let pasoRaf = 16;
+const performance = { now: () => ahora };
+const ventana = { chrome, addEventListener() {}, performance, devicePixelRatio: 1, requestAnimationFrame: (fn) => ponerReloj(() => fn(ahora), pasoRaf) };
 const documento = {
   getElementById: (id) => porId.get(id) || null,
-  querySelectorAll: (sel) => (sel === '.dato' ? datos : sel === '.dato.calculando' ? datos.filter((d) => d.classList.contains('calculando')) : []),
+  querySelectorAll: (sel) => (sel === '.dato' ? datos : sel === '.dato.calculando' ? datos.filter((d) => d.classList.contains('calculando'))
+    : sel === 'button.mv-accion' ? acciones : []),
   activeElement: null,
 };
-const contexto = vm.createContext({ window: ventana, document: documento, chrome, setTimeout: ponerReloj, clearTimeout: quitarReloj, console });
+const contexto = vm.createContext({ window: ventana, document: documento, chrome, setTimeout: ponerReloj, clearTimeout: quitarReloj, console, performance });
 
 const scripts = [...pagina.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((x) => x[1]);
 const r = { scripts: scripts.length, errores: [] };
@@ -179,8 +238,146 @@ if (conLigados) {
   r.yaNoParpadean = ligados.every((e) => !e.classList.contains('cambio'));
   r.enviados = enviados.length;
   process.stdout.write(JSON.stringify(r));
+} else if (conModos) {
+  escenarioDeLosModos();
+} else if (conModosLento) {
+  escenarioLento();
 } else {
   escenarioDelDiagrama();
+}
+
+function escenarioDeLosModos() {
+  const mv = ventana.__mv;
+  const $ = (id) => porId.get(id);
+  const est = () => (mv ? mv.estado() : {});
+  const accion = (a, delLibro) => acciones.find((b) => b.dataset.mv === a && !!b.dataset.m === delLibro);
+  const pulsar = (b) => { if (b) b.disparar('click'); return !!b; };
+  const recibir = (v) => { try { ventana.cadlink(v); } catch (e) { r.errores.push('cadlink: ' + e.message); } };
+  const cerca = (a, b, tol = 1e-9) => Math.abs(a - b) <= tol;
+  r.hay = !!mv && !!trazos;
+  if (!r.hay) { process.stdout.write(JSON.stringify(r)); return; }
+
+  // Al abrir: el primer cuadro se pinta y la animacion corre sola con el modo de la hoja.
+  avanzar(20);
+  const e0 = est();
+  r.alAbrir = { modo: e0.modo, factor: e0.factor, vel: e0.vel, az: e0.az, el: e0.el, jugando: e0.jugando, ancho: e0.ancho, alto: e0.alto,
+    lienzo: [$('mv-lienzo').width, $('mv-lienzo').height], cuadros: trazos.cuadros, info: $('mv-info').textContent };
+  r.primerCuadro = trazos.actual ? Object.assign({}, trazos.actual) : null;
+  const f0 = est().fase;
+  avanzar(1000);
+  const e1 = est();
+  // En un segundo la fase avanza 0.25 rad por cuadro de la macro: 0.25 × 30 = 7.5 rad (modulo 2π).
+  r.animando = { cuadros: trazos.cuadros, avance: ((e1.fase - f0) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI), esperado: (7.5 - f0 + 4 * Math.PI) % (2 * Math.PI) };
+
+  // Animar / Pausar (el del libro, que esta en los mandos): detiene, nada mas se pinta; otra vez, sigue.
+  const bAnimar = accion('animar', true) || accion('animar', false);
+  pulsar(bAnimar);
+  const c1 = trazos.cuadros, fp = est().fase;
+  avanzar(1000);
+  r.pausa = { jugando: est().jugando, cuadrosDespues: trazos.cuadros - c1, faseQuieta: cerca(est().fase, fp), relojes: relojes.size, oprimido: bAnimar.classList.contains('mv-jugando') };
+  pulsar(bAnimar);
+  avanzar(500);
+  r.sigue = { jugando: est().jugando, faseCambia: !cerca(est().fase, fp), oprimido: bAnimar.classList.contains('mv-jugando') };
+
+  // Girar con las flechas (las del libro): el azimut y la elevacion cambian y la vista tambien.
+  pulsar(accion('dibujar', true));
+  avanzar(20);
+  const p0 = mv.puntos();
+  pulsar(accion('izq', true)); avanzar(20);
+  const p1 = mv.puntos();
+  r.izq = { az: est().az, cambia: p0.sx0.some((x, i) => !cerca(x, p1.sx0[i], 1e-6)), texto: $('mv-vista').textContent };
+  pulsar(accion('der', true)); pulsar(accion('der', true)); avanzar(20);
+  r.der = est().az;
+  pulsar(accion('sube', true)); avanzar(20);
+  r.sube = est().el;
+  for (let i = 0; i < 8; i++) pulsar(accion('baja', true));
+  avanzar(20);
+  r.baja = est().el;
+
+  // El raton: arrastrar 50 px a la derecha y 20 hacia abajo gira −20° y sube 8°; la rueda acerca.
+  pulsar($('mv-3d')); avanzar(20);
+  const lz = $('mv-lienzo');
+  lz.disparar('pointerdown', { clientX: 100, clientY: 100, button: 0 });
+  lz.disparar('pointermove', { clientX: 150, clientY: 120 });
+  lz.disparar('pointerup', {});
+  avanzar(20);
+  r.arrastre = { az: est().az, el: est().el };
+  lz.disparar('wheel', { clientX: 500, clientY: 300, deltaY: -240 });
+  avanzar(20);
+  r.rueda = est().zoom;
+  lz.disparar('dblclick', {}); avanzar(20);
+  r.dobleClic = est().zoom;
+
+  // Cambiar de modo (en pausa, en su amplitud mayor): la deformada cambia y la sin deformar no.
+  pulsar(accion('dibujar', true)); avanzar(20);
+  const q2 = mv.puntos();
+  const sel = $('mv-modo');
+  sel.value = '3'; sel.disparar('change'); avanzar(20);
+  const q3 = mv.puntos();
+  r.otroModo = { modo: est().modo, deformadaCambia: q2.sx.some((x, i) => !cerca(x, q3.sx[i], 1e-6)), sinDeformarIgual: q2.sx0.every((x, i) => cerca(x, q3.sx0[i], 1e-9)),
+    info: $('mv-info').textContent, fase: est().fase };
+
+  // En planta y en su amplitud mayor: cuanto se traslada cada modo en X y en Y, y cuanto gira (de −1 a 1).
+  pulsar($('mv-planta')); avanzar(20);
+  const medir = (m) => {
+    sel.value = String(m); sel.disparar('change'); mv.fase(Math.PI / 2);
+    const p = mv.puntos(), n = p.sx.length;
+    let cx = 0, cy = 0; for (let i = 0; i < n; i++) { cx += p.sx0[i]; cy += p.sy0[i]; } cx /= n; cy /= n;
+    let tx = 0, ty = 0, giro = 0, norma = 0, mx = 0;
+    for (let i = 0; i < n; i++) {
+      const dx = p.sx[i] - p.sx0[i], dy = -(p.sy[i] - p.sy0[i]), rx = p.sx0[i] - cx, ry = -(p.sy0[i] - cy);
+      tx += Math.abs(dx); ty += Math.abs(dy); giro += rx * dy - ry * dx; norma += Math.hypot(rx, ry) * Math.hypot(dx, dy); mx = Math.max(mx, Math.hypot(dx, dy));
+    }
+    return { tx, ty, giro: norma > 0 ? giro / norma : 0, mayorPx: mx };
+  };
+  r.planta = { az: est().az, el: est().el, m1: medir(1), m2: medir(2), m3: medir(3) };
+
+  // El factor: el doble de λ, el doble de deformada (en pantalla, la misma escala porque se encuadra otra vez).
+  const cajaF = $('mv-factor');
+  cajaF.value = '0.2'; cajaF.disparar('input'); mv.fase(Math.PI / 2);
+  r.factor = { factor: est().factor, escala: $('mv-escala').textContent };
+  cajaF.value = '0.1'; cajaF.disparar('input');
+  const cajaV = $('mv-vel');
+  cajaV.value = '10'; cajaV.disparar('input');
+  r.velocidad = { vel: est().vel, texto: $('mv-vel-n').textContent };
+
+  // Los parametros de la hoja que llegan de CadLink: cambia solo lo que cambio en la hoja.
+  pulsar(accion('reiniciar', true)); avanzar(20);
+  r.reiniciar = { modo: est().modo, factor: est().factor, vel: est().vel, az: est().az, el: est().el, zoom: est().zoom, jugando: est().jugando };
+  recibir({ modos: { m: 1, f: 0.2, v: 30 } }); avanzar(20);
+  r.hoja1 = { modo: est().modo, factor: est().factor, vel: est().vel };
+  sel.value = '3'; sel.disparar('change');
+  recibir({ modos: { m: 1, f: 0.2, v: 12 }, v999_9: { t: 'x', v: '', e: '', d: false } }); avanzar(20);
+  r.hoja2 = { modo: est().modo, factor: est().factor, vel: est().vel };
+
+  // Muchos cuadros mas: nada se pinta en NaN y nada se manda a la ventana (ni los botones del libro).
+  if (!est().jugando) pulsar(accion('animar', true));
+  avanzar(2000);
+  r.final = { nan: trazos.nan, cuadros: trazos.cuadros, ultimo: trazos.actual, ligero: est().ligero, ms: est().ms };
+  r.botonesDelLibro = acciones.filter((b) => b.dataset.m).map((b) => b.dataset.mv + ':' + b.dataset.m);
+  r.enviados = enviados.length;
+  process.stdout.write(JSON.stringify(r));
+}
+
+// Los cuadros llegan cada 100 ms durante 12 s: un modelo grande deja de rellenar mientras anima (y lo
+// dice), uno chico no; en pausa, los dos rellenan.
+function escenarioLento() {
+  const mv = ventana.__mv;
+  r.hay = !!mv && !!trazos;
+  if (!r.hay) { process.stdout.write(JSON.stringify(r)); return; }
+  avanzar(20);
+  pasoRaf = 100;
+  avanzar(12000);
+  r.ligero = mv.estado().ligero;
+  r.estado = porId.get('mv-estado').textContent;
+  r.rellenosAnimando = trazos.actual.rellenos;
+  const b = acciones.find((x) => x.dataset.mv === 'animar');
+  if (b) b.disparar('click');
+  avanzar(300);
+  r.jugando = mv.estado().jugando;
+  r.rellenosEnPausa = trazos.actual.rellenos;
+  r.nan = trazos.nan;
+  process.stdout.write(JSON.stringify(r));
 }
 
 function escenarioDelDiagrama() {

@@ -49,6 +49,16 @@ public interface IAnfitrionVba
 
     /// <summary>Las interfaces de esa libreria que declaran un miembro.</summary>
     IEnumerable<Type> QuienDeclara(string miembro);
+
+    /// <summary>
+    /// Al terminar cada macro, en su hilo (donde siguen vivos los objetos de ETABS que uso): lo que
+    /// CadLink tenga que dejar como estaba. La App le regresa a ETABS y a SAP2000 las unidades que
+    /// tenian cuando la macro se conecto (CadLink.Etabs/ObjetosCsi.AlTerminarLaMacro), aunque la macro
+    /// no lo haga. Por omision no hace nada: un anfitrion sin ETABS no tiene que escribirlo.
+    /// </summary>
+    void AlTerminar()
+    {
+    }
 }
 
 public sealed partial class Interprete

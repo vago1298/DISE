@@ -421,7 +421,7 @@ Los botones de las hojas ya no abren Excel. CadLink lee el código de las macros
 
 **Cómo se ve.** Mientras corre, la barra de la hoja dice «▶ Corriendo …» y aparece «Detener macro». Al terminar, el libro se guarda solo y la app se actualiza. Si la macro se detiene por un error que no atendió, sale el error como en Excel (número, texto y renglón); lo que alcanzó a hacer se queda, como en Excel. Si una macro se queda dando vueltas en su manejador de errores (pasa en Excel cuando ETABS no está instalado), CadLink la detiene y lo dice.
 
-**Lo que todavía corre Excel.** Antes de correr, CadLink revisa todo lo que la macro llama (`MacrosDelLibro.Revisar`). Si usa gráficas de Excel, formas, Word, formato condicional, o insertar o borrar renglones, ese botón se corre con Excel como antes, y la barra y el globo del botón dicen por qué. De los 60 botones distintos de los libros, 40 corren completos en CadLink: todos los de ETABS de cargas, acero, losas, trabes, zapata, modos (conectar y extraer), muros (pier labels, longitudes, elementos mecánicos, antepechos, distorsiones, mostrar niveles) y de sismo (espectros, TXT, masas modales, cortante basal, centros de masa y rigidez, joints de SAP2000). Los 5 de cadenas empiezan en CadLink y, cuando tienen que insertar o borrar renglones, pasan solos a Excel escondido, como antes. Siguen con Excel los otros 15: IRREGULARIDADES y las distorsiones de sismo (formato condicional), fuerza cortante y diagramas P-M (gráficas), dibujar, animar y girar los modos (gráficas y formas) y capturas a Word.
+**Lo que todavía corre Excel.** Antes de correr, CadLink revisa todo lo que la macro llama (`MacrosDelLibro.Revisar`). Si usa gráficas de Excel, formas, Word, formato condicional, o insertar o borrar renglones, ese botón se corre con Excel como antes, y la barra y el globo del botón dicen por qué. De los 60 botones distintos de los libros, 40 corren completos en CadLink: todos los de ETABS de cargas, acero, losas, trabes, zapata, modos (conectar y extraer), muros (pier labels, longitudes, elementos mecánicos, antepechos, distorsiones, mostrar niveles) y de sismo (espectros, TXT, masas modales, cortante basal, centros de masa y rigidez, joints de SAP2000). Los 5 de cadenas empiezan en CadLink y, cuando tienen que insertar o borrar renglones, pasan solos a Excel escondido, como antes. Siguen con Excel los otros 15: IRREGULARIDADES y las distorsiones de sismo (formato condicional), fuerza cortante y diagramas P-M (gráficas), dibujar, animar y girar los modos (gráficas y formas; en la hoja como app los hace CadLink en la página, ver «Los modos de vibrar animados en CadLink») y capturas a Word.
 
 **Cómo está hecho.** `CadLink.Memorias/Macros`: `ProyectoVba` lee `xl/vbaProject.bin` (archivo compuesto MS-CFB y la compresión de MS-OVBA); `Lexico` y `Analizador` leen cada módulo; `Interprete` lo corre; `ExcelVba` y `RangoVba` son Excel sobre `LibroCalculo` y `LibroConFormato`; `ObjetoExterno` habla con la API de CSI por reflexión; `FormatoDeMacro` y `EscritorLibro` guardan el formato. En `CadLink.Etabs`, `ObjetosCsi` da el Helper, el objeto abierto y los tipos de la librería; en la app, `MainWindow.Macros.cs` decide quién corre cada botón y muestra los cuadros.
 
@@ -580,3 +580,133 @@ antes.
 **Lo que no se probó.** No hay Word ni Windows en la máquina de las pruebas: cómo pinta Word el EMF (el suavizado de
 las orillas, la letra si falta Arial) se revisó con el lector, no en Word. Son registros básicos de GDI; tampoco se
 abrieron en Word para Mac ni en LibreOffice.
+
+## La conexión con ETABS y SAP2000, como STRUCTURAL DESIGN
+
+CadLink se conecta a ETABS y a SAP2000 con la secuencia de STRUCTURAL DESIGN (`ConectorEtabs.conectar`), y es la
+misma en todos lados: al leer el modelo, las fuerzas, los piers o los espectros, y en las macros de los libros que
+corre CadLink («Conectar ETABS», «Leer trabes seleccionadas», «LLENAR NIVELES», «MANDAR ESPECTROS»…). La secuencia
+está en `CadLink.Etabs/EtabsConnection.cs`; las macros llegan a ella por `ObjetosCsi`.
+
+**En qué orden.** Cada paso cuenta solo si entrega el modelo (el `SapModel`); si no, se pasa al siguiente:
+
+1. El Helper de la API de CSI, la librería del programa (`ETABSv1.dll` o `SAP2000v1.dll`, la que está junto al
+   programa abierto): `GetObject("CSI.ETABS.API.ETABSObject")` (en SAP2000, `CSI.SAP2000.API.SapObject`). Si la
+   librería no trae su Helper, el registrado en Windows.
+2. El objeto activo: lo que da `GetObject(, "CSI.ETABS.API.ETABSObject")` en VBA.
+3. Con varios ETABS abiertos, o si los dos primeros no responden: `GetObjectProcess` con cada proceso de ETABS (o de
+   SAP2000) que esté corriendo.
+4. El último recurso. Si el programa está abierto pero no se deja enganchar, CadLink busca qué modelo tiene en la
+   línea de comandos de su proceso (el `.EDB` o el `.SDB`, que aparece cuando el modelo se abrió con doble clic) y
+   pregunta si se abre ese archivo en otra ventana del programa, por la API, solo para leerlo. Abrirlo tarda lo que el
+   programa tarde en abrir el modelo y ocupa una licencia mientras la ventana está abierta. Se lee el modelo como está
+   guardado en el disco. CadLink nunca guarda sobre el archivo. Esa ventana se usa en las siguientes lecturas y
+   botones sin volver a preguntar, y al cerrar CadLink se cierra sin guardar. Si el usuario dice que no, no se abre
+   nada. Se abre con el ejecutable del mismo proceso (la misma versión que tiene abierta el usuario) o, si no se deja
+   leer, con el instalado: la ruta que tiene registrada la API en Windows, las entradas de «Agregar o quitar
+   programas» o las carpetas de siempre, de ETABS 23 a 18 y de SAP2000 26 a 21.
+
+Si el programa no está abierto, no se arranca: no hay nada que leer.
+
+**Las macros de los libros no cambian.** Cuando una macro pide ETABS con `GetObject(, "CSI.ETABS.API.ETABSObject")`
+o con `New ETABSv1.Helper` y su `GetObject`, CadLink empieza por esa vía y, si no responde, prueba las demás antes de
+que la macro diga «No se encontró ETABS abierto». Si nada responde, la macro recibe lo mismo que en Excel y da sus
+mensajes de siempre. Si una macro prueba dos vías seguidas, CadLink pregunta una sola vez por el último recurso.
+
+**Las unidades.** CadLink guarda las unidades que tenía el programa al conectarse y se las regresa al terminar, la
+lectura o el botón. Antes, «Conectar ETABS» y «Extraer modos» de MODOS DE VIBRACION dejaban ETABS en Ton-m.
+
+**El modelo que se lee.** CadLink nunca cambia el modelo de la ventana del usuario, porque podría tener cambios sin
+guardar. Lee el que esté abierto y lo dice: el nombre del archivo sale de `GetModelFilename`.
+
+**Si no conecta.** El mensaje dice por qué y, debajo, qué respondió cada intento: «ETABS no está abierto», «ETABS está
+abierto, pero no se deja enganchar y no se pudo saber qué modelo tiene», «… y no se aceptó abrir ese modelo en otra
+ventana», o que no se encontró la librería de la API. Qué revisar en la PC:
+
+- Que ETABS (o SAP2000) esté abierto con el modelo y sin ningún cuadro esperando respuesta.
+- Que ETABS y CadLink corran igual: los dos como administrador o los dos normales. Si no, Windows no deja que se
+  vean, y tampoco deja leer la línea de comandos de ETABS: así CadLink no puede saber qué modelo ofrecer abrir.
+- Con dos o más ETABS abiertos, que el modelo esté en uno solo, o cerrar los que sobran.
+- Que la API esté registrada: `RegisterETABS.exe` (o `RegisterSAP2000.exe`), en la carpeta del programa, como
+  administrador, una vez por instalación.
+- Si CadLink no encuentra la librería, `rutaLibreriaEtabs` en `cadlink.config.json` puede ser la carpeta del programa
+  o el archivo `ETABSv1.dll`. Con la ruta de `ETABSv1.dll`, para SAP2000 se busca `SAP2000v1.dll` en esa carpeta y
+  después en la del SAP2000 abierto. Antes se cargaba la de ETABS, y SAP2000 no se podía leer.
+- Para que el último recurso encuentre el modelo, abrir el modelo con doble clic en el archivo. Si se abre desde
+  ETABS, su línea de comandos no lo dice.
+
+Se probó en `tools/prueba-macros-etabs` (`Conexion.cs`) con un ETABS y un SAP2000 de prueba (librerías con las firmas
+de la API; lo de Windows lo pone la prueba): el orden de las vías; GetObject que falla y GetObjectProcess que entrega
+con dos procesos; ETABS cerrado, que no pregunta nada; el modelo de la línea de comandos con y sin permiso; la ventana
+que se reusa, que se nota cuando el usuario la cierra y que se cierra sin guardar (nunca se llama a Save y el archivo
+queda igual, byte por byte); las unidades que regresan; un modelo pedido distinto del abierto, que no se toca;
+SAP2000 con su librería; y las macros del libro que se conectan por la vía de respaldo (LLENAR NIVELES por el Helper
+y «Conectar Etabs» de MODOS con el modelo abierto por CadLink). Sin Windows no se probaron: `GetActiveObject`, la
+lista de procesos con su ejecutable, la línea de comandos por PowerShell (WMI), el registro, el cuadro de la App ni
+un ETABS o SAP2000 de verdad.
+
+## Los modos de vibrar de SAP2000
+
+En la hoja MODOS de MODOS DE VIBRACION, a la derecha de «Conectar Etabs» y «Extraer Modos», hay dos botones más:
+**Conectar SAP2000** y **Extraer modos de SAP2000**. Hacen lo mismo que los de ETABS, con el modelo abierto en SAP2000:
+
+- **Conectar SAP2000** se conecta con la secuencia de arriba, llena la lista de casos de carga (la de J10) y pone el
+  estado de la conexión en «Conectado (SAP2000)».
+- **Extraer modos de SAP2000** lee el caso modal elegido en J10 y escribe lo mismo que «Extraer Modos»: la tabla de
+  modos (modo, periodo, UX, UY, RZ, ΣUX, ΣUY y tipo), los modos fundamentales, el diagnóstico y, en la hoja oculta
+  _DATOS, el modelo para dibujarlo y animarlo sin SAP2000 abierto: los nudos (nombre y x, y, z en metros), las barras
+  y áreas con los índices de sus nudos (los muros marcados), los desplazamientos UX, UY y UZ de cada nudo en cada modo
+  (hasta 30) y sus contadores. Lee en Ton-m, como «Extraer Modos», y SAP2000 vuelve a sus unidades al terminar.
+
+MODOS y _DATOS quedan exactamente con la misma forma que con ETABS, porque las cuentas son las del libro:
+`CadLinkModos` (un módulo de VBA de CadLink, `CadLink.Memorias/Macros/CadLinkModos.bas`) solo cambia a qué programa se
+conecta, y después llama, en el mismo orden, a los procedimientos que usa «Extraer Modos» (ExtraerModos, GuardarModelo,
+VolcarModos, DetectarFundamentales, AjustarFilasModos, EscribirDiagnostico, InvalidarDibujo y AjustarValidacionModo).
+Sirven con SAP2000 porque las tablas y llamadas que usan son las mismas en las dos API, y las columnas que SAP2000
+llama distinto (OutputCase, StepNum, Joint, U1, U2, U3) ya las buscaban por ese nombre. Lo que se anima en la vista de
+la hoja es lo que haya en _DATOS, venga de ETABS o de SAP2000.
+
+**Qué hay que revisar en SAP2000.** El modelo tiene que estar analizado con su caso modal. Después de «Conectar
+SAP2000», elige en J10 el caso modal (en SAP2000 suele llamarse MODAL; no importan las mayúsculas). Los
+desplazamientos de SAP2000 van en los ejes locales de cada nudo, que son los globales salvo que se hayan girado: un
+nudo con ejes girados se dibujaría movido en otra dirección. Los mensajes del libro que dicen ETABS («ETABS no devolvio
+datos modales…») salen diciendo SAP2000.
+
+**El libro y sus macros no cambian.** Como los botones de CadLink del libro de trabes, el módulo se agrega a las
+macros del libro solo en memoria, y el libro se reconoce por sus macros y sus hojas MODOS y _DATOS, no por el nombre
+del archivo. El libro guardado y el de «Exportar a Excel» llevan las macros de la empresa tal cual (el mismo
+`xl/vbaProject.bin`); en Excel no salen estos dos botones.
+
+Se probó en `tools/prueba-macros-etabs` (`Modos.cs`) con el mismo modelo chico en el ETABS y el SAP2000 de prueba: dos
+niveles con columnas, trabes, dos muros, dos losas (una de cinco vértices), 12 modos del caso Modal y otro caso modal
+que no se pide. TBL_MODOS, los fundamentales, el diagnóstico y _DATOS se comparan con números calculados aparte del
+modelo, y lo que deja SAP2000 con lo que deja ETABS, celda por celda, con los mismos renglones ocultos y las mismas
+listas. El `xl/vbaProject.bin` guardado es idéntico al de la plantilla, y los botones salen solo en este libro. Con
+SAP2000 cerrado, o con un caso modal que no existe, se avisa y la hoja no cambia.
+
+## Los modos de vibrar animados en CadLink
+
+En el libro MODOS DE VIBRACION, «Extraer Modos» trae de ETABS (o de SAP2000) la tabla de los modos y guarda en la hoja oculta _DATOS el modelo con sus desplazamientos modales. En Excel, los botones «Dibujar Modelo», «Animar / Pausar», «Reiniciar» y las flechas dibujan la deformada en una gráfica. En CadLink, la hoja como app anima la deformada ella misma, sin Excel, en el apartado de la gráfica («Periodos y masa participativa por modo»), justo debajo de sus botones y antes de la tabla de los 60 modos. En Excel y en la memoria sigue la gráfica del libro.
+
+**Qué se ve.** La estructura sin deformar en gris tenue y encima la deformada del modo, oscilando: las barras (columnas, trabes, contravientos) como líneas, los muros y las losas como polígonos rellenos translúcidos, con los colores de STRUCTURAL DESIGN del tema claro u oscuro de la app (`--sb-brand` en las barras, `--sb-wall-conc` en los muros, `--sb-slab` en las losas, `--sb-border-strong` en la estructura sin deformar). En la esquina, los ejes X, Y y Z en rojo, verde y azul, como en la macro. Abajo, el modo con su tipo, periodo y masas («Modo 2 · Traslacional X · T = 0.309 s · UX 77.2 % · UY 3.5 % · RZ 0.3 %»). Al abrir la hoja la animación corre sola con el modo, el factor y la velocidad de la hoja.
+
+**Cómo se usa.**
+- La lista de los modos dice cada uno como TBL_MODOS: «Modo 2 · T = 0.309 s · X 77 %» (la dirección con más masa). Los modos sin desplazamientos guardados van apagados y lo dicen.
+- «Animar / Pausar» anima o pausa; «Dibujar Modelo» deja la deformada quieta en su amplitud mayor; «Reiniciar» deja todo como al abrir la hoja (la vista 3D, el modo, el factor y la velocidad de la hoja) y anima desde el principio.
+- «Factor λ»: el nudo que más se mueve se dibuja a λ veces la altura del modelo de su lugar (0.1 × 15.2 m = 1.52 m en la plantilla), como la macro. «Velocidad»: cuadros por segundo de la macro (la fase avanza 0.25 rad por cuadro; con 30, un ciclo en 0.84 s).
+- La vista es ortográfica, con azimut y elevación como el diagrama de interacción. Las flechas giran 15° y 10°. Arrastrar con el ratón gira, con el botón derecho (o con Mayús) mueve, la rueda acerca hacia el cursor y el doble clic vuelve a encuadrar. Las vistas fijas: 3D (la de ETABS, planta 225° y elevación 35°), planta, elevación X (de frente, desde −Y) y elevación Y (desde +X).
+- Lo que se elige en la página no cambia el libro: es la vista, como girar. Si el modo, el factor o la velocidad de la hoja (CFG_MODO_ANIMAR, CFG_FACTOR y CFG_VELOCIDAD, en J153:J155, que se escriben en «Ver como hoja») cambian, la animación toma lo que cambió.
+
+**Los botones del libro.** Los de ModDibujo (Dibujar, Animar / Pausar, Reiniciar, Detener y las cuatro de girar) salen dentro del recuadro de la animación, con sus mandos, y la mueven en la página: no van a la ventana ni a Excel, y la página no pone otros que hagan lo mismo. Las flechas de girar se ven como flechas (el libro les pone ⊕ y ⊖ a subir y bajar, que se leerían como acercar y alejar). «Conectar Etabs» y «Extraer Modos» siguen como siempre. En «Ver como hoja» los botones de ModDibujo siguen yendo a Excel, como dice «Las macros corren en CadLink».
+
+**Al extraer.** La página lleva el modelo y sus desplazamientos, y su huella va en la firma de la app: cuando «Extraer Modos» (o cualquier macro) cambia _DATOS o la tabla de los modos, la vista de la hoja se rehace sola con el modelo nuevo. Un modelo extraído de SAP2000 deja _DATOS igual y se anima igual.
+
+**Cómo se reconoce la hoja.** Por los nombres definidos del libro: DAT_NUDOS, DAT_CONEX, DAT_DESPL, N_NUDOS, N_CONEX y N_MODOS_GUARDADOS; la animación va en la hoja de GRAF_ANCLA (sin ese nombre, en la de TBL_MODOS). No importa el nombre del archivo. Si falta uno de esos nombres, la hoja queda como antes, con su gráfica.
+
+**Qué va a la página.** Los nudos que usan los elementos, las barras y las áreas por sus índices, y de cada modo los desplazamientos de cada nudo divididos entre el mayor del modo, en milésimas enteras: en la plantilla (446 nudos, 547 barras, 148 losas y 12 modos con desplazamientos) son 76 KB, y la página pasa de 107 a 131 KB (ya no lleva los 80 KB de series de la gráfica). Con muchos nudos los desplazamientos de todos los modos no caben bien en la página: van el modo de la hoja y los siguientes hasta 400 000 valores (unos 1.2 MB), y una nota dice cuáles no van; para ver uno de esos, se escribe en CFG_MODO_ANIMAR. Con 5 239 nudos y 30 modos van 25 y la página pesa 1.5 MB.
+
+**Lo que se dice y no detiene.** Sin modelo guardado, en lugar de la animación va un aviso: pulsar «Extraer Modos». Un elemento con índices que no son de un nudo, un nudo sin sus coordenadas, más renglones en N_NUDOS que en DAT_NUDOS, un modo de la hoja que no está guardado o un factor que no es número se dicen en una nota y se anima lo demás. En la plantilla, N_MODOS_GUARDADOS dice 30 pero DAT_DESPL solo trae los modos 1 a 12 (las columnas de los demás están vacías): esos 18 van apagados en la lista.
+
+**Cómo está hecho.** `CadLink.Memorias/Calculo/ModosDeHoja.cs` lee la hoja auxiliar (con LibroCalculo, o con los valores de Excel si el libro está abierto en Excel) y arma la parte `ModosApp`; `AppDeHoja` la pone en su apartado en lugar de la gráfica, que ya ni se lee. `CadLink.Memorias/Salida/ModosHtml.cs` escribe el recuadro, sus colores y el script que la anima en un lienzo (canvas 2D). Se eligió el lienzo y no SVG porque cada cuadro mueve todos los nudos: en SVG son miles de nodos con sus atributos cambiados 60 veces por segundo. Medido en Chromium con los mismos elementos: con 2 100, los dos van a 60 cuadros por segundo, pero el script del SVG tarda 2.8 ms por cuadro y el del lienzo 0.6 (con la plantilla, 0.3); con 19 000, el SVG da 1 cuadro por segundo y el lienzo 29. El pintor ordena los muros y las losas por profundidad con la estructura sin deformar, para que no parpadeen al oscilar, y una barra que es borde de un área va justo después de ella, para que el relleno no la tape a medias. En un modelo de miles de elementos, si no se alcanzan 25 cuadros por segundo (en Chromium sin tarjeta de video pasó con 19 000), mientras anima los muros y las losas van sin relleno, y la página lo dice.
+
+Comprobado en `tools/prueba-memorias`, apartado 12 (`ModosEnLaHoja.cs`; solo, con `dotnet run -- modos`; las páginas de ejemplo con `dotnet run -- modos-demo`): la parte en su apartado con los nudos, barras, muros, losas y modos que se leen aparte del XML del libro; los desplazamientos de cada modo en la página contra DAT_DESPL, nudo por nudo; que cambiar _DATOS, extraer otro modelo o correr una macro del libro cambia la firma y la página; los parámetros de la hoja en los valores; los botones; los avisos; el modelo grande; y que las hojas de los demás libros quedan como antes. Con node (`js/pagina.js --modos`): la página carga sin errores, anima y pausa, gira con las flechas y con el ratón, acerca, cambia de modo, de factor y de velocidad, en planta el modo 1 se traslada en Y, el 2 en X y el 3 gira, y ningún botón manda nada a la ventana. Lo que no se pudo probar sin Windows: la animación dentro del WebView2 de CadLink (se vio en Chromium sin pantalla), con la tarjeta de video de la máquina.

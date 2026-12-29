@@ -144,17 +144,21 @@ public static class BotonesMacro
 
     /// <summary>
     /// Los botones de CadLink de este libro, si los tiene (Macros/MacrosDeCadLink: los de la hoja ETABS
-    /// de TRABES), junto a los del libro. No estan en el archivo: salen en la app de la hoja y en la
-    /// vista como hoja como los demas, y al pulsarlos CadLink corre su modulo, que agrega en memoria.
-    /// Solo se lee el proyecto de VBA si el libro tiene las hojas de ese libro: en los demas, leer
-    /// sus botones cuesta lo mismo que antes.
+    /// de TRABES y los de SAP2000 de la hoja MODOS de MODOS DE VIBRACION), junto a los del libro. No
+    /// estan en el archivo: salen en la app de la hoja y en la vista como hoja como los demas, y al
+    /// pulsarlos CadLink corre su modulo, que agrega en memoria. Solo se lee el proyecto de VBA si el
+    /// libro tiene las hojas de uno de esos libros: en los demas, leer sus botones cuesta lo mismo que
+    /// antes.
     /// </summary>
     private static void BotonesDeCadLink(ZipArchive zip, XDocument wb, XNamespace m, Dictionary<string, List<BotonMacro>> res)
     {
         var hojas = wb.Root!.Descendants(m + "sheet").Select(h => ((string?)h.Attribute("name") ?? string.Empty).Trim()).ToList();
-        var hoja = Macros.MacrosDeCadLink.HojaDeLosBotones;
+        var conBotones = Macros.MacrosDeCadLink.HojasConBotones
+            .Where(h => hojas.Contains(h.Hoja, StringComparer.OrdinalIgnoreCase) && hojas.Contains(h.Otra, StringComparer.OrdinalIgnoreCase))
+            .Select(h => h.Hoja)
+            .ToList();
 
-        if (!hojas.Contains(hoja, StringComparer.OrdinalIgnoreCase) || !hojas.Contains("TRABE", StringComparer.OrdinalIgnoreCase))
+        if (conBotones.Count == 0)
         {
             return;
         }
@@ -171,14 +175,17 @@ public static class BotonesMacro
             return;
         }
 
-        var nombre = hojas.First(h => string.Equals(h, hoja, StringComparison.OrdinalIgnoreCase));
-        var clave = res.Keys.FirstOrDefault(k => string.Equals(k.Trim(), nombre, StringComparison.OrdinalIgnoreCase)) ?? nombre;
-        res.TryGetValue(clave, out var ya);
-        var nuevos = Macros.MacrosDeCadLink.Botones(fuentes, ya);
-
-        if (nuevos.Count > 0)
+        foreach (var hoja in conBotones)
         {
-            res[clave] = (ya ?? new List<BotonMacro>()).Concat(nuevos).ToList();
+            var nombre = hojas.First(h => string.Equals(h, hoja, StringComparison.OrdinalIgnoreCase));
+            var clave = res.Keys.FirstOrDefault(k => string.Equals(k.Trim(), nombre, StringComparison.OrdinalIgnoreCase)) ?? nombre;
+            res.TryGetValue(clave, out var ya);
+            var nuevos = Macros.MacrosDeCadLink.Botones(fuentes, hoja, ya);
+
+            if (nuevos.Count > 0)
+            {
+                res[clave] = (ya ?? new List<BotonMacro>()).Concat(nuevos).ToList();
+            }
         }
     }
 

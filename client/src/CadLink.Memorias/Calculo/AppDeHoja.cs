@@ -113,7 +113,7 @@ public sealed class BloqueApp
     /// <summary>0, o 1 en el panel derecho de las hojas con dos columnas de calculo.</summary>
     public int Panel { get; init; }
 
-    /// <summary>En orden: RenglonApp, TablaApp, GraficaApp, DibujoApp, FiguraInteraccionApp o string (una nota).</summary>
+    /// <summary>En orden: RenglonApp, TablaApp, GraficaApp, DibujoApp, FiguraInteraccionApp, ModosApp o string (una nota).</summary>
     public List<object> Partes { get; } = new();
 
     /// <summary>Los botones de macro que estan en este apartado de la hoja (los corre Excel, como siempre).</summary>
@@ -139,6 +139,9 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
     /// <summary>Los dibujos de la hoja que salen en la app (croquis, ecuaciones, imagenes), en el orden de la pagina.</summary>
     public IEnumerable<DibujoApp> Dibujos => Bloques.SelectMany(b => b.Partes).OfType<DibujoApp>();
 
+    /// <summary>Los modos de vibrar animados de la hoja (el libro de modos: ModosDeHoja), o null si no los trae.</summary>
+    public ModosApp? Modos => Bloques.SelectMany(b => b.Partes).OfType<ModosApp>().FirstOrDefault();
+
     public int Datos => Celdas.Count(c => c.EsDato);
 
     public int Resultados => Celdas.Count(c => !c.EsDato);
@@ -148,13 +151,17 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
     /// valores. El diagrama 3D solo dice que esta (lo demas suyo va con los valores, como las
     /// graficas): en una hoja sin el bloque la firma es la de siempre. Los dibujos, por su huella (la
     /// del dibujo de la hoja, que cambia si cambian sus formas, el tema o la rejilla): sus textos
-    /// ligados van con los valores. En una hoja sin dibujos la firma tambien es la de siempre.
+    /// ligados van con los valores. En una hoja sin dibujos la firma tambien es la de siempre. Los
+    /// modos de vibrar, por la huella de sus datos (el modelo y sus desplazamientos solo van con la
+    /// pagina: al extraer otra vez, la pagina se rehace); el modo, el factor y la velocidad de la hoja
+    /// van con los valores. Las hojas sin modos tienen la firma de siempre.
     /// </summary>
     public string Firma => Libro + "|" + Hoja + "|" + string.Join(",", Celdas.Select(c => $"{c.Fila}.{c.Columna}{(c.EsDato ? "d" : "r")}"))
                            + "|" + string.Join(",", Botones.Select(b => b.Macro))
                            + "|" + string.Join(",", Graficas.Select(g => g.Indice + ":" + g.Series.Count))
                            + (Figura is { } f ? "|3d:" + f.Fila.ToString(System.Globalization.CultureInfo.InvariantCulture) : string.Empty)
-                           + (Dibujos.Any() ? "|dib:" + string.Join(",", Dibujos.Select(d => d.Figura.Huella)) : string.Empty);
+                           + (Dibujos.Any() ? "|dib:" + string.Join(",", Dibujos.Select(d => d.Figura.Huella)) : string.Empty)
+                           + (Modos is { } m ? "|modos:" + m.Huella : string.Empty);
 
     private static readonly Regex NoCumple = new(@"\bNO\s+CUMPLE\b|^NO\s+PASA|\bINSUFICIENTE\b|^NO\s+APLICA\b(?!.)|\bFALLA\b|^\s*=>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex Cumple = new(@"\bCUMPLE\b|\bOK\b|\bSI\s+PASA\b|^PASA\b|\bSUFICIENTE\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -309,11 +316,45 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
         }
 
         lector.Bloques.RemoveAll(b => b.Partes.Count == 0 && b.Titulo is null);
+
+        // Los modos de vibrar animados reemplazan a la grafica de su ancla: esa ni se lee.
+        var modos = ModosDeHoja.Leer(calc, formato, hf, vivos);
         PonerBotones(lector.Bloques, botones, hueco, area.Fila1);
-        PonerGraficas(lector.Bloques, GraficasEnVivo(calc, formato, hf, vivos), hueco, area.Fila1);
+        PonerGraficas(lector.Bloques, GraficasEnVivo(calc, formato, hf, vivos, modos is null ? null : g => ModosDeHoja.Reemplaza(modos, g)), hueco, area.Fila1);
         PonerDibujos(lector.Bloques, DibujosEnVivo(calc, formato, hf, valores, vivos), hueco, area.Fila1);
         PonerFigura(lector.Bloques, FiguraDeHoja.Leer(calc, formato, hf, vivos), hueco, area.Fila1);
+        PonerModos(lector.Bloques, modos, hueco, area.Fila1);
         return new AppDeHoja(libro, hf.Nombre, lector.Bloques);
+    }
+
+    // ---------------------------------------------------------------- los modos de vibrar animados
+
+    /// <summary>
+    /// Los modos van en el apartado donde cae su ancla (GRAF_ANCLA), en lugar de la grafica que ahi
+    /// dibujan las macros de Excel (ModosDeHoja.Reemplaza: la que abarca el ancla, o la que se llama
+    /// GRAF_MODO; GraficasEnVivo ya no la lee): esa grafica es la deformada quieta del ultimo dibujo de
+    /// Excel, y la animacion la reemplaza en la app (en Excel y en la memoria sigue). Va al principio
+    /// del apartado, justo debajo de sus botones: en la hoja el dibujo esta abajo de los botones que lo
+    /// mueven (Dibujar, Animar, Girar...) y en la app los botones de un apartado van arriba de la
+    /// tarjeta; asi se ve sin bajar los renglones de la tabla de modos.
+    /// </summary>
+    private static void PonerModos(List<BloqueApp> bloques, ModosApp? modos, (int Desde, int Hasta)? hueco, int primeraFila)
+    {
+        if (modos is null)
+        {
+            return;
+        }
+
+        if (bloques.Count == 0)
+        {
+            bloques.Add(new BloqueApp { Fila = primeraFila });
+        }
+
+        var panel = hueco is { } h && modos.Columna > (h.Desde + h.Hasta) / 2 ? 1 : 0;
+        var destino = bloques.LastOrDefault(x => x.Panel == panel && x.Fila <= modos.Fila)
+                      ?? bloques.LastOrDefault(x => x.Fila <= modos.Fila)
+                      ?? bloques[0];
+        destino.Partes.Insert(0, modos);
     }
 
     // ---------------------------------------------------------------- los dibujos de la hoja
@@ -472,7 +513,7 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
     /// que no van en una serie de puntos se dejan fuera con NA()).
     /// </summary>
     private static List<GraficaApp> GraficasEnVivo(LibroCalculo calc, LibroConFormato formato, HojaConFormato hf,
-        IReadOnlyDictionary<(int Fila, int Columna), object?>? vivos)
+        IReadOnlyDictionary<(int Fila, int Columna), object?>? vivos, Func<GraficaExcel, bool>? omitir = null)
     {
         var res = new List<GraficaApp>();
 
@@ -532,6 +573,13 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
         for (var i = 0; i < hf.Graficas.Count; i++)
         {
             var g = hf.Graficas[i];
+
+            // La que otra parte reemplaza (la de los modos de vibrar) ni se lee: su Indice sigue siendo su lugar en la hoja.
+            if (omitir is not null && omitir(g))
+            {
+                continue;
+            }
+
             var series = new List<SerieApp>();
 
             foreach (var s in g.Series)

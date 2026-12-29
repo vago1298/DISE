@@ -35,8 +35,15 @@ namespace CadLink.App;
 /// </para>
 /// <para>
 /// Los botones de CadLink (CadLink.Memorias/Macros/MacrosDeCadLink: «LEER DE ETABS TODAS LAS
-/// TRABES DE CONCRETO» y «CALCULAR TODAS LAS TRABES» en TRABES) llegan aqui como los del libro y
-/// los corre CadLink igual; Excel no los tiene, asi que nunca se le mandan (AvisarSiEsBotonDeCadLink).
+/// TRABES DE CONCRETO» y «CALCULAR TODAS LAS TRABES» en TRABES, «Conectar SAP2000» y «Extraer modos
+/// de SAP2000» en MODOS DE VIBRACION) llegan aqui como los del libro y los corre CadLink igual; Excel
+/// no los tiene, asi que nunca se le mandan (AvisarSiEsBotonDeCadLink).
+/// </para>
+/// <para>
+/// Las macros se conectan a ETABS y SAP2000 con la misma secuencia que los lectores de CadLink (la de
+/// STRUCTURAL DESIGN, CadLink.Etabs/EtabsConnection), por ObjetosCsi; al terminar cada una, el
+/// anfitrion le regresa al programa sus unidades (AlTerminar). El permiso para abrir el modelo en
+/// otra ventana, el ultimo recurso, lo pide App.ConfirmarAbrirModelo.
 /// </para>
 /// </remarks>
 public partial class MainWindow
@@ -436,6 +443,9 @@ public partial class MainWindow
         public Type? Tipo(string nombre) => ObjetosCsi.Tipo(nombre);
 
         public IEnumerable<Type> QuienDeclara(string miembro) => ObjetosCsi.QuienDeclara(miembro);
+
+        /// <summary>Al terminar la macro, en su hilo: ETABS y SAP2000 vuelven a las unidades que tenían.</summary>
+        public void AlTerminar() => ObjetosCsi.AlTerminarLaMacro(Anotar);
     }
 
     /// <summary>El InputBox de una macro: el texto, una caja con lo que propone, Aceptar y Cancelar. Null si se cancela.</summary>

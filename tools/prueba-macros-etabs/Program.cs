@@ -129,6 +129,16 @@ foreach (var bloqueado in new[] { false, true })
 // concreto y calcularlas todas con la hoja TRABE (Trabes.cs).
 PruebaTrabes.Todo(hojas, salida, Check);
 
+// ---------------------------------------------------------------- la conexion
+// La secuencia de conexion de STRUCTURAL DESIGN, para los lectores y para las macros, con ETABS y
+// SAP2000 de prueba y lo de Windows puesto por la prueba (Conexion.cs).
+PruebaConexion.Todo(hojas, salida, Check);
+
+// ---------------------------------------------------------------- modos de vibrar
+// MODOS DE VIBRACION: la extraccion de ETABS del libro y la de SAP2000 de CadLink, con la misma
+// forma en MODOS y _DATOS (Modos.cs).
+PruebaModos.Todo(hojas, salida, Check);
+
 Console.WriteLine();
 Console.WriteLine(new string('=', 60));
 Console.WriteLine(fallas.Count == 0 ? $" RESULTADO: todo bien ({bien})" : $" FALLARON {fallas.Count}:\n" + string.Join("\n", fallas.Select(f => "  - " + f)));
@@ -175,4 +185,7 @@ internal sealed class Anfitrion : IAnfitrionVba
     public Type? Tipo(string nombre) => ObjetosCsi.Tipo(nombre);
 
     public IEnumerable<Type> QuienDeclara(string miembro) => ObjetosCsi.QuienDeclara(miembro);
+
+    // Como la App: al terminar cada macro, ETABS y SAP2000 vuelven a sus unidades.
+    public void AlTerminar() => ObjetosCsi.AlTerminarLaMacro(Bitacora.Add);
 }

@@ -32,6 +32,13 @@ namespace CadLink.Memorias.Salida;
 //  se manda una vez de mas con el dato siguiente, igual al que ya tiene la pagina. Las graficas
 //  llevan sus dos colores (el claro y, si el libro lo da en CadLink_Colores, el oscuro) y la pagina
 //  elige con el tema que sabe.
+//
+//  LOS MODOS DE VIBRAR (el libro de modos: ModosDeHoja) van animados en su apartado (ModosHtml), con
+//  sus datos en window.__modos y su script despues del de la pagina. Los botones de ModDibujo del
+//  libro van dentro de la animacion, con sus mandos, y no arriba de la tarjeta con la clase «macro»:
+//  el script de la pagina no los manda a la ventana, y mueven la animacion en la pagina. El modo, el
+//  factor y la velocidad de la hoja van en Valores ({modos: {m, f, v}}) cuando cambian. Las paginas
+//  sin modos quedan como antes, byte por byte.
 // ============================================================================
 
 public static class GeneradorApp
@@ -58,6 +65,14 @@ public static class GeneradorApp
         if (app.Dibujos.Any())
         {
             sb.Append(CssDibujos(oscuro));
+        }
+
+        // Igual lo de los modos de vibrar.
+        var modos = app.Modos;
+
+        if (modos is not null)
+        {
+            sb.Append(ModosHtml.Css(oscuro));
         }
 
         sb.Append("</style></head><body>");
@@ -95,6 +110,10 @@ public static class GeneradorApp
             sb.Append("<p class=\"resumen\">Esta hoja no tiene datos ni resultados (es de texto o la llenan las macros).</p>");
         }
 
+        // En la hoja de los modos, los botones de ModDibujo van dentro de la animacion, con sus mandos
+        // (ModosHtml): ahi la mueven, sin ir a la ventana ni a Excel. Los demas, como siempre.
+        var deLaAnimacion = modos is null ? new List<BotonMacro>() : app.Botones.Where(m => ModosHtml.Accion(m.Macro) is not null).ToList();
+
         foreach (var b in app.Bloques)
         {
             sb.Append("<section class=\"tarjeta\">");
@@ -104,11 +123,13 @@ public static class GeneradorApp
                 sb.Append("<h2>").Append(H(b.Titulo)).Append("</h2>");
             }
 
-            if (b.Botones.Count > 0)
+            var botones = deLaAnimacion.Count == 0 ? b.Botones : b.Botones.Where(m => !deLaAnimacion.Contains(m)).ToList();
+
+            if (botones.Count > 0)
             {
                 sb.Append("<div class=\"acciones\">");
 
-                foreach (var m in b.Botones)
+                foreach (var m in botones)
                 {
                     var texto = string.IsNullOrWhiteSpace(m.Texto) ? m.Nombre : m.Texto;
                     var motivo = motivoExcel is null ? "no se revisó" : motivoExcel(m.Macro);
@@ -142,6 +163,9 @@ public static class GeneradorApp
                         sb.Append("<div class=\"figura3d\" id=\"").Append(FiguraInteraccionHtml.Id).Append("\">")
                           .Append(FiguraInteraccionHtml.Contenido(f, oscuro)).Append("</div>");
                         break;
+                    case ModosApp mv:
+                        sb.Append("<div class=\"modos\" id=\"").Append(ModosHtml.Id).Append("\">").Append(ModosHtml.Contenido(mv, deLaAnimacion)).Append("</div>");
+                        break;
                     case string nota:
                         sb.Append("<p class=\"nota-larga\">").Append(H(nota)).Append("</p>");
                         break;
@@ -155,7 +179,22 @@ public static class GeneradorApp
         // cuando CadLink manda valores nuevos).
         sb.Append("</main></div><script>window.__graficas=").Append(JsonSerializer.Serialize(
             app.Graficas.ToDictionary(g => "g" + g.Indice.ToString(Inv), g => (object)new { d = Definicion(g.Definicion), s = Series(g) })))
-          .Append(";window.__oscuro=").Append(oscuro ? "true" : "false").Append(";</script>").Append(Script).Append("</body></html>");
+          .Append(";window.__oscuro=").Append(oscuro ? "true" : "false").Append(';');
+
+        // Los datos de los modos van con los de las graficas, y su script despues del de la pagina.
+        if (modos is not null)
+        {
+            sb.Append("window.__modos=").Append(ModosHtml.Datos(modos, oscuro)).Append(';');
+        }
+
+        sb.Append("</script>").Append(Script);
+
+        if (modos is not null)
+        {
+            sb.Append(ModosHtml.Script);
+        }
+
+        sb.Append("</body></html>");
         return sb.ToString();
     }
 
@@ -410,6 +449,23 @@ public static class GeneradorApp
                 }
 
                 res[FiguraInteraccionHtml.Id] = new { h = FiguraInteraccionHtml.Contenido(figura, oscuro) };
+            }
+        }
+
+        // Los modos de vibrar: el modelo va con la pagina (su huella esta en la firma); aqui solo el
+        // modo, el factor y la velocidad de la hoja, cuando cambian (la pagina cambia lo que cambio).
+        if (app.Modos is { } modos)
+        {
+            var huella = modos.Configuracion;
+
+            if (anteriores is null || !anteriores.TryGetValue(ModosHtml.Clave, out var ya) || ya != huella)
+            {
+                if (anteriores is not null)
+                {
+                    anteriores[ModosHtml.Clave] = huella;
+                }
+
+                res[ModosHtml.Clave] = new { m = modos.Modo, f = modos.Factor, v = modos.Velocidad };
             }
         }
 

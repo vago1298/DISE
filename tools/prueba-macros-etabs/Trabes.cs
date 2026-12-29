@@ -581,9 +581,11 @@ internal static class PruebaTrabes
         Console.WriteLine("[trabes] los botones de CadLink salen solo en el libro de trabes");
         var conBotones = new List<string>();
 
+        // Los de CadLinkTrabes: MODOS DE VIBRACION trae los suyos (CadLinkModos, Modos.cs).
         foreach (var ruta in Directory.GetFiles(hojas, "*.xls*").OrderBy(f => f))
         {
-            var b = BotonesMacro.Leer(ruta).Values.SelectMany(x => x).Where(x => MacrosDeCadLink.EsDeCadLink(x.Macro)).ToList();
+            var b = BotonesMacro.Leer(ruta).Values.SelectMany(x => x)
+                .Where(x => MacrosDeCadLink.EsDeCadLink(x.Macro) && x.Nombre.StartsWith(MacrosDeCadLink.ModuloTrabes + ".", StringComparison.Ordinal)).ToList();
             var m = ruta.EndsWith(".xlsm", StringComparison.OrdinalIgnoreCase) ? MacrosDelLibro.Leer(ruta).Modulos.Any(x => x.Nombre == MacrosDeCadLink.ModuloTrabes) : false;
 
             if (b.Count > 0 || m)

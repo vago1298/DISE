@@ -12,6 +12,14 @@ namespace ETABSv1;
 //  en cada renglon y el amortiguamiento en el primero de cada funcion. Al aplicar la tabla, el
 //  modelo queda con lo que trae la tabla (lo que no venga se borra): asi la prueba comprueba
 //  que CadLink conserva las demas funciones. Con el modelo bloqueado no acepta la tabla.
+//
+//  LA CONEXION (tools/prueba-macros-etabs/Conexion.cs, la secuencia de STRUCTURAL DESIGN): el
+//  Helper entrega la sesion del usuario por GetObject salvo que ETABS este cerrado (Cerrado) o no
+//  se deje enganchar (GetObjectFalla); GetObjectProcess la entrega por los pids que diga
+//  ProcesosQueEntregan; CreateObject/CreateObjectProgID crean una ventana nueva «por la API», sin
+//  modelo hasta File.OpenFile, y se anota todo (Creadas, Arrancadas, Abiertos, Guardados, Salidas)
+//  para comprobar que CadLink nunca guarda y cierra sin guardar. Cada sesion tiene su archivo
+//  (GetModelFilename): la del usuario, ModeloDeLaSesion; la nueva, el que abrio.
 // ============================================================================
 
 public enum eUnits
@@ -37,11 +45,31 @@ public enum eUnits
 public interface cHelper
 {
     cOAPI GetObject(string typeName);
+
+    cOAPI GetObjectProcess(string typeName, int pid);
+
+    cOAPI CreateObject(string fullPath);
+
+    cOAPI CreateObjectProgID(string progID);
+
+    double GetOAPIVersionNumber();
 }
 
 public interface cOAPI
 {
     cSapModel SapModel { get; }
+
+    int ApplicationStart();
+
+    int ApplicationExit(bool FileSave);
+}
+
+/// <summary>Los archivos del modelo (solo lo que usa CadLink para abrir el modelo en otra ventana).</summary>
+public interface cFile
+{
+    int OpenFile(string FileName);
+
+    int Save(string FileName = "");
 }
 
 public interface cSapModel
@@ -77,6 +105,11 @@ public interface cSapModel
 
     // Lo seleccionado en la ventana de ETABS (la macro «Leer trabes seleccionadas» del libro de trabes).
     cSelect SelectObj { get; }
+
+    // Las areas (muros y losas) del libro MODOS DE VIBRACION, y el archivo para abrir el modelo.
+    cAreaObj AreaObj { get; }
+
+    cFile File { get; }
 
     string GetModelFilename(bool IncludePath = true);
 
@@ -137,6 +170,13 @@ public interface cDatabaseTables
 
     int GetTableForDisplayArray(string TableKey, ref string[] FieldKeyList, string GroupName, ref int TableVersion, ref string[] FieldsKeysIncluded,
         ref int NumberRecords, ref string[] TableData);
+
+    // Lo que usan las macros del libro MODOS DE VIBRACION (ModExtraccion y ModModelo).
+    int GetAvailableTables(ref int NumberTables, ref string[] TableKey, ref string[] TableName, ref int[] ImportType);
+
+    int SetLoadCasesSelectedForDisplay(ref string[] LoadCaseList);
+
+    int SetLoadCombinationsSelectedForDisplay(ref string[] LoadComboList);
 }
 
 /// <summary>Lo que tiene el «modelo» de prueba y como se comporta.</summary>
@@ -175,6 +215,33 @@ public static class Simulador
 
     public static int Aplicadas { get; internal set; }
 
+    /// <summary>El archivo del modelo que tiene abierto el ETABS del usuario (GetModelFilename de su sesion).</summary>
+    public static string ModeloDeLaSesion { get; set; } = @"C:\Modelos\Prueba espectros.EDB";
+
+    /// <summary>ETABS abierto que no se deja enganchar por GetObject (varias instancias, o la ROT no responde).</summary>
+    public static bool GetObjectFalla { get; set; }
+
+    /// <summary>Los pids por los que GetObjectProcess entrega la sesion del usuario.</summary>
+    public static HashSet<int> ProcesosQueEntregan { get; } = new();
+
+    /// <summary>Las ventanas nuevas que se pidieron (CreateObject: la ruta del exe; CreateObjectProgID: el ProgID).</summary>
+    public static List<string> Creadas { get; } = new();
+
+    public static int Arrancadas { get; internal set; }
+
+    /// <summary>Los archivos que se pidio abrir (File.OpenFile) y los que se pidio guardar (File.Save).</summary>
+    public static List<string> Abiertos { get; } = new();
+
+    public static List<string> Guardados { get; } = new();
+
+    /// <summary>Cada ApplicationExit, con su FileSave.</summary>
+    public static List<bool> Salidas { get; } = new();
+
+    /// <summary>Los casos y combinaciones que se pidieron para las tablas (Set...SelectedForDisplay); null = todos.</summary>
+    public static List<string>? CasosParaMostrar { get; internal set; }
+
+    public static List<string>? CombinacionesParaMostrar { get; internal set; }
+
     public static void Reiniciar()
     {
         Bloqueado = false;
@@ -187,20 +254,114 @@ public static class Simulador
         Unidades = eUnits.kN_m_C;
         Editando = false;
         Aplicadas = 0;
+        ModeloDeLaSesion = @"C:\Modelos\Prueba espectros.EDB";
+        GetObjectFalla = false;
+        ProcesosQueEntregan.Clear();
+        Creadas.Clear();
+        Arrancadas = 0;
+        Abiertos.Clear();
+        Guardados.Clear();
+        Salidas.Clear();
+        CasosParaMostrar = null;
+        CombinacionesParaMostrar = null;
     }
 }
 
 public class Helper : cHelper
 {
-    cOAPI cHelper.GetObject(string typeName) =>
-        typeName == "CSI.ETABS.API.ETABSObject" && !Simulador.Cerrado ? new wOAPI() : throw new InvalidOperationException("No hay " + typeName);
+    private const string ProgId = "CSI.ETABS.API.ETABSObject";
+
+    cOAPI cHelper.GetObject(string typeName)
+    {
+        if (typeName != ProgId || Simulador.Cerrado)
+        {
+            throw new InvalidOperationException("No hay " + typeName);
+        }
+
+        // Como ETABS cuando la ROT no lo entrega: «Operation unavailable» (MK_E_UNAVAILABLE).
+        return Simulador.GetObjectFalla ? throw new System.Runtime.InteropServices.COMException("Operation unavailable", unchecked((int)0x800401E3)) : new wOAPI();
+    }
+
+    cOAPI cHelper.GetObjectProcess(string typeName, int pid) =>
+        typeName == ProgId && !Simulador.Cerrado && Simulador.ProcesosQueEntregan.Contains(pid)
+            ? new wOAPI()
+            : throw new System.Runtime.InteropServices.COMException($"No hay {typeName} en el proceso {pid}", unchecked((int)0x800401E3));
+
+    cOAPI cHelper.CreateObject(string fullPath)
+    {
+        Simulador.Creadas.Add(fullPath);
+        return new wOAPI(deLaApi: true);
+    }
+
+    cOAPI cHelper.CreateObjectProgID(string progID)
+    {
+        Simulador.Creadas.Add(progID);
+        return new wOAPI(deLaApi: true);
+    }
+
+    double cHelper.GetOAPIVersionNumber() => 1.0;
 }
 
+/// <summary>Una sesion de ETABS: la del usuario (la de GetObject) o una ventana nueva creada por la API.</summary>
 public class wOAPI : cOAPI
 {
-    private readonly wSapModel _modelo = new();
+    private readonly wSapModel _modelo;
+    private bool _cerrada;
 
-    cSapModel cOAPI.SapModel => _modelo;
+    public wOAPI()
+        : this(deLaApi: false)
+    {
+    }
+
+    public wOAPI(bool deLaApi)
+    {
+        _modelo = new wSapModel(deLaApi ? string.Empty : Simulador.ModeloDeLaSesion);
+    }
+
+    cSapModel cOAPI.SapModel => _cerrada ? throw new InvalidOperationException("Esta ventana de ETABS ya se cerró.") : _modelo;
+
+    int cOAPI.ApplicationStart()
+    {
+        Simulador.Arrancadas++;
+        return 0;
+    }
+
+    int cOAPI.ApplicationExit(bool FileSave)
+    {
+        Simulador.Salidas.Add(FileSave);
+        _cerrada = true;
+        _modelo.Cerrada = true;
+        return 0;
+    }
+}
+
+public class wFile : cFile
+{
+    private readonly wSapModel _modelo;
+
+    internal wFile(wSapModel modelo)
+    {
+        _modelo = modelo;
+    }
+
+    int cFile.OpenFile(string FileName)
+    {
+        Simulador.Abiertos.Add(FileName);
+
+        if (!System.IO.File.Exists(FileName))
+        {
+            return 1;
+        }
+
+        _modelo.Archivo = FileName;
+        return 0;
+    }
+
+    int cFile.Save(string FileName)
+    {
+        Simulador.Guardados.Add(FileName);
+        return 0;
+    }
 }
 
 public class wSapModel : cSapModel
@@ -208,6 +369,24 @@ public class wSapModel : cSapModel
     private readonly wFunction _func = new();
     private readonly wDatabaseTables _tablas = new();
     private readonly wStory _pisos = new();
+    private readonly wFile _archivo;
+
+    public wSapModel()
+        : this(Simulador.ModeloDeLaSesion)
+    {
+    }
+
+    public wSapModel(string archivo)
+    {
+        Archivo = archivo;
+        _archivo = new wFile(this);
+    }
+
+    /// <summary>El archivo que tiene abierto esta sesion (vacio: una ventana nueva sin modelo).</summary>
+    internal string Archivo { get; set; }
+
+    /// <summary>Su ventana se cerro (ApplicationExit): ya no contesta.</summary>
+    internal bool Cerrada { get; set; }
 
     cFunction cSapModel.Func => _func;
 
@@ -239,7 +418,13 @@ public class wSapModel : cSapModel
 
     cSelect cSapModel.SelectObj => ObjetosDeResultados.SelectObj;
 
-    string cSapModel.GetModelFilename(bool IncludePath) => IncludePath ? @"C:\Modelos\Prueba espectros.EDB" : "Prueba espectros.EDB";
+    cAreaObj cSapModel.AreaObj => ObjetosDeResultados.AreaObj;
+
+    cFile cSapModel.File => _archivo;
+
+    string cSapModel.GetModelFilename(bool IncludePath) =>
+        Cerrada ? throw new InvalidOperationException("Esta ventana de ETABS ya se cerró.")
+        : IncludePath ? Archivo : Archivo[(Archivo.LastIndexOfAny(new[] { '\\', '/' }) + 1)..];
 
     bool cSapModel.GetModelIsLocked() => Simulador.Bloqueado;
 
@@ -323,6 +508,16 @@ public class wDatabaseTables : cDatabaseTables
     int cDatabaseTables.GetTableForDisplayArray(string TableKey, ref string[] FieldKeyList, string GroupName, ref int TableVersion, ref string[] FieldsKeysIncluded,
         ref int NumberRecords, ref string[] TableData)
     {
+        // Las tablas de resultados modales (libro MODOS DE VIBRACION): ver ModeloFalsoDeFuerzas.TablaModal.
+        if (ModeloFalsoDeFuerzas.TablaModal(TableKey) is { } modal)
+        {
+            FieldsKeysIncluded = modal.Campos;
+            TableData = modal.Datos;
+            NumberRecords = modal.Datos.Length / modal.Campos.Length;
+            TableVersion = 1;
+            return 0;
+        }
+
         if (TableKey != "Mass Summary by Story")
         {
             return 1;
@@ -341,6 +536,28 @@ public class wDatabaseTables : cDatabaseTables
         TableData = datos.ToArray();
         NumberRecords = datos.Count / 4;
         TableVersion = 1;
+        return 0;
+    }
+
+    int cDatabaseTables.GetAvailableTables(ref int NumberTables, ref string[] TableKey, ref string[] TableName, ref int[] ImportType)
+    {
+        // Las que tiene un modelo analizado, con su nombre de ETABS (la clave y el nombre son el mismo texto).
+        TableKey = new[] { "Mass Summary by Story", ModeloFalsoDeFuerzas.TablaDeMasas, ModeloFalsoDeFuerzas.TablaDeDesplazamientos, "Story Definitions", Simulador.NombreDeLaTabla };
+        TableName = TableKey.ToArray();
+        ImportType = TableKey.Select(_ => 0).ToArray();
+        NumberTables = TableKey.Length;
+        return 0;
+    }
+
+    int cDatabaseTables.SetLoadCasesSelectedForDisplay(ref string[] LoadCaseList)
+    {
+        Simulador.CasosParaMostrar = (LoadCaseList ?? Array.Empty<string>()).ToList();
+        return 0;
+    }
+
+    int cDatabaseTables.SetLoadCombinationsSelectedForDisplay(ref string[] LoadComboList)
+    {
+        Simulador.CombinacionesParaMostrar = (LoadComboList ?? Array.Empty<string>()).ToList();
         return 0;
     }
 
