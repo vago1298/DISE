@@ -359,8 +359,21 @@ public sealed partial class ArmadorMemoria
             {
                 var hoja = libro.Hoja(h.Nombre);
 
-                if (hoja is null || !Cumple(libro, h.SoloSi) || h.Grafico is not null)
+                if (hoja is null || !Cumple(libro, h.SoloSi))
                 {
+                    continue;
+                }
+
+                // Una grafica que dibuja CadLink: las celdas de sus series (la tabla del espectro llega a 10 s; el area de
+                // impresion, a 5), para que diga lo mismo que Excel en pantalla.
+                if (h.Grafico is not null)
+                {
+                    if (GraficaQueDibujaCadLink(hoja, h.Grafico) is { } gr)
+                    {
+                        lista.AddRange(RangosDeLaGrafica(gr, hoja.Nombre).Where(x => libro.Hoja(x.Hoja) is not null)
+                            .Select(x => new PedidoEnVivo(ruta, libro.Hoja(x.Hoja)!.Nombre, x.Rango)));
+                    }
+
                     continue;
                 }
 
@@ -450,10 +463,10 @@ public sealed partial class ArmadorMemoria
                     continue;
                 }
 
-                // Una grafica sola: la dibuja Excel por su nombre (ExcelMotor.ImagenesDeFormas).
+                // Una grafica sola: la dibuja CadLink (GraficaEnLaMemoria); si no sabe, Excel por su nombre (ExcelMotor.ImagenesDeFormas).
                 if (h.Grafico is { Length: > 0 } g)
                 {
-                    if (TieneGrafica(hoja, g))
+                    if (TieneGrafica(hoja, g) && GraficaQueDibujaCadLink(hoja, g) is null)
                     {
                         lista.Add(new PedidoDeImagen(ruta, hoja.Nombre, new PiezaDeHoja(new RangoCeldas(1, 1, 1, 1), new RangoCeldas(1, 1, 1, 1),
                             new SortedSet<int>(), new SortedSet<int>())) { Grafico = g });
@@ -805,9 +818,10 @@ public sealed partial class ArmadorMemoria
                 AgregarDiagrama(doc, ruta, libro, hojaDelDiagrama!, vivos, numero, titulo, siguienteFigura);
             }
 
-            // Los dibujos de CadLink de esta hoja (el refuerzo del muro...), despues de su ultima entrada y del diagrama.
+            // Los dibujos de CadLink de esta hoja (el refuerzo del muro, el mapa sismico...), despues de su ultima entrada
+            // (tambien de su grafica aparte: el mapa va despues de la grafica del espectro) y del diagrama.
             if (f.Diagramas && libro.Hoja(hojas[i].Nombre) is { } hd
-                && i == hojas.FindLastIndex(x => x.Grafico is null && ReferenceEquals(libro.Hoja(x.Nombre), hd)))
+                && i == hojas.FindLastIndex(x => ReferenceEquals(libro.Hoja(x.Nombre), hd)))
             {
                 AgregarDibujos(doc, ruta, libro, hd, vivos, numero, titulo, siguienteFigura);
             }
@@ -835,11 +849,19 @@ public sealed partial class ArmadorMemoria
                 if (!TieneGrafica(hoja, grafico))
                 {
                     Avisar(doc, $"{numero} {titulo}: la hoja «{h.Nombre}» ya no tiene la gráfica «{grafico}» (¿se le cambió el nombre?).");
+                    DiagramaDespues(indice);
                     continue;
                 }
 
-                // La grafica sale como imagen de Excel; sin Excel no hay como dibujarla.
-                if (_imagenes is not null && _imagenes.TryGetValue(ClaveGrafico(ruta, hoja.Nombre, grafico), out var pngG) && File.Exists(pngG))
+                // La dibuja CadLink, con Excel y sin Excel, justo debajo de su tabla (la del espectro: hasta 5 s), con los
+                // valores de sus celdas (los de Excel en pantalla, si esta abierto). Una que CadLink no sabe dibujar (de
+                // barras, de area) sale como imagen de Excel, si la hay.
+                if (GraficaDeLaMemoria(libro, ruta, hoja, grafico, vivos) is { } escena)
+                {
+                    doc.Cuerpo.Add(new BloqueCroquis(escena, Path.GetFileName(ruta), hoja.Nombre, grafico));
+                    primera = false;
+                }
+                else if (_imagenes is not null && _imagenes.TryGetValue(ClaveGrafico(ruta, hoja.Nombre, grafico), out var pngG) && File.Exists(pngG))
                 {
                     doc.Cuerpo.Add(new BloqueImagenCalculo(pngG, 0, Path.GetFileName(ruta), hoja.Nombre, grafico, f.HojaPorPagina && !primera));
                     primera = false;
@@ -849,6 +871,8 @@ public sealed partial class ArmadorMemoria
                     Avisar(doc, $"{numero} {titulo}: la gráfica «{grafico}» sale en la memoria cuando CadLink tenga Excel.");
                 }
 
+                // Lo que va despues de la ultima entrada de la hoja (el mapa sismico, despues de la grafica del espectro).
+                DiagramaDespues(indice);
                 continue;
             }
 
@@ -1177,6 +1201,54 @@ public sealed partial class ArmadorMemoria
     /// <summary>La hoja tiene un dibujo con ese nombre (la grafica «Gráfico 2»).</summary>
     private static bool TieneGrafica(HojaConFormato hoja, string nombre) =>
         hoja.Dibujos.Any(d => string.Equals(d.Nombre.Trim(), nombre.Trim(), StringComparison.Ordinal));
+
+    /// <summary>La grafica de la hoja con ese nombre, si CadLink sabe dibujarla (GraficaEnLaMemoria); null si no.</summary>
+    private static GraficaExcel? GraficaQueDibujaCadLink(HojaConFormato hoja, string nombre) =>
+        hoja.Graficas.FirstOrDefault(g => string.Equals(g.Nombre.Trim(), nombre.Trim(), StringComparison.Ordinal) && GraficaEnLaMemoria.SabeDibujar(g));
+
+    /// <summary>Los rangos de donde salen las series de una grafica (sin repetir), con su hoja.</summary>
+    private static IEnumerable<(string Hoja, RangoCeldas Rango)> RangosDeLaGrafica(GraficaExcel g, string hoja) =>
+        g.Series.SelectMany(s => new[] { s.RefX, s.RefY, s.RefNombre })
+            .Select(x => GraficasDeHoja.Referencia(x, hoja)).OfType<(string Hoja, RangoCeldas Rango)>().Distinct();
+
+    // Las graficas ya dibujadas, por libro, hoja y grafica: su firma (los valores de sus series) y la escena.
+    private readonly Dictionary<string, (string Firma, Diseno.Graficos.Escena2D? Escena)> _graficas = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// La grafica «nombre» de la hoja dibujada por CadLink (GraficaEnLaMemoria), con los valores de sus celdas: los de Excel
+    /// en pantalla si el libro esta abierto, o los del libro. Null si CadLink no la sabe dibujar o no tiene puntos.
+    /// </summary>
+    private Diseno.Graficos.Escena2D? GraficaDeLaMemoria(LibroConFormato libro, string ruta, HojaConFormato hoja, string nombre,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>? vivos)
+    {
+        if (GraficaQueDibujaCadLink(hoja, nombre) is not { } g)
+        {
+            return null;
+        }
+
+        // Lo de Excel en pantalla, por hoja (ValorDe busca en todos los pedidos de la hoja).
+        var series = GraficaEnLaMemoria.Series(g, hoja.Nombre, (h, f, c) => ValorDe(libro, ruta, libro.Hoja(h)?.Nombre ?? h, f, c, vivos));
+        var firma = string.Join("|", series.Select(s => s.Nombre + ":" + s.Color + ":" + string.Join(";", s.Tramos.Select(t =>
+            string.Join(",", t.Select(p => p.X.ToString("R", System.Globalization.CultureInfo.InvariantCulture) + " " + p.Y.ToString("R", System.Globalization.CultureInfo.InvariantCulture)))))));
+        var cual = Clave(ruta) + "|" + hoja.Nombre + "|" + nombre;
+
+        lock (_candado)
+        {
+            if (_graficas.TryGetValue(cual, out var ya) && ya.Firma == firma)
+            {
+                return ya.Escena;
+            }
+        }
+
+        var escena = series.Count == 0 ? null : GraficaEnLaMemoria.Escena(g, series);
+
+        lock (_candado)
+        {
+            _graficas[cual] = (firma, escena);
+        }
+
+        return escena;
+    }
 
     /// <summary>La de la imagen de un pedazo: su rango y lo que se oculta.</summary>
     public static string ClaveImagen(string ruta, string hoja, PiezaDeHoja pz) => $"{Clave(ruta)}|{hoja}|{pz.Firma}";

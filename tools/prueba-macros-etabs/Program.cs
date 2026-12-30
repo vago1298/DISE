@@ -40,7 +40,7 @@ var salida = Path.Combine(Path.GetTempPath(), "prueba-macros-etabs");
 Directory.CreateDirectory(salida);
 
 // Una o varias secciones nada mas (la maquina se queda sin memoria con todas juntas):
-//   dotnet run --no-build -- solo niveles espectros trabes muros columnas zapatas acero vigahss mampo conexion modos modo cargas sinexcel inventario fluidez
+//   dotnet run --no-build -- solo niveles espectros trabes muros columnas zapatas acero vigahss mampo conexion modos modo cargas sinexcel inventario fluidez ordenamiento pisos
 //   (mampo tambien por partes: mampo1 mampo2 mampo3)
 var solo = args.Length > 1 && args[0] == "solo" ? new HashSet<string>(args.Skip(1), StringComparer.OrdinalIgnoreCase) : null;
 bool Toca(string seccion) => solo is null || solo.Contains(seccion);
@@ -59,6 +59,13 @@ if (args.Length > 0 && args[0] == "sin-excel")
 if (args.Length > 0 && args[0] == "fluidez")
 {
     return PruebaFluidez.Correr(hojas, salida, args);
+}
+
+// Cuantos pisos leen y escriben las macros del libro de sismo con un modelo de N pisos (Pisos.cs):
+//   dotnet run --no-build -- pisos-volcar 3 7 10 15
+if (args.Length > 0 && args[0] == "pisos-volcar")
+{
+    return PruebaPisos.Volcar(hojas, salida, args.Skip(1).Select(a => int.Parse(a, CultureInfo.InvariantCulture)).DefaultIfEmpty(7));
 }
 
 // El inventario solo: cada boton de cada libro, si CadLink lo corre completo sin Excel (Inventario.cs).
@@ -239,6 +246,14 @@ if (Toca("inventario")) Inventario.Todo(hojas, salida, Check);
 // Guardar lo que deja una macro sin reescribir lo que quedo igual, los renglones sin expresiones regulares, los estilos nuevos y
 // lo que lee la barra de estado de la App mientras corre un boton (Fluidez.cs). Las mediciones: «dotnet run -- fluidez».
 if (Toca("fluidez")) PruebaFluidez.Todo(hojas, salida, Check);
+
+// ---------------------------------------------------------------- ronda 10: el ordenamiento de Rev. Muros y los pisos
+// El ordenamiento por mezcla de las macros de Rev. Muros.Mampo da el mismo orden que el de burbuja (Ordenamiento.cs).
+if (Toca("ordenamiento")) PruebaOrdenamiento.Todo(hojas, salida, Check);
+
+// Los botones del libro de sismo con modelos de 3, 7, 10 y 15 pisos: cuántos niveles escriben y cuántos se ven, y el cuadro
+// «Confirmar» de las irregularidades, que CadLink contesta solo (Pisos.cs).
+if (Toca("pisos")) PruebaPisos.Todo(hojas, salida, Check);
 
 Console.WriteLine();
 Console.WriteLine(new string('=', 60));

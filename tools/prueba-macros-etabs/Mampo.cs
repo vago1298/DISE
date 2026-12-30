@@ -1100,7 +1100,7 @@ internal static class PruebaMampo
     }
 
     /// <summary>Corre un script de tools con python3 (o python): el código de salida y lo que dijo.</summary>
-    private static (int Codigo, string Dijo) Python(string script, params string[] argumentos)
+    internal static (int Codigo, string Dijo) Python(string script, params string[] argumentos)
     {
         foreach (var exe in new[] { "python3", "python" })
         {
@@ -1130,7 +1130,7 @@ internal static class PruebaMampo
     }
 
     /// <summary>Las partes de dos libros (.xlsm) que no son iguales byte por byte, o que solo tiene uno.</summary>
-    private static List<string> PartesDistintas(string a, string b)
+    internal static List<string> PartesDistintas(string a, string b)
     {
         using var za = System.IO.Compression.ZipFile.OpenRead(a);
         using var zb = System.IO.Compression.ZipFile.OpenRead(b);

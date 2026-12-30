@@ -71,9 +71,11 @@ internal static class PruebaSismo
         }
 
         var bloque = er.Bloques.FirstOrDefault(b => b.Partes.Contains(s));
-        Check("ER: el recuadro va al principio del apartado de la zona sísmica («VALORES QUE MODIFICAN EL ESPECTRO»), arriba de sus renglones",
+        // Desde la ronda 10 los renglones de la zona y los demas datos van en sus apartados, justo abajo (FormularioDeEspectro, [25]).
+        var siguiente = bloque is null ? null : er.Bloques.SkipWhile(b => !ReferenceEquals(b, bloque)).Skip(1).FirstOrDefault();
+        Check("ER: el recuadro va al principio del apartado de la zona sísmica («VALORES QUE MODIFICAN EL ESPECTRO») y la zona (C5) en el apartado de abajo, «Sitio y suelo»",
             bloque is not null && bloque.Partes[0] == s && (bloque.Titulo ?? "").Contains("VALORES QUE MODIFICAN", StringComparison.Ordinal)
-            && bloque.Partes.OfType<RenglonApp>().Any(r => r.Fila == 5), bloque?.Titulo ?? "sin apartado");
+            && siguiente is { Titulo: "Sitio y suelo" } && siguiente.Partes.OfType<RenglonApp>().Any(r => r.Fila == 5), bloque?.Titulo ?? "sin apartado");
         var zonaBien = s is { Zona: "C", ZonaEditable: true, Fila: 5, Columna: 3, HojaDeLaZona: null } && string.Join("/", s.OpcionesDeZona) == "A/B/C/D";
         Check("ER: la zona es la de C5 («C»), se escribe aquí (5, 3) con A, B, C y D", zonaBien, s.Zona + " " + string.Join("/", s.OpcionesDeZona));
         var terrenoBien = s is { Terreno: "I", FilaTerreno: 6, ColumnaTerreno: 3, TerrenoEditable: true } && string.Join("/", s.OpcionesDeTerreno) == "I/II/III";
@@ -552,8 +554,9 @@ internal static class PruebaSismo
             && r.GetProperty("cursor").GetString()!.Contains("renglón " + (s.Curva.PrimeraFila + i085).ToString(Inv), StringComparison.Ordinal), r.GetProperty("cursor").GetString() ?? "");
         Check("node: la gráfica marca Ta, Tb y Tc y los periodos Te0X y Te0Y sobre su curva; el rango 0–10 s la extiende",
             r.GetProperty("tt").GetInt32() == 3 && r.GetProperty("periodos").GetInt32() == 2 && r.GetProperty("rango10").GetBoolean(), r.GetProperty("tt") + " " + r.GetProperty("periodos"));
-        Check("node: «?» abre y cierra el «¿de dónde sale?» de un parámetro; «ver la fórmula de la hoja» abre el de la celda en la app",
-            r.GetProperty("dd").GetString() == "abre-cierra" && r.GetProperty("formula").GetBoolean());
+        // Desde la ronda 10 los parametros salen en la hoja con su nota y su «¿de dónde sale?» (FormularioDeEspectro, [25]): la ficha ya no los repite.
+        Check("node: la ficha trae solo el sitio, sin los grupos de parámetros (salen abajo, en la hoja) y lo dice",
+            r.GetProperty("dd").GetString() == "sin-grupos" && r.GetProperty("formula").GetBoolean(), r.GetProperty("dd").GetString() ?? "");
         Check("node: los pasos abren su hoja ({hoja: \"CORTANTE BASAL X\"}); la hoja de ahora no manda nada",
             Envios(r.GetProperty("paso")) == "[{\"hoja\":\"CORTANTE BASAL X\"}]" && Envios(r.GetProperty("pasoAqui")) == "[]", Envios(r.GetProperty("paso")));
         Check("node: acercar, alejar y «País» cambian la vista del mapa y la regresan",

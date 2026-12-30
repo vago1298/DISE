@@ -405,20 +405,22 @@ internal static class PruebaNtc2023
     /// «DEJA LAS MACROS INTACTAS TODAS»: el proyecto de VBA de los diez libros de la empresa, byte por byte (su huella SHA-256), y los
     /// nueve .xlsx sin macros. Si una huella cambia, alguien tocó las macros: solo con el permiso del usuario. Así cambiaron, en la ronda
     /// 7, la de Rev. Muros.Mampo (la «CARGA MAX» del grupo A en M2, M4 y M8: tools/muros_grupo_a.py) y la de 6. Cadenas y Castillos
-    /// (QuitarRenglonesEnBlanco del módulo Castillos: tools/castillos_quitar_blancos.py).
+    /// (QuitarRenglonesEnBlanco del módulo Castillos: tools/castillos_quitar_blancos.py), y en la ronda 10 la de Rev. Muros.Mampo (el
+    /// ordenamiento por mezcla: tools/muros_ordenamiento.py) y la de 1. ANALISIS SISMICO DINAMICO (los niveles del modelo en las tablas,
+    /// DERIVAS y Módulo41: tools/sismo_pisos.py).
     /// </summary>
     private static void LasMacros(string carpeta, Action<string, bool, string> check)
     {
         var huellas = new Dictionary<string, string>
         {
-            ["1. ANALISIS SISMICO DINAMICO.xlsm"] = "05F65557F6081D686D8F2282F029493B8267122F5CADC56C44826EE8182AC825",
+            ["1. ANALISIS SISMICO DINAMICO.xlsm"] = "E7E32D484F87684ACBE9B4829F42BBB7DCB11965C32E17B9B83834E6A6405AC6",
             ["2. ANALISIS DE CARGAS.xlsm"] = "F0CBEC569F43A22E1ADE180AB289B8CD2A5C053A5DCEE0EDE7CC4007C427380B",
             ["6. Cadenas y Castillos.xlsm"] = "55FCCAAFDC53BC625CBFC4361B391A43C08B3053221D06FCBB8ACF3189866E47",
             ["Conexiones de Acero.xlsm"] = "40A3DFCFA5FEFD28C905482BA58D52BB0AE2C3C23AB39DED65B94559CEB0AA0D",
             ["LOSA DE CIMENTACION NTC2023.xlsm"] = "981261D367B86BFA757BD2E50DEB99EB530D5A7626D8977F4F048DA67B92694E",
             ["LOSA MACIZA - NTC 2023 - FINAL ACTUALIZADO.xlsm"] = "E4960537AC0425E93976110A79336868892E956388398DFE17E1AC4FF3A7F78E",
             ["MODOS DE VIBRACION.xlsm"] = "28096DB6DA5E427D8154383236502BC2AB004E6B413F777CDB3E980FB174E85F",
-            ["Rev. Muros.Mampo.xlsm"] = "C71911927BCBD92F165CD39B8F04982135DDA2141C0A146EF558EAFB63989B64",
+            ["Rev. Muros.Mampo.xlsm"] = "8BACE287BA3EECC4D5F1BF54284562882A747DB497999B1DE013E5447B51233E",
             ["TRABES DE CONCRETO - NTC 2023 - CORREGIDO.xlsm"] = "66477B50E16A93F7ADFBF5E79E0130A8641F627BF9103B1A265AE66AAE9ED2C9",
             // El libro de vigas HSS que subió el usuario en la ronda 7 (su módulo ETABS_VigasOR), tal cual.
             ["VIGA HSS - NTC 2023.xlsm"] = "EC19FA15B78173EBC65F097B95FD78ED8E802E5C8495A01D2B75209745AAF996",

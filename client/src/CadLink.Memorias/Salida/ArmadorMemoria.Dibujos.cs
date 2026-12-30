@@ -5,8 +5,8 @@ namespace CadLink.Memorias.Salida;
 // ============================================================================
 //  LOS DIBUJOS DE CADLINK EN LA MEMORIA (ver DibujosEnLaMemoria.cs)
 //
-//  Despues de los calculos de una hoja (de su ultima entrada), cada dibujo registrado que la hoja
-//  puede llevar pone sus figuras numeradas. Se calculan con el libro guardado y lo que Excel tenga en
+//  Despues de los calculos de una hoja (de su ultima entrada, contando sus graficas aparte), cada dibujo
+//  registrado que la hoja puede llevar pone sus figuras numeradas (o sus croquis, sin numero). Se calculan con el libro guardado y lo que Excel tenga en
 //  pantalla (como el diagrama 3D: los datos en vivo se escriben en un calculo propio y el archivo no
 //  se toca), y se guardan por libro, hoja y esos valores: rehacer la vista previa sin cambios no
 //  recalcula nada.
@@ -104,6 +104,17 @@ public sealed partial class ArmadorMemoria
 
         foreach (var f in hechas.Figuras.Where(x => x.Escenas.Count > 0))
         {
+            // Un croquis (el mapa de las zonas sismicas): sin numero ni pie, como los croquis de las hojas.
+            if (f.Croquis)
+            {
+                foreach (var escena in f.Escenas)
+                {
+                    doc.Cuerpo.Add(new BloqueCroquis(escena, Path.GetFileName(ruta), hoja.Nombre, f.Pie));
+                }
+
+                continue;
+            }
+
             var bloque = new BloqueDibujo(f, siguienteFigura(), f.Pie, Path.GetFileName(ruta), hoja.Nombre);
             doc.Cuerpo.Add(bloque);
             doc.Figuras.Add(bloque);

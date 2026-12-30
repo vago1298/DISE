@@ -578,6 +578,14 @@ public static class FormatoNumero
             return prefijo.ToString() + sufijo;
         }
 
+        // Las fracciones («# ?/?», «# ??/16»: el r del espectro del MDOC, el grueso de las placas en pulgadas de
+        // Conexiones de Acero) como las escribe Excel: «1/2», «5/16», «1 3/8». Antes salian con decimales y con
+        // los «??» del formato pegados («.5 ??»).
+        if (hayFraccion)
+        {
+            return CadLink.Memorias.Calculo.FuncionesExcel.FormatearComoExcel(seccionNegativa ? Math.Abs(v) : v, formato);
+        }
+
         var x = v;
 
         for (var p = 0; p < porcentajes; p++)
@@ -593,15 +601,8 @@ public static class FormatoNumero
         var negativo = x < 0 && !seccionNegativa;
         x = Math.Abs(x);
 
-        // Las fracciones (# ?/?) se escriben con decimales: en una memoria se leen igual.
         var minDec = decimales.ToString().Count(ch => ch == '0');
         var maxDec = decimales.Length;
-
-        if (hayFraccion)
-        {
-            minDec = 0;
-            maxDec = Math.Max(maxDec, 3);
-        }
 
         string cuerpo;
 

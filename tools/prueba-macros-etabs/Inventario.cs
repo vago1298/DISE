@@ -38,17 +38,23 @@ internal static class Inventario
         public bool Vista { get; init; }
     }
 
-    /// <summary>El modelo de prueba de todos los botones: tres pisos con sus masas, en t-m.</summary>
-    internal static void ModeloDePrueba()
+    /// <summary>
+    /// El modelo de prueba de todos los botones: tres pisos con sus masas, en t-m. Con <paramref name="pisos"/> distinto de 3
+    /// (Pisos.cs: 7, 10, 15...), los mismos tres de abajo y los demas de 2.9 m, con la masa de la azotea arriba.
+    /// </summary>
+    internal static void ModeloDePrueba(int pisos = 3)
     {
         Simulador.Reiniciar();
         // Con los nombres que pone ETABS (Story1, Story2...): «FUERZA CORTANTE» del libro de sismo los necesita (CLng(Replace(piso, "Story", ""))).
         Simulador.Pisos.Add(("Story1", 3.2, 3.2));
-        Simulador.Pisos.Add(("Story2", 6.1, 2.9));
-        Simulador.Pisos.Add(("Story3", 9.0, 2.9));
         Simulador.Masas["Story1"] = 12.5;
-        Simulador.Masas["Story2"] = 11.0;
-        Simulador.Masas["Story3"] = 6.25;
+
+        for (var i = 2; i <= pisos; i++)
+        {
+            var nombre = "Story" + i.ToString(CultureInfo.InvariantCulture);
+            Simulador.Pisos.Add((nombre, Math.Round(3.2 + (2.9 * (i - 1)), 6), 2.9));
+            Simulador.Masas[nombre] = i == pisos ? 6.25 : 11.0;
+        }
         Simulador.Unidades = eUnits.Ton_m_C;
 
         // Analizado (con resultados), con los casos y tablas del libro de sismo (EtabsFalso/Sismo.cs) y dos nudos

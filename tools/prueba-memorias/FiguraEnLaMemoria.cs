@@ -699,15 +699,21 @@ internal static class PruebaFiguraEnLaMemoria
 
         // La casilla tambien quita los croquis de las hojas (memoria8): apagada, la memoria es la de antes sin ellos. Y la hoja
         // TRABE lleva con la opcion encendida el armado de su trabe (dibujo8), que se quito arriba (sinTrabe).
-        var croquisEmpresa = encendida.Cuerpo.OfType<BloqueCroquis>().Count();
+        // La grafica del espectro (seccion [26]) es de la hoja, no un dibujo: sale con la casilla apagada. Es un croquis mas en el Word.
+        static bool EsGrafica(Bloque b) => b is BloqueCroquis { Nombre: var n } && n.StartsWith("Gráfico", StringComparison.Ordinal);
+        var graficas = apagadaEmpresa.Cuerpo.Count(EsGrafica);
+        var croquisEmpresa = encendida.Cuerpo.OfType<BloqueCroquis>().Count(x => !EsGrafica(x));
         Check($"los {libros} libros de la empresa no traen el bloque: con «Diagramas» encendido o apagado la memoria es la misma salvo sus {croquisEmpresa} croquis y la figura del armado de la trabe, y apagada el Word no lleva croquis",
             libros == 13 && trabes == 1 && Diagramas(encendida).Count == 0 && !encendida.Cuerpo.OfType<BloqueDibujo>().Any()
-            && Firma(encendida.Cuerpo.Where(x => x is not BloqueCroquis)) == Firma(apagadaEmpresa.Cuerpo) && !apagadaEmpresa.Cuerpo.OfType<BloqueCroquis>().Any()
+            && Firma(encendida.Cuerpo.Where(x => x is not BloqueCroquis || EsGrafica(x))) == Firma(apagadaEmpresa.Cuerpo)
+            && !apagadaEmpresa.Cuerpo.OfType<BloqueCroquis>().Any(x => !EsGrafica(x)) && graficas == encendida.Cuerpo.Count(EsGrafica)
             && encendida.Avisos.SequenceEqual(apagadaEmpresa.Avisos) && croquisEmpresa > 0
-            && Documento(encendida, "empresa-con-diagramas.docx").Contains("croquis.emf", StringComparison.Ordinal)
-            && !Documento(apagadaEmpresa, "empresa-sin-diagramas.docx").Contains("croquis.emf", StringComparison.Ordinal),
-            $"{libros} · {trabes} trabes · {Diagramas(encendida).Count} diagramas · {croquisEmpresa} croquis");
+            && Veces(Documento(encendida, "empresa-con-diagramas.docx"), "croquis.emf") == croquisEmpresa + graficas
+            && Veces(Documento(apagadaEmpresa, "empresa-sin-diagramas.docx"), "croquis.emf") == graficas,
+            $"{libros} · {trabes} trabes · {Diagramas(encendida).Count} diagramas · {croquisEmpresa} croquis · {graficas} gráficas");
     }
+
+    private static int Veces(string texto, string que) => (texto.Length - texto.Replace(que, string.Empty, StringComparison.Ordinal).Length) / que.Length;
 
     /// <summary>Lo que define una lista de bloques para compararla: tipo, titulo, tabla (hoja, rango, renglones y textos), figura y aviso.</summary>
     private static string Firma(IEnumerable<Bloque> bloques) => string.Join("\n", bloques.Select(b => b switch

@@ -763,6 +763,12 @@ internal static class Biblioteca
                 var titulo = Hay(2) ? S(2) : "Microsoft Excel";
                 it.MensajeRepetido(texto);
 
+                // Un cuadro que CadLink contesta solo (RespuestasDeCadLink: la lista, con el libro, la macro y el texto).
+                if (it.RespuestaSola(texto, botones, modulo) is { } sola)
+                {
+                    return sola;
+                }
+
                 // El aviso de una macro del libro que corre un boton de CadLink que junta los cuadros:
                 // va a su cuadro final (Interprete.Juntar) y la macro sigue como si se hubiera pulsado Aceptar.
                 if (it.Juntar(texto, botones, titulo, modulo))

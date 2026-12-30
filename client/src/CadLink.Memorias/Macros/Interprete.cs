@@ -1409,6 +1409,36 @@ public sealed partial class Interprete
 
     internal void Anotar(string linea) => Anfitrion.Anotar(linea);
 
+    /// <summary>Los cuadros de este libro que CadLink contesta solo (RespuestasDeCadLink.QueTocanA; lo pone MacrosDelLibro).</summary>
+    internal IReadOnlyList<RespuestaDeCadLink> RespuestasSolas { get; set; } = Array.Empty<RespuestaDeCadLink>();
+
+    /// <summary>La macro que se pidio correr (la del boton, como la da MacrosDelLibro.Correr: «Modulo.Macro» o «Macro»).</summary>
+    internal string? MacroDelBoton { get; set; }
+
+    /// <summary>
+    /// Si el MsgBox que va a mostrar la macro es uno de los que CadLink contesta solo: la respuesta (vbYes...), y queda
+    /// en la bitacora; null si sale como siempre.
+    /// </summary>
+    internal int? RespuestaSola(string texto, int botones, ModuloVba modulo)
+    {
+        if (RespuestasSolas.Count == 0 || modulo.DeCadLink)
+        {
+            return null;
+        }
+
+        foreach (var r in RespuestasSolas)
+        {
+            if (r.EsEste(modulo.Nombre, MacroDelBoton, texto, botones))
+            {
+                Anotar($"Cuadro de {modulo.Nombre} ({MacroDelBoton}) contestado por CadLink ({(r.Respuesta == 6 ? "Sí" : r.Respuesta.ToString(System.Globalization.CultureInfo.InvariantCulture))}): {r.Porque}. " +
+                       $"Decía: {texto.Replace("\r\n", " / ").Replace("\n", " / ")}");
+                return r.Respuesta;
+            }
+        }
+
+        return null;
+    }
+
     internal static string Unir(IEnumerable<object?> partes)
     {
         var sb = new StringBuilder();

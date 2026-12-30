@@ -568,7 +568,8 @@ internal static class PruebaDibujos
             var html = GeneradorApp.Html(app, libro, new[] { hoja }, oscuro: false);
             var oscuro = GeneradorApp.Html(app, libro, new[] { hoja }, oscuro: true);
             var dibujos = app.Dibujos.ToList();
-            var figuras = DibujosDeHoja.Leer(fmt, hoja).Figuras.Count(f => !f.SoloMarcas);
+            // Sin las imagenes de la norma que no salen en la app (ImagenesDeLaApp: la diapositiva de MOMENTOS TORSIONANTES).
+            var figuras = DibujosDeHoja.Leer(fmt, hoja).Figuras.Count(f => !f.SoloMarcas && !f.Dibujos.All(d => ImagenesDeLaApp.NoSale(libro, hoja, d.Nombre)));
             medidas.Add($"{hoja}: {dibujos.Count} figuras · app {primera:0} ms la primera vez, {segunda:0} ms con lo guardado · página {Encoding.UTF8.GetByteCount(html) / 1024} KB");
 
             if (dibujos.Count == 0 || dibujos.Count != figuras)

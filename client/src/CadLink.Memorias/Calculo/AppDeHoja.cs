@@ -74,6 +74,25 @@ public sealed record TablaApp(IReadOnlyList<int> Columnas, IReadOnlyList<string>
     /// </summary>
     public bool EncabezadoRepetido { get; init; }
 
+    /// <summary>
+    /// El texto de la celda combinada que en la hoja abarca a lo alto toda la tabla, a su izquierda (la
+    /// condicion 4 de IRREGULARIDADES junto a sus pisos), o null. En la pagina va a la izquierda, a lo alto de
+    /// todos los renglones de la tabla, como en la hoja.
+    /// </summary>
+    public string? Lateral { get; init; }
+
+    /// <summary>
+    /// El resultado combinado que en la hoja abarca a lo alto toda la tabla, a su derecha (la revision de la
+    /// condicion: «NO CUMPLE»), o null. Va a la derecha, a lo alto de la tabla; entra en las celdas de la app.
+    /// </summary>
+    public CampoApp? Veredicto { get; init; }
+
+    /// <summary>
+    /// En una tabla con texto a la izquierda (Lateral): las celdas combinadas de la hoja dentro de la tabla, por
+    /// su celda de arriba a la izquierda, con cuantos renglones y columnas de la tabla abarcan; null en las demas.
+    /// </summary>
+    public IReadOnlyDictionary<(int Fila, int Columna), (int Renglones, int Columnas)>? Abarca { get; init; }
+
     /// <summary>Las celdas de dato o resultado del encabezado que son de esta tabla (no las de un encabezado repetido), por columna.</summary>
     public IEnumerable<CampoApp> Controles => Niveles is { } n && !EncabezadoRepetido
         ? Columnas.Where(n.Controles.ContainsKey).SelectMany(c => n.Controles[c])
@@ -196,7 +215,7 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
     public IEnumerable<CampoApp> Celdas => Bloques.SelectMany(b => b.Partes).SelectMany(p => p switch
     {
         RenglonApp r => r.Valores,
-        TablaApp t => t.Controles.Concat(t.Filas.SelectMany(f => f).OfType<CampoApp>()),
+        TablaApp t => t.Controles.Concat(t.Filas.SelectMany(f => f).OfType<CampoApp>()).Concat(t.Veredicto is { } v ? new[] { v } : Enumerable.Empty<CampoApp>()),
         _ => Enumerable.Empty<CampoApp>(),
     });
 
@@ -383,7 +402,43 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
             return new CampoApp(f, c, true, texto, crudo, string.Empty, opciones, delLibro, forzada, daria);
         }
 
+        // Las hojas de espectro del MDOC (el recuadro del analisis sismico): sus datos se acomodan en apartados
+        // (FormularioDeEspectro), tambien los que estan fuera del area de impresion (la a0r de PRODISIS y las crujias,
+        // en U8:V10; el ρ maximo, en AK12): se piden aparte (con el libro abierto en Excel, lo de Excel donde lo hay).
+        var sismo = SismoDeHoja.Leer(calc, formato, hf, vivos);
+
+        if (sismo is not null)
+        {
+            var ampliados = new Dictionary<(int Fila, int Columna), object?>(valores);
+
+            foreach (var (k, v) in calc.Valores(hf.Nombre, new RangoCeldas(1, 1, Math.Max(1, sismo.Curva.PrimeraFila - 2), FormularioDeEspectro.UltimaColumna)))
+            {
+                ampliados.TryAdd(k, v);
+            }
+
+            valores = ampliados;
+        }
+
         var contenido = new Dictionary<int, SortedDictionary<int, object>>();
+
+        // Las celdas tapadas por una celda combinada (todas menos la de arriba a la izquierda) no se ven en Excel y
+        // tampoco en la app: una macro que escribe en todo el rango combinado (IRREGULARIDADES pone «CAPITULO 3.3.2
+        // MDOC CFE 2015» en B2:G2) dejaria el mismo texto repetido, y una lista copiada a todo C3:F3 saldria cuatro veces.
+        var tapadas = new HashSet<(int Fila, int Columna)>();
+
+        foreach (var r in hf.Combinadas)
+        {
+            for (var f = Math.Max(r.Fila1, area.Fila1); f <= Math.Min(r.Fila2, area.Fila2); f++)
+            {
+                for (var c = Math.Max(r.Columna1, area.Columna1); c <= Math.Min(r.Columna2, area.Columna2); c++)
+                {
+                    if (f != r.Fila1 || c != r.Columna1)
+                    {
+                        tapadas.Add((f, c));
+                    }
+                }
+            }
+        }
 
         foreach (var f in filas)
         {
@@ -391,7 +446,7 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
 
             foreach (var c in columnas)
             {
-                if (Celda(f, c) is { } x)
+                if (!tapadas.Contains((f, c)) && Celda(f, c) is { } x)
                 {
                     (fila ??= new SortedDictionary<int, object>())[c] = x;
                 }
@@ -434,14 +489,13 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
         var modos = ModosDeHoja.Leer(calc, formato, hf, vivos);
         Marca("modos");
 
-        // Igual el recuadro del analisis sismico: la grafica del libro con las series que el dibuja no va.
-        var sismo = SismoDeHoja.Leer(calc, formato, hf, vivos);
+        // Igual el recuadro del analisis sismico (leido arriba): la grafica del libro con las series que el dibuja no va.
         Marca("sismo");
         PonerBotones(lector.Bloques, botones, hueco, area.Fila1);
         PonerGraficas(lector.Bloques, GraficasEnVivo(calc, formato, hf, vivos, modos is null && sismo is null ? null
             : g => (modos is not null && ModosDeHoja.Reemplaza(modos, g)) || (sismo is not null && SismoDeHoja.Reemplaza(sismo, g))), hueco, area.Fila1);
         Marca("graficas");
-        PonerDibujos(lector.Bloques, DibujosEnVivo(calc, formato, hf, valores, vivos), hueco, area.Fila1);
+        PonerDibujos(lector.Bloques, DibujosEnVivo(calc, formato, hf, libro, valores, vivos), hueco, area.Fila1);
         Marca("dibujos");
         PonerFigura(lector.Bloques, FiguraDeHoja.Leer(calc, formato, hf, vivos), hueco, area.Fila1);
         Marca("diagrama 3D");
@@ -449,6 +503,14 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
         Marca("refuerzo");
         PonerModos(lector.Bloques, modos, hueco, area.Fila1);
         PonerSismo(lector.Bloques, sismo, hueco, area.Fila1);
+
+        if (sismo is not null)
+        {
+            FormularioDeEspectro.Poner(lector.Bloques, calc, hf, sismo, valores, Celda,
+                (f, c) => !hf.ColumnasOcultas.Contains(c) && hf.AnchoColumna(c) > 0.01 && !hf.FilasOcultas.Contains(f) && hf.AltoFila(f) >= 0.5, combinadas);
+        }
+
+        PonerEnSuApartado(lector.Bloques, libro, hf.Nombre);
         var explicacion = ExplicacionDeHoja.Leer(calc, formato, hf, lector.Bloques, vivos is not null);
         Marca("explicacion");
         return new AppDeHoja(libro, hf.Nombre, lector.Bloques) { Explicacion = explicacion, Tiempos = tiempos };
@@ -507,6 +569,35 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
         destino.Partes.Insert(0, sismo);
     }
 
+    /// <summary>
+    /// Las imagenes que ImagenesDeLaApp manda a otro apartado (la captura de PRODISIS, junto a los datos del sitio
+    /// que salen de ella): al principio de ese apartado, donde van a un lado de sus renglones (InteractivaHtml.AlLado).
+    /// Si el apartado de donde sale se queda vacio (el del titulo de la hoja, sin nada mas), no queda una tarjeta vacia.
+    /// </summary>
+    private static void PonerEnSuApartado(List<BloqueApp> bloques, string libro, string hoja)
+    {
+        foreach (var origen in bloques.ToList())
+        {
+            foreach (var d in origen.Partes.OfType<DibujoApp>().ToList())
+            {
+                var titulo = d.Figura.Dibujos.Select(x => ImagenesDeLaApp.De(libro, hoja, x.Nombre)?.Apartado).FirstOrDefault(a => a is not null);
+
+                if (titulo is null || bloques.FirstOrDefault(b => b.Titulo == titulo) is not { } destino || ReferenceEquals(destino, origen))
+                {
+                    continue;
+                }
+
+                origen.Partes.Remove(d);
+                destino.Partes.Insert(0, d);
+
+                if (origen.Partes.Count == 0 && origen.Botones.Count == 0)
+                {
+                    bloques.Remove(origen);
+                }
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- los dibujos de la hoja
 
     /// <summary>
@@ -520,14 +611,17 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
     /// imagen y sin relleno de color, como un rectangulo que enmarca unas celdas o una flecha que las
     /// señala): en la app las celdas no estan donde las dibujo la hoja, y el marco o la flecha
     /// quedarian solos en una tarjeta. Los croquis (grupos con sus formas), los cuadros de texto, las
-    /// ecuaciones y las imagenes si salen. En la vista como hoja va todo, cada cosa en su lugar.
+    /// ecuaciones y las imagenes si salen, salvo las imagenes de tablas y textos de la norma de la lista de
+    /// ImagenesDeLaApp (el libro de sismo). En la vista como hoja va todo, cada cosa en su lugar.
     /// </remarks>
-    private static List<DibujoApp> DibujosEnVivo(LibroCalculo calc, LibroConFormato formato, HojaConFormato hf,
+    private static List<DibujoApp> DibujosEnVivo(LibroCalculo calc, LibroConFormato formato, HojaConFormato hf, string libro,
         IReadOnlyDictionary<(int Fila, int Columna), object?> valores, IReadOnlyDictionary<(int Fila, int Columna), object?>? vivos)
     {
         var res = new List<DibujoApp>();
         var dibujos = DibujosDeHoja.Leer(formato, hf.Nombre);
-        var figuras = dibujos.Figuras.Where(f => !f.SoloMarcas).ToList();
+
+        // Las imagenes de tablas y textos de la norma de la lista (ImagenesDeLaApp) no salen: lo demas se junta sin ellas.
+        var figuras = DibujosDeHoja.FigurasSin(formato, dibujos, d => ImagenesDeLaApp.NoSale(libro, hf.Nombre, d.Nombre)).Where(f => !f.SoloMarcas).ToList();
 
         if (figuras.Count == 0)
         {
@@ -1151,6 +1245,10 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
         private List<SortedDictionary<int, string>>? _ultimoEncabezado;
         private HashSet<int>? _ultimasColumnas;
 
+        // La tabla con texto a la izquierda que se esta juntando (ver EmpiezaLateral), o null: hasta que renglon de la
+        // hoja llega, su texto y columnas, y los renglones leidos.
+        private (int Hasta, int Panel, string Texto, int Columna2, List<(int Fila, SortedDictionary<int, object> Celdas)> Renglones)? _lateral;
+
         // El ultimo renglon y los textos de su nombre por columna (para una fraccion).
         private RenglonApp? _ultimo;
         private SortedDictionary<int, string>? _ultimoNombre;
@@ -1172,6 +1270,37 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
 
         public void Leer(int f, int desde, int hasta, int panel)
         {
+            // Los renglones de una tabla con texto a la izquierda van a ella hasta su ultimo renglon.
+            if (_lateral is { } lat)
+            {
+                if (f <= lat.Hasta && panel == lat.Panel)
+                {
+                    if (_contenido.TryGetValue(f, out var deLaTabla))
+                    {
+                        var suyas = new SortedDictionary<int, object>();
+
+                        foreach (var (c, x) in deLaTabla)
+                        {
+                            if (c > lat.Columna2 && c >= desde && c <= hasta)
+                            {
+                                suyas[c] = x;
+                            }
+                        }
+
+                        lat.Renglones.Add((f, suyas));
+                    }
+
+                    if (f >= lat.Hasta)
+                    {
+                        CerrarLateral();
+                    }
+
+                    return;
+                }
+
+                CerrarLateral();
+            }
+
             if (panel != _panel)
             {
                 // Empieza el otro panel: lo de antes se cierra y se abre un apartado nuevo.
@@ -1210,6 +1339,17 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
 
                 _vacios++;
                 _previo = Previo.Nada;
+                return;
+            }
+
+            if (EmpiezaLateral(f, celdas, desde, hasta) is { } r)
+            {
+                CerrarTabla();
+                NotasPendientes();
+                _lateral = (r.Fila2, _panel, (string)celdas.First().Value, r.Columna2, new List<(int Fila, SortedDictionary<int, object> Celdas)>
+                {
+                    (f, new SortedDictionary<int, object>(celdas.Where(x => x.Key > r.Columna2).ToDictionary(x => x.Key, x => x.Value))),
+                });
                 return;
             }
 
@@ -1511,9 +1651,135 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
             return (corrida, new EncabezadoDeTabla(niveles.Count, celdas, controles, unidades, ayudas, corrida[0].Fila, corrida[^1].Fila));
         }
 
+        // ------------------------------------------------------ la tabla con texto a la izquierda
+
+        /// <summary>
+        /// Si el renglon empieza una tabla con texto a la izquierda, como las condiciones de IRREGULARIDADES que se
+        /// capturan por nivel: su primera celda es un texto largo (40 letras o mas: la condicion) combinado a lo alto
+        /// de dos o mas renglones (B8:B13), y a su derecha, en esos renglones, va lo demas (el encabezado «Nivel ·
+        /// Entrante o saliente (m) · …», un renglon por piso y la revision combinada a lo alto, G8:G13), con algun dato o
+        /// resultado. Da la celda combinada, o null. Asi el texto abarca los renglones de los pisos, como en la hoja,
+        /// con cualquier cantidad de pisos (la celda combinada llega hasta el ultimo).
+        /// </summary>
+        private RangoCeldas? EmpiezaLateral(int f, SortedDictionary<int, object> celdas, int desde, int hasta)
+        {
+            var (k, x) = celdas.First();
+
+            if (x is not string t || t.Length < 40 || !_combinadas.TryGetValue((f, k), out var r) || r.Fila2 <= f || r.Columna1 != k)
+            {
+                return null;
+            }
+
+            var hay = false;
+            var campo = false;
+
+            for (var g = f; g <= r.Fila2; g++)
+            {
+                if (_contenido.TryGetValue(g, out var fila))
+                {
+                    foreach (var (c, v) in fila)
+                    {
+                        if (c > r.Columna2 && c >= desde && c <= hasta)
+                        {
+                            hay = true;
+                            campo |= v is CampoApp;
+                        }
+                    }
+                }
+            }
+
+            return hay && campo && celdas.Keys.Any(c => c > r.Columna2) ? r : null;
+        }
+
+        /// <summary>
+        /// Arma la tabla con texto a la izquierda: el texto a lo alto; la revision de la derecha (un resultado del
+        /// primer renglon combinado hasta el ultimo) a lo alto, a la derecha; si el primer renglon es de puros textos,
+        /// el encabezado; las celdas combinadas de adentro, con lo que abarcan. Un nivel escrito como numero bajo el
+        /// encabezado «Nivel» sale como «Nivel 5».
+        /// </summary>
+        private void CerrarLateral()
+        {
+            if (_lateral is not { } lat)
+            {
+                return;
+            }
+
+            _lateral = null;
+            var renglones = lat.Renglones.Where(x => x.Celdas.Count > 0).ToList();
+            CampoApp? veredicto = null;
+
+            if (renglones.Count > 0 && renglones[0].Celdas.Count > 0)
+            {
+                var (f0, primera) = renglones[0];
+
+                if (primera.Values.Last() is CampoApp { EsDato: false } v && _combinadas.TryGetValue((f0, v.Columna), out var rv) && rv.Fila2 >= lat.Hasta)
+                {
+                    veredicto = v;
+                    primera.Remove(v.Columna);
+                }
+            }
+
+            var cols = renglones.SelectMany(x => x.Celdas.Keys).Distinct().OrderBy(c => c).ToList();
+            var conEncabezado = renglones.Count > 0 && renglones[0].Celdas.Count > 0 && renglones[0].Celdas.Values.All(x => x is string);
+            var enc = conEncabezado ? cols.Select(c => renglones[0].Celdas.TryGetValue(c, out var x) ? ((string)x).Trim() : string.Empty).ToList() : new List<string>();
+            var datos = conEncabezado ? renglones.Skip(1).ToList() : renglones;
+            var deNivel = enc.Count > 0 && string.Equals(enc[0], "Nivel", StringComparison.OrdinalIgnoreCase);
+            // Un nombre con su dato a la derecha («H:» y 15.2 con formato «0.00 "m"»): la caja muestra el numero sin su
+            // formato, asi que la unidad va con el nombre («H (m)»), como va a un lado del dato en un renglon.
+            string Nombre(int fila, int i, string s)
+            {
+                if (i + 1 < cols.Count && s.TrimEnd().EndsWith(':') && datos.FirstOrDefault(d => d.Fila == fila).Celdas is { } celdas
+                    && celdas.TryGetValue(cols[i + 1], out var siguiente) && siguiente is CampoApp { EsDato: true }
+                    && UnidadDeFormato(Estilo(fila, cols[i + 1]).FormatoNumero) is { } u)
+                {
+                    return s.TrimEnd().TrimEnd(':').TrimEnd() + " (" + u + ")";
+                }
+
+                return Regex.Replace(s, @"\s*=\s*$", string.Empty);
+            }
+
+            var filas = datos.Select(d => (IReadOnlyList<object?>)cols.Select((c, i) => d.Celdas.TryGetValue(c, out var x)
+                ? x is string s
+                    ? (object)(i == 0 && deNivel && Regex.IsMatch(s.Trim(), @"^\d+$") ? "Nivel " + s.Trim() : Nombre(d.Fila, i, s))
+                    : x
+                : null).ToList()).ToList();
+
+            // Lo que abarca cada celda combinada de adentro, en renglones y columnas de la tabla (el encabezado cuenta).
+            var filasDeLaTabla = renglones.Select(x => x.Fila).ToList();
+            var abarca = new Dictionary<(int Fila, int Columna), (int Renglones, int Columnas)>();
+
+            foreach (var (g, celdas) in renglones)
+            {
+                foreach (var c in celdas.Keys)
+                {
+                    if (_combinadas.TryGetValue((g, c), out var r))
+                    {
+                        var alto = filasDeLaTabla.Count(x => x >= g && x <= r.Fila2);
+                        var ancho = cols.Count(x => x >= c && x <= r.Columna2);
+
+                        if (alto > 1 || ancho > 1)
+                        {
+                            abarca[(g, c)] = (Math.Max(1, alto), Math.Max(1, ancho));
+                        }
+                    }
+                }
+            }
+
+            _actual.Partes.Add(new TablaApp(cols, enc, filas, 0, lat.Renglones[0].Fila, lat.Hasta)
+            {
+                Lateral = Limpio(lat.Texto),
+                Veredicto = veredicto,
+                Abarca = abarca,
+            });
+            _previo = Previo.Nada;
+            _antesDelVacio = Previo.Nada;
+            _vacios = 0;
+        }
+
         /// <summary>Cierra lo pendiente (al cambiar de panel y al final).</summary>
         public void Terminar()
         {
+            CerrarLateral();
             CerrarTabla();
             NotasPendientes();
         }

@@ -250,6 +250,9 @@ public sealed class DibujosDeUnaHoja
     /// <summary>Lo que tardo en dibujarse la primera vez (las demas salen de lo guardado).</summary>
     public double Milisegundos { get; }
 
+    /// <summary>Las figuras sin algunos dibujos (DibujosDeHoja.FigurasSin), por los nombres de los que se quitan.</summary>
+    internal Dictionary<string, IReadOnlyList<FiguraDeDibujos>> SinAlgunos { get; } = new(StringComparer.Ordinal);
+
     internal static DibujosDeUnaHoja Vacio(string hoja) =>
         new(hoja, string.Empty, Array.Empty<DibujoDeHoja>(), Array.Empty<FiguraDeDibujos>(), Array.Empty<string>(), ConteoDeFormas.Cero, 0);
 }
@@ -493,6 +496,35 @@ public static partial class DibujosDeHoja
     }
 
     // ------------------------------------------------------------------ las figuras de la app
+
+    /// <summary>
+    /// Las figuras de la hoja sin unos dibujos (las imagenes de la norma que no salen en la app: Calculo/
+    /// ImagenesDeLaApp): los que quedan se vuelven a juntar, asi lo que se tocaba con una imagen quitada ya no
+    /// se encima con ella. Sin nada que quitar, las de siempre (con su huella).
+    /// </summary>
+    internal static IReadOnlyList<FiguraDeDibujos> FigurasSin(LibroConFormato libro, DibujosDeUnaHoja dibujos, Func<DibujoDeHoja, bool> fuera)
+    {
+        var quitados = dibujos.Dibujos.Where(fuera).Select(d => d.Nombre).ToList();
+
+        if (quitados.Count == 0 || libro.Hoja(dibujos.Hoja) is not { } hf)
+        {
+            return dibujos.Figuras;
+        }
+
+        // Se guardan con los dibujos de la hoja (por lo que se quita): al escribir un dato salen de lo guardado, como las de siempre.
+        var clave = string.Join("\u0001", quitados);
+
+        lock (dibujos.SinAlgunos)
+        {
+            if (!dibujos.SinAlgunos.TryGetValue(clave, out var ya))
+            {
+                ya = Juntar(dibujos.Dibujos.Where(d => !fuera(d)).ToList(), new Rejilla(hf), dibujos.Huella + "-app");
+                dibujos.SinAlgunos[clave] = ya;
+            }
+
+            return ya;
+        }
+    }
 
     /// <summary>
     /// Junta los dibujos que se tocan o se enciman (por su caja en la hoja, con medio punto de

@@ -666,6 +666,8 @@ public partial class MainWindow
             MemComoImagenCheck.IsChecked = fuente?.ComoImagen ?? true;
             MemDiagramasCheck.IsChecked = fuente?.Diagramas ?? true;
             MemDiagramasCheck.Visibility = Visibility.Collapsed;
+            MemUsarEjemploCheck.IsChecked = fuente?.UsarDatosDeEjemplo ?? false;
+            MemUsarEjemploCheck.Visibility = Visibility.Collapsed;
 
             if (fuente is null || _armador is null)
             {
@@ -683,10 +685,14 @@ public partial class MainWindow
             var libro = _armador.Libro(ruta, out var error);
             MemLibroText.Text = libro is null ? $"{fuente.Archivo}\n{error}" : fuente.Archivo;
 
-            // El libro todavia tiene los datos de ejemplo de su plantilla: sus calculos no van en la memoria.
-            if (libro is not null && _armador.EsDeEjemplo(s!))
+            // El libro todavia tiene los datos de ejemplo de su plantilla: sus calculos no van en la memoria, salvo con
+            // «Usar estos datos en la memoria» (la casilla solo se ve en ese caso).
+            if (libro is not null && _armador.TieneDatosDeEjemplo(s!))
             {
-                MemLibroText.Text += "\nTiene los datos de ejemplo de la plantilla: no va en la memoria hasta que lo llenes o lo diseñes desde ETABS.";
+                MemUsarEjemploCheck.Visibility = Visibility.Visible;
+                MemLibroText.Text += fuente.UsarDatosDeEjemplo
+                    ? "\nTiene los datos de ejemplo de la plantilla: van en la memoria porque marcaste «Usar estos datos en la memoria»."
+                    : "\nTiene los datos de ejemplo de la plantilla: no va en la memoria hasta que lo llenes o lo diseñes desde ETABS.";
             }
 
             if (libro is null)
@@ -750,6 +756,24 @@ public partial class MainWindow
     }
 
     /// <summary>
+    /// «Usar estos datos en la memoria»: la seccion sale aunque su libro tenga los datos de ejemplo de la plantilla. Cambia si
+    /// sale y su numero (y el de las que siguen): se rehacen la lista, el editor y la vista previa.
+    /// </summary>
+    private void OnMemoriaUsarEjemplo(object sender, RoutedEventArgs e)
+    {
+        var s = _seccionActual;
+
+        if (_cargandoMemoria || s is null || s.Fuente is null)
+        {
+            return;
+        }
+
+        s.Fuente.UsarDatosDeEjemplo = MemUsarEjemploCheck.IsChecked == true;
+        MarcarCambio(refrescarLista: true);
+        MostrarSeccion();
+    }
+
+    /// <summary>
     /// El numero de cada seccion que sale, como lo pone la memoria: sin las secciones que solo traen un libro con los datos de
     /// ejemplo de su plantilla (ArmadorMemoria.Numeros).
     /// </summary>
@@ -760,7 +784,7 @@ public partial class MainWindow
     {
         var s = _seccionActual;
 
-        if (_cargandoMemoria || s?.Fuente is null)
+        if (_cargandoMemoria || s is null || s.Fuente is null)
         {
             return;
         }

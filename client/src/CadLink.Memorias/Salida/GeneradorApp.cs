@@ -439,6 +439,12 @@ public static class GeneradorApp
 
     private static void Tabla(StringBuilder sb, TablaApp t, int numero)
     {
+        if (t.Lateral is not null)
+        {
+            TablaConLateral(sb, t);
+            return;
+        }
+
         sb.Append(t.Niveles is null ? "<div class=\"tabla\"><table>" : "<div class=\"tabla\"><table class=\"niveles\">");
 
         if (t.Niveles is { } niveles)
@@ -512,6 +518,101 @@ public static class GeneradorApp
 
             sb.Append("</dl></details>");
         }
+    }
+
+    /// <summary>
+    /// Una tabla con texto a la izquierda (AppDeHoja: TablaApp.Lateral), como en la hoja: el texto (la condicion de
+    /// IRREGULARIDADES) a la izquierda, a lo alto del encabezado y de todos los renglones (los pisos); la revision
+    /// (TablaApp.Veredicto) a la derecha, a lo alto tambien; y adentro las celdas combinadas con lo que abarcan.
+    /// </summary>
+    private static void TablaConLateral(StringBuilder sb, TablaApp t)
+    {
+        var cols = t.Columnas;
+        var abarca = t.Abarca ?? new Dictionary<(int Fila, int Columna), (int Renglones, int Columnas)>();
+        var conEncabezado = t.Encabezados.Count > 0;
+        var total = t.Filas.Count + (conEncabezado ? 1 : 0);
+        var tapadas = new HashSet<(int Renglon, int Columna)>();
+
+        // El renglon de la hoja de cada renglon de la tabla (para lo que abarcan sus celdas combinadas).
+        var filaDe = new int[total];
+
+        for (var r = 0; r < total; r++)
+        {
+            var datos = conEncabezado ? r - 1 : r;
+            filaDe[r] = r == 0 && conEncabezado ? t.Fila1
+                : t.Filas[datos].OfType<CampoApp>().Select(c => c.Fila).DefaultIfEmpty(t.Fila1 + r).First();
+        }
+
+        sb.Append("<div class=\"tabla con-lateral\"><table><tbody>");
+
+        for (var r = 0; r < total; r++)
+        {
+            sb.Append("<tr>");
+
+            if (r == 0)
+            {
+                sb.Append("<td class=\"lateral\" rowspan=\"").Append(Math.Max(1, total).ToString(Inv)).Append("\">").Append(H(t.Lateral!)).Append("</td>");
+            }
+
+            for (var j = 0; j < cols.Count; j++)
+            {
+                if (tapadas.Contains((r, j)))
+                {
+                    continue;
+                }
+
+                var extra = string.Empty;
+
+                if (abarca.TryGetValue((filaDe[r], cols[j]), out var ab))
+                {
+                    for (var dr = 0; dr < ab.Renglones; dr++)
+                    {
+                        for (var dc = 0; dc < ab.Columnas; dc++)
+                        {
+                            if (dr > 0 || dc > 0)
+                            {
+                                tapadas.Add((r + dr, j + dc));
+                            }
+                        }
+                    }
+
+                    extra = (ab.Renglones > 1 ? " rowspan=\"" + ab.Renglones.ToString(Inv) + "\"" : string.Empty)
+                            + (ab.Columnas > 1 ? " colspan=\"" + ab.Columnas.ToString(Inv) + "\"" : string.Empty);
+                }
+
+                if (r == 0 && conEncabezado)
+                {
+                    sb.Append("<th").Append(extra).Append('>').Append(H(t.Encabezados[j])).Append("</th>");
+                    continue;
+                }
+
+                switch (t.Filas[conEncabezado ? r - 1 : r][j])
+                {
+                    case CampoApp c:
+                        sb.Append("<td").Append(extra).Append('>');
+                        Campo(sb, c, enTabla: true);
+                        break;
+                    case string texto:
+                        sb.Append("<td class=\"rotulo\"").Append(extra).Append('>').Append(H(texto));
+                        break;
+                    default:
+                        sb.Append("<td").Append(extra).Append('>');
+                        break;
+                }
+
+                sb.Append("</td>");
+            }
+
+            if (r == 0 && t.Veredicto is { } v)
+            {
+                sb.Append("<td class=\"veredicto\" rowspan=\"").Append(Math.Max(1, total).ToString(Inv)).Append("\"><span id=\"").Append(Id(v.Fila, v.Columna))
+                  .Append("\" class=\"insignia ").Append(v.Estado).Append("\">").Append(H(v.Texto)).Append("</span></td>");
+            }
+
+            sb.Append("</tr>");
+        }
+
+        sb.Append("</tbody></table></div>");
     }
 
     /// <summary>
@@ -1175,6 +1276,11 @@ select.dato.chico{{width:auto;}}
 .tabla td{{border-bottom:1px solid {borde};padding:2px 6px;text-align:right;white-space:nowrap;}}
 .tabla td.rotulo{{text-align:left;color:{texto};}}
 .tabla td.largo{{white-space:normal;min-width:12em;}}
+.tabla.con-lateral{{max-height:none;}}
+.tabla.con-lateral table{{width:100%;}}
+.tabla.con-lateral th{{position:static;white-space:normal;vertical-align:bottom;}}
+.tabla.con-lateral td.lateral{{white-space:normal;text-align:left;vertical-align:top;width:44%;min-width:15em;line-height:1.4;font-size:12.5px;color:{texto};background:{tarjeta};border-right:1px solid {borde};padding:6px 10px 6px 2px;}}
+.tabla.con-lateral td.veredicto{{width:8.5em;text-align:center;vertical-align:middle;background:{tarjeta};border-left:1px solid {borde};padding:4px 8px;}}
 .tabla table.niveles{{border-collapse:separate;border-spacing:0;}}
 .tabla table.niveles thead{{position:sticky;top:0;z-index:3;}}
 .tabla table.niveles thead th{{position:static;white-space:normal;min-width:3.4em;max-width:11em;vertical-align:middle;line-height:1.25;

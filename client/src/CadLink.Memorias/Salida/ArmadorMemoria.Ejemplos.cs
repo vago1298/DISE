@@ -16,6 +16,11 @@ namespace CadLink.Memorias.Salida;
 //  Lo que Excel tiene en pantalla cuenta: si el libro esta abierto en Excel y ya se escribio algun dato
 //  (aunque no se haya guardado), sale, como sale todo lo demas de Excel en vivo.
 //
+//  «Si algun dia usas a proposito los valores de ejemplo de una plantilla para un proyecto, ¿agrego una casilla
+//  "usar estos datos" para que si salga en la memoria?» — «si, hazlo asi». Con la casilla de la seccion
+//  (FuenteExcel.UsarDatosDeEjemplo, «Usar estos datos en la memoria» en la ventana) la seccion sale como
+//  cualquier otra, sin aviso. Es de cada seccion: cada copia de un libro (cada trabe) la lleva aparte.
+//
 //  Sin CarpetaPlantillas (null) no se revisa nada y todo sale como antes.
 // ============================================================================
 
@@ -34,11 +39,25 @@ public sealed partial class ArmadorMemoria
     /// La seccion trae un libro que todavia tiene los datos de ejemplo de su plantilla (DatosDeEjemplo): sus calculos no
     /// salen. False sin CarpetaPlantillas, sin libro, sin hojas, o si no se sabe de que plantilla salio.
     /// </summary>
+    /// <remarks>Con «Usar estos datos en la memoria» (FuenteExcel.UsarDatosDeEjemplo) es false: la seccion sale.</remarks>
     public bool EsDeEjemplo(SeccionMemoria s) => EsDeEjemplo(s, null);
 
-    private bool EsDeEjemplo(SeccionMemoria s, IReadOnlyDictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>? vivos)
+    /// <summary>
+    /// El libro de la seccion todavia tiene los datos de ejemplo de su plantilla, este o no marcada «Usar estos datos en la
+    /// memoria»: para que la ventana muestre esa casilla.
+    /// </summary>
+    public bool TieneDatosDeEjemplo(SeccionMemoria s) => EsDeEjemplo(s, null, conLaCasilla: false);
+
+    private bool EsDeEjemplo(SeccionMemoria s, IReadOnlyDictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>? vivos,
+        bool conLaCasilla = true)
     {
         ArgumentNullException.ThrowIfNull(s);
+
+        // «Usar estos datos en la memoria»: sale con los datos de ejemplo, como cualquier otro libro.
+        if (conLaCasilla && s.Fuente is { UsarDatosDeEjemplo: true })
+        {
+            return false;
+        }
 
         if (CarpetaPlantillas is null || s.Fuente is not { Archivo.Length: > 0, Hojas.Count: > 0 } f
             || DatosDeEjemplo.PlantillaDe(s, CarpetaPlantillas) is not { } plantilla)

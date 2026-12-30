@@ -733,7 +733,7 @@ public static class SismoDeHoja
         } : null;
 
     /// <summary>La hoja a la que apunta una formula que es solo una referencia («='ESPECTRO (ER) MOC 2015'!C5»), o null.</summary>
-    private static string? HojaReferida(LibroCalculo calc, string hoja, int f, int c)
+    internal static string? HojaReferida(LibroCalculo calc, string hoja, int f, int c)
     {
         if (calc.Hoja(hoja) is not { } h || !h.Celdas.TryGetValue(HojaCalculo.Clave(f, c), out var cel) || cel.Texto is not { } t)
         {

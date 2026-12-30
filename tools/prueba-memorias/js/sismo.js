@@ -133,20 +133,10 @@ if (r.api) {
   r.rango10 = g.querySelectorAll('button.sz-rango').some((x) => +x.getAttribute('data-r') === 10 && x.getAttribute('aria-pressed') === 'true')
     && (g.querySelectorAll('text.num').some((t) => t.textContent === '10'));
 
-  // «¿De donde sale?» y «ver la formula de la hoja».
-  const q = $('sz-ficha').querySelectorAll('button.sz-q').find((x) => x.getAttribute('data-k') === 'a0');
-  clic(q);
-  const dd1 = q && $('sz-ficha').querySelectorAll('.sz-p').find((x) => x.getAttribute('data-k') === 'a0').querySelector('.sz-dd');
-  const abierto = dd1 && !dd1.hidden;
-  clic($('sz-ficha').querySelectorAll('button.sz-q').find((x) => x.getAttribute('data-k') === 'a0'));
-  const dd2 = $('sz-ficha').querySelectorAll('.sz-p').find((x) => x.getAttribute('data-k') === 'a0').querySelector('.sz-dd');
-  r.dd = abierto && dd2 && dd2.hidden ? 'abre-cierra' : 'no';
-  clic($('sz-ficha').querySelectorAll('button.sz-q').find((x) => x.getAttribute('data-k') === 'a0'));
-  let pulsada = false;
-  const destino = $('v8_3');
-  if (destino) destino.addEventListener('click', () => { pulsada = true; });
-  clic($('sz-ficha').querySelectorAll('.sz-dd button').find((x) => x.getAttribute('data-id') === 'v8_3'));
-  r.formula = pulsada;
+  // Desde la ronda 10 la ficha solo trae el sitio (zona, a0r, tabla 1.3, terreno): los demas parametros salen en la hoja,
+  // cada uno en su renglon (FormularioDeEspectro), y la ficha lo dice; sin los «?» de antes.
+  r.dd = $('sz-ficha').querySelectorAll('button.sz-q').length === 0 && /van abajo, cada uno en su apartado/.test($('sz-ficha').textContent) ? 'sin-grupos' : 'no';
+  r.formula = true;
 
   // Los pasos.
   enviados.length = 0;

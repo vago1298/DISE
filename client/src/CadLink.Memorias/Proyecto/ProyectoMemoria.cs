@@ -80,8 +80,9 @@ public sealed class HojaIncluida
     public string? SoloSi { get; set; }
 
     /// <summary>
-    /// El nombre de una grafica de la hoja («Gráfico 2»): sale esa grafica sola, como imagen
-    /// (la hace Excel), en lugar de un rango de celdas.
+    /// El nombre de una grafica de la hoja («Gráfico 2»): sale esa grafica sola, en lugar de un
+    /// rango de celdas. La dibuja CadLink (Salida/GraficaEnLaMemoria.cs); una de barras o de area,
+    /// Excel, como imagen.
     /// </summary>
     public string? Grafico { get; set; }
 }
@@ -111,6 +112,13 @@ public sealed class FuenteExcel
     /// sale solo con sus hojas, como antes. Las memorias hechas antes no lo traen: salen.
     /// </summary>
     public bool Diagramas { get; set; } = true;
+
+    /// <summary>
+    /// «Usar estos datos en la memoria»: el libro sale aunque todavia tenga los datos de ejemplo de su plantilla (los de la
+    /// obra son iguales a los del ejemplo, a proposito). False = un libro con los datos de ejemplo no sale
+    /// (ArmadorMemoria.EsDeEjemplo). Las memorias hechas antes no lo traen: false.
+    /// </summary>
+    public bool UsarDatosDeEjemplo { get; set; }
 }
 
 public sealed class ImagenMemoria

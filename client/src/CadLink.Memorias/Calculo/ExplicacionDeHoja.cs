@@ -267,6 +267,14 @@ public sealed class ExplicacionDeHoja
                             }
                         }
 
+                        // La revision a la derecha de una tabla con texto a la izquierda (la condicion de IRREGULARIDADES
+                        // y sus pisos): como un renglon con el principio del texto de la condicion.
+                        if (t.Veredicto is { } v)
+                        {
+                            var nombre = t.Lateral is { Length: > 70 } l ? l[..70].TrimEnd() + "…" : t.Lateral ?? string.Empty;
+                            res.TryAdd((v.Fila, v.Columna), new CeldaDeLaApp(v, k, new RenglonApp(v.Fila, nombre, new[] { v }, null, null), 0, null, 0, 0));
+                        }
+
                         break;
                 }
             }

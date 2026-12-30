@@ -256,7 +256,7 @@ El libro «1. ANALISIS SISMICO DINAMICO.xlsm» se revisó contra el MDOC 2015 y 
 - «IRREGULARIDADES» de la hoja IRRE. llamaba a una macro que no existe.
 - «CENTRO DE MASAS Y RIGIDECES» llamaba a `Macro1`, que está repetida en dos módulos.
 
-En la vista como app, ESPECTRO (ER) y (EPR) llevan arriba el mapa de México con las zonas sísmicas, la ficha de los parámetros, la curva del espectro con los periodos del modelo y el cortante basal: ver «El análisis sísmico en la vista de la hoja de espectro». El libro no cambia.
+En la vista como app, ESPECTRO (ER) y (EPR) llevan arriba el mapa de México con las zonas sísmicas, la ficha del sitio, la curva del espectro con los periodos del modelo y el cortante basal, y abajo cada dato en su renglón y en su apartado: ver «El análisis sísmico en la vista de la hoja de espectro» y «Los datos del espectro en sus apartados». El libro no cambia.
 
 **Hoja TIPOS DE ESTRUCTURA.** Trae las secciones 3.3 a 3.15 con sus Q, Ro y ζe recomendados y una nota del método de cada sección. Con «Aplicar» = SI, esos valores pasan a ESPECTRO (ER); donde la tabla deja vacío, se queda lo capturado. Para industriales, tanques, chimeneas, torres y aerogeneradores no se aplica α.
 
@@ -322,7 +322,7 @@ El libro de sismo (clave `regularidad`) llena 2.3.1 a 2.3.7, cada hoja en su sub
 | 2.3.6 Desplazamientos (ELS) | DESPLAZAMIENTOS HORIZONTALES B1:J35 |
 | 2.3.7 Desplazamientos (prevención colapso) | DESPLAZAMIENTOS HORIZONTALES B36:K69 |
 
-`Adicionales` acepta «HOJA|RANGO|CONDICIÓN». En lugar del rango, «#Gráfico 2» pide esa gráfica de la hoja, sola (`HojaIncluida.Grafico`). Si un lugar lo llenó otro libro con una hoja de más, el libro propio de ese lugar lo toma (MODOS DE VIBRACION toma 2.3.3).
+`Adicionales` acepta «HOJA|RANGO|CONDICIÓN». En lugar del rango, «#Gráfico 2» pide esa gráfica de la hoja, sola (`HojaIncluida.Grafico`). La dibuja CadLink, con Excel y sin Excel (ver «La gráfica del espectro y el mapa sísmico en 2.3.2»); solo una gráfica de barras o de área sale como imagen de Excel. Si un lugar lo llenó otro libro con una hoja de más, el libro propio de ese lugar lo toma (MODOS DE VIBRACION toma 2.3.3).
 
 El libro trae áreas de impresión para esas hojas. Los renglones vacíos del final de un área no salen; un renglón con una gráfica o un cuadro de texto encima no cuenta como vacío.
 
@@ -343,7 +343,7 @@ En Word ninguna imagen pasa de 590 pt de alto: así la primera cabe bajo el tít
 En el libro de sismo:
 
 - **2.3.1 Irregularidades:** de B a G, como en la memoria modelo, sin los «DATOS AUXILIARES» de H e I. La «TRAZABILIDAD DE LOS DATOS» se queda en el libro y no sale en la memoria (`CatalogoMemoria.FinesDeHoja`, por su texto, porque su renglón cambia con el número de niveles). Sale en dos páginas: condiciones 1 a 7, y 8 a 11 con la clasificación.
-- **2.3.2 Espectro:** sale la hoja ER o la EPR, según lo elegido en CORTANTE BASAL X!M8 (`HojaIncluida.SoloSi`). La tabla va hasta Te = 5 s (A1:T519), con el renglón 18 repetido en cada página. Después, solo la primera gráfica: «Gráfico 2» en ER y «Gráfico 1» en EPR, dibujada por Excel por su nombre (`ExcelMotor.ImagenesDeFormas`). No van «Gráfico 12» (ER contra EPR) ni la captura azul de PRODISIS de junto.
+- **2.3.2 Espectro:** sale la hoja ER o la EPR, según lo elegido en CORTANTE BASAL X!M8 (`HojaIncluida.SoloSi`). La tabla va hasta Te = 5 s (A1:T519), con el renglón 18 repetido en cada página. Justo debajo de la tabla, en la misma página, solo la primera gráfica: «Gráfico 2» en ER y «Gráfico 1» en EPR, dibujada por CadLink con los valores de la hoja (SVG en la vista previa, EMF en el Word), con Excel y sin Excel. Después, el mapa de las zonas sísmicas como croquis. No van «Gráfico 12» (ER contra EPR) ni la captura azul de PRODISIS de junto.
 - **2.3.3 Modos:** solo la tabla de MODOS (C25:N129), con los renglones 28 y 29 en cada página. `tools/modos_memoria.py ORIGEN.xlsm DESTINO.xlsm` cambia solo el área de impresión y los títulos del libro; las macros quedan igual.
 - **2.3.4 Cortante basal:** columnas A a I. Una página hasta donde acaba la gráfica (renglón 42) y lo demás en otra, como en la memoria modelo.
 - **2.3.5 Momentos torsionantes:** toda la hoja (A1:L89, con la fórmula de Mo). Sale en dos páginas, cortada antes de «EXCENTRICIDAD ACCIDENTAL NEGATIVA».
@@ -1267,6 +1267,10 @@ En el PANEL de Rev. Muros.Mampo, las macros que traen de ETABS los datos de los 
 2. ELEM. MECA.: P, V2, M3, material y espesor de cada muro y piso, con la macro del grupo y del análisis del modelo (la de uno de los cuatro botones 3), y después los antepechos (los spandrels AP1X, AP1Y…) desde la fila 412.
 3. ENTREPISO: las distorsiones de los casos SX_DIN y SY_DIN, en la columna C (la macro del botón 7). Solo si el análisis es dinámico y el modelo tiene esos dos casos.
 4. Las hojas por nivel: se ven solo los renglones con muro (la macro del botón 4).
+
+Desde la ronda 10, las macros del libro ordenan los muros, los antepechos y los pisos por mezcla y no de dos en dos
+(`tools/muros_ordenamiento.py`, con permiso del usuario). Dan el mismo orden y tardan menos: con 350 muros en 10 niveles,
+«LEER TODO DE ETABS» pasó de unos 9 s a unos 5 s en CadLink sin contar ETABS, y en Excel también se nota.
 
 El libro queda igual que si se hubieran pulsado esos botones uno por uno. ETABS queda como estaba: el modelo no se cambia, vuelve a sus unidades y a los casos y combinaciones que tenía seleccionados para los resultados.
 
@@ -2249,6 +2253,8 @@ En cuanto escribes un dato (en CadLink o en Excel), fuerzas a mano una celda que
 que leyó de ETABS (DISEÑAR TODAS LAS TRABES, LEER DE ETABS, los modos, el sismo), el libro ya es de esta obra y sale.
 Si el libro está abierto en Excel y escribiste algo sin guardar, también sale.
 
+**Si los datos de ejemplo son a propósito los de la obra**, marca en la sección «Usar estos datos en la memoria» (debajo del nombre del libro; solo aparece cuando el libro tiene los datos de ejemplo). La sección sale como cualquier otra, sin aviso. Es de cada sección: en dos trabes, cada una lleva la suya. Se guarda en la memoria; las memorias de antes la abren apagada.
+
 **Una sección con algo más.** Si la sección tiene texto, figuras o «Aparece: Siempre», sale con eso y con el aviso, sin
 los cálculos del libro de ejemplo. Por eso los lugares de la memoria modelo que llena el libro de sismo (2.3.1
 CONDICIONES DE REGULARIDAD…) siguen ahí, con el aviso, hasta que el libro tenga los datos del modelo.
@@ -2385,11 +2391,8 @@ El mapa dice que **las zonas son aproximadas, de referencia: la zona que vale es
 - **La revisión de la tabla 1.3.** Con la a0r, el recuadro dice qué zona le toca: D si a0r ≥ 200, C si es de 100 a 200, B si es de 50 a 100 y A si es menor que 50 (cm/s²).
   - Si coincide con la de la hoja, lo dice en verde.
   - Si no coincide, lo avisa. Por ejemplo, con la plantilla: «Con a0r = 217.43 cm/s² la tabla 1.3 da la zona D; la hoja tiene C». El botón «Usar D» la escribe.
-- **Espectro de diseño:** a0, c, FIE, Ta, Tb, Tc, k, r, Fsit, Fres y Ts.
-- **Comportamiento:** Q en X y en Y, Ro, ρ en X y en Y, α y ζe.
-- **Análisis estático:** el coeficiente sísmico en X y en Y, que es el mayor ax y el mayor ay de la tabla.
 
-Cada parámetro lleva un «?» con su «¿de dónde sale?»: la tabla o el inciso del MDOC y la celda. Si la celda está en la app, el enlace «ver la fórmula de la hoja» abre su explicación completa.
+Los demás datos y parámetros de la hoja (Q, Ro, ρ, α, ζe, a0, c, los coeficientes para el análisis estático…) ya no se repiten en la ficha: van abajo, en la hoja, cada uno en su renglón y en su apartado (ver «Los datos del espectro en sus apartados»). Ta, Tb, Tc, k, r, Fsit y Fres siguen en la tabla de la hoja, en «Parámetros sísmicos del MOC 2015».
 
 **La gráfica del espectro.** Dibuja los valores de la tabla de la hoja (renglón 19 en adelante, de 0 a 10 s):
 - las curvas: Sa regional elástico, servicio, diseño X (ax) y diseño Y (ay);
@@ -2450,6 +2453,13 @@ ventana no se traba mientras tanto.
 Si escribiste un dato justo antes de pulsar el botón, primero se guarda ese dato (sin trabar la ventana) y luego corre la
 macro.
 
+**Los cuadros que CadLink contesta solo.** Algunas preguntas de las macros tienen sentido en Excel y no en CadLink. CadLink las
+contesta solo y la macro sigue; en Excel siguen saliendo, porque la macro no cambia. Hoy es una: el cuadro «Confirmar · Hoja
+"IRREGULARIDADES". SE REEMPLAZA el rango B:I de la tabla…» de «OBTENCIÓN DE IRREGULARIDADES» (libro de sismo), que CadLink
+contesta con «Sí». La macro deja de todos modos su respaldo en la hoja oculta IRREG_RESPALDO, y en CadLink el libro se guarda
+al terminar el botón. La lista está en `CadLink.Memorias/Macros/RespuestasDeCadLink.cs`; cada renglón dice el libro, la macro,
+el principio del texto del cuadro y la respuesta. Lo que CadLink contestó queda en la bitácora de la macro.
+
 ### Si algo se siente lento
 
 1. **Mira si los números de la barra se mueven.** Si los segundos y las llamadas a ETABS suben, CadLink está trabajando: casi
@@ -2466,3 +2476,153 @@ macro.
 Para medirlo en la PC de quien mantiene CadLink: `tools/prueba-macros-etabs`, `dotnet run -c Release -- fluidez` (Rev. Muros con
 350 muros en 10 niveles y 1 500 trabes contra el ETABS de prueba: cuánto tarda cada macro, el guardado, y qué se le pide a la
 ventana).
+
+## Los datos del espectro en sus apartados
+
+En la vista como app de ESPECTRO (ER) MOC 2015 y ESPECTRO (EPR) MOC 2015, abajo del recuadro sísmico, cada dato de la hoja sale en su propio renglón: con el rótulo de la hoja completo y lo que es («Factor de comportamiento sísmico en X, QX»), su unidad y una nota de dónde sale. Van en cinco apartados, en el orden en que se usan:
+
+1. **Sitio y suelo.** La zona sísmica; la a0r de PRODISIS (V8) y su periodo de retorno Tr (Q11), que se escriben aquí; la a0r que usa la hoja (C7, en ER limitada a 32–490 cm/s² por la tabla 1.11); los datos del suelo (Sí/No, Vs, Hs, el periodo del depósito 4·Hs/Vs y el tipo de terreno que le toca); el tipo de terreno (C6) y el periodo dominante del terreno Ts (C10). La captura de PRODISIS va a un lado de estos renglones.
+2. **Tipo de estructura y comportamiento.** El tipo de estructura, FIE, el amortiguamiento ζe, QX, QY, Ro y el factor correctivo por irregularidad α.
+3. **Factor por redundancia ρ (3.3.1.4).** Las crujías en X y en Y (U9:V10 de la hoja, fuera del área de impresión), el ρ máximo que deja IRREGULARIDADES (AK12), ρx y ρy. Al escribir las crujías, ρ se recalcula: 1 crujía da 0.8, 2 dan 1.0 y 3 o más 1.25, sin pasar del máximo.
+4. **Parámetros del espectro.** a0, c y ACD (si se aplica el factor Acd).
+5. **Coeficientes para el análisis estático.** El de X y el de Y (el mayor ax y el mayor ay de la tabla).
+
+En EPR casi todo sale de ER: esos renglones lo dicen («Sale de «ESPECTRO (ER) MOC 2015» (se cambia ahí)»). EPR no tiene crujías: su ρ es el de ER.
+
+Q, Ro y ζe salen de TIPOS DE ESTRUCTURA (con «Aplicar» = SI); en la app se ven como resultado, igual que antes.
+
+La hoja no cambia: en Excel y en la memoria todo sigue igual. Los datos se buscan por su rótulo en la hoja, así que una columna movida no los pierde; la lista de qué va en cada apartado está en `Calculo/FormularioDeEspectro.cs`.
+
+## Las imágenes de tablas y textos de la norma no salen en la vista
+
+Las imágenes pegadas en las hojas del libro de sismo que son textos o tablas de la norma no salen en la vista como app: se quedan en el libro (Excel) y en la memoria. Son:
+
+- ESPECTRO (ER) y (EPR): los textos del MDOC sobre los espectros ER y EPR, el factor por redundancia y la sobrerresistencia Ro, la tabla 1.11, la tabla SISTEMA ESTRUCTURAL y la imagen chica del mapa de México (el mapa interactivo del recuadro sigue). La captura de PRODISIS sí sale, sola, en «Sitio y suelo».
+- MOMENTOS TORSIONANTES DINAMICO: la diapositiva con el texto de la norma (la ecuación de Mo sí sale).
+- CONDICIONES DE IRREGULARIDAD: las diez tablas de la NTC 2023 (incisos 5.2 y 5.3). La página pasa de unos 2 MB a menos de 200 KB.
+- CÁLCULO DE TORSIÓN: la diapositiva con el texto y la tabla (las capturas de ETABS sí salen).
+
+La lista, por libro, hoja y nombre de la forma, está en `Calculo/ImagenesDeLaApp.cs`. Para que una vuelva a salir, o para quitar otra, basta un renglón de esa lista.
+
+## IRREGULARIDADES: cada condición a lo alto de sus pisos
+
+En la vista como app de IRREGULARIDADES, cada condición que se captura por nivel (la 4, 6, 7, 8, 10 y 11) es una tabla como la de la hoja:
+
+- a la izquierda, el texto de la condición, a lo alto de su encabezado y de todos sus pisos;
+- en medio, el encabezado de la hoja («Nivel · Entrante o saliente (m) · …») y un renglón por piso, con su nombre («Nivel 5»), sus datos y su verificación;
+- a la derecha, a lo alto también, la revisión de la condición (CUMPLE o NO CUMPLE).
+
+Salen los pisos que tiene la hoja, sean 1 o 20: el texto abarca hasta el último porque en la hoja su celda combinada llega hasta ahí. Las condiciones 2 y 3 (H y B menor, L y A) también llevan el texto a la izquierda de sus dos renglones, con la unidad junto al nombre («H (m)»).
+
+El texto de una celda combinada sale una vez: si una macro escribió «CAPITULO 3.3.2 MDOC CFE 2015» en todo el rango B2:G2, en la app sale una vez, como en Excel. Lo mismo vale para las listas «Si/No» de las condiciones 1, 5 y 9 (una sola) y en cualquier hoja de cualquier libro.
+
+En Excel no se mueve nada.
+
+## Las fracciones como en Excel
+
+Los números con formato de fracción salen como en Excel: «1/2», «5/16», «1 3/8». Antes salían con decimales y los signos del formato pegados («.5 ??»). Se ve en el r del espectro (ESPECTRO (ER) y (EPR)) y en los gruesos en pulgadas de Conexiones de Acero.
+
+## La respuesta en roca de PRODISIS 4
+
+CadLink calcula lo que da PRODISIS 4 en «RESPUESTA EN ROCA» para una longitud y una latitud: a0r, c, el periodo de retorno óptimo Tr, la velocidad y el desplazamiento máximos del terreno y la zona sísmica; y el espectro para un periodo de retorno fijo (EPR). Sigue el método de METODO_PRODISIS.md (replica_prodisis.zip del repositorio MEMORIAS-DE-CALCULO) paso por paso: `Calculo/Prodisis.cs`.
+
+Por ejemplo, en lon −96.7242, lat 17.0646: a0r = 220.59 cm/s², c = 614.9 cm/s², Tr = 345.2 años, v máx = 23 cm/s, d máx = 44 cm, zona D. Con Tr = 100 años: a0 = 128.58 cm/s², c = 353.17 cm/s², v máx = 14 cm/s, d máx = 23 cm. Son los mismos números que da PRODISIS.
+
+**Los datos.** Las mallas de peligro (file001.bix a file008.bix) son de PRODISIS y CadLink no las trae. Las busca, en este orden:
+1. en la carpeta que diga la variable de entorno `CADLINK_PRODISIS`;
+2. en la carpeta `Prodisis` junto a CadLink;
+3. en `%LOCALAPPDATA%\CadLink\Prodisis`;
+4. en la instalación de PRODISIS, en Archivos de programa.
+
+Sirven los .bix tal como los instala PRODISIS (CadLink los descifra al abrirlos) o ya descifrados (.bix.raw). Para sacarlos del instalador (PRODISIS4.zip o ProdisisSETUP.msi):
+
+```
+python3 tools/prodisis/extraer_bix.py PRODISIS4.zip CARPETA
+```
+
+Por ahora el cálculo está en el motor de CadLink y en la prueba (`tools/prueba-memorias`, `dotnet run -- prodisis -96.7242 17.0646 100`); todavía no tiene un botón en la ventana.
+
+## Los niveles del modelo en las tablas del libro de sismo
+
+Las macros de «1. ANALISIS SISMICO DINAMICO» leen todos los pisos del modelo de ETABS y los escriben todos. Hasta la ronda 10,
+las tablas del libro tenían ocultos los renglones de los niveles 6 en adelante, porque el libro venía del ejemplo de un edificio
+de 5 niveles. Con 7 pisos, la macro escribía los 7 y la hoja solo enseñaba 5 (6 en CÁLCULO DE TORSIÓN). En Excel pasaba lo mismo.
+
+Ahora, al pulsar el botón, cada tabla muestra los renglones de los niveles del modelo y oculta los demás:
+
+| Hoja | Botón | Renglones por tabla | Con más niveles |
+|---|---|---|---|
+| IRREGULARIDADES | OBTENCIÓN DE IRREGULARIDADES, ACTUALIZAR VALORES DE IRREGULARIDADES | la macro rehace la tabla con los niveles del modelo (hasta 200) | — |
+| MOMENTOS TORSIONANTES DINAMICO (seis bloques) | FUERZA CORTANTE ETABS | 10, del nivel 10 al 1 | salen los 10 de abajo y el cuadro final lo dice; en STORY SHEARS están todos |
+| CÁLCULO DE TORSIÓN (sismo en X y en Y) | FUERZA CORTANTE | 10 | lo mismo; «N =» (B3) queda con el número de niveles del modelo |
+| DESPLAZAMIENTOS HORIZONTALES (servicio y colapso, X y Y) | DISTORSIONES SERVICIO Y COLAPSO ETABS | 12 entrepisos | se escriben los 12 de abajo y el cuadro final lo dice (antes se escribía encima del encabezado de la tabla siguiente) |
+
+En CÁLCULO DE TORSIÓN, los niveles 7 a 10 no tomaban la fuerza cortante. Ahora la toman de STORY SHEARS, como los niveles 1 a 6.
+También usan el ancho de planta de su bloque: By para el sismo en X y Bx para el sismo en Y.
+
+**«N =» de CÁLCULO DE TORSIÓN** es el número de niveles de la excentricidad accidental, 0.05 + 0.05 (i − 1)/(n − 1). Lo pone el
+botón FUERZA CORTANTE. Si lo escribes a mano, se respeta hasta la siguiente vez que pulses el botón.
+
+**Lo que no cambió:**
+- SEGUNDO ORDEN y CONDICIONES DE IRREGULARIDAD son tablas que se llenan a mano, con 10 niveles.
+- La hoja oculta MOMENTOS TORSIONANTES ESTATICO tiene 6 niveles fijos.
+- En Rev. Muros.Mampo, DATOS E14 admite de 1 a 10 niveles, porque hay hojas para PB y los niveles 1 a 9.
+- ZAPATA CORRIDA y LOSA DE CIMENTACIÓN admiten 8 niveles, y su macro lo avisa.
+
+Lo cambió `tools/sismo_pisos.py`, en las macros DERIVAS y Módulo41 y en las celdas de los niveles 7 a 10 de CÁLCULO DE TORSIÓN.
+
+## «OBTENCIÓN DE IRREGULARIDADES»
+
+En la hoja IRREGULARIDADES, el primer botón ahora se llama **OBTENCIÓN DE IRREGULARIDADES**, en Excel y en CadLink. Es la misma
+macro, `Crear_Y_Llenar_Desde_ETABS`. El segundo, ACTUALIZAR VALORES DE IRREGULARIDADES, no cambió. En CadLink ya no sale el
+cuadro «Confirmar» antes de rehacer la tabla (ver «Los cuadros que CadLink contesta solo», en «Mientras corre una macro»). En
+Excel sigue saliendo. Lo cambió `tools/sismo_boton_irregularidades.py`: el texto y el alto del botón en los dos dibujos de la
+hoja.
+
+## Lo que cambió en cada libro (ronda 10)
+
+| Libro | Qué | Script |
+|---|---|---|
+| 1. ANALISIS SISMICO DINAMICO | Texto y alto del primer botón de IRREGULARIDADES (`xl/drawings/vmlDrawing2.vml` y `drawing3.xml`) | `tools/sismo_boton_irregularidades.py` |
+| 1. ANALISIS SISMICO DINAMICO | Macros DERIVAS (NIVELES_TABLA, se ven los niveles del modelo, la tabla se limpia entera, aviso con más de 12) y Módulo41 (MostrarNivelesDelModelo, «N =» de CÁLCULO DE TORSIÓN, aviso con más de 10) | `tools/sismo_pisos.py` |
+| 1. ANALISIS SISMICO DINAMICO | CÁLCULO DE TORSIÓN, niveles 7 a 10: B, F, K, L, C, O (40 celdas) y el resultado guardado de 12 más (`sheet24.xml`) | `tools/sismo_pisos.py` |
+| Rev. Muros.Mampo | M1, M2 a M5, M6, M8 y M12: ordenamiento por mezcla con el mismo orden (`OrdenarIndices` y sus parecidos al final de cada módulo) | `tools/muros_ordenamiento.py` |
+
+Cada script revisa, antes de escribir, que el libro sea la versión que espera. Al terminar comprueba que los demás módulos y las
+demás partes del libro queden byte por byte, y con `--deshacer` hace lo contrario. Las otras macros de los libros no cambiaron.
+
+## La gráfica del espectro y el mapa sísmico en 2.3.2
+
+En 2.3.2 ESPECTRO DE DISEÑO SÍSMICO, después de la tabla del espectro escogido en CORTANTE BASAL X!M8 (ER o EPR, hasta 5 s), van dos dibujos sin número:
+
+1. **La gráfica del espectro**, justo debajo de la tabla y en la misma página: «Gráfico 2» de ESPECTRO (ER) o «Gráfico 1» de ESPECTRO (EPR).
+2. **El mapa de las zonas sísmicas**, después de la gráfica.
+
+Los dos los dibuja CadLink. Salen igual con Excel y sin Excel: en la vista previa como SVG y en el Word como EMF, que se ve nítido al imprimir y en el PDF. Van sin número y fuera del índice de figuras, como en la memoria modelo, donde la gráfica es parte de la hoja.
+
+**La gráfica.** CadLink la dibuja como está en el libro:
+
+- las cuatro series (espectro regional, de servicio, de diseño X y de diseño Y), con sus colores y gruesos;
+- el título, la leyenda arriba y los títulos de los ejes;
+- el eje X hasta 6 s, como en el libro, y el eje Y con dos decimales;
+- la rejilla punteada.
+
+Los valores son los de la tabla de la hoja. Si el libro está abierto en Excel, son los que Excel tiene en pantalla: CadLink le pide las columnas de la gráfica hasta 10 s, no solo el área de impresión. Ya no se le pide a Excel la imagen de la gráfica. Lo único distinto del libro es el título del eje Y, que va derecho arriba del eje y no girado. La gráfica mide 504 × 232 pt para caber bajo el último pedazo de la tabla (de 4.77 a 5 s).
+
+**El mapa.** Es el de la vista de la hoja de espectro, con los colores del tema claro:
+
+- la zona de la hoja va con su color y su contorno, y las demás tenues;
+- la leyenda trae la tabla 1.3, con la zona de la hoja marcada «(la de la hoja)»;
+- la nota dice «Zonas aproximadas, de referencia; la zona que vale es la de la hoja: zona D (celda C5).». En EPR dice «(se escoge en «ESPECTRO (ER) MOC 2015»)»;
+- abajo va de dónde salen los estados y las zonas.
+
+La zona es la de C5 de ER, también en EPR. El mapa se quita con la casilla «Con sus dibujos de CadLink» de la sección; la gráfica no, porque es de la hoja.
+
+## «Usar estos datos en la memoria»
+
+Una sección cuyo libro todavía tiene los datos de ejemplo de su plantilla no sale en la memoria (ver «Solo lo del modelo: los libros de ejemplo no salen»). Si esos datos son a propósito los de la obra, marca **«Usar estos datos en la memoria»** en la sección: la sección sale como cualquier otra, sin aviso.
+
+- La casilla está debajo del nombre del libro, en «3. Hoja de cálculo», y solo aparece cuando el libro tiene los datos de ejemplo. Con ella marcada, ese renglón dice «van en la memoria porque marcaste…».
+- Es de cada sección. En dos trabes del mismo libro, cada una lleva la suya.
+- Se guarda en el archivo de la memoria (`UsarDatosDeEjemplo`). Una memoria hecha antes la abre apagada.
+- Si cambias de libro en la sección, se apaga.

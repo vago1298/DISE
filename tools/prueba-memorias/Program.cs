@@ -58,6 +58,8 @@ internal static class Program
         return d?.FullName ?? throw new DirectoryNotFoundException("No se encontró la raíz del repositorio.");
     }
 
+    private const string Titulo26 = "[26] La gráfica del espectro y el mapa sísmico en 2.3.2 (sin Excel, SVG y EMF), y «Usar estos datos en la memoria»";
+
     private static int Main(string[] args)
     {
         var raiz = Raiz();
@@ -259,6 +261,30 @@ internal static class Program
                 args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "prueba-memorias", "apartados-demo"));
         }
 
+        // «dotnet run -- prodisis»: solo la seccion [27] (la respuesta en roca de PRODISIS 4, Sismo/Prodisis.cs).
+        if (args.Length >= 1 && args[0] == "prodisis")
+        {
+            Console.WriteLine("[27] La respuesta en roca de PRODISIS 4 (a0r, c, Tr óptimo, v y d máximos, zona y el espectro de un periodo de retorno fijo)");
+            PruebaProdisis.Todo(Check);
+            Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
+            return Fallos.Count == 0 ? 0 : 1;
+        }
+
+        // «dotnet run -- espectro»: solo la seccion [26] (la grafica del espectro y el mapa sismico en 2.3.2, y «usar estos datos»).
+        // «espectro-demo [CARPETA]» escribe la vista previa y el Word de 2.3.2 con ER y con EPR para verlos.
+        if (args.Length >= 1 && args[0] == "espectro")
+        {
+            Console.WriteLine(Titulo26);
+            PruebaEspectroEnLaMemoria.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(Path.GetTempPath(), "prueba-memorias-espectro"), Check);
+            Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
+            return Fallos.Count == 0 ? 0 : 1;
+        }
+
+        if (args.Length >= 1 && args[0] == "espectro-demo")
+        {
+            return PruebaEspectroEnLaMemoria.Demo(Path.Combine(plantillas, "Hojas"), args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "prueba-memorias", "espectro-demo"));
+        }
+
         // «dotnet run -- sismo»: solo la seccion [24] (el analisis sismico en la vista de la hoja de espectro);
         // «sismo-demo [CARPETA]» escribe las paginas de ER y EPR en los dos temas para verlas en el navegador.
         if (args.Length >= 1 && args[0] == "sismo")
@@ -366,6 +392,51 @@ internal static class Program
         if (args.Length >= 1 && args[0] == "vista")
         {
             PruebaEncabezados.Volcar(Path.Combine(plantillas, "Hojas"), args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "vista-de-las-hojas.txt"));
+            return 0;
+        }
+
+        // «dotnet run -- sismo10»: solo la seccion [25] (la vista del libro de sismo: el espectro en apartados, las imagenes, IRREGULARIDADES).
+        if (args.Length >= 1 && args[0] == "sismo10")
+        {
+            Console.WriteLine("[25] La vista del libro de sismo: los datos del espectro en sus apartados, sin las imágenes de la norma, e IRREGULARIDADES con cada condición a lo alto de sus pisos");
+            PruebaSismo10.Todo(Path.Combine(plantillas, "Hojas"), Check);
+            Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
+            return Fallos.Count == 0 ? 0 : 1;
+        }
+
+        // «dotnet run -- prodisis [lon lat [Tr]]»: la respuesta en roca de PRODISIS 4 (Calculo/Prodisis.cs) de un sitio, y con
+        // Tr el espectro para ese periodo de retorno; sin sitio, las comprobaciones de ProdisisEnCadLink.cs. Las mallas, de
+        // CADLINK_PRODISIS (tools/prodisis/extraer_bix.py las saca del instalador).
+        if (args.Length >= 1 && args[0] == "prodisis")
+        {
+            if (args.Length >= 3)
+            {
+                var carpeta = CadLink.Memorias.Calculo.Prodisis.BuscarCarpeta() ?? throw new DirectoryNotFoundException("Sin las mallas de PRODISIS: pon su carpeta en CADLINK_PRODISIS.");
+                var p = CadLink.Memorias.Calculo.Prodisis.Abrir(carpeta);
+                var inv = System.Globalization.CultureInfo.InvariantCulture;
+                var (lon, lat) = (double.Parse(args[1], inv), double.Parse(args[2], inv));
+                var r = p.Referencia(lon, lat);
+                Console.WriteLine(r is null ? "Fuera de la malla de PRODISIS."
+                    : string.Create(inv, $"RESPUESTA EN ROCA · a0r = {r.A0r:F2} cm/s² · c = {r.C:F2} cm/s² · Tr = {r.Tr:F2} años · v máx = {r.Vmax:F0} cm/s · d máx = {r.Dmax:F0} cm · zona {r.Zona}"));
+
+                if (args.Length >= 4 && p.PeriodoFijo(lon, lat, double.Parse(args[3], inv)) is { } e)
+                {
+                    Console.WriteLine(string.Create(inv, $"Tr = {e.Tr:F0} años · a0 = {e.A0:F2} cm/s² · c = {e.C:F2} cm/s² · v máx = {e.Vmax:F0} cm/s · d máx = {e.Dmax:F0} cm"));
+                }
+
+                return 0;
+            }
+
+            PruebaProdisis.Todo(Check);
+            Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
+            return Fallos.Count == 0 ? 0 : 1;
+        }
+
+        // «dotnet run -- vista-completa [archivo]»: como «vista», con los textos entre los valores, las tablas con
+        // texto a la izquierda y los dibujos de cada figura (SismoEnLaHoja10.Volcar.cs, seccion [25]).
+        if (args.Length >= 1 && args[0] == "vista-completa")
+        {
+            PruebaSismo10.Volcar(Path.Combine(plantillas, "Hojas"), args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "vista-completa.txt"));
             return 0;
         }
 
@@ -584,6 +655,18 @@ internal static class Program
         Console.WriteLine();
         Console.WriteLine("[24] El análisis sísmico en la vista de la hoja de espectro (el mapa de las zonas, la ficha, la curva y el cortante basal)");
         PruebaSismo.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(raiz, "tools", "prueba-memorias", "js", "sismo.js"), Check);
+
+        Console.WriteLine();
+        Console.WriteLine("[25] La vista del libro de sismo: los datos del espectro en sus apartados, sin las imágenes de la norma, e IRREGULARIDADES con cada condición a lo alto de sus pisos");
+        PruebaSismo10.Todo(Path.Combine(plantillas, "Hojas"), Check);
+
+        Console.WriteLine();
+        Console.WriteLine("[27] La respuesta en roca de PRODISIS 4 (a0r, c, Tr óptimo, v y d máximos, zona y el espectro de un periodo de retorno fijo)");
+        PruebaProdisis.Todo(Check);
+
+        Console.WriteLine();
+        Console.WriteLine(Titulo26);
+        PruebaEspectroEnLaMemoria.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "espectro"), Check);
 
         Console.WriteLine();
         Console.WriteLine(new string('=', 60));
@@ -1759,16 +1842,16 @@ internal static class Program
 
         File.Delete(emfCalc);
 
-        // El espectro: la tabla y, aparte, solo su primera grafica, que dibuja Excel por su nombre.
+        // El espectro: la tabla y, aparte, solo su primera grafica, que ahora dibuja CadLink (seccion [26]): ya no se le pide a
+        // Excel, y sale igual con las imagenes de Excel que sin ellas, sin aviso.
         var pedGraf = armador.PedidosDeImagen(p).Where(x => x.Grafico is not null).ToList();
-        var pngGraf = Path.Combine(salida, "grafica-espectro.png");
-        File.WriteAllBytes(pngGraf, Png(700, 450));
-        var docGraf = armador.Armar(p, null, pedGraf.ToDictionary(x => x.Clave, _ => pngGraf));
-        Check("del espectro elegido (ER) se pide a Excel solo su primera gráfica, y va en 2.3.2 como imagen",
-            pedGraf.Count == 1 && pedGraf[0].Grafico == "Gráfico 2" && pedGraf[0].Hoja == "ESPECTRO (ER) MOC 2015"
-            && docGraf.Cuerpo.OfType<BloqueImagenCalculo>().Any(b => b.Rango == "Gráfico 2"),
+        var docGraf = armador.Armar(p, null, new Dictionary<string, string>());
+        Check("del espectro elegido (ER) sale en 2.3.2 solo su primera gráfica, dibujada por CadLink (no se le pide a Excel)",
+            pedGraf.Count == 0 && docGraf.Cuerpo.OfType<BloqueCroquis>().Count(b => b.Hoja == "ESPECTRO (ER) MOC 2015" && b.Nombre == "Gráfico 2") == 1
+            && !docGraf.Cuerpo.OfType<BloqueCroquis>().Any(b => b.Nombre is "Gráfico 12" or "Gráfico 1"),
             string.Join(", ", pedGraf.Select(x => x.Hoja + "#" + x.Grafico)));
-        Check("sin Excel la gráfica avisa que sale cuando haya Excel", doc.Avisos.Any(a => a.Contains("«Gráfico 2»")));
+        Check("sin Excel la gráfica sale igual y ya no avisa que sale cuando haya Excel",
+            !doc.Avisos.Any(a => a.Contains("«Gráfico 2»")) && doc.Cuerpo.OfType<BloqueCroquis>().Any(b => b.Nombre == "Gráfico 2"));
 
         // La pestaña «Hojas de cálculo» pinta una hoja sola a tamaño real.
         var unaTabla = tablas.First().Tabla;

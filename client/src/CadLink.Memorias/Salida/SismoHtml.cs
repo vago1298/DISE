@@ -19,9 +19,11 @@ namespace CadLink.Memorias.Salida;
 //      raton encima dice el estado y la zona; pulsar una zona (en el mapa o en la leyenda) la escribe en la
 //      celda de la zona con {f, c, v}, como escribir la celda; rueda, arrastre, doble clic y + − para
 //      acercar y mover. Las zonas son aproximadas y el mapa lo dice: la que vale es la de la hoja;
-//    - la ficha: la a0r de PRODISIS (se escribe aqui: en la app no se veia), el terreno, la zona que le toca
-//      a la a0r por la tabla 1.3 (si no es la de la hoja, se dice y se puede usar con un boton) y los
-//      parametros de la hoja, cada uno con su «¿de donde sale?» (y, si esta en la app, el de la formula);
+//    - la ficha del sitio: la zona, la a0r de PRODISIS, la zona que le toca a la a0r por la tabla 1.3 (si no
+//      es la de la hoja, se dice y se puede usar con un boton) y el terreno. Los demas parametros de la hoja
+//      (a0, c, Q, Ro, ρ, α, los coeficientes...) ya no van aqui: desde la ronda 10 salen abajo, en la hoja,
+//      cada uno en su renglon y en su apartado (Calculo/FormularioDeEspectro), con su nota y su «¿de donde
+//      sale?»; repetirlos en la ficha era tener dos veces lo mismo. Siguen en el estado (E.p) para la grafica;
 //    - la grafica del espectro con los valores de la tabla de la hoja: Sa, servicio, ax y ay contra T, con
 //      Ta, Tb y Tc y los periodos del modelo (Te0X y Te0Y) sobre su curva; el cursor da T y las ordenadas;
 //    - el cortante basal de X y Y contra sus minimos (los de la hoja), con su barra D/C.
@@ -258,14 +260,7 @@ public static class SismoHtml
 .sz-p{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 6px;padding:2px 0;border-bottom:1px dashed {{borde}};font-size:12.5px;}
 .sz-p:last-child{border-bottom:none;}
 .sz-p .sz-n{min-width:112px;color:{{tenue}};}
-.sz-dos{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));column-gap:14px;}
-.sz-dos h4{grid-column:1/-1;}
-.sz-dos .sz-p .sz-n{min-width:52px;}
-.sz-dos .sz-p:last-child{border-bottom:1px dashed {{borde}};}
 .sz-p b{font-variant-numeric:tabular-nums;}
-.sz-q{border:1px solid {{borde}};background:transparent;color:{{marca}};border-radius:9px;width:18px;height:18px;font-size:11px;line-height:14px;padding:0;cursor:pointer;margin-left:auto;}
-.sz-dd{flex-basis:100%;font-size:11.5px;color:{{tenue}};padding:2px 0 4px 0;}
-.sz-dd button{border:none;background:none;color:{{marca}};cursor:pointer;padding:0;font-size:11.5px;text-decoration:underline;}
 .sz-chips{display:inline-flex;gap:3px;}
 .sz-chip{border:1px solid {{borde}};background:{{tarjeta}};color:{{texto}};border-radius:4px;padding:1px 7px;font-size:12px;cursor:pointer;}
 .sz-chip[aria-pressed="true"]{background:{{marca}};border-color:{{marca}};color:#fff;}
@@ -515,16 +510,6 @@ public static class SismoHtml
 
   // ---------------------------------------------------------------- la ficha
   function P(k){ for (var i = 0; i < E.p.length; i++) if (E.p[i].k === k) return E.p[i]; return null; }
-  var abiertos = {};
-  function renglon(p){
-    if (!p) return '';
-    return '<div class="sz-p" data-k="' + p.k + '"><span class="sz-n">' + esc(p.n) + '</span><b>' + esc(p.t) + '</b>' + (p.u ? ' ' + esc(p.u) : '')
-      + '<button type="button" class="sz-q" data-k="' + p.k + '" title="¿De dónde sale?">?</button>'
-      + '<div class="sz-dd"' + (abiertos[p.k] ? '' : ' hidden') + '>' + esc(p.d) + ' <span>(' + esc(p.c) + ')</span>'
-      + (p.id ? ' <button type="button" data-id="' + p.id + '">ver la fórmula de la hoja</button>' : '') + '</div></div>';
-  }
-  // Los grupos de parametros van en dos columnas (en una, si el recuadro es angosto).
-  function grupo(t, ks){ var o = ks.map(function(k){ return renglon(P(k)); }).join(''); return o ? '<div class="sz-grupo sz-dos"><h4>' + esc(t) + '</h4>' + o + '</div>' : ''; }
   function pintarFicha(){
     var o = '<div class="sz-grupo"><h4>Sitio</h4>';
     o += '<div class="sz-p"><span class="sz-n">Zona sísmica</span><b>' + esc(E.z || '—') + '</b>' + (E.z && NOMBRES[E.z] ? ' (' + NOMBRES[E.z] + ')' : '')
@@ -542,9 +527,8 @@ public static class SismoHtml
       return '<button type="button" class="sz-chip sz-terreno" data-v="' + esc(t) + '" aria-pressed="' + (t === E.t) + '"' + (E.te ? '' : ' disabled') + '>' + esc(t) + '</button>'; }).join('') + '</span></div>';
     if (aviso) o += '<p class="sz-aviso">' + esc(aviso) + '</p>';
     o += '</div>';
-    o += grupo('Espectro de diseño (de la hoja)', ['a0', 'c', 'fie', 'ta', 'tb', 'tc', 'k', 'r', 'fsit', 'fres', 'ts']);
-    o += grupo('Comportamiento', ['qx', 'qy', 'ro', 'rhox', 'rhoy', 'alfa', 'amort']);
-    o += grupo('Análisis estático', ['cex', 'cey']);
+    // Los demas parametros (a0, c, Q, Ro, ρ, α, los coeficientes) salen abajo, en los apartados de la hoja (FormularioDeEspectro).
+    o += '<p class="sz-cl">Los demás datos y parámetros del espectro van abajo, cada uno en su apartado.</p>';
     $('sz-ficha').innerHTML = o;
     var a = $('sz-a0r');
     if (a){
@@ -556,10 +540,6 @@ public static class SismoHtml
   }
   $('sz-ficha').addEventListener('click', function(ev){
     var t = ev.target && ev.target.closest ? ev.target : null; if (!t) return;
-    var q = t.closest('button.sz-q');
-    if (q){ var k = q.dataset.k; abiertos[k] = !abiertos[k]; var dd = q.parentNode.querySelector('.sz-dd'); if (dd) dd.hidden = !abiertos[k]; return; }
-    var f = t.closest('.sz-dd button[data-id]');
-    if (f){ var el = $(f.dataset.id); if (el){ if (el.scrollIntoView) el.scrollIntoView({block: 'center'}); el.click(); } return; }
     var u = t.closest('#sz-usar'); if (u){ elegirZona(u.dataset.z); return; }
     var tr = t.closest('button.sz-terreno'); if (tr && !tr.disabled && tr.dataset.v !== E.t){ escribir(E.tf, E.tc, tr.dataset.v); return; }
   });

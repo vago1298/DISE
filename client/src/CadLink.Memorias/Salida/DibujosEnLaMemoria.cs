@@ -30,7 +30,9 @@ namespace CadLink.Memorias.Salida;
 //       diagrama 3D) los quita.
 //
 //  El primero es el refuerzo del muro (RefuerzoEnLaMemoria): una figura por lamina, despues de DATOS,
-//  de cada hoja CS de Rev. Muros y de MURO de MUROS DE CONCRETO ARMADO.
+//  de cada hoja CS de Rev. Muros y de MURO de MUROS DE CONCRETO ARMADO. El mapa de las zonas sismicas
+//  (MapaSismicoEnLaMemoria) va despues de la hoja de espectro y de su grafica, como croquis sin numero
+//  (FiguraDeCadLink.Croquis).
 // ============================================================================
 
 /// <summary>Una figura que dibuja CadLink: sus escenas (en el orden en que se acomodan), su pie y lo que la define.</summary>
@@ -41,6 +43,12 @@ public sealed record FiguraDeCadLink(string Pie, IReadOnlyList<Escena2D> Escenas
 {
     /// <summary>Las notas que van debajo del pie (las de la norma, con su CUMPLE / NO CUMPLE).</summary>
     public IReadOnlyList<string> Notas { get; init; } = Array.Empty<string>();
+
+    /// <summary>
+    /// Va como croquis, sin numero ni pie y fuera del indice de figuras (BloqueCroquis, una escena tras otra), como los croquis
+    /// de las hojas: el mapa de las zonas sismicas. False = figura numerada.
+    /// </summary>
+    public bool Croquis { get; init; }
 }
 
 /// <summary>Una hoja de la memoria, calculada, para que un dibujo de CadLink la lea.</summary>
@@ -98,6 +106,7 @@ public static class DibujosDeLaMemoria
     public static readonly IReadOnlyList<IDibujoDeLaMemoria> Registrados = new IDibujoDeLaMemoria[]
     {
         new RefuerzoEnLaMemoria(),
+        new MapaSismicoEnLaMemoria(),
     };
 
     /// <summary>Lo que va entre dos escenas, px.</summary>

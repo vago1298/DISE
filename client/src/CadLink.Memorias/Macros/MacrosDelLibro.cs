@@ -449,7 +449,7 @@ public sealed class MacrosDelLibro
             }
 
             // El interprete se queda (las variables de los modulos), pero con el Excel de ahora.
-            _interprete ??= new Interprete(_modulos, anfitrion);
+            _interprete ??= new Interprete(_modulos, anfitrion) { RespuestasSolas = RespuestasDeCadLink.QueTocanA(Fuentes) };
             var it = _interprete;
             it.Anfitrion = anfitrion;
             it.Excel = excel;
@@ -458,6 +458,8 @@ public sealed class MacrosDelLibro
             excel.Interprete = it;
             var pasos0 = it.Pasos;
             progreso.Empezar(it);
+
+            it.MacroDelBoton = referencia;
 
             try
             {
@@ -543,7 +545,7 @@ public sealed class MacrosDelLibro
         EnSuHilo(() =>
         {
             var excel = new ExcelVba(calculo, formato, Fuentes, ruta, anfitrion, hoja);
-            _interprete ??= new Interprete(_modulos, anfitrion);
+            _interprete ??= new Interprete(_modulos, anfitrion) { RespuestasSolas = RespuestasDeCadLink.QueTocanA(Fuentes) };
             var it = _interprete;
             it.Anfitrion = anfitrion;
             it.Excel = excel;
