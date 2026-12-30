@@ -68,10 +68,6 @@
          figura 1.2 del MDOC CFE 2015. Lo arma tools/mapa_sismico/construir_mapa.py (ahi dice de donde sale cada cosa). -->
     <EmbeddedResource Include="Sismo\mapa-zonas-sismicas.json" LogicalName="CadLink.Memorias.Sismo.mapa-zonas-sismicas.json" />
 
-    <!-- Los 50 niveles de intensidad (cm/s²) de cada uno de los 8 periodos de la curva de peligro de PRODISIS 4
-         (peligro::periodosRetorno, ver Calculo/Prodisis.cs y replica_prodisis/METODO_PRODISIS.md). Las mallas de
-         probabilidades (file001..008.bix) no van aqui: se leen de la instalacion de PRODISIS o de la carpeta de datos. -->
-    <EmbeddedResource Include="Sismo\prodisis-niveles.json" LogicalName="CadLink.Memorias.Sismo.prodisis-niveles.json" />
   </ItemGroup>
 
   <PropertyGroup>

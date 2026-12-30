@@ -2522,26 +2522,6 @@ En Excel no se mueve nada.
 
 Los números con formato de fracción salen como en Excel: «1/2», «5/16», «1 3/8». Antes salían con decimales y los signos del formato pegados («.5 ??»). Se ve en el r del espectro (ESPECTRO (ER) y (EPR)) y en los gruesos en pulgadas de Conexiones de Acero.
 
-## La respuesta en roca de PRODISIS 4
-
-CadLink calcula lo que da PRODISIS 4 en «RESPUESTA EN ROCA» para una longitud y una latitud: a0r, c, el periodo de retorno óptimo Tr, la velocidad y el desplazamiento máximos del terreno y la zona sísmica; y el espectro para un periodo de retorno fijo (EPR). Sigue el método de METODO_PRODISIS.md (replica_prodisis.zip del repositorio MEMORIAS-DE-CALCULO) paso por paso: `Calculo/Prodisis.cs`.
-
-Por ejemplo, en lon −96.7242, lat 17.0646: a0r = 220.59 cm/s², c = 614.9 cm/s², Tr = 345.2 años, v máx = 23 cm/s, d máx = 44 cm, zona D. Con Tr = 100 años: a0 = 128.58 cm/s², c = 353.17 cm/s², v máx = 14 cm/s, d máx = 23 cm. Son los mismos números que da PRODISIS.
-
-**Los datos.** Las mallas de peligro (file001.bix a file008.bix) son de PRODISIS y CadLink no las trae. Las busca, en este orden:
-1. en la carpeta que diga la variable de entorno `CADLINK_PRODISIS`;
-2. en la carpeta `Prodisis` junto a CadLink;
-3. en `%LOCALAPPDATA%\CadLink\Prodisis`;
-4. en la instalación de PRODISIS, en Archivos de programa.
-
-Sirven los .bix tal como los instala PRODISIS (CadLink los descifra al abrirlos) o ya descifrados (.bix.raw). Para sacarlos del instalador (PRODISIS4.zip o ProdisisSETUP.msi):
-
-```
-python3 tools/prodisis/extraer_bix.py PRODISIS4.zip CARPETA
-```
-
-Por ahora el cálculo está en el motor de CadLink y en la prueba (`tools/prueba-memorias`, `dotnet run -- prodisis -96.7242 17.0646 100`); todavía no tiene un botón en la ventana.
-
 ## Los niveles del modelo en las tablas del libro de sismo
 
 Las macros de «1. ANALISIS SISMICO DINAMICO» leen todos los pisos del modelo de ETABS y los escriben todos. Hasta la ronda 10,

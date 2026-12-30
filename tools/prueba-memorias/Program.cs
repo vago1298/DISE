@@ -261,14 +261,6 @@ internal static class Program
                 args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "prueba-memorias", "apartados-demo"));
         }
 
-        // «dotnet run -- prodisis»: solo la seccion [27] (la respuesta en roca de PRODISIS 4, Sismo/Prodisis.cs).
-        if (args.Length >= 1 && args[0] == "prodisis")
-        {
-            Console.WriteLine("[27] La respuesta en roca de PRODISIS 4 (a0r, c, Tr óptimo, v y d máximos, zona y el espectro de un periodo de retorno fijo)");
-            PruebaProdisis.Todo(Check);
-            Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
-            return Fallos.Count == 0 ? 0 : 1;
-        }
 
         // «dotnet run -- espectro»: solo la seccion [26] (la grafica del espectro y el mapa sismico en 2.3.2, y «usar estos datos»).
         // «espectro-demo [CARPETA]» escribe la vista previa y el Word de 2.3.2 con ER y con EPR para verlos.
@@ -404,33 +396,6 @@ internal static class Program
             return Fallos.Count == 0 ? 0 : 1;
         }
 
-        // «dotnet run -- prodisis [lon lat [Tr]]»: la respuesta en roca de PRODISIS 4 (Calculo/Prodisis.cs) de un sitio, y con
-        // Tr el espectro para ese periodo de retorno; sin sitio, las comprobaciones de ProdisisEnCadLink.cs. Las mallas, de
-        // CADLINK_PRODISIS (tools/prodisis/extraer_bix.py las saca del instalador).
-        if (args.Length >= 1 && args[0] == "prodisis")
-        {
-            if (args.Length >= 3)
-            {
-                var carpeta = CadLink.Memorias.Calculo.Prodisis.BuscarCarpeta() ?? throw new DirectoryNotFoundException("Sin las mallas de PRODISIS: pon su carpeta en CADLINK_PRODISIS.");
-                var p = CadLink.Memorias.Calculo.Prodisis.Abrir(carpeta);
-                var inv = System.Globalization.CultureInfo.InvariantCulture;
-                var (lon, lat) = (double.Parse(args[1], inv), double.Parse(args[2], inv));
-                var r = p.Referencia(lon, lat);
-                Console.WriteLine(r is null ? "Fuera de la malla de PRODISIS."
-                    : string.Create(inv, $"RESPUESTA EN ROCA · a0r = {r.A0r:F2} cm/s² · c = {r.C:F2} cm/s² · Tr = {r.Tr:F2} años · v máx = {r.Vmax:F0} cm/s · d máx = {r.Dmax:F0} cm · zona {r.Zona}"));
-
-                if (args.Length >= 4 && p.PeriodoFijo(lon, lat, double.Parse(args[3], inv)) is { } e)
-                {
-                    Console.WriteLine(string.Create(inv, $"Tr = {e.Tr:F0} años · a0 = {e.A0:F2} cm/s² · c = {e.C:F2} cm/s² · v máx = {e.Vmax:F0} cm/s · d máx = {e.Dmax:F0} cm"));
-                }
-
-                return 0;
-            }
-
-            PruebaProdisis.Todo(Check);
-            Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
-            return Fallos.Count == 0 ? 0 : 1;
-        }
 
         // «dotnet run -- vista-completa [archivo]»: como «vista», con los textos entre los valores, las tablas con
         // texto a la izquierda y los dibujos de cada figura (SismoEnLaHoja10.Volcar.cs, seccion [25]).
@@ -660,9 +625,6 @@ internal static class Program
         Console.WriteLine("[25] La vista del libro de sismo: los datos del espectro en sus apartados, sin las imágenes de la norma, e IRREGULARIDADES con cada condición a lo alto de sus pisos");
         PruebaSismo10.Todo(Path.Combine(plantillas, "Hojas"), Check);
 
-        Console.WriteLine();
-        Console.WriteLine("[27] La respuesta en roca de PRODISIS 4 (a0r, c, Tr óptimo, v y d máximos, zona y el espectro de un periodo de retorno fijo)");
-        PruebaProdisis.Todo(Check);
 
         Console.WriteLine();
         Console.WriteLine(Titulo26);

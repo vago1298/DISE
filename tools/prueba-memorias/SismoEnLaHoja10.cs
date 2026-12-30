@@ -29,7 +29,6 @@ namespace CadLink.Pruebas;
 //    - las demas hojas de todos los libros: las tablas con texto a la izquierda solo en IRREGULARIDADES, los
 //      apartados del formulario solo en las hojas de espectro, ninguna celda tapada por una combinada;
 //    - las fracciones como Excel («# ?/?» → «1/2»);
-//    - la respuesta en roca de PRODISIS 4 por longitud y latitud (ProdisisEnCadLink.cs), si estan sus mallas.
 //
 //  Escrito desde cero para CadLink.
 // ============================================================================
@@ -83,7 +82,6 @@ internal static partial class PruebaSismo10
         PisosSimulados();
         DemasHojas(hojas);
         Fracciones();
-        PruebaProdisis.Todo(check);
 
         Check("[25] el libro de sismo es el mismo byte por byte (SHA-256 antes y después)", Hash(ruta) == antes, antes[..12] + " → " + Hash(ruta)[..12]);
     }

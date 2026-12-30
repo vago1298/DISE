@@ -56,3 +56,10 @@ tools/prueba-ifc/salida/
 # El complemento compilado que empaqueta 9-crear-instalador-revit.bat
 installer/revit-publicado/
 crear-instalador-revit.log
+
+# PRODISIS (datos y modo administrador de CFE/INEEL): nunca en este repositorio, que es publico.
+CADLINK_ADMIN/
+ubicacion_prodisis/
+*.bix
+*.bix.raw
+*.enc
