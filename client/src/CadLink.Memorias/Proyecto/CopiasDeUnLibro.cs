@@ -11,10 +11,11 @@ namespace CadLink.Memorias.Proyecto;
 //  sus rangos, su texto y sus figuras, y asi se sigue guardando: no se junta nada en el archivo y no se
 //  pierde nada de lo que el usuario escribio o palomeo en cada una.
 //
-//  Lo que cambia es como salen. En los capitulos 4 y 5 (diseño de elementos y cimentacion) las copias
-//  del mismo libro (misma entrada del catalogo) en el mismo capitulo son UNA sola seccion, como pidio
-//  el usuario: «no dupliques el capitulo si hay mas de una seccion del mismo elemento ... todo lo de
-//  trabes para este ejemplo debe ser en el 4.2». La primera copia (la cabeza) da el numero, el titulo
+//  Lo que cambia es como salen. En los capitulos 3, 4 y 5 (sistema de piso, diseño de elementos y
+//  cimentacion) las copias del mismo libro (misma entrada del catalogo) en el mismo capitulo son UNA sola
+//  seccion, como pidio el usuario: «no dupliques el capitulo si hay mas de una seccion del mismo elemento
+//  ... todo lo de trabes para este ejemplo debe ser en el 4.2», y despues «si junta las losas aunque sean
+//  del mismo libro» (dos copias de LOSA MACIZA son una sola 3.1). La primera copia (la cabeza) da el numero, el titulo
 //  y el texto; despues va cada copia una tras otra, con un subtitulo sin numero que la distingue
 //  (ArmadorMemoria.Subtitulos). En el indice, en la portada del capitulo y en la lista de la ventana
 //  sale una vez; las figuras siguen la numeracion del capitulo.
@@ -31,11 +32,11 @@ public readonly record struct CopiaDeLibro(SeccionMemoria Cabeza, int Orden, int
 public static partial class EditorMemoria
 {
     /// <summary>Los capitulos donde las copias de un mismo libro van en una sola seccion.</summary>
-    public static readonly IReadOnlySet<string> CapitulosQueJuntan = new HashSet<string>(StringComparer.Ordinal) { "elementos", "cimentacion" };
+    public static readonly IReadOnlySet<string> CapitulosQueJuntan = new HashSet<string>(StringComparer.Ordinal) { "piso", "elementos", "cimentacion" };
 
     /// <summary>
     /// La seccion se junta con las otras copias de su libro: es una seccion (nivel 2) con libro de Excel y de
-    /// una entrada del catalogo de los capitulos 4 o 5. Un libro propio, un lugar de la memoria modelo o
+    /// una entrada del catalogo de los capitulos 3, 4 o 5. Un libro propio, un lugar de la memoria modelo o
     /// una subseccion salen como siempre.
     /// </summary>
     public static bool SeJunta(SeccionMemoria s) =>
@@ -302,7 +303,14 @@ public static class CopiasDeUnLibro
     /// Por entrada del catalogo: el elemento («Trabe»), la hoja donde se lee su nombre (null = sin nombre en
     /// la hoja), el rotulo del renglon (en la columna B, «Trabe =») y como se arma el subtitulo con lo que dice.
     /// </summary>
-    private sealed record Descripcion(string Elemento, string? Hoja = null, string? Rotulo = null, Func<Func<string, string?>, string?>? Armar = null);
+    private sealed record Descripcion(string Elemento, string? Hoja = null, string? Rotulo = null, Func<Func<string, string?>, string?>? Armar = null)
+    {
+        /// <summary>
+        /// Para los libros con varias hojas del mismo elemento (los tableros de LOSA MACIZA, la escalera de rampa y la
+        /// dentada): el subtitulo con lo que dicen las hojas de la copia (los rotulos de cada una, en el orden de la copia).
+        /// </summary>
+        public Func<IReadOnlyList<(string Hoja, Func<string, string?> Valor)>, string?>? DeSusHojas { get; init; }
+    }
 
     private static readonly Dictionary<string, Descripcion> PorClave = new(StringComparer.Ordinal)
     {
@@ -321,6 +329,16 @@ public static class CopiasDeUnLibro
         // «Cimiento central de piedra braza: corona 30 cm · base 80 cm · …».
         ["cimiento-piedra"] = new("Cimiento", "CIMIENTO DE PIEDRA", "Cimiento =", v => Primeros(v("Cimiento ="), 2)),
         ["viga-hss"] = new("Viga", "VIGA OR", "Identificación =", v => Unir("Viga", Corto(v("Identificación =")), v("Perfil OR (hoja IMCA5) ="))),
+        // El capitulo 3. LOSA MACIZA trae una hoja por tablero («Identificación del tablero =» en C7): los de la copia.
+        ["losa-maciza"] = new("Losa maciza") { DeSusHojas = hs => Corto(string.Join(", ", hs.Select(h => h.Valor("Identificación del tablero =")).Where(t => !string.IsNullOrWhiteSpace(t)))) },
+        // La escalera de rampa o la dentada (o las dos), con su geometria: «7 peraltes de 18.0 cm».
+        ["escalera"] = new("Escalera") { DeSusHojas = Escaleras },
+        // «h = 12 cm · 3 claros (3.00, 3.20, 3.00 m) · volado der. 1.00 m · f'c 250»: el espesor y los claros.
+        ["losa-una-direccion"] = new("Losa", "LOSA EN UNA DIRECCION", "Losa =", v => ConElemento("Losa", Pedazos(v("Losa ="), 2))),
+        // «5.00 × 6.00 m entre ejes (m = 0.826) · De esquina (…) · caso I (monolítica) · h = 13 cm · f'c 250»: el tablero y su h.
+        ["losa-dos-direcciones"] = new("Tablero", "LOSA EN DOS DIRECCIONES", "Tablero =", v => Tablero(v("Tablero ="))),
+        // DATOS C8 «Elemento / nivel =» (Losa de entrepiso N1).
+        ["losa-nervada"] = new("Losa nervada", "DATOS", "Elemento / nivel =", v => ConElemento("Losa", Corto(v("Elemento / nivel =")))),
         ["muros"] = new("Revisión de muros"),
         ["cadenas"] = new("Cadenas y castillos"),
         ["acero"] = new("Viga de acero"),
@@ -331,19 +349,48 @@ public static class CopiasDeUnLibro
     public static string Elemento(string? clave) =>
         clave is not null && PorClave.TryGetValue(clave, out var d) ? d.Elemento : "Cálculo";
 
-    /// <summary>Lo que dice la hoja del libro de esta copia («Trabe T-1 (25 × 50 cm)»), o null si no lo dice.</summary>
-    public static string? Nombre(string? clave, LibroConFormato libro)
+    /// <summary>
+    /// Lo que dice la hoja del libro de esta copia («Trabe T-1 (25 × 50 cm)»), o null si no lo dice. «hojas»: las de la copia
+    /// en la memoria (para los libros con una hoja por elemento, como los tableros de LOSA MACIZA); null = todas las del libro.
+    /// </summary>
+    public static string? Nombre(string? clave, LibroConFormato libro, IReadOnlyList<string>? hojas = null)
     {
         ArgumentNullException.ThrowIfNull(libro);
 
-        if (clave is null || !PorClave.TryGetValue(clave, out var d) || d.Hoja is null || d.Armar is null
-            || libro.Hoja(d.Hoja) is not { } hoja)
+        if (clave is null || !PorClave.TryGetValue(clave, out var d))
         {
             return null;
         }
 
-        // Los rotulos estan en la columna B y su valor es la primera celda con algo a la derecha (F en TRABE,
-        // C en las de las NTC 2023), en los primeros renglones de la hoja.
+        string? texto;
+
+        if (d.DeSusHojas is { } deSusHojas)
+        {
+            var nombres = hojas is { Count: > 0 } ? hojas.Distinct().ToList() : libro.Hojas.Select(h => h.Nombre).ToList();
+            var suyas = nombres.Select(n => libro.Hoja(n)).Where(h => h is not null)
+                .Select(h => (h!.Nombre, (Func<string, string?>)(r => Rotulos(libro, h).TryGetValue(r, out var v) ? v : null))).ToList();
+            texto = deSusHojas(suyas);
+        }
+        else
+        {
+            if (d.Hoja is null || d.Armar is null || libro.Hoja(d.Hoja) is not { } hoja)
+            {
+                return null;
+            }
+
+            var porRotulo = Rotulos(libro, hoja);
+            texto = d.Armar(r => porRotulo.TryGetValue(r, out var v) ? v : null);
+        }
+
+        return string.IsNullOrWhiteSpace(texto) ? null : texto.Trim();
+    }
+
+    /// <summary>
+    /// Los rotulos de la hoja y su valor: los rotulos estan en la columna B y su valor es la primera celda con algo a la derecha
+    /// (F en TRABE, C en las de las NTC 2023), en los primeros renglones de la hoja.
+    /// </summary>
+    private static Dictionary<string, string?> Rotulos(LibroConFormato libro, HojaConFormato hoja)
+    {
         var porRotulo = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var kv in hoja.Celdas.Where(x => x.Key.Columna == 2 && x.Key.Fila <= 60).OrderBy(x => x.Key.Fila))
@@ -370,9 +417,47 @@ public static class CopiasDeUnLibro
             porRotulo[r.Trim()] = valor;
         }
 
-        var texto = d.Armar(r => porRotulo.TryGetValue(r, out var v) ? v : null);
-        return string.IsNullOrWhiteSpace(texto) ? null : texto.Trim();
+        return porRotulo;
     }
+
+    /// <summary>«Escalera de rampa (7 peraltes de 18.0 cm)», o las dos: «… y dentada (8 peraltes de 17.5 cm)».</summary>
+    private static string? Escaleras(IReadOnlyList<(string Hoja, Func<string, string?> Valor)> hojas)
+    {
+        var partes = new List<string>();
+
+        foreach (var (hoja, valor) in hojas)
+        {
+            var tipo = hoja.Trim().ToUpperInvariant() switch
+            {
+                "ESCALERA RAMPA" => "de rampa",
+                "ESCALERA DENTADA" => "dentada",
+                _ => null,
+            };
+
+            if (tipo is not null && !partes.Any(p => p.StartsWith(tipo, StringComparison.Ordinal)))
+            {
+                partes.Add(Primero(valor("Geometría =")) is { } g ? $"{tipo} ({g})" : tipo);
+            }
+        }
+
+        return partes.Count == 0 ? null : "Escalera " + string.Join(" y ", partes);
+    }
+
+    /// <summary>«5.00 × 6.00 m entre ejes (m = 0.826) · … · h = 13 cm · …» → «Tablero 5.00 × 6.00 m entre ejes · h = 13 cm».</summary>
+    private static string? Tablero(string? t)
+    {
+        if (Primero(t) is not { } medidas)
+        {
+            return null;
+        }
+
+        var h = t!.Split('·').Select(x => x.Trim()).FirstOrDefault(x => x.StartsWith("h =", StringComparison.Ordinal));
+        return ConElemento("Tablero", h is null ? medidas : $"{medidas} · {h}");
+    }
+
+    /// <summary>Los primeros «n» pedazos separados por «·», enteros (con sus parentesis), hasta unos 64 caracteres.</summary>
+    private static string? Pedazos(string? t, int n) =>
+        string.IsNullOrWhiteSpace(t) ? null : Corto(string.Join(" · ", t.Split('·').Select(x => x.Trim()).Where(x => x.Length > 0).Take(n)));
 
     // ---------------------------------------------------------------- armar el subtitulo
 

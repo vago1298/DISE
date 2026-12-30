@@ -28,9 +28,6 @@ internal static class EscritorLibro
 {
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
-    private static readonly Regex Fila = new("<row\\b[^>]*?(?:/>|>.*?</row>)", RegexOptions.Singleline | RegexOptions.CultureInvariant);
-    private static readonly Regex CeldaRx = new("<c\\b[^>]*?(?:/>|>.*?</c>)", RegexOptions.Singleline | RegexOptions.CultureInvariant);
-    private static readonly Regex FormulaRx = new("<f\\b[^>]*?(?:/>|>.*?</f>)", RegexOptions.Singleline | RegexOptions.CultureInvariant);
 
     // Las que se usan en cada renglon y en cada celda, ya leidas: con Regex.Match(texto, patron) .NET
     // guarda solo las ultimas 15 y las demas se vuelven a leer en cada llamada (era casi todo el tiempo
@@ -38,8 +35,6 @@ internal static class EscritorLibro
     private static readonly Regex AbreRenglon = new("^<row\\b[^>]*?/?>", RegexOptions.CultureInvariant);
     private static readonly Regex AbreCelda = new("^<c\\b[^>]*?/?>", RegexOptions.CultureInvariant);
     private static readonly Regex AbreCeldaCierre = new("^<c\\b[^>]*?(/?)>", RegexOptions.CultureInvariant);
-    private static readonly Regex AtributosDeCelda = new("^<c\\b([^>]*?)/?>", RegexOptions.CultureInvariant);
-    private static readonly Regex UnAtributo = new("\\s+([\\w:]+)=\"([^\"]*)\"", RegexOptions.CultureInvariant);
     private static readonly Regex Spans = new("\\s+spans=\"[^\"]*\"", RegexOptions.CultureInvariant);
     private static readonly Regex EstiloS = new("\\s+s=\"[^\"]*\"", RegexOptions.CultureInvariant);
     private static readonly Dictionary<string, Regex> AtributoDeRenglon = new(StringComparer.Ordinal)
@@ -63,7 +58,13 @@ internal static class EscritorLibro
     /// </summary>
     public static void Guardar(LibroCalculo libro, string origen, string destino, bool comoCopia, CancellationToken cancelar = default)
     {
-        var cambios = libro.Cambios(cancelar);
+        Dictionary<HojaCalculo, Dictionary<(int Fila, int Columna), Celda>> cambios;
+
+        using (Macros.ContadoresDeMacro.Medir("guardar: calcular lo que falta"))
+        {
+            cambios = libro.Cambios(cancelar);
+        }
+
         var formulasCambiaron = false;
         var formato = libro.FormatoPendiente;
         var vacias = new Dictionary<(int Fila, int Columna), Celda>();
@@ -105,7 +106,19 @@ internal static class EscritorLibro
                 var celdas = cambios.TryGetValue(hoja, out var c) ? c : vacias;
                 CambiosDeHoja? fh = null;
                 formato?.Hojas.TryGetValue(hoja.Nombre, out fh);
-                partes.Cambiar(hoja.Parte, ReescribirHoja(xml, celdas, fh, ref formulasCambiaron, formato?.Estilos));
+
+                // Los renglones que la macro dejo como ya estaban en el archivo no se tocan; y una hoja que solo tenia eso no se
+                // reescribe (Rev. Muros: «actualizar filas» vuelve a ocultar los mismos renglones de sus 60 hojas por nivel).
+                if (fh is not null && QuitarOcultosQueYaEstaban(xml, fh) && celdas.Count == 0 && fh.Vacia)
+                {
+                    Macros.ContadoresDeMacro.Contar("guardar: hojas que no hizo falta reescribir");
+                    continue;
+                }
+
+                using (Macros.ContadoresDeMacro.Medir("guardar: reescribir una hoja"))
+                {
+                    partes.Cambiar(hoja.Parte, ReescribirHoja(xml, celdas, fh, ref formulasCambiaron, formato?.Estilos));
+                }
             }
 
             // Las graficas que hizo o borro una macro (GraficaDeMacro.cs), en el dibujo de su hoja.
@@ -119,6 +132,9 @@ internal static class EscritorLibro
                     }
                 }
             }
+
+            // Las formulas del libro que se forzaron a mano, en la parte de CadLink (LibroCalculo.Forzar.cs).
+            LibroCalculo.PonerForzadas(partes, libro);
 
             if (formato is not null && formato.Estilos.Cambiaron && partes.Existe("xl/styles.xml"))
             {
@@ -168,6 +184,7 @@ internal static class EscritorLibro
             de.CopyTo(fs);
             fs.Position = 0;
 
+            using var medida = Macros.ContadoresDeMacro.Medir("guardar: escribir el archivo");
             using var zip = new ZipArchive(fs, ZipArchiveMode.Update, leaveOpen: true);
             partes.Escribir(zip);
         }
@@ -343,6 +360,181 @@ internal static class EscritorLibro
         }
     }
 
+    /// <summary>
+    /// Quita de lo que cambio la macro los renglones que quedaron ocultos (o visibles) igual que en el archivo: reescribirlos daria
+    /// lo mismo. True si quito alguno. Se compara con el XML de la hoja que se va a reescribir, asi que vale aunque la macro haya
+    /// insertado o borrado renglones o la hoja sea nueva.
+    /// </summary>
+    internal static bool QuitarOcultosQueYaEstaban(string xml, CambiosDeHoja fh)
+    {
+        if (fh.FilasOcultas.Count == 0)
+        {
+            return false;
+        }
+
+        var ocultas = FilasOcultasDelXml(xml);
+        var iguales = fh.FilasOcultas.Where(kv => kv.Value == ocultas.Contains(kv.Key)).Select(kv => kv.Key).ToList();
+
+        foreach (var f in iguales)
+        {
+            fh.FilasOcultas.Remove(f);
+        }
+
+        return iguales.Count > 0;
+    }
+
+    /// <summary>Los renglones ocultos de la hoja en su XML (&lt;row r="…" hidden="1"&gt;), sin expresiones regulares.</summary>
+    internal static HashSet<int> FilasOcultasDelXml(string xml)
+    {
+        var res = new HashSet<int>();
+        var i0 = xml.IndexOf("<sheetData", StringComparison.Ordinal);
+        var fin = i0 < 0 ? -1 : xml.IndexOf("</sheetData>", i0, StringComparison.Ordinal);
+
+        if (fin < 0)
+        {
+            return res;
+        }
+
+        foreach (var (inicio, _) in Renglones(xml, i0, fin))
+        {
+            var cierre = xml.IndexOf('>', inicio);
+            var etiqueta = xml[inicio..(cierre + 1)];
+
+            if (LibroCalculo.Atributo(etiqueta, "hidden") is "1" or "true"
+                && int.TryParse(LibroCalculo.Atributo(etiqueta, "r"), NumberStyles.Integer, Inv, out var r))
+            {
+                res.Add(r);
+            }
+        }
+
+        return res;
+    }
+
+    /// <summary>
+    /// Los renglones (&lt;row …/&gt; o &lt;row …&gt;…&lt;/row&gt;) de s entre «desde» y «hasta»: donde empieza cada uno y cuanto mide. Es
+    /// lo mismo que la expresion Fila («&lt;row\b[^&gt;]*?(?:/&gt;|&gt;.*?&lt;/row&gt;)»), buscado con IndexOf: en las hojas grandes
+    /// (las de Rev. Muros: varios MB cada una) la expresion era la mitad de lo que tardaba guardar.
+    /// </summary>
+    internal static IEnumerable<(int Inicio, int Largo)> Renglones(string s, int desde, int hasta) => Elementos(s, desde, hasta, "<row", "</row>");
+
+    /// <summary>
+    /// Los elementos «abre…» de s entre «desde» y «hasta», como la expresion «abre\b[^&gt;]*?(?:/&gt;|&gt;.*?cierra)» (Fila, CeldaRx):
+    /// donde empieza cada uno y cuanto mide.
+    /// </summary>
+    internal static IEnumerable<(int Inicio, int Largo)> Elementos(string s, int desde, int hasta, string abre, string cierra)
+    {
+        var i = desde;
+
+        while (i < hasta && (i = s.IndexOf(abre, i, hasta - i, StringComparison.Ordinal)) >= 0)
+        {
+            var j = i + abre.Length;
+
+            // «\b»: <rowBreaks> no es un renglon.
+            if (j < hasta && EsDePalabra(s[j]))
+            {
+                i = j;
+                continue;
+            }
+
+            var cierre = s.IndexOf('>', j, hasta - j);
+
+            if (cierre < 0)
+            {
+                yield break;
+            }
+
+            if (cierre > j && s[cierre - 1] == '/')
+            {
+                yield return (i, cierre + 1 - i);
+                i = cierre + 1;
+                continue;
+            }
+
+            var fin = s.IndexOf(cierra, cierre + 1, hasta - cierre - 1, StringComparison.Ordinal);
+
+            if (fin < 0)
+            {
+                // Como la expresion: sin cierre aqui no hay elemento; se sigue buscando despues.
+                i++;
+                continue;
+            }
+
+            yield return (i, fin + cierra.Length - i);
+            i = fin + cierra.Length;
+        }
+    }
+
+    /// <summary>
+    /// Los atributos de la etiqueta de una celda («&lt;c r="A1" s="5" t="s"&gt;»), en su orden: lo mismo que daban las expresiones
+    /// «^&lt;c\b([^&gt;]*?)/?&gt;» y «\s+([\w:]+)="([^"]*)"», sin ellas (guardar lo que deja una macro en Rev. Muros reescribe cerca de un
+    /// millon de celdas: con las expresiones eran 5 µs por celda).
+    /// </summary>
+    internal static List<(string Nombre, string Valor)> AtributosDeLaCelda(string celda)
+    {
+        var res = new List<(string, string)>(4);
+
+        if (!celda.StartsWith("<c", StringComparison.Ordinal) || (celda.Length > 2 && EsDePalabra(celda[2])))
+        {
+            return res;
+        }
+
+        var gt = celda.IndexOf('>', 2);
+
+        if (gt < 0)
+        {
+            return res;
+        }
+
+        var fin = gt > 2 && celda[gt - 1] == '/' ? gt - 1 : gt;
+        var i = 2;
+
+        while (i < fin)
+        {
+            if (!char.IsWhiteSpace(celda[i]))
+            {
+                i++;
+                continue;
+            }
+
+            var j = i;
+
+            while (j < fin && char.IsWhiteSpace(celda[j]))
+            {
+                j++;
+            }
+
+            var k = j;
+
+            while (k < fin && (EsDePalabra(celda[k]) || celda[k] == ':'))
+            {
+                k++;
+            }
+
+            if (k == j || k + 1 >= fin || celda[k] != '=' || celda[k + 1] != '"')
+            {
+                i++;
+                continue;
+            }
+
+            var cierre = celda.IndexOf('"', k + 2, fin - k - 2);
+
+            if (cierre < 0)
+            {
+                i++;
+                continue;
+            }
+
+            res.Add((celda[j..k], celda[(k + 2)..cierre]));
+            i = cierre + 1;
+        }
+
+        return res;
+    }
+
+    /// <summary>Lo que \w de .NET toma por letra de una palabra.</summary>
+    private static bool EsDePalabra(char c) =>
+        char.IsLetterOrDigit(c) || CharUnicodeInfo.GetUnicodeCategory(c) is UnicodeCategory.NonSpacingMark or UnicodeCategory.ConnectorPunctuation;
+
     /// <summary>La hoja con esas celdas cambiadas (las que no existian se agregan en su lugar).</summary>
     internal static string ReescribirHoja(string xml, IReadOnlyDictionary<(int Fila, int Columna), Celda> celdas, ref bool formulasCambiaron) =>
         ReescribirHoja(xml, celdas, null, ref formulasCambiaron);
@@ -423,11 +615,12 @@ internal static class EscritorLibro
         var pendientes = new Queue<int>(porFila.Keys);
         var cambio = false;
 
-        foreach (Match m in Fila.Matches(contenido))
+        foreach (var (inicio, largo) in Renglones(contenido, 0, contenido.Length))
         {
-            sb.Append(contenido, pos, m.Index - pos);
-            pos = m.Index + m.Length;
-            var etiqueta = AbreRenglon.Match(m.Value).Value;
+            sb.Append(contenido, pos, inicio - pos);
+            pos = inicio + largo;
+            var valor = contenido.Substring(inicio, largo);
+            var etiqueta = AbreRenglon.Match(valor).Value;
             var r = int.TryParse(LibroCalculo.Atributo(etiqueta, "r"), NumberStyles.Integer, Inv, out var rr) ? rr : -1;
 
             // Los renglones nuevos que van antes de este.
@@ -440,11 +633,11 @@ internal static class EscritorLibro
             if (r > 0 && pendientes.Count > 0 && pendientes.Peek() == r)
             {
                 pendientes.Dequeue();
-                sb.Append(Renglon(m.Value, etiqueta, r, porFila[r], estilosColumna, formato, estilosForzados, ref cambio));
+                sb.Append(Renglon(valor, etiqueta, r, porFila[r], estilosColumna, formato, estilosForzados, ref cambio));
                 continue;
             }
 
-            var renglon = m.Value;
+            var renglon = valor;
 
             // Un renglon que la macro mostro: el mismo, sin «hidden».
             if (r > 0 && formato is not null && formato.FilasOcultas.TryGetValue(r, out var ocultaR) && !ocultaR)
@@ -930,11 +1123,12 @@ internal static class EscritorLibro
         var pendientes = new Queue<int>(celdas.Keys);
         var pos = 0;
 
-        foreach (Match m in CeldaRx.Matches(interior))
+        foreach (var (inicio, largo) in Elementos(interior, 0, interior.Length, "<c", "</c>"))
         {
-            sb.Append(interior, pos, m.Index - pos);
-            pos = m.Index + m.Length;
-            var tag = AbreCelda.Match(m.Value).Value;
+            sb.Append(interior, pos, inicio - pos);
+            pos = inicio + largo;
+            var valor = interior.Substring(inicio, largo);
+            var tag = AbreCelda.Match(valor).Value;
             var col = LibroCalculo.Atributo(tag, "r") is { } refe && LibroConFormato.Referencia(refe, out _, out var cc) ? cc : -1;
 
             while (pendientes.Count > 0 && col > 0 && pendientes.Peek() < col)
@@ -946,11 +1140,11 @@ internal static class EscritorLibro
             if (col > 0 && pendientes.Count > 0 && pendientes.Peek() == col)
             {
                 pendientes.Dequeue();
-                sb.Append(CeldaXml(m.Value, fila, col, celdas[col], null, Forzado(forzados, fila, col), ref cambio));
+                sb.Append(CeldaXml(valor, fila, col, celdas[col], null, Forzado(forzados, fila, col), ref cambio));
             }
             else
             {
-                sb.Append(m.Value);
+                sb.Append(valor);
             }
         }
 
@@ -1000,14 +1194,12 @@ internal static class EscritorLibro
 
         if (original is not null)
         {
-            var tag = AtributosDeCelda.Match(original).Groups[1].Value;
-
             // Sus atributos menos r y t (el tipo depende del valor nuevo); s, el nuevo si lo hay.
-            foreach (Match a in UnAtributo.Matches(tag))
+            foreach (var (nombre, valor) in AtributosDeLaCelda(original))
             {
-                if (a.Groups[1].Value is not ("r" or "t") && !(a.Groups[1].Value == "s" && estiloForzado is not null))
+                if (nombre is not ("r" or "t") && !(nombre == "s" && estiloForzado is not null))
                 {
-                    sb.Append(' ').Append(a.Groups[1].Value).Append("=\"").Append(a.Groups[2].Value).Append('"');
+                    sb.Append(' ').Append(nombre).Append("=\"").Append(valor).Append('"');
                 }
             }
 
@@ -1016,8 +1208,7 @@ internal static class EscritorLibro
                 sb.Append(" s=\"").Append(estiloForzado).Append('"');
             }
 
-            var f = FormulaRx.Match(original);
-            formulaOriginal = f.Success ? f.Value : null;
+            formulaOriginal = Elementos(original, 0, original.Length, "<f", "</f>").Select(x => original.Substring(x.Inicio, x.Largo)).FirstOrDefault();
         }
         else if (estiloNuevo is not null)
         {

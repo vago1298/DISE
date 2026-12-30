@@ -486,13 +486,14 @@ internal static class PruebaMemoriaJunta
         Check("con una sola trabe la sección sale como siempre: sin subtítulo, como la 4.1",
             !docSolo.Cuerpo.OfType<BloqueCopia>().Any() && EditorMemoria.NumerarVisibles(sola)[unica] == "4.1");
 
-        // En el capitulo 3 (dos losas), como antes: cada copia en su seccion.
+        // En el capitulo 3 (dos losas) tambien, desde la ronda 9 («si junta las losas aunque sean del mismo libro»): una sola 3.1.
+        // Lo demas del capitulo 3 se prueba en [22].
         var losas = EditorMemoria.Nueva();
         var l1 = Agregar(losas, carpetaHojas, carpeta, "losa-una-direccion");
         var l2 = Agregar(losas, carpetaHojas, carpeta, "losa-una-direccion");
         var nl = EditorMemoria.NumerarVisibles(losas);
-        Check("en el capítulo 3 (sistema de piso) dos copias siguen siendo dos secciones (3.1 y 3.2): el usuario lo pidió para el 4 y el 5",
-            nl[l1] == "3.1" && nl[l2] == "3.2", nl[l1] + " " + nl[l2]);
+        Check("en el capítulo 3 (sistema de piso) dos copias del mismo libro también son una sola sección (3.1): el usuario lo pidió en la ronda 9",
+            nl[l1] == "3.1" && nl[l2] == "3.1", nl[l1] + " " + nl[l2]);
     }
 
     /// <summary>Una memoria hecha antes: las trabes repetidas en secciones separadas, en el orden en que se agregaron.</summary>

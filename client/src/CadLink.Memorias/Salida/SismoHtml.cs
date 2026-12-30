@@ -1,0 +1,729 @@
+using System.Globalization;
+using System.Net;
+using System.Reflection;
+using System.Text;
+using System.Text.Json;
+using CadLink.Memorias.Calculo;
+
+namespace CadLink.Memorias.Salida;
+
+// ============================================================================
+//  EL RECUADRO DEL ANALISIS SISMICO EN LA VISTA DE LA HOJA DE ESPECTRO (Calculo/SismoDeHoja)
+//
+//  Va al principio del apartado de la zona sismica y trae, en este orden:
+//
+//    - los pasos del analisis (las hojas del libro en el orden en que se hacen) con cuantas revisiones de
+//      cada una cumplen; pulsar una hoja la abre (el mismo {hoja} de la navegacion);
+//    - el mapa de Mexico con las zonas A, B, C y D (Sismo/mapa-zonas-sismicas.json: los estados de Natural
+//      Earth y las zonas digitalizadas de la figura 1.2 del MDOC CFE 2015), la de la hoja resaltada; con el
+//      raton encima dice el estado y la zona; pulsar una zona (en el mapa o en la leyenda) la escribe en la
+//      celda de la zona con {f, c, v}, como escribir la celda; rueda, arrastre, doble clic y + − para
+//      acercar y mover. Las zonas son aproximadas y el mapa lo dice: la que vale es la de la hoja;
+//    - la ficha: la a0r de PRODISIS (se escribe aqui: en la app no se veia), el terreno, la zona que le toca
+//      a la a0r por la tabla 1.3 (si no es la de la hoja, se dice y se puede usar con un boton) y los
+//      parametros de la hoja, cada uno con su «¿de donde sale?» (y, si esta en la app, el de la formula);
+//    - la grafica del espectro con los valores de la tabla de la hoja: Sa, servicio, ax y ay contra T, con
+//      Ta, Tb y Tc y los periodos del modelo (Te0X y Te0Y) sobre su curva; el cursor da T y las ordenadas;
+//    - el cortante basal de X y Y contra sus minimos (los de la hoja), con su barra D/C.
+//
+//  Todo con los valores de la hoja. La pagina recibe el estado completo en window.__sismo y, cuando cambia,
+//  en cadlink({sismo: ...}) (GeneradorApp.Valores); el script de este archivo envuelve window.cadlink como
+//  los de los otros recuadros y vuelve a pintar lo que cambio.
+//
+//  Escrito desde cero para CadLink.
+// ============================================================================
+
+public static class SismoHtml
+{
+    /// <summary>El id del recuadro en la pagina y la clave de su estado en cadlink({...}).</summary>
+    public const string Id = "sismo";
+
+    public const string Clave = "sismo";
+
+    private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+    private static string H(string? s) => WebUtility.HtmlEncode(s ?? string.Empty);
+
+    private static readonly Lazy<string> MapaGuardado = new(() =>
+    {
+        using var s = typeof(SismoHtml).Assembly.GetManifestResourceStream("CadLink.Memorias.Sismo.mapa-zonas-sismicas.json")
+                      ?? throw new InvalidOperationException("Falta el recurso del mapa de las zonas sísmicas.");
+        using var r = new StreamReader(s, Encoding.UTF8);
+        return r.ReadToEnd();
+    });
+
+    /// <summary>El mapa (JSON): los estados con sus zonas, las regiones «zona ≥ B», «≥ C», «≥ D» y lo que cubre la figura.</summary>
+    public static string Mapa => MapaGuardado.Value;
+
+    /// <summary>
+    /// Los colores de las zonas y de las curvas en el tema de la pagina. Los de las zonas siguen los de la figura 1.2 (A verde, B
+    /// amarillo, C naranja, D rojo); los tenues, para las zonas que no son la de la hoja, son el color a la mitad con el fondo.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> Colores(bool oscuro) => oscuro
+        ? new Dictionary<string, string>
+        {
+            ["A"] = "#6f9f3c", ["B"] = "#b9a134", ["C"] = "#c27432", ["D"] = "#b8463b",
+            ["At"] = "#425c2d", ["Bt"] = "#675d29", ["Ct"] = "#6b4629", ["Dt"] = "#662f2c",
+            ["sin"] = "#2c333c", ["borde"] = "#7d8794", ["sel"] = "#e3e7ec", ["punto"] = "#ffffff",
+            ["sa"] = "#4cc068", ["sv"] = "#98a2ae", ["ax"] = "#5b86c4", ["ay"] = "#38bdf8", ["per"] = "#f87171", ["t"] = "#6b7686",
+        }
+        : new Dictionary<string, string>
+        {
+            ["A"] = "#9ccc5a", ["B"] = "#f2cf3f", ["C"] = "#f2994a", ["D"] = "#e0533f",
+            ["At"] = "#dcebc6", ["Bt"] = "#f8eebb", ["Ct"] = "#f8d6b8", ["Dt"] = "#f3bfb6",
+            ["sin"] = "#e5e7eb", ["borde"] = "#4b5563", ["sel"] = "#1c3557", ["punto"] = "#1f2328",
+            ["sa"] = "#2e9d4a", ["sv"] = "#6b7280", ["ax"] = "#1c3557", ["ay"] = "#0f9ed5", ["per"] = "#dc2626", ["t"] = "#9aa1ab",
+        };
+
+    /// <summary>Lo que no cambia con los datos: el recuadro con sus lugares (los llena el script).</summary>
+    public static string Bloque(SismoApp s)
+    {
+        var sb = new StringBuilder(4096);
+        sb.Append("<div class=\"sismo\" id=\"").Append(Id).Append("\">");
+        sb.Append("<div class=\"sz-pasos\" id=\"sz-pasos\"></div>");
+        sb.Append("<div class=\"sz-fila\"><div class=\"sz-mapa-caja\">")
+          .Append("<div class=\"sz-titulo\">Regionalización sísmica de la República Mexicana (MDOC CFE 2015, figura 1.2)</div>")
+          .Append("<div class=\"sz-mapa\" id=\"sz-mapa\"><div class=\"sz-lienzo\" id=\"sz-lienzo\"></div>")
+          .Append("<div class=\"sz-zoom\"><button type=\"button\" data-zoom=\"mas\" title=\"Acercar (también con la rueda)\">+</button>")
+          .Append("<button type=\"button\" data-zoom=\"menos\" title=\"Alejar\">−</button>")
+          .Append("<button type=\"button\" data-zoom=\"todo\" title=\"Todo el país (también con doble clic)\">País</button></div>")
+          .Append("<div class=\"sz-globo\" id=\"sz-globo\" hidden></div></div>")
+          .Append("<div class=\"sz-leyenda\" id=\"sz-leyenda\"></div>")
+          .Append("<p class=\"sz-aviso-mapa\">Zonas aproximadas, de referencia: la zona que vale es la que se escribe en la hoja ")
+          .Append("(tabla 1.3 del MDOC con la a0r de PRODISIS del sitio).</p>")
+          .Append("<p class=\"sz-fuente\">Estados: Natural Earth (dominio público). Zonas: digitalizadas de la figura 1.2 del MDOC CFE 2015. ")
+          .Append("Pulsa una zona para escribirla en la hoja; arrastra para mover, rueda para acercar.</p>")
+          .Append("</div><div class=\"sz-ficha\" id=\"sz-ficha\"></div></div>");
+        sb.Append("<div class=\"sz-grafica\" id=\"sz-grafica\"></div>");
+        sb.Append("<div class=\"sz-cortante\" id=\"sz-cortante\"></div>");
+        sb.Append("<div class=\"sz-notas\" id=\"sz-notas\"></div>");
+        sb.Append("</div>");
+        return sb.ToString();
+    }
+
+    /// <summary>Los datos de la pagina: window.__sismo = {e: estado, m: mapa, c: colores}.</summary>
+    public static string Datos(AppDeHoja app, SismoApp s, bool oscuro) =>
+        "{\"e\":" + Estado(app, s) + ",\"m\":" + Mapa + ",\"c\":" + JsonSerializer.Serialize(Colores(oscuro)) + "}";
+
+    /// <summary>
+    /// El estado del recuadro (lo que cambia con los datos), en JSON: la zona, el terreno, la a0r, los
+    /// parametros, la curva, los periodos, el cortante basal, los pasos y las notas.
+    /// </summary>
+    public static string Estado(AppDeHoja app, SismoApp s)
+    {
+        var enLaApp = new HashSet<(int, int)>(app.Celdas.Select(c => (c.Fila, c.Columna)));
+        string? IdEnLaApp(string hoja, int f, int c) =>
+            hoja == app.Hoja && enLaApp.Contains((f, c)) ? "v" + f.ToString(Inv) + "_" + c.ToString(Inv) : null;
+        string Celda(string hoja, int f, int c) => hoja + "!" + Excel.LibroConFormato.NombreColumna(c) + f.ToString(Inv);
+
+        var curva = s.Curva;
+        double?[] Serie(string k) => curva.Series.TryGetValue(k, out var l) ? l.Select(x => x is { } d ? (double?)Redondo(d) : null).ToArray() : Array.Empty<double?>();
+
+        var e = new Dictionary<string, object?>
+        {
+            ["h"] = s.Hoja,
+            ["z"] = s.Zona,
+            ["ze"] = s.ZonaEditable,
+            ["zh"] = s.HojaDeLaZona,
+            ["zf"] = s.Fila,
+            ["zc"] = s.Columna,
+            ["zo"] = s.OpcionesDeZona,
+            ["zt"] = s.ZonaPorA0r,
+            ["t"] = s.Terreno,
+            ["te"] = s.TerrenoEditable,
+            ["tf"] = s.FilaTerreno,
+            ["tc"] = s.ColumnaTerreno,
+            ["to"] = s.OpcionesDeTerreno,
+            ["a0r"] = s.A0r is { } a ? Redondo(a) : null,
+            ["af"] = s.FilaA0r,
+            ["ac"] = s.ColumnaA0r,
+            ["acel"] = s.FilaA0r is { } fa && s.ColumnaA0r is { } ca ? Celda(s.Hoja, fa, ca) : null,
+            ["p"] = s.Parametros.Select(p => new Dictionary<string, object?>
+            {
+                ["k"] = p.Clave, ["n"] = p.Nombre, ["t"] = p.Texto, ["u"] = p.Unidad, ["v"] = p.Valor is { } v ? Redondo(v) : null,
+                ["d"] = p.DeDonde, ["c"] = Celda(p.Hoja, p.Fila, p.Columna), ["id"] = IdEnLaApp(p.Hoja, p.Fila, p.Columna),
+            }).ToList(),
+            ["cu"] = new Dictionary<string, object?>
+            {
+                ["f"] = curva.PrimeraFila,
+                ["T"] = curva.T.Select(Redondo).ToArray(),
+                ["sa"] = Serie("sa (g)"),
+                ["sv"] = Serie("sa servicio (g)"),
+                ["ax"] = Serie("ax (g)"),
+                ["ay"] = Serie("ay (g)"),
+                ["qx"] = Serie("q' x"),
+                ["qy"] = Serie("q' y"),
+                ["r"] = Serie("r"),
+            },
+            ["pe"] = s.Periodos.Select(p => new Dictionary<string, object?>
+            {
+                ["n"] = p.Nombre, ["d"] = p.Direccion, ["v"] = Redondo(p.Valor), ["h"] = p.Hoja, ["c"] = Celda(p.Hoja, p.Fila, p.Columna),
+            }).ToList(),
+            ["co"] = s.Cortantes.Select(c => new Dictionary<string, object?>
+            {
+                ["d"] = c.Direccion, ["h"] = c.Hoja, ["v0"] = c.Actuante is { } v0 ? Redondo(v0) : null, ["cv"] = c.CeldaActuante,
+                ["w"] = c.Peso is { } w ? Redondo(w) : null,
+                ["m"] = c.Minimos.Select(m => new Dictionary<string, object?> { ["n"] = m.Nombre, ["v"] = Redondo(m.Valor), ["c"] = m.Celda }).ToList(),
+                ["e"] = c.Estado, ["cl"] = c.Conclusiones, ["rel"] = c.Relacion is { } r ? Math.Round(r, 4) : null, ["s"] = c.Seccion,
+            }).ToList(),
+            ["ec"] = s.EspectroDelCortante,
+            ["pa"] = s.Pasos.Select(p => new Dictionary<string, object?>
+            {
+                ["n"] = p.Nombre,
+                ["h"] = p.Hojas.Select(x => new Dictionary<string, object?>
+                {
+                    ["h"] = x.Hoja, ["si"] = x.Cumplen, ["no"] = x.NoCumplen, ["pe"] = x.Pendientes, ["er"] = x.Errores, ["aqui"] = x.Hoja == s.Hoja,
+                }).ToList(),
+            }).ToList(),
+            ["no"] = s.Notas,
+        };
+        return JsonSerializer.Serialize(e, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+    }
+
+    /// <summary>
+    /// El estado para cadlink({sismo: ...}), solo si cambio (con «anteriores», lo que ya tiene la pagina).
+    /// </summary>
+    public static void Valores(AppDeHoja app, SismoApp s, IDictionary<string, object> res, Dictionary<string, string>? anteriores)
+    {
+        var estado = Estado(app, s);
+
+        if (anteriores is not null)
+        {
+            if (anteriores.TryGetValue(Clave, out var ya) && ya == estado)
+            {
+                return;
+            }
+
+            anteriores[Clave] = estado;
+        }
+
+        res[Clave] = JsonDocument.Parse(estado).RootElement.Clone();
+    }
+
+    private static double Redondo(double v) =>
+        v == 0 || !double.IsFinite(v) ? 0 : double.Parse(v.ToString("G6", Inv), Inv);
+
+    /// <summary>El CSS del recuadro, con la paleta de STRUCTURAL DESIGN del tema de la pagina.</summary>
+    public static string Css(bool oscuro)
+    {
+        var tarjeta = oscuro ? "#15191e" : "#ffffff";        // --sb-bg
+        var panel = oscuro ? "#1c2128" : "#fbfbfb";          // --sb-panel
+        var texto = oscuro ? "#e3e7ec" : "#1f2328";          // --sb-text
+        var tenue = oscuro ? "#98a2ae" : "#6b7280";          // --sb-text-dim
+        var borde = oscuro ? "#343b45" : "#dcdfe3";          // --sb-border
+        var encima = oscuro ? "#2c333c" : "#e8ebef";         // --sb-hover-ui
+        var marca = oscuro ? "#5b86c4" : "#1c3557";          // --sb-brand
+        var ambar = oscuro ? "#3a3020" : "#fff4d6";
+        var ambarBorde = oscuro ? "#8a6d2a" : "#e3b54a";
+        var c = Colores(oscuro);
+        return $$"""
+
+.sismo{border:1px solid {{borde}};border-radius:8px;padding:10px 12px;margin:4px 0 14px 0;background:{{panel}};color:{{texto}};}
+.sismo.calculando{opacity:.75;}
+.sz-pasos{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px 0;}
+.sz-paso{display:flex;align-items:center;gap:4px;border:1px solid {{borde}};border-radius:6px;padding:3px 6px;background:{{tarjeta}};font-size:12px;}
+.sz-paso .sz-num{display:inline-block;min-width:16px;height:16px;line-height:16px;border-radius:8px;background:{{marca}};color:#fff;text-align:center;font-size:10.5px;}
+.sz-paso .sz-pnom{font-weight:600;}
+.sz-ir{border:1px solid {{borde}};background:transparent;color:{{texto}};border-radius:4px;padding:1px 5px;font-size:11.5px;cursor:pointer;display:inline-flex;align-items:center;gap:4px;}
+.sz-ir:hover{background:{{encima}};}
+.sz-ir.aqui{border-color:{{marca}};cursor:default;font-weight:600;}
+.sz-pt{display:inline-block;width:8px;height:8px;border-radius:4px;background:{{tenue}};}
+.sz-pt.si{background:#2e9d4a;}.sz-pt.no{background:#dc2626;}.sz-pt.pend{background:#d99a1e;}
+.sz-fila{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start;}
+.sz-mapa-caja{flex:1 1 430px;min-width:300px;}
+.sz-ficha{flex:1 1 320px;min-width:280px;}
+.sz-titulo{font-weight:600;color:{{marca}};font-size:12.5px;margin:0 0 4px 0;}
+.sz-mapa{position:relative;border:1px solid {{borde}};border-radius:6px;background:{{tarjeta}};overflow:hidden;touch-action:none;user-select:none;}
+.sz-lienzo svg{display:block;width:100%;height:auto;cursor:crosshair;}
+.sz-lienzo svg.arrastrando{cursor:grabbing;}
+.sz-edo{fill:transparent;stroke:{{c["borde"]}};stroke-width:.7;vector-effect:non-scaling-stroke;}
+.sz-edo.encima{stroke:{{c["sel"]}};stroke-width:2;}
+.sz-linea{fill:none;stroke:{{c["sel"]}};stroke-width:2.2;vector-effect:non-scaling-stroke;}
+.sz-zoom{position:absolute;right:6px;top:6px;display:flex;flex-direction:column;gap:3px;}
+.sz-zoom button{min-width:24px;height:24px;border:1px solid {{borde}};border-radius:4px;background:{{tarjeta}};color:{{texto}};cursor:pointer;font-size:13px;line-height:20px;padding:0 4px;}
+.sz-zoom button:hover{background:{{encima}};}
+.sz-globo{position:absolute;pointer-events:none;background:{{tarjeta}};border:1px solid {{borde}};border-radius:5px;padding:4px 7px;font-size:12px;box-shadow:0 2px 6px rgba(0,0,0,.18);max-width:240px;}
+.sz-leyenda{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0 2px 0;}
+.sz-zona{display:flex;align-items:center;gap:5px;border:1px solid {{borde}};border-radius:5px;background:{{tarjeta}};color:{{texto}};padding:3px 7px;font-size:12px;cursor:pointer;}
+.sz-zona:hover{background:{{encima}};}
+.sz-zona[aria-pressed="true"]{border-color:{{c["sel"]}};box-shadow:inset 0 0 0 1px {{c["sel"]}};font-weight:600;}
+.sz-zona[disabled]{cursor:default;}
+.sz-zona i{display:inline-block;width:14px;height:12px;border-radius:2px;border:1px solid {{c["borde"]}};}
+.sz-zona small{color:{{tenue}};font-weight:400;}
+.sz-zona .sz-a0r{color:{{marca}};font-weight:600;}
+.sz-aviso-mapa{font-size:11.5px;color:{{texto}};margin:4px 0 0 0;}
+.sz-fuente{font-size:11px;color:{{tenue}};margin:2px 0 0 0;}
+.sz-grupo{border:1px solid {{borde}};border-radius:6px;background:{{tarjeta}};padding:6px 8px;margin:0 0 8px 0;}
+.sz-grupo h4{margin:0 0 4px 0;font-size:12.5px;color:{{marca}};}
+.sz-p{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 6px;padding:2px 0;border-bottom:1px dashed {{borde}};font-size:12.5px;}
+.sz-p:last-child{border-bottom:none;}
+.sz-p .sz-n{min-width:112px;color:{{tenue}};}
+.sz-dos{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));column-gap:14px;}
+.sz-dos h4{grid-column:1/-1;}
+.sz-dos .sz-p .sz-n{min-width:52px;}
+.sz-dos .sz-p:last-child{border-bottom:1px dashed {{borde}};}
+.sz-p b{font-variant-numeric:tabular-nums;}
+.sz-q{border:1px solid {{borde}};background:transparent;color:{{marca}};border-radius:9px;width:18px;height:18px;font-size:11px;line-height:14px;padding:0;cursor:pointer;margin-left:auto;}
+.sz-dd{flex-basis:100%;font-size:11.5px;color:{{tenue}};padding:2px 0 4px 0;}
+.sz-dd button{border:none;background:none;color:{{marca}};cursor:pointer;padding:0;font-size:11.5px;text-decoration:underline;}
+.sz-chips{display:inline-flex;gap:3px;}
+.sz-chip{border:1px solid {{borde}};background:{{tarjeta}};color:{{texto}};border-radius:4px;padding:1px 7px;font-size:12px;cursor:pointer;}
+.sz-chip[aria-pressed="true"]{background:{{marca}};border-color:{{marca}};color:#fff;}
+.sz-chip[disabled]{cursor:default;opacity:.7;}
+.sz-entrada{width:86px;font:inherit;font-size:12.5px;padding:1px 4px;border:1px solid {{borde}};border-radius:4px;background:{{tarjeta}};color:{{texto}};}
+.sz-aviso{background:{{ambar}};border:1px solid {{ambarBorde}};border-radius:5px;padding:4px 7px;font-size:12px;margin:4px 0;}
+.sz-aviso button{margin-left:6px;}
+.sz-bien{font-size:12px;color:#2e9d4a;margin:3px 0;}
+.sz-grafica{border:1px solid {{borde}};border-radius:6px;background:{{tarjeta}};padding:6px 8px;margin:4px 0 8px 0;position:relative;}
+.sz-gcab{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 4px 0;font-size:12px;}
+.sz-gcab .sz-titulo{margin:0 8px 0 0;}
+.sz-serie{border:1px solid {{borde}};background:transparent;color:{{texto}};border-radius:4px;padding:1px 6px;font-size:11.5px;cursor:pointer;display:inline-flex;align-items:center;gap:4px;}
+.sz-serie i{display:inline-block;width:14px;height:3px;border-radius:1px;}
+.sz-serie.apagada{opacity:.45;text-decoration:line-through;}
+.sz-rango{border:1px solid {{borde}};background:transparent;color:{{texto}};border-radius:4px;padding:1px 6px;font-size:11.5px;cursor:pointer;}
+.sz-rango[aria-pressed="true"]{border-color:{{marca}};color:{{marca}};font-weight:600;}
+.sz-g svg{display:block;width:100%;height:auto;}
+.sz-g .rej{stroke:{{borde}};stroke-width:1;}
+.sz-g .eje{stroke:{{tenue}};stroke-width:1;}
+.sz-g .num{fill:{{tenue}};font-size:11px;}
+.sz-g .tt{stroke:{{c["t"]}};stroke-dasharray:4 3;stroke-width:1;}
+.sz-g .ttx{fill:{{tenue}};font-size:11px;}
+.sz-g .per{stroke:{{c["per"]}};stroke-dasharray:2 3;stroke-width:1.2;}
+.sz-g .perx{fill:{{c["per"]}};font-size:11px;font-weight:600;}
+.sz-g .cur{stroke:{{texto}};stroke-width:1;opacity:.55;}
+.sz-lectura{font-size:12px;color:{{texto}};min-height:17px;margin:2px 0 0 0;font-variant-numeric:tabular-nums;}
+.sz-lectura b{font-weight:600;}
+.sz-cortante{display:flex;flex-wrap:wrap;gap:10px;}
+.sz-cort{flex:1 1 300px;border:1px solid {{borde}};border-radius:6px;background:{{tarjeta}};padding:6px 8px;font-size:12.5px;}
+.sz-cort h4{margin:0 0 4px 0;font-size:12.5px;color:{{marca}};display:flex;gap:6px;align-items:center;}
+.sz-cort h4 .sz-ir{margin-left:auto;font-weight:400;}
+.sz-cort .sz-fl{display:flex;gap:6px;padding:1px 0;}
+.sz-cort .sz-fl span:first-child{flex:1 1 auto;color:{{tenue}};}
+.sz-cort .sz-fl b{font-variant-numeric:tabular-nums;}
+.sz-dc{position:relative;height:8px;border-radius:4px;background:{{encima}};margin:5px 0 3px 0;overflow:hidden;}
+.sz-dc i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;}
+.sz-dc .uno{position:absolute;top:-2px;bottom:-2px;width:1px;background:{{texto}};}
+.sz-dc-t{font-size:12px;}
+.sz-cl{font-size:11.5px;color:{{tenue}};margin:3px 0 0 0;}
+.sz-notas p{font-size:11.5px;color:{{tenue}};margin:2px 0;}
+.sz-v{color:#2e9d4a;}.sz-a{color:#c58a12;}.sz-r{color:#dc2626;}
+
+""";
+    }
+
+    /// <summary>El script del recuadro (va despues del de la pagina; envuelve window.cadlink para atender {sismo}).</summary>
+    public const string Script = """
+<script>
+(function(){
+  var S = window.__sismo, raiz = document.getElementById('sismo');
+  if (!S || !raiz) return;
+  var E = S.e, M = S.m, COL = S.c;
+  function $(id){ return document.getElementById(id); }
+  function esc(t){ return String(t == null ? '' : t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+  function num(v, d){ return v == null || !isFinite(v) ? '—' : (+v).toFixed(d); }
+  var enviados = S.enviados = [];
+  function enviar(o){ enviados.push(o); if (window.chrome && chrome.webview) chrome.webview.postMessage(o); }
+  // Uno a la vez: mientras CadLink calcula lo que se escribio (o 4 s si no contesta: estaba ocupado).
+  var espera = null;
+  function libre(){ clearTimeout(espera); espera = null; raiz.classList.remove('calculando'); }
+  function escribir(f, c, v){
+    if (espera || !f || !c) return false;
+    enviar({f: +f, c: +c, v: String(v)}); raiz.classList.add('calculando'); espera = setTimeout(libre, 4000); return true;
+  }
+  var aviso = '';
+
+  // ---------------------------------------------------------------- el mapa
+  var K = Math.cos(23.5 * Math.PI / 180), X0 = Math.round(M.marco[0] * 100), Y1 = Math.round(M.marco[3] * 100);
+  var W = (M.marco[2] - M.marco[0]) * 100 * K, H = (M.marco[3] - M.marco[1]) * 100;
+  function px(x){ return (x - X0) * K; }
+  function py(y){ return Y1 - y; }
+  function anillo(r){ var s = ''; for (var i = 0; i < r.length; i += 2) s += (i ? 'L' : 'M') + px(r[i]).toFixed(1) + ' ' + py(r[i + 1]).toFixed(1); return s + 'Z'; }
+  function caminos(anillos){ return anillos.map(anillo).join(''); }
+  // La caja de cada estado (para no probar todos con el punto).
+  M.estados.forEach(function(e){
+    var a = [Infinity, Infinity, -Infinity, -Infinity];
+    e.p.forEach(function(p){ var r = p[0]; for (var i = 0; i < r.length; i += 2){ a[0] = Math.min(a[0], r[i]); a[1] = Math.min(a[1], r[i + 1]); a[2] = Math.max(a[2], r[i]); a[3] = Math.max(a[3], r[i + 1]); } });
+    e.caja = a;
+  });
+  // Punto en un anillo (par-impar) y en un juego de anillos.
+  function enAnillo(x, y, r){
+    var d = false;
+    for (var i = 0, j = r.length - 2; i < r.length; j = i, i += 2){
+      var xi = r[i], yi = r[i + 1], xj = r[j], yj = r[j + 1];
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) d = !d;
+    }
+    return d;
+  }
+  function enAnillos(x, y, rs){ var d = false; for (var k = 0; k < rs.length; k++) if (enAnillo(x, y, rs[k])) d = !d; return d; }
+  function estadoEn(lon, lat){
+    var x = lon * 100, y = lat * 100;
+    for (var k = 0; k < M.estados.length; k++){
+      var e = M.estados[k], a = e.caja;
+      if (x < a[0] || x > a[2] || y < a[1] || y > a[3]) continue;
+      for (var p = 0; p < e.p.length; p++) if (enAnillos(x, y, e.p[p])) return e;
+    }
+    return null;
+  }
+  // La zona en un punto del pais: la mayor cuya region lo contiene; '' donde la figura no da zona; null fuera del pais.
+  function zonaEn(lon, lat){
+    if (!estadoEn(lon, lat)) return null;
+    var x = lon * 100, y = lat * 100, zs = ['D', 'C', 'B'];
+    for (var k = 0; k < zs.length; k++) if (enAnillos(x, y, M.zonas[zs[k]] || [])) return zs[k];
+    return enAnillos(x, y, M.cubre) ? 'A' : '';
+  }
+  var NOMBRES = {A: 'Baja', B: 'Moderada', C: 'Alta', D: 'Muy alta'};
+  var RANGOS = {A: 'a0r < 50', B: '50 ≤ a0r < 100', C: '100 ≤ a0r < 200', D: 'a0r ≥ 200'};
+  var lienzo = $('sz-lienzo'), globo = $('sz-globo');
+  var pais = M.estados.map(function(e){ return e.p.map(caminos).join(''); });
+  lienzo.innerHTML = '<svg id="sz-svg" viewBox="0 0 ' + W.toFixed(0) + ' ' + H.toFixed(0) + '" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Mapa de México con las zonas sísmicas">'
+    + '<defs><clipPath id="sz-pais"><path d="' + pais.join('') + '"/></clipPath></defs>'
+    + '<g clip-path="url(#sz-pais)"><rect class="sz-sin" x="-9999" y="-9999" width="29999" height="29999"/>'
+    + '<path class="sz-z" data-z="A" fill-rule="evenodd" d="' + caminos(M.cubre) + '"/>'
+    + ['B', 'C', 'D'].map(function(z){ return '<path class="sz-z" data-z="' + z + '" fill-rule="evenodd" d="' + caminos(M.zonas[z] || []) + '"/>'; }).join('')
+    + '<g id="sz-lineas"></g></g>'
+    + '<g class="sz-estados">' + pais.map(function(d, k){ return '<path class="sz-edo" data-i="' + k + '" d="' + d + '"/>'; }).join('') + '</g>'
+    + '<g id="sz-marca"></g></svg>';
+  var svg = $('sz-svg');
+  // La vista (viewBox) y su animacion: zoom y arrastre suaves.
+  var vb = {x: 0, y: 0, w: W, h: H}, meta = null, anim = null;
+  function ponerVista(v){ vb = v; svg.setAttribute('viewBox', v.x.toFixed(1) + ' ' + v.y.toFixed(1) + ' ' + v.w.toFixed(1) + ' ' + v.h.toFixed(1)); }
+  function limitar(v){
+    var w = Math.max(W / 12, Math.min(W, v.w)), h = w * H / W;
+    var x = Math.max(-w * 0.25, Math.min(W - w * 0.75, v.x)), y = Math.max(-h * 0.25, Math.min(H - h * 0.75, v.y));
+    return {x: x, y: y, w: w, h: h};
+  }
+  function irVista(v, suave){
+    v = limitar(v);
+    if (!suave || !window.requestAnimationFrame){ ponerVista(v); return; }
+    var de = vb, t0 = null; meta = v;
+    if (anim) window.cancelAnimationFrame(anim);
+    function paso(t){
+      if (t0 === null) t0 = t;
+      var u = Math.min(1, (t - t0) / 170), e = 1 - Math.pow(1 - u, 3);
+      ponerVista({x: de.x + (meta.x - de.x) * e, y: de.y + (meta.y - de.y) * e, w: de.w + (meta.w - de.w) * e, h: de.h + (meta.h - de.h) * e});
+      anim = u < 1 ? window.requestAnimationFrame(paso) : null;
+    }
+    anim = window.requestAnimationFrame(paso);
+  }
+  function acercar(f, cx, cy, suave){
+    var b = meta && anim ? meta : vb;
+    if (cx == null){ cx = b.x + b.w / 2; cy = b.y + b.h / 2; }
+    irVista({x: cx - (cx - b.x) * f, y: cy - (cy - b.y) * f, w: b.w * f, h: b.h * f}, suave);
+  }
+  // Del raton a la vista y a grados.
+  function aVista(ev){
+    var r = svg.getBoundingClientRect(), s = Math.min(r.width / vb.w, r.height / vb.h) || 1;
+    var ox = (r.width - vb.w * s) / 2, oy = (r.height - vb.h * s) / 2;
+    return {x: vb.x + (ev.clientX - r.left - ox) / s, y: vb.y + (ev.clientY - r.top - oy) / s, s: s};
+  }
+  function aGrados(p){ return {lon: (p.x / K + X0) / 100, lat: (Y1 - p.y) / 100}; }
+  function deGrados(lon, lat){ return {x: px(lon * 100), y: py(lat * 100)}; }
+
+  function textoZonas(e){
+    var z = e && e.z ? Object.keys(e.z) : [];
+    if (!z.length) return 'la figura no da zona';
+    return z.map(function(k){ return k + ' ' + Math.round(e.z[k] * 100) + ' %'; }).join(' · ');
+  }
+  function describir(lon, lat){
+    var e = estadoEn(lon, lat); if (!e) return null;
+    var z = zonaEn(lon, lat);
+    return {estado: e.n, zona: z, texto: e.n + ' · ' + (z ? 'zona ' + z + ' (' + NOMBRES[z] + ')' : 'sin zona en la figura') + (z && z === E.z ? ' · la de la hoja' : '') + '\nEl estado: ' + textoZonas(e)};
+  }
+  // Pulsar un punto del mapa: su zona se escribe en la hoja (si se puede y si es otra); el punto queda marcado.
+  var punto = null;
+  try { punto = JSON.parse(window.sessionStorage.getItem('cadlink-sismo-punto') || 'null'); } catch (e) { punto = null; }
+  function marcar(){
+    var g = $('sz-marca'); if (!g) return;
+    if (!punto){ g.innerHTML = ''; return; }
+    var p = deGrados(punto.lon, punto.lat), r = vb.w / 140;
+    g.innerHTML = '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="' + r.toFixed(1) + '" fill="' + COL.punto + '" stroke="' + COL.sin + '" stroke-width="' + (r / 3).toFixed(1) + '"/>';
+  }
+  function pulsar(lon, lat){
+    var z = zonaEn(lon, lat);
+    if (z === null) return {zona: null, escrita: false};
+    punto = {lon: +lon.toFixed(3), lat: +lat.toFixed(3)};
+    try { window.sessionStorage.setItem('cadlink-sismo-punto', JSON.stringify(punto)); } catch (e) {}
+    marcar();
+    var escrita = false;
+    if (!z) aviso = 'En ese punto la figura 1.2 no da zona (islas que no pinta): escoge la zona en la leyenda.';
+    else escrita = elegirZona(z);
+    pintarFicha();
+    return {zona: z, escrita: escrita};
+  }
+  function elegirZona(z){
+    if (!E.ze){ aviso = 'La zona de esta hoja sale de «' + (E.zh || 'otra hoja') + '»: escógela ahí.'; pintarFicha(); return false; }
+    if (z === E.z){ aviso = ''; return false; }
+    aviso = '';
+    return escribir(E.zf, E.zc, z);
+  }
+  svg.addEventListener('wheel', function(ev){ ev.preventDefault(); var p = aVista(ev); acercar(Math.exp(ev.deltaY * 0.0015), p.x, p.y, false); }, {passive: false});
+  var arr = null;
+  svg.addEventListener('pointerdown', function(ev){ if (ev.button !== undefined && ev.button !== 0) return; arr = {x: ev.clientX, y: ev.clientY, vb: vb, mov: false}; if (svg.setPointerCapture && ev.pointerId !== undefined) try { svg.setPointerCapture(ev.pointerId); } catch (e) {} });
+  svg.addEventListener('pointermove', function(ev){
+    if (arr){
+      var dx = ev.clientX - arr.x, dy = ev.clientY - arr.y;
+      if (!arr.mov && Math.abs(dx) + Math.abs(dy) > 4){ arr.mov = true; svg.classList.add('arrastrando'); globo.hidden = true; }
+      if (arr.mov){ var s = aVista(ev).s; irVista({x: arr.vb.x - dx / s, y: arr.vb.y - dy / s, w: arr.vb.w, h: arr.vb.h}, false); marcar(); }
+      return;
+    }
+    var p = aVista(ev), g = aGrados(p), d = describir(g.lon, g.lat);
+    svg.querySelectorAll('.sz-edo.encima').forEach(function(x){ x.classList.remove('encima'); });
+    if (!d){ globo.hidden = true; return; }
+    var e = estadoEn(g.lon, g.lat), k = M.estados.indexOf(e), el = svg.querySelector('.sz-edo[data-i="' + k + '"]');
+    if (el) el.classList.add('encima');
+    globo.innerHTML = esc(d.texto).replace('\n', '<br>'); globo.hidden = false;
+    var r = $('sz-mapa').getBoundingClientRect();
+    globo.style.left = Math.min(r.width - 200, Math.max(0, ev.clientX - r.left + 12)) + 'px';
+    // Abajo del cursor; cerca del borde de abajo, arriba (el mapa recorta lo que sale).
+    var y = ev.clientY - r.top, alto = globo.offsetHeight || 44;
+    globo.style.top = (y + 14 + alto > r.height ? Math.max(0, y - alto - 10) : y + 14) + 'px';
+  });
+  svg.addEventListener('pointerup', function(ev){
+    var a = arr; arr = null; svg.classList.remove('arrastrando');
+    if (a && !a.mov){ var g = aGrados(aVista(ev)); pulsar(g.lon, g.lat); }
+  });
+  svg.addEventListener('pointerleave', function(){ if (!arr) { globo.hidden = true; svg.querySelectorAll('.sz-edo.encima').forEach(function(x){ x.classList.remove('encima'); }); } });
+  svg.addEventListener('dblclick', function(ev){ ev.preventDefault(); irVista({x: 0, y: 0, w: W, h: H}, true); });
+  raiz.querySelectorAll('.sz-zoom button').forEach(function(b){
+    b.onclick = function(){ var z = b.dataset.zoom; if (z === 'todo') irVista({x: 0, y: 0, w: W, h: H}, true); else acercar(z === 'mas' ? 0.7 : 1 / 0.7, null, null, true); };
+  });
+
+  // Los colores: la zona de la hoja con su color y su contorno; las demas, tenues.
+  function colorear(){
+    svg.querySelector('.sz-sin').setAttribute('fill', COL.sin);
+    var hay = /^[ABCD]$/.test(E.z);
+    svg.querySelectorAll('.sz-z').forEach(function(p){ var z = p.getAttribute('data-z'); p.setAttribute('fill', !hay || z === E.z ? COL[z] : COL[z + 't']); });
+    var sig = {A: 'B', B: 'C', C: 'D', D: null}[E.z], lineas = '';
+    if (hay){
+      var de = E.z === 'A' ? M.cubre : M.zonas[E.z];
+      lineas += '<path class="sz-linea" fill-rule="evenodd" d="' + caminos(de || []) + '"/>';
+      if (sig) lineas += '<path class="sz-linea" fill-rule="evenodd" d="' + caminos(M.zonas[sig] || []) + '"/>';
+    }
+    $('sz-lineas').innerHTML = lineas;
+    svg.setAttribute('data-zona', E.z || '');
+  }
+  function leyenda(){
+    var o = '';
+    ['A', 'B', 'C', 'D'].forEach(function(z){
+      var puede = E.ze && (E.zo || []).indexOf(z) >= 0;
+      o += '<button type="button" class="sz-zona" data-z="' + z + '" aria-pressed="' + (z === E.z) + '"' + (puede ? '' : ' disabled') + ' title="' + esc('Zona ' + z + ' · ' + NOMBRES[z] + ' · ' + RANGOS[z] + ' cm/s² (tabla 1.3)' + (puede ? ' · pulsa para escribirla en la hoja' : '')) + '">'
+        + '<i style="background:' + COL[z] + '"></i>' + z + ' <small>' + NOMBRES[z] + ' · ' + RANGOS[z] + '</small>' + (E.zt === z ? ' <span class="sz-a0r">← a0r</span>' : '') + '</button>';
+    });
+    $('sz-leyenda').innerHTML = o;
+  }
+  $('sz-leyenda').addEventListener('click', function(ev){ var b = ev.target.closest ? ev.target.closest('button.sz-zona') : null; if (b && !b.disabled) elegirZona(b.dataset.z); });
+
+  // ---------------------------------------------------------------- la ficha
+  function P(k){ for (var i = 0; i < E.p.length; i++) if (E.p[i].k === k) return E.p[i]; return null; }
+  var abiertos = {};
+  function renglon(p){
+    if (!p) return '';
+    return '<div class="sz-p" data-k="' + p.k + '"><span class="sz-n">' + esc(p.n) + '</span><b>' + esc(p.t) + '</b>' + (p.u ? ' ' + esc(p.u) : '')
+      + '<button type="button" class="sz-q" data-k="' + p.k + '" title="¿De dónde sale?">?</button>'
+      + '<div class="sz-dd"' + (abiertos[p.k] ? '' : ' hidden') + '>' + esc(p.d) + ' <span>(' + esc(p.c) + ')</span>'
+      + (p.id ? ' <button type="button" data-id="' + p.id + '">ver la fórmula de la hoja</button>' : '') + '</div></div>';
+  }
+  // Los grupos de parametros van en dos columnas (en una, si el recuadro es angosto).
+  function grupo(t, ks){ var o = ks.map(function(k){ return renglon(P(k)); }).join(''); return o ? '<div class="sz-grupo sz-dos"><h4>' + esc(t) + '</h4>' + o + '</div>' : ''; }
+  function pintarFicha(){
+    var o = '<div class="sz-grupo"><h4>Sitio</h4>';
+    o += '<div class="sz-p"><span class="sz-n">Zona sísmica</span><b>' + esc(E.z || '—') + '</b>' + (E.z && NOMBRES[E.z] ? ' (' + NOMBRES[E.z] + ')' : '')
+      + (E.ze ? '' : ' <button type="button" class="sz-ir" data-h="' + esc(E.zh || '') + '">se escoge en «' + esc(E.zh || '') + '»</button>') + '</div>';
+    o += '<div class="sz-p"><span class="sz-n">a0r (PRODISIS)</span>'
+      + (E.af ? '<input class="sz-entrada" id="sz-a0r" value="' + esc(E.a0r == null ? '' : E.a0r) + '" title="' + esc('Se escribe en ' + E.acel + ' (fuera del área de impresión de la hoja)') + '"> cm/s²'
+              : '<b>' + num(E.a0r, 2) + '</b> cm/s²') + '</div>';
+    if (!E.ze) o += '<p class="sz-cl">La tabla 1.3 (la zona por la a0r) se revisa en «' + esc(E.zh || '') + '», con la a0r del nivel de referencia ER.</p>';
+    if (E.zt){
+      o += E.zt === E.z ? '<p class="sz-bien">Con a0r = ' + num(E.a0r, 2) + ' cm/s² la tabla 1.3 da la zona ' + E.zt + ': coincide con la de la hoja.</p>'
+        : '<p class="sz-aviso">Con a0r = ' + num(E.a0r, 2) + ' cm/s² la tabla 1.3 da la zona <b>' + E.zt + '</b> (' + RANGOS[E.zt] + '); la hoja tiene <b>' + esc(E.z) + '</b>.'
+          + (E.ze ? '<button type="button" class="sz-chip" id="sz-usar" data-z="' + E.zt + '">Usar ' + E.zt + '</button>' : '') + '</p>';
+    }
+    o += '<div class="sz-p"><span class="sz-n">Tipo de terreno</span><span class="sz-chips">' + (E.to || []).map(function(t){
+      return '<button type="button" class="sz-chip sz-terreno" data-v="' + esc(t) + '" aria-pressed="' + (t === E.t) + '"' + (E.te ? '' : ' disabled') + '>' + esc(t) + '</button>'; }).join('') + '</span></div>';
+    if (aviso) o += '<p class="sz-aviso">' + esc(aviso) + '</p>';
+    o += '</div>';
+    o += grupo('Espectro de diseño (de la hoja)', ['a0', 'c', 'fie', 'ta', 'tb', 'tc', 'k', 'r', 'fsit', 'fres', 'ts']);
+    o += grupo('Comportamiento', ['qx', 'qy', 'ro', 'rhox', 'rhoy', 'alfa', 'amort']);
+    o += grupo('Análisis estático', ['cex', 'cey']);
+    $('sz-ficha').innerHTML = o;
+    var a = $('sz-a0r');
+    if (a){
+      a._antes = a.value;
+      var mandar = function(){ if (a.value !== a._antes && a.value.trim() !== ''){ a._antes = a.value; escribir(E.af, E.ac, a.value.trim()); } };
+      a.onchange = mandar;
+      a.onkeydown = function(e){ if (e.key === 'Enter'){ mandar(); e.preventDefault(); } if (e.key === 'Escape'){ a.value = a._antes; a.blur(); } };
+    }
+  }
+  $('sz-ficha').addEventListener('click', function(ev){
+    var t = ev.target && ev.target.closest ? ev.target : null; if (!t) return;
+    var q = t.closest('button.sz-q');
+    if (q){ var k = q.dataset.k; abiertos[k] = !abiertos[k]; var dd = q.parentNode.querySelector('.sz-dd'); if (dd) dd.hidden = !abiertos[k]; return; }
+    var f = t.closest('.sz-dd button[data-id]');
+    if (f){ var el = $(f.dataset.id); if (el){ if (el.scrollIntoView) el.scrollIntoView({block: 'center'}); el.click(); } return; }
+    var u = t.closest('#sz-usar'); if (u){ elegirZona(u.dataset.z); return; }
+    var tr = t.closest('button.sz-terreno'); if (tr && !tr.disabled && tr.dataset.v !== E.t){ escribir(E.tf, E.tc, tr.dataset.v); return; }
+  });
+
+  // ---------------------------------------------------------------- la grafica del espectro
+  var SERIES = [
+    {k: 'sa', n: 'Regional elástico Sa', c: 'sa'}, {k: 'sv', n: 'Servicio', c: 'sv'},
+    {k: 'ax', n: 'Diseño X (ax)', c: 'ax'}, {k: 'ay', n: 'Diseño Y (ay)', c: 'ay'}];
+  var apagadas = {}, hasta = null, ultimaT = null;
+  function cu(){ return E.cu || {T: []}; }
+  function tMax(){ var T = cu().T; return T.length ? T[T.length - 1] : 0; }
+  function hastaPorOmision(){
+    var tc = P('tc') && P('tc').v || 2, pe = (E.pe || []).reduce(function(m, p){ return Math.max(m, p.v); }, 0);
+    return Math.min(tMax(), Math.max(4, Math.ceil(Math.max(tc * 1.5, pe * 1.4))));
+  }
+  // La ordenada de una serie en T (lineal entre los renglones de la tabla).
+  function en(k, t){
+    var T = cu().T, y = cu()[k]; if (!y || !T.length) return null;
+    if (t <= T[0]) return y[0];
+    for (var i = 1; i < T.length; i++) if (T[i] >= t){ if (y[i] == null || y[i - 1] == null) return y[i] == null ? y[i - 1] : y[i]; return y[i - 1] + (y[i] - y[i - 1]) * (t - T[i - 1]) / (T[i] - T[i - 1]); }
+    return y[T.length - 1];
+  }
+  function cercano(t){ var T = cu().T, b = 0, m = Infinity; for (var i = 0; i < T.length; i++){ var d = Math.abs(T[i] - t); if (d < m){ m = d; b = i; } } return b; }
+  function lectura(t){
+    var T = cu().T; if (!T.length) return '';
+    var i = cercano(t), c = cu(), o = 'T = <b>' + num(T[i], 2) + ' s</b>';
+    SERIES.forEach(function(s){ if (c[s.k] && c[s.k][i] != null) o += ' · ' + s.n.replace(/ \(.*\)$/, '').replace('Regional elástico ', '') + ' = <b>' + num(c[s.k][i], 3) + ' g</b>'; });
+    if (c.qx && c.qx[i] != null) o += " · Q'x = " + num(c.qx[i], 2);
+    if (c.qy && c.qy[i] != null) o += " · Q'y = " + num(c.qy[i], 2);
+    if (c.r && c.r[i] != null) o += ' · R = ' + num(c.r[i], 2);
+    o += ' <span style="opacity:.7">(renglón ' + (c.f + i) + ' de la hoja)</span>';
+    return o;
+  }
+  function escala(hi){
+    if (!(hi > 0)) hi = 1;
+    var p = Math.pow(10, Math.floor(Math.log(hi / 5) / Math.LN10)), e = hi / 5 / p, paso = (e < 1.5 ? 1 : e < 3 ? 2 : e < 7 ? 5 : 10) * p;
+    var max = Math.ceil(hi / paso - 1e-9) * paso, t = []; for (var x = 0; x <= max + paso * 1e-6; x += paso) t.push(+x.toFixed(10));
+    return {max: max, ticks: t, paso: paso};
+  }
+  var geo = null;
+  function pintarGrafica(){
+    var el = $('sz-grafica'), T = cu().T;
+    if (!T.length){ el.innerHTML = '<div class="sz-titulo">Espectro de diseño</div><p class="sz-lectura">La tabla del espectro no tiene periodos.</p>'; return; }
+    if (hasta === null || hasta > tMax()) hasta = hastaPorOmision();
+    var Wg = Math.max(320, el.clientWidth - 16 || 760), Hg = Math.round(Math.min(400, Math.max(250, Wg * 0.42)));
+    var ml = 52, mr = 14, mt = 22, mb = 34, pw = Wg - ml - mr, ph = Hg - mt - mb;
+    var n = 0; while (n < T.length && T[n] <= hasta + 1e-9) n++;
+    var hi = 0; SERIES.forEach(function(s){ var y = cu()[s.k]; if (!y || apagadas[s.k]) return; for (var i = 0; i < n; i++) if (y[i] != null && y[i] > hi) hi = y[i]; });
+    var ey = escala(hi * 1.08), ex = escala(hasta);
+    ex.max = hasta;
+    function X(v){ return ml + v / ex.max * pw; } function Y(v){ return mt + ph - v / ey.max * ph; }
+    geo = {ml: ml, pw: pw, W: Wg, X: X, max: ex.max};
+    var o = '<svg viewBox="0 0 ' + Wg + ' ' + Hg + '" width="' + Wg + '" height="' + Hg + '">';
+    ey.ticks.forEach(function(t){ var y = Y(t).toFixed(1); o += '<line class="rej" x1="' + ml + '" x2="' + (ml + pw) + '" y1="' + y + '" y2="' + y + '"/><text class="num" x="' + (ml - 5) + '" y="' + y + '" text-anchor="end" dominant-baseline="middle">' + t.toFixed(ey.paso < 0.1 ? 2 : 1) + '</text>'; });
+    ex.ticks.forEach(function(t){ if (t > ex.max + 1e-9) return; var x = X(t).toFixed(1); o += '<text class="num" x="' + x + '" y="' + (mt + ph + 15) + '" text-anchor="middle">' + (+t.toFixed(2)) + '</text>'; });
+    o += '<line class="eje" x1="' + ml + '" x2="' + (ml + pw) + '" y1="' + (mt + ph) + '" y2="' + (mt + ph) + '"/><line class="eje" x1="' + ml + '" x2="' + ml + '" y1="' + mt + '" y2="' + (mt + ph) + '"/>';
+    o += '<text class="ttx" x="' + (ml + pw / 2) + '" y="' + (Hg - 3) + '" text-anchor="middle">T (s)</text><text class="ttx" transform="translate(12,' + (mt + ph / 2) + ') rotate(-90)" text-anchor="middle">Sa (g)</text>';
+    ['ta', 'tb', 'tc'].forEach(function(k){ var p = P(k); if (!p || p.v == null || p.v > ex.max) return; var x = X(p.v).toFixed(1);
+      o += '<line class="tt" x1="' + x + '" x2="' + x + '" y1="' + mt + '" y2="' + (mt + ph) + '"/><text class="ttx" x="' + x + '" y="' + (mt - 6) + '" text-anchor="middle">' + p.n + ' = ' + num(p.v, 2) + '</text>'; });
+    o += '<g id="sz-curvas">';
+    SERIES.forEach(function(s){
+      var y = cu()[s.k]; if (!y || apagadas[s.k]) return;
+      var d = '', pen = false;
+      for (var i = 0; i < n; i++){ if (y[i] == null){ pen = false; continue; } d += (pen ? 'L' : 'M') + X(T[i]).toFixed(1) + ' ' + Y(y[i]).toFixed(1); pen = true; }
+      o += '<path data-s="' + s.k + '" fill="none" stroke="' + COL[s.c] + '" stroke-width="' + (s.k === 'sa' ? 2 : 1.8) + '" stroke-linejoin="round"' + (s.k === 'sv' ? ' stroke-dasharray="5 3"' : '') + ' d="' + d + '"/>';
+    });
+    o += '</g>';
+    (E.pe || []).forEach(function(p, j){
+      if (p.v > ex.max) return;
+      var x = X(p.v), k = p.d === 'Y' ? 'ay' : 'ax', ya = en(k, p.v), ys = en('sa', p.v);
+      o += '<g class="sz-per" data-n="' + esc(p.n) + '"><line class="per" x1="' + x.toFixed(1) + '" x2="' + x.toFixed(1) + '" y1="' + mt + '" y2="' + (mt + ph) + '"/>';
+      if (ys != null && !apagadas.sa) o += '<circle cx="' + x.toFixed(1) + '" cy="' + Y(ys).toFixed(1) + '" r="3.5" fill="' + COL.per + '"/>';
+      if (ya != null && !apagadas[k]) o += '<circle cx="' + x.toFixed(1) + '" cy="' + Y(ya).toFixed(1) + '" r="4.5" fill="' + COL[k] + '" stroke="' + COL.per + '" stroke-width="2"/>';
+      o += '<text class="perx" x="' + (x + 5).toFixed(1) + '" y="' + (mt + 12 + j * 14) + '">' + esc(p.n) + ' = ' + num(p.v, 2) + ' s · ' + k + ' = ' + num(ya, 3) + ' g</text></g>';
+    });
+    o += '<line class="cur" id="sz-cur" x1="0" x2="0" y1="' + mt + '" y2="' + (mt + ph) + '" style="display:none"/></svg>';
+    var cab = '<div class="sz-gcab"><span class="sz-titulo">Espectro de diseño (tabla de la hoja)</span>'
+      + SERIES.map(function(s){ return cu()[s.k] && cu()[s.k].length ? '<button type="button" class="sz-serie' + (apagadas[s.k] ? ' apagada' : '') + '" data-s="' + s.k + '"><i style="background:' + COL[s.c] + '"></i>' + esc(s.n) + '</button>' : ''; }).join('')
+      + '<span style="margin-left:auto"></span>'
+      + [2, 4, 0].map(function(r){ var v = r || tMax(); return '<button type="button" class="sz-rango" data-r="' + v + '" aria-pressed="' + (Math.abs(v - hasta) < 1e-9) + '">0–' + (+v.toFixed(2)) + ' s</button>'; }).join('') + '</div>';
+    var pie = '<div class="sz-lectura" id="sz-lectura">' + (ultimaT !== null ? lectura(ultimaT) : 'Pasa el ratón sobre la gráfica para leer T y las ordenadas de la tabla.') + '</div>';
+    var nota = (E.pe || []).length ? '' : '<p class="sz-cl">Los periodos del modelo (Te0X y Te0Y) salen de CORTANTE BASAL X y Y; esta copia del libro no los tiene.</p>';
+    el.innerHTML = cab + '<div class="sz-g">' + o + '</div>' + pie + nota;
+    var s = el.querySelector('svg'), cur = $('sz-cur');
+    s.onmousemove = function(ev){
+      var r = s.getBoundingClientRect(), mx = (ev.clientX - r.left) * Wg / (r.width || Wg);
+      if (mx < ml || mx > ml + pw){ cur.style.display = 'none'; return; }
+      var t = (mx - ml) / pw * ex.max; moverCursor(t);
+    };
+    s.onmouseleave = function(){ cur.style.display = 'none'; };
+  }
+  function moverCursor(t){
+    var cur = $('sz-cur'), T = cu().T; if (!cur || !geo || !T.length) return '';
+    var i = cercano(t); ultimaT = T[i];
+    var x = geo.X(T[i]).toFixed(1); cur.setAttribute('x1', x); cur.setAttribute('x2', x); cur.style.display = '';
+    var l = lectura(T[i]); $('sz-lectura').innerHTML = l; return l.replace(/<[^>]+>/g, '');
+  }
+  $('sz-grafica').addEventListener('click', function(ev){
+    var t = ev.target && ev.target.closest ? ev.target : null; if (!t) return;
+    var b = t.closest('button.sz-serie'); if (b){ apagadas[b.dataset.s] = !apagadas[b.dataset.s]; pintarGrafica(); return; }
+    var r = t.closest('button.sz-rango'); if (r){ hasta = +r.dataset.r; pintarGrafica(); }
+  });
+
+  // ---------------------------------------------------------------- el cortante basal y los pasos
+  function claseDC(r){ return r == null ? '' : r > 1 ? 'sz-r' : r > 0.9 ? 'sz-a' : 'sz-v'; }
+  function colorDC(r){ return r > 1 ? '#dc2626' : r > 0.9 ? '#d99a1e' : '#2e9d4a'; }
+  function pintarCortante(){
+    var o = '';
+    (E.co || []).forEach(function(c){
+      o += '<div class="sz-cort" data-d="' + esc(c.d) + '"><h4>Cortante basal ' + esc(c.d) + (E.ec ? ' <span style="font-weight:400;opacity:.75">(espectro ' + esc(E.ec) + ')</span>' : '')
+        + '<button type="button" class="sz-ir" data-h="' + esc(c.h) + '">ir a la hoja</button></h4>';
+      o += '<div class="sz-fl"><span>V0 actuante (de ETABS o SAP2000)</span><b>' + num(c.v0, 2) + ' t</b></div>';
+      if (c.w != null) o += '<div class="sz-fl"><span>WT</span><b>' + num(c.w, 2) + ' t</b></div>';
+      (c.m || []).forEach(function(m){ o += '<div class="sz-fl" title="' + esc(m.c) + '"><span>Mínimo ' + esc(m.n) + '</span><b>' + num(m.v, 2) + ' t</b></div>'; });
+      if (c.rel != null){
+        var w = Math.min(100, c.rel / 1.25 * 100);
+        o += '<div class="sz-dc" title="D/C = mínimo mayor / V0"><i style="width:' + w.toFixed(1) + '%;background:' + colorDC(c.rel) + '"></i><span class="uno" style="left:80%"></span></div>'
+          + '<div class="sz-dc-t">D/C = mínimo / V0 = <b class="' + claseDC(c.rel) + '">' + num(c.rel, 2) + '</b>' + (c.e ? ' · la hoja dice <b class="' + (c.e === 'CUMPLE' ? 'sz-v' : 'sz-r') + '">' + esc(c.e) + '</b>' : '') + (c.s ? ' · ' + esc(c.s) : '') + '</div>';
+      }
+      (c.cl || []).forEach(function(t){ o += '<p class="sz-cl">' + esc(t) + '</p>'; });
+      o += '</div>';
+    });
+    $('sz-cortante').innerHTML = o;
+  }
+  function pintarPasos(){
+    var o = '';
+    (E.pa || []).forEach(function(p, k){
+      o += '<div class="sz-paso"><span class="sz-num">' + (k + 1) + '</span><span class="sz-pnom">' + esc(p.n) + '</span>';
+      p.h.forEach(function(h){
+        var cl = h.no > 0 ? 'no' : h.pe > 0 ? 'pend' : h.si > 0 ? 'si' : '';
+        var t = [h.si ? h.si + ' cumplen' : '', h.no ? h.no + ' no cumplen' : '', h.pe ? h.pe + ' pendientes' : '', h.er ? h.er + ' con error' : ''].filter(Boolean).join(' · ') || 'sin revisiones';
+        o += '<button type="button" class="sz-ir' + (h.aqui ? ' aqui' : '') + '" data-h="' + esc(h.h) + '" title="' + esc(h.h + ': ' + t + (h.aqui ? ' (esta hoja)' : ' · pulsa para abrirla')) + '"><span class="sz-pt ' + cl + '"></span>' + esc(h.h) + '</button>';
+      });
+      o += '</div>';
+    });
+    $('sz-pasos').innerHTML = o;
+  }
+  raiz.addEventListener('click', function(ev){
+    var b = ev.target && ev.target.closest ? ev.target.closest('button.sz-ir') : null;
+    if (b && !b.classList.contains('aqui') && b.dataset.h) enviar({hoja: b.dataset.h});
+  });
+  function pintarNotas(){ $('sz-notas').innerHTML = (E.no || []).map(function(t){ return '<p>' + esc(t) + '</p>'; }).join(''); }
+
+  function pintar(){ colorear(); leyenda(); pintarFicha(); pintarGrafica(); pintarCortante(); pintarPasos(); pintarNotas(); marcar(); }
+  pintar();
+  var tr = null; window.addEventListener('resize', function(){ clearTimeout(tr); tr = setTimeout(pintarGrafica, 150); });
+
+  // CadLink manda el estado nuevo en cadlink({sismo: ...}); lo demas sigue a la funcion de la pagina.
+  function poner(){
+    var previa = window.cadlink;
+    if (previa && previa.__sismo) return;
+    var nueva = function(v){
+      if (v && v.sismo){ E = S.e = v.sismo; delete v.sismo; aviso = ''; libre(); pintar(); }
+      else libre();
+      return previa ? previa.apply(this, arguments) : undefined;
+    };
+    nueva.__sismo = true;
+    window.cadlink = nueva;
+  }
+  poner();
+  window.addEventListener('load', poner);
+  S.api = {zonaEn: zonaEn, estadoEn: function(lon, lat){ var e = estadoEn(lon, lat); return e ? e.n : null; }, pulsar: pulsar, elegirZona: elegirZona,
+    cursor: moverCursor, en: en, rango: function(r){ hasta = r; pintarGrafica(); }, vista: function(){ return vb; }, acercar: acercar, describir: describir};
+})();
+</script>
+""";
+}

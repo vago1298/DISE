@@ -91,6 +91,9 @@ public sealed class HojaCalculo
     /// </summary>
     internal HashSet<(int F1, int C1, int F2, int C2, Celda Lector)>? LectoresDeRango { get; set; }
 
+    /// <summary>Las formulas del libro sobre las que se puede escribir a mano (CeldasForzables; LibroCalculo.Forzar.cs).</summary>
+    internal HashSet<long>? Forzables { get; set; }
+
     internal static long Clave(int fila, int columna) => ((long)fila << 15) | (uint)columna;
 
     internal static (int Fila, int Columna) DeClave(long k) => ((int)(k >> 15), (int)(k & 0x7FFF));
@@ -142,6 +145,15 @@ internal sealed class Celda
 
     /// <summary>Se escribio en CadLink y falta guardarlo.</summary>
     public bool Editada;
+
+    /// <summary>
+    /// Se escribio a mano encima de una formula del libro que se puede forzar: la formula de antes (sin «=»),
+    /// para volver a «automatico» (LibroCalculo.Forzar.cs). Se guarda con el libro, en su parte de CadLink.
+    /// </summary>
+    public string? DelLibro;
+
+    /// <summary>La formula del libro que se volvio a poner (↺ automatico): falta guardarla, pero no la escribio el usuario.</summary>
+    public bool Automatica;
 }
 
 /// <summary>Lo que es una celda para la app de la hoja (LibroCalculo.Clase).</summary>
@@ -236,6 +248,7 @@ public sealed partial class LibroCalculo
     /// <summary>Todo deja de estar al dia (cambia la forma del libro, o una macro escribe): se calcula otra vez cuando se pida.</summary>
     internal void TodoCambia()
     {
+        Macros.ContadoresDeMacro.Contar("todo el libro deja de estar al día");
         _generacion++;
         _version++;
     }
@@ -261,8 +274,13 @@ public sealed partial class LibroCalculo
     public static LibroCalculo Abrir(string ruta)
     {
         using var fs = new FileStream(ruta, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        return Leer(fs);
+        var libro = Leer(fs);
+        libro.Ruta = ruta;
+        return libro;
     }
+
+    /// <summary>El archivo de donde se leyo (Abrir), o null si se leyo de un flujo: para leer su formato si hace falta (LibroCalculo.Forzar.cs).</summary>
+    internal string? Ruta { get; private set; }
 
     public static LibroCalculo Leer(Stream flujo)
     {
@@ -365,6 +383,8 @@ public sealed partial class LibroCalculo
             libro.LeerHoja(h, s, comunes);
         }
 
+        // Las formulas del libro que se forzaron a mano (la parte de CadLink, LibroCalculo.Forzar.cs).
+        libro.LeerForzadas(zip);
         libro.Formulas = libro._hojas.Sum(h => h.Celdas.Values.Count(c => c.Formula));
         return libro;
     }
@@ -854,6 +874,25 @@ public sealed partial class LibroCalculo
                 if (cel.Arbol is { } arbol)
                 {
                     var ctx = new Contexto(h, f, c, cel.DF, cel.DC, false);
+
+                    foreach (var n in Plantilla(arbol))
+                    {
+                        Recorrer(n, ctx);
+                    }
+                }
+            }
+        }
+
+        // Lo que usan las formulas del libro que se forzaron a mano tambien es dato: la formula puede volver
+        // (↺ automatico), y asi la app de la hoja es la misma forzada o no.
+        foreach (var h in _hojas)
+        {
+            foreach (var (k, cel) in h.Celdas.ToList())
+            {
+                if (cel.DelLibro is { } t && ArbolDeForzada(t) is { } arbol)
+                {
+                    var (f, c) = HojaCalculo.DeClave(k);
+                    var ctx = new Contexto(h, f, c, 0, 0, false);
 
                     foreach (var n in Plantilla(arbol))
                     {
@@ -1494,7 +1533,8 @@ public sealed partial class LibroCalculo
             return ClaseDeCelda.Valor;
         }
 
-        if (cel.Editada)
+        // La formula del libro que se volvio a poner (↺ automatico) es otra vez del libro, no escrita.
+        if (cel.Editada && !cel.Automatica)
         {
             return ClaseDeCelda.Escrita;
         }
@@ -1505,7 +1545,7 @@ public sealed partial class LibroCalculo
 
     /// <summary>La formula que el usuario escribio en CadLink en esa celda («=3.7+0.15»), o null.</summary>
     public string? FormulaEscrita(string hoja, int fila, int columna) =>
-        Hoja(hoja) is { } h && h.Celdas.TryGetValue(HojaCalculo.Clave(fila, columna), out var c) && c is { Formula: true, Editada: true, Texto: { } t }
+        Hoja(hoja) is { } h && h.Celdas.TryGetValue(HojaCalculo.Clave(fila, columna), out var c) && c is { Formula: true, Editada: true, Automatica: false, Texto: { } t }
             ? "=" + t
             : null;
 
@@ -1621,7 +1661,9 @@ public sealed partial class LibroCalculo
     /// <summary>
     /// Escribe un dato como en Excel: numero si lo es («2.5», «2,5», «1,250», «5%»), formula si
     /// empieza con «=», VERDADERO/FALSO, o texto (con «'» delante queda como texto). Vacio
-    /// borra la celda. No se escribe encima de una formula del libro.
+    /// borra la celda. No se escribe encima de una formula del libro, salvo en las que el libro presenta
+    /// como dato (CeldasForzables): ahi el valor reemplaza la formula, como en Excel, y la formula se guarda
+    /// para volver a «automatico» escribiendola otra vez («=» y la formula de antes; LibroCalculo.Forzar.cs).
     /// </summary>
     public bool Escribir(string hoja, int fila, int columna, string texto, out string? error)
     {
@@ -1637,10 +1679,28 @@ public sealed partial class LibroCalculo
         var k = HojaCalculo.Clave(fila, columna);
         h.Celdas.TryGetValue(k, out var cel);
 
-        if (cel is { Formula: true, Editada: false })
+        // ↺ automatico: la formula del libro, escrita otra vez.
+        if (cel?.DelLibro is { } delLibro && EsLaFormula(texto, delLibro))
         {
-            error = "Esa celda tiene una fórmula del libro: se calcula sola.";
-            return false;
+            Automatico(h, k, cel);
+            return true;
+        }
+
+        if (cel is { Formula: true } && (!cel.Editada || cel.Automatica))
+        {
+            if (!SePuedeForzar(h, k, cel) && !ReglaDeForzar(h, k, cel))
+            {
+                error = "Esa celda tiene una fórmula del libro: se calcula sola.";
+                return false;
+            }
+
+            // Escribir la misma formula que ya tiene no cambia nada.
+            if (TextoDeFormula(h, fila, columna) is { } actual && EsLaFormula(texto, actual[1..]))
+            {
+                return true;
+            }
+
+            Forzar(h, k, cel, fila, columna);
         }
 
         var existia = cel is not null;
@@ -1803,6 +1863,7 @@ public sealed partial class LibroCalculo
         {
             c.Guardado = c.Valor;
             c.Editada = false;
+            c.Automatica = false;
         }
 
         _cambiosSinGuardar = false;

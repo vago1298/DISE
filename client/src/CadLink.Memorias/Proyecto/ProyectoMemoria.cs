@@ -158,7 +158,7 @@ public sealed class SeccionMemoria
 
     /// <summary>
     /// El nombre de esta copia del libro dentro de su seccion («Trabe T-1 (25 × 50 cm)»), cuando el mismo
-    /// libro va en varias copias en los capitulos 4 y 5 (una por trabe, por zapata...): todas salen en una
+    /// libro va en varias copias en los capitulos 3, 4 y 5 (una por trabe, por zapata...): todas salen en una
     /// sola seccion y cada una con este subtitulo, sin numero. Null = lo dice la hoja del libro (su nombre
     /// y sus medidas) o, si no lo dice, «Trabe 2» (ver ArmadorMemoria.Subtitulos).
     /// </summary>

@@ -1,6 +1,7 @@
 using System.Globalization;
 using CadLink.Memorias.Calculo;
 using CadLink.Memorias.Excel;
+using CadLink.Memorias.Proyecto;
 
 namespace CadLink.Memorias.Macros;
 
@@ -19,10 +20,14 @@ namespace CadLink.Memorias.Macros;
 //      ruta = copias.Ruta("T25X50")                   ' dónde iría una copia nueva: «… - T25X50.xlsm», sin pisar otra
 //      copias.Guardar ruta, "T25X50"                  ' este libro, tal como está ahora, en esa copia (SaveCopyAs)
 //      copias.DeLaPlantilla ruta, "TR-1", "TRABE", Array("F6", "TR-1", "F7", "")   ' la hoja de la empresa con esos datos
+//      If copias.EsElEjemplo("TRABE", "F6,F7,AU7:AV17") Then ...   ' este libro todavía tiene ahí los datos de la hoja de la empresa
+//      d = copias.Diferencia("TRABE", "F6,F7,AU7:AV17")             ' "" si es el ejemplo; si no, la primera celda distinta
 //
 //  Dónde van lo dice el anfitrión (IAnfitrionVba.CarpetaDeCopias): la carpeta de las hojas de la memoria abierta
 //  o la de las copias sueltas. Al terminar cada copia se le avisa (CopiaLista) para que la agregue a la memoria.
 //  El libro de la macro no cambia: su cálculo sigue pendiente de guardar en su archivo (EscritorLibro, como copia).
+//  «Es el ejemplo» lo decide Proyecto/DatosDeEjemplo.cs (la misma regla para todos los libros): los botones de trabes
+//  usan este libro para la primera trabe solo si todavía tiene la trabe de ejemplo de la hoja de la empresa.
 //
 //  Escrito desde cero para CadLink. No es de Excel: allá el CreateObject da el error 429, pero los módulos que
 //  lo usan nunca están en el libro ni corren en Excel.
@@ -34,7 +39,7 @@ public sealed class CopiasVba : ObjetoVba
     /// <summary>El nombre con que se crea.</summary>
     public const string Clase = "CadLink.Copias";
 
-    private static readonly string[] Miembros = { "Hay", "Carpeta", "Disenos", "Ruta", "Guardar", "DeLaPlantilla" };
+    private static readonly string[] Miembros = { "Hay", "Carpeta", "Disenos", "Ruta", "Guardar", "DeLaPlantilla", "EsElEjemplo", "Diferencia" };
 
     private readonly ExcelVba? _excel;
     private readonly IAnfitrionVba _anfitrion;
@@ -65,6 +70,10 @@ public sealed class CopiasVba : ObjetoVba
                 return Guardar(Texto(args, 0, "Ruta"), Texto(args, 1, "Nombre"));
             case "delaplantilla":
                 return DeLaPlantilla(Texto(args, 0, "Ruta"), Texto(args, 1, "Nombre"), Texto(args, 2, "Hoja"), args.Arg(3, "Datos"));
+            case "eselejemplo":
+                return Diferencia(Texto(args, 0, "Hoja"), Texto(args, 1, "Celdas")).Length == 0;
+            case "diferencia":
+                return Diferencia(Texto(args, 0, "Hoja"), Texto(args, 1, "Celdas"));
         }
 
         throw NoAdmite(miembro);
@@ -227,6 +236,38 @@ public sealed class CopiasVba : ObjetoVba
 
         _anfitrion.CopiaLista(ruta, nombre, true);
         return ruta;
+    }
+
+    /// <summary>
+    /// Diferencia(hoja, celdas): "" si este libro, como está ahora, tiene en esas celdas de esa hoja (o en toda, con "") los
+    /// datos de su hoja de la empresa (DatosDeEjemplo); si no, lo primero que tiene distinto («TRABE!F25 = 30 (la hoja de la
+    /// empresa: 25)»). Sin hoja de la empresa conocida, o si este libro es ella misma, no se sabe y se dice: así los botones
+    /// no escriben encima de algo que no saben qué es.
+    /// </summary>
+    private string Diferencia(string hoja, string celdas)
+    {
+        var excel = _excel ?? throw new ErrorVba(1004, "CadLink.Copias: no hay libro.");
+
+        if (_anfitrion.PlantillaDelLibro() is not { Length: > 0 } p || !File.Exists(p))
+        {
+            return "no se sabe cuál es la hoja de la empresa de este libro";
+        }
+
+        if (string.Equals(Path.GetFullPath(p), Path.GetFullPath(Libro), StringComparison.OrdinalIgnoreCase))
+        {
+            return "este libro es la hoja de la empresa misma";
+        }
+
+        try
+        {
+            return DatosDeEjemplo.Diferencia(excel.Calculo, LibroCalculo.Abrir(p), hoja, DatosDeEjemplo.Celdas(celdas)) ?? string.Empty;
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException
+                                      or System.Xml.XmlException or ArgumentException)
+        {
+            _anfitrion.Anotar($"CadLink.Copias: no se pudo leer la hoja de la empresa {p}: {e.Message}");
+            return "no se pudo leer la hoja de la empresa: " + e.Message;
+        }
     }
 
     /// <summary>Una copia solo va en la carpeta de las copias: una macro no escribe archivos en otra parte.</summary>

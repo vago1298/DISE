@@ -363,7 +363,8 @@ public partial class MainWindow
 
         _memoria = p;
         _rutaMemoria = Path.GetFullPath(ruta);
-        _armador = new ArmadorMemoria(CarpetaMemoria);
+        // Con la carpeta de los libros de la empresa, la memoria deja fuera las secciones con los datos de ejemplo.
+        _armador = new ArmadorMemoria(CarpetaMemoria) { CarpetaPlantillas = Path.Combine(CarpetaPlantillas, "Hojas") };
         _seccionActual = null;
         _ultimosVivos = null;
         _firmaVivos = string.Empty;
@@ -585,7 +586,7 @@ public partial class MainWindow
             return;
         }
 
-        var numeros = EditorMemoria.NumerarVisibles(_memoria);
+        var numeros = NumerosDeLaMemoria();
 
         // Las copias de un mismo libro (dos trabes) salen en una sola seccion: cada una con su subtitulo.
         var subtitulos = _armador?.Subtitulos(_memoria) ?? new Dictionary<SeccionMemoria, string>();
@@ -598,7 +599,9 @@ public partial class MainWindow
             {
                 titulo += " · " + sub;
             }
-            return new SeccionVista(s, sale ? $"{n}{(s.Nivel <= 1 ? "." : string.Empty)}  {titulo}" : $"—  {titulo}", s.Nivel, sale);
+            // Una seccion que no sale porque su libro tiene los datos de ejemplo de la plantilla lo dice.
+            var deEjemplo = !sale && _armador?.EsDeEjemplo(s) == true ? "  (datos de ejemplo)" : string.Empty;
+            return new SeccionVista(s, sale ? $"{n}{(s.Nivel <= 1 ? "." : string.Empty)}  {titulo}" : $"—  {titulo}{deEjemplo}", s.Nivel, sale);
         }).ToList();
 
         _cargandoMemoria = true;
@@ -650,7 +653,7 @@ public partial class MainWindow
             MemTituloBox.Text = s?.Titulo ?? string.Empty;
             MemSeccionTitulo.Text = s is null
                 ? "Elige un capítulo o sección de la lista"
-                : (_memoria is not null && EditorMemoria.NumerarVisibles(_memoria).TryGetValue(s, out var num) ? num + (s.Nivel <= 1 ? ". " : " ") : "(no sale) ") + s.Titulo;
+                : (_memoria is not null && NumerosDeLaMemoria().TryGetValue(s, out var num) ? num + (s.Nivel <= 1 ? ". " : " ") : "(no sale) ") + s.Titulo;
             MemNivelCombo.SelectedIndex = s is null ? -1 : Math.Clamp(s.Nivel, 1, 3) - 1;
             MemApareceCombo.SelectedIndex = s is null ? -1 : !s.Incluir ? 2 : s.Siempre ? 1 : 0;
             MemTextoBox.Text = s?.Texto ?? string.Empty;
@@ -679,6 +682,12 @@ public partial class MainWindow
             var ruta = ArchivoMemoria.Absoluta(CarpetaMemoria, fuente.Archivo);
             var libro = _armador.Libro(ruta, out var error);
             MemLibroText.Text = libro is null ? $"{fuente.Archivo}\n{error}" : fuente.Archivo;
+
+            // El libro todavia tiene los datos de ejemplo de su plantilla: sus calculos no van en la memoria.
+            if (libro is not null && _armador.EsDeEjemplo(s!))
+            {
+                MemLibroText.Text += "\nTiene los datos de ejemplo de la plantilla: no va en la memoria hasta que lo llenes o lo diseñes desde ETABS.";
+            }
 
             if (libro is null)
             {
@@ -736,9 +745,16 @@ public partial class MainWindow
 
         if (_memoria is not null)
         {
-            MemSeccionTitulo.Text = (EditorMemoria.NumerarVisibles(_memoria).TryGetValue(s, out var num) ? num + (s.Nivel <= 1 ? ". " : " ") : "(no sale) ") + s.Titulo;
+            MemSeccionTitulo.Text = (NumerosDeLaMemoria().TryGetValue(s, out var num) ? num + (s.Nivel <= 1 ? ". " : " ") : "(no sale) ") + s.Titulo;
         }
     }
+
+    /// <summary>
+    /// El numero de cada seccion que sale, como lo pone la memoria: sin las secciones que solo traen un libro con los datos de
+    /// ejemplo de su plantilla (ArmadorMemoria.Numeros).
+    /// </summary>
+    private Dictionary<SeccionMemoria, string> NumerosDeLaMemoria() =>
+        _armador?.Numeros(_memoria!) ?? EditorMemoria.NumerarVisibles(_memoria!);
 
     private void OnHojaElegibleCambiada(object? sender, PropertyChangedEventArgs e)
     {
@@ -926,7 +942,8 @@ public partial class MainWindow
         return null;
     }
 
-    private void AgregarLibro(string origen, HojaCatalogo? entrada, string capitulo, string titulo)
+    private void AgregarLibro(string origen, HojaCatalogo? entrada, string capitulo, string titulo,
+        (List<SeccionDelLibro> Secciones, bool ConTabla)? leidas = null)
     {
         string rel;
 
@@ -967,7 +984,16 @@ public partial class MainWindow
             s = EditorMemoria.AgregarHoja(_memoria!, entrada, rel, hojas, titulo, capitulo);
         }
 
-        SincronizarSeccionesDeLibro(ArchivoMemoria.Absoluta(CarpetaMemoria, rel));
+        // Las secciones del libro: ya leidas en el hilo de la macro (las copias de un boton de CadLink), o se leen ahora.
+        if (leidas is { } ya)
+        {
+            PasarSeccionesLeidas(ArchivoMemoria.Absoluta(CarpetaMemoria, rel), ya.Secciones, ya.ConTabla);
+        }
+        else
+        {
+            SincronizarSeccionesDeLibro(ArchivoMemoria.Absoluta(CarpetaMemoria, rel));
+        }
+
         _seccionActual = s;
         MarcarCambio(refrescarLista: true);
         MostrarSeccion();
@@ -1015,7 +1041,7 @@ public partial class MainWindow
         MemoriaSeccionesList.ScrollIntoView(MemoriaSeccionesList.SelectedItem);
         MemTituloBox.Focus();
         MemTituloBox.SelectAll();
-        var n = EditorMemoria.NumerarVisibles(_memoria!).GetValueOrDefault(s, string.Empty);
+        var n = NumerosDeLaMemoria().GetValueOrDefault(s, string.Empty);
         Estado($"Se agregó «{n} {titulo}». Escribe su nombre en «Título»; ya está en el índice y su número se pone solo según dónde quede.");
     }
 

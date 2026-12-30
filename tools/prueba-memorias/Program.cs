@@ -193,6 +193,22 @@ internal static class Program
             return Fallos.Count == 0 ? 0 : 1;
         }
 
+        // «dotnet run -- forzables»: cuantas formulas deja forzar la regla, libro por libro (FormulasForzadas.cs).
+        if (args.Length >= 1 && args[0] == "forzables")
+        {
+            return PruebaForzar.Inventario(Path.Combine(plantillas, "Hojas"));
+        }
+
+        // «dotnet run -- forzar»: solo la seccion [23] (escribir a mano sobre las formulas que el libro presenta como dato).
+        if (args.Length >= 1 && args[0] == "forzar")
+        {
+            Console.WriteLine("[23] Escribir a mano sobre las fórmulas que el libro presenta como dato (y volver a automático)");
+            PruebaForzar.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(Path.GetTempPath(), "prueba-memorias-forzar"),
+                Path.Combine(raiz, "tools", "prueba-memorias", "js", "pagina.js"), Check);
+            Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
+            return Fallos.Count == 0 ? 0 : 1;
+        }
+
         // «dotnet run -- usuario»: solo la seccion [16] (la losa nervada, la viga HSS y el #2 en las trabes).
         if (args.Length >= 1 && args[0] == "usuario")
         {
@@ -243,6 +259,21 @@ internal static class Program
                 args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "prueba-memorias", "apartados-demo"));
         }
 
+        // «dotnet run -- sismo»: solo la seccion [24] (el analisis sismico en la vista de la hoja de espectro);
+        // «sismo-demo [CARPETA]» escribe las paginas de ER y EPR en los dos temas para verlas en el navegador.
+        if (args.Length >= 1 && args[0] == "sismo")
+        {
+            Console.WriteLine("[24] El análisis sísmico en la vista de la hoja de espectro (el mapa de las zonas, la ficha, la curva y el cortante basal)");
+            PruebaSismo.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(raiz, "tools", "prueba-memorias", "js", "sismo.js"), Check);
+            Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
+            return Fallos.Count == 0 ? 0 : 1;
+        }
+
+        if (args.Length >= 1 && args[0] == "sismo-demo")
+        {
+            return PruebaSismo.Demo(Path.Combine(plantillas, "Hojas"), args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "prueba-memorias", "sismo-demo"));
+        }
+
         // «dotnet run -- refuerzo»: solo la prueba del refuerzo del muro en la vista de la hoja (seccion 14);
         // «refuerzo-demo [CARPETA]» escribe sus paginas de ejemplo para verlas en el navegador.
         if (args.Length >= 1 && args[0] == "refuerzo")
@@ -285,6 +316,36 @@ internal static class Program
         {
             Console.WriteLine("[10] Los dibujos de las hojas, dibujados por CadLink (sin Excel)");
             PruebaDibujos.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(raiz, "tools", "prueba-memorias", "js", "pagina.js"), Check);
+            Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
+            return Fallos.Count == 0 ? 0 : 1;
+        }
+
+        // «dotnet run -- emf DOCX CARPETA»: cada EMF de un Word como SVG (LectorEmf), para verlo en el navegador.
+        if (args.Length >= 3 && args[0] == "emf")
+        {
+            Directory.CreateDirectory(args[2]);
+            using var z = System.IO.Compression.ZipFile.OpenRead(args[1]);
+
+            foreach (var e in z.Entries.Where(x => x.FullName.EndsWith(".emf", StringComparison.OrdinalIgnoreCase)))
+            {
+                using var ms = new MemoryStream();
+                using (var st = e.Open())
+                {
+                    st.CopyTo(ms);
+                }
+
+                File.WriteAllText(Path.Combine(args[2], Path.GetFileNameWithoutExtension(e.Name) + ".svg"), LectorEmf.Leer(ms.ToArray()).Svg());
+                Console.WriteLine(e.FullName);
+            }
+
+            return 0;
+        }
+
+        // «dotnet run -- modelo»: solo la seccion [22] (MemoriaDelModelo.cs).
+        if (args.Length >= 1 && args[0] == "modelo")
+        {
+            Console.WriteLine("[22] La memoria solo con lo del modelo (sin libros de ejemplo), las losas juntas, los croquis sin número y las capturas como imagen");
+            PruebaMemoriaDelModelo.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(Path.GetTempPath(), "prueba-memorias-modelo"), Check);
             Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
             return Fallos.Count == 0 ? 0 : 1;
         }
@@ -511,6 +572,18 @@ internal static class Program
         Console.WriteLine();
         Console.WriteLine("[21] Los encabezados de varios renglones de las tablas (MC-PB de Rev. Muros: grupos, nombres, símbolos y las listas de la varilla arriba de su columna)");
         PruebaEncabezados.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(raiz, "tools", "prueba-memorias", "js", "pagina.js"), Check);
+
+        Console.WriteLine();
+        Console.WriteLine("[22] La memoria solo con lo del modelo (sin libros de ejemplo), las losas juntas, los croquis sin número y las capturas como imagen");
+        PruebaMemoriaDelModelo.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "modelo"), Check);
+
+        Console.WriteLine();
+        Console.WriteLine("[23] Escribir a mano sobre las fórmulas que el libro presenta como dato (y volver a automático)");
+        PruebaForzar.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "forzar"), Path.Combine(raiz, "tools", "prueba-memorias", "js", "pagina.js"), Check);
+
+        Console.WriteLine();
+        Console.WriteLine("[24] El análisis sísmico en la vista de la hoja de espectro (el mapa de las zonas, la ficha, la curva y el cortante basal)");
+        PruebaSismo.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(raiz, "tools", "prueba-memorias", "js", "sismo.js"), Check);
 
         Console.WriteLine();
         Console.WriteLine(new string('=', 60));
@@ -845,21 +918,26 @@ internal static class Program
             App(sismo, "DATOS").Botones.Any(b => b.Nombre == "Mandar_Espectros_ETABS_SAP"));
 
         // Las graficas del espectro, en vivo: definidas como en el libro y con los valores que
-        // calcula CadLink; al cambiar un dato (la zona sismica) la grafica cambia.
+        // calcula CadLink; al cambiar un dato (la zona sismica) la grafica cambia. La primera grafica del
+        // libro (Sa, servicio, X y Y) ya no va en la app: la dibuja el recuadro del analisis sismico con
+        // los mismos 1 001 renglones de la tabla (seccion [24]); la de ER contra EPR sigue como grafica.
         var er = App(sismo, "ESPECTRO (ER) MOC 2015");
         var grER = er.Graficas.ToList();
         var g0 = grER.FirstOrDefault();
-        Check("ESPECTRO (ER) como app: sus dos graficas, con las series y el eje de Excel (Te hasta 6 s)",
-            grER.Count == 2 && g0 is { Definicion: { Tipo: "dispersion", Titulo: "ESPECTRO DE DISEÑO SÍSMICO", EjeX.Maximo: 6 } }
-            && g0.Series.Select(s => s.Nombre).SequenceEqual(new[] { "ESPECTRO REGIONAL", "ESPECTRO DE SERVICIO", "ESPECTRO DE DISEÑO X", "ESPECTRO DE DISEÑO Y" })
-            && g0.Series.All(s => s.X.Count == 1001 && s.Color.Length == 6 && System.Text.RegularExpressions.Regex.IsMatch(s.Color, "^[0-9A-F]{6}$")),
+        var curvaEr = er.Sismo?.Curva;
+        Check("ESPECTRO (ER) como app: la gráfica de ER contra EPR, con las series y el eje de Excel (Te hasta 6 s); Sa, servicio, X y Y los dibuja el recuadro del análisis sísmico (1 001 renglones)",
+            grER.Count == 1 && g0 is { Definicion: { Tipo: "dispersion", Titulo: "ESPECTRO DE DISEÑO SÍSMICO", EjeX.Maximo: 6 } }
+            && g0.Series.Select(s => s.Nombre).SequenceEqual(new[] { "ESPECTRO REGIONAL ER", "ESPECTRO REGIONAL EPR" })
+            && g0.Series.All(s => s.X.Count >= 1000 && s.Color.Length == 6 && System.Text.RegularExpressions.Regex.IsMatch(s.Color, "^[0-9A-F]{6}$"))
+            && curvaEr is not null && curvaEr.T.Count == 1001 && new[] { "sa (g)", "sa servicio (g)", "ax (g)", "ay (g)" }.All(k => curvaEr.Series[k].Count == 1001),
             string.Join(" / ", grER.Select(g => $"{g.Definicion.Titulo}: " + string.Join(", ", g.Series.Select(s => $"{s.Nombre} {s.X.Count} #{s.Color}")))));
         Check("ESPECTRO (ER) como app: la grafica va en «Parámetros sísmicos», antes de la tabla del espectro (no al final de 300 renglones)",
             er.Bloques.FirstOrDefault(b => b.Partes.Contains(g0!)) is { Titulo: "Parámetros sísmicos del MOC 2015" } bloqueG
             && bloqueG.Partes.IndexOf(g0!) < bloqueG.Partes.FindIndex(p => p is CadLink.Memorias.Calculo.TablaApp { Filas.Count: > 100 }));
         var htmlEr = CadLink.Memorias.Salida.GeneradorApp.Html(er, "SISMO", new[] { "ESPECTRO (ER) MOC 2015" }, oscuro: false);
+        var idG = "g" + (g0?.Indice ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture);
         Check("ESPECTRO (ER) como app: la pagina trae las graficas y su script (se dibujan y se redibujan en vivo)",
-            htmlEr.Contains("<div class=\"grafica\" id=\"g0\"></div>") && htmlEr.Contains("window.__graficas=") && htmlEr.Contains("function dibujar(id)")
+            htmlEr.Contains("<div class=\"grafica\" id=\"" + idG + "\"></div>") && htmlEr.Contains("window.__graficas=") && htmlEr.Contains("function dibujar(id)")
             && htmlEr.Contains("if(GR[id]){ GR[id].s=v[id].s; dibujar(id); return; }"));
 
         var zona = Renglones(er).Select(r => r.Valores.FirstOrDefault(v => v.Opciones?.Contains("D") == true && v.Crudo != "D")).FirstOrDefault(v => v is not null);
@@ -875,9 +953,9 @@ internal static class Program
         var er2 = App(sismo, "ESPECTRO (ER) MOC 2015");
         var despuesSa = er2.Graficas.First().Series[0].Y.Max();
         var cambiosEr = System.Text.Json.JsonDocument.Parse(CadLink.Memorias.Salida.GeneradorApp.Valores(er2, valoresEr)).RootElement;
-        Check("ESPECTRO (ER) como app: al cambiar la zona sísmica la gráfica cambia, y a la página van sus series nuevas",
-            zona is not null && Math.Abs(despuesSa - antesSa) > 1e-6 && cambiosEr.TryGetProperty("g0", out var g0Nueva)
-            && g0Nueva.GetProperty("s").GetArrayLength() == 4 && er2.Firma == er.Firma,
+        Check("ESPECTRO (ER) como app: al cambiar la zona sísmica la gráfica cambia, y a la página van sus series nuevas (y el estado del recuadro)",
+            zona is not null && Math.Abs(despuesSa - antesSa) > 1e-6 && cambiosEr.TryGetProperty(idG, out var g0Nueva)
+            && g0Nueva.GetProperty("s").GetArrayLength() == 2 && cambiosEr.TryGetProperty("sismo", out _) && er2.Firma == er.Firma,
             $"zona {zona?.Crudo} → D · Sa máx {antesSa:0.###} → {despuesSa:0.###}");
 
         if (zona is not null)

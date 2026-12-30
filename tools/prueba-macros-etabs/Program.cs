@@ -40,7 +40,7 @@ var salida = Path.Combine(Path.GetTempPath(), "prueba-macros-etabs");
 Directory.CreateDirectory(salida);
 
 // Una o varias secciones nada mas (la maquina se queda sin memoria con todas juntas):
-//   dotnet run --no-build -- solo niveles espectros trabes muros columnas zapatas acero vigahss mampo conexion modos modo cargas sinexcel inventario
+//   dotnet run --no-build -- solo niveles espectros trabes muros columnas zapatas acero vigahss mampo conexion modos modo cargas sinexcel inventario fluidez
 //   (mampo tambien por partes: mampo1 mampo2 mampo3)
 var solo = args.Length > 1 && args[0] == "solo" ? new HashSet<string>(args.Skip(1), StringComparer.OrdinalIgnoreCase) : null;
 bool Toca(string seccion) => solo is null || solo.Contains(seccion);
@@ -52,6 +52,13 @@ if (args.Length > 0 && args[0] == "sin-excel")
     Console.WriteLine();
     Console.WriteLine(fallas.Count == 0 ? $" RESULTADO: todo bien ({bien})" : $" FALLARON {fallas.Count}:\n" + string.Join("\n", fallas.Select(f => "  - " + f)));
     return fallas.Count == 0 ? 0 : 1;
+}
+
+// Cuanto tardan las macros con modelos de tamaño real y que le piden al hilo de la ventana (Fluidez.cs):
+//   dotnet run --no-build -- fluidez [mampo todo trabes] [--piers 350] [--niveles 10] [--barras 1500]
+if (args.Length > 0 && args[0] == "fluidez")
+{
+    return PruebaFluidez.Correr(hojas, salida, args);
 }
 
 // El inventario solo: cada boton de cada libro, si CadLink lo corre completo sin Excel (Inventario.cs).
@@ -227,6 +234,11 @@ if (Toca("cargas")) PruebaCargas.Todo(hojas, salida, Check);
 // botones de todos los libros corren en CadLink (Inventario.cs).
 if (Toca("sinexcel")) PruebaSinExcel.Todo(hojas, salida, Check);
 if (Toca("inventario")) Inventario.Todo(hojas, salida, Check);
+
+// ---------------------------------------------------------------- que las macros no traben la app
+// Guardar lo que deja una macro sin reescribir lo que quedo igual, los renglones sin expresiones regulares, los estilos nuevos y
+// lo que lee la barra de estado de la App mientras corre un boton (Fluidez.cs). Las mediciones: «dotnet run -- fluidez».
+if (Toca("fluidez")) PruebaFluidez.Todo(hojas, salida, Check);
 
 Console.WriteLine();
 Console.WriteLine(new string('=', 60));

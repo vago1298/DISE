@@ -613,6 +613,13 @@ public partial class MainWindow
             _botonesApp[ruta] = (fi.LastWriteTimeUtc, b.Botones);
         }
 
+        // Ni las macros (EscritorLibro copia xl/vbaProject.bin tal cual): no se vuelve a abrir el archivo para sacar su huella en
+        // este hilo, como pasaba al pintar la hoja despues de cada macro.
+        if (_macrosDeLibros.TryGetValue(ruta, out var mc) && mc is not null)
+        {
+            mc.Fecha = fi.LastWriteTimeUtc;
+        }
+
         HojaEstadoText.Text = $"Guardado {DateTime.Now:HH:mm:ss}: {Path.GetFileName(ruta)} · calculado en CadLink" +
                               (_memoria is null ? string.Empty : " · la memoria ya tiene los cambios.");
         _hojaFirma = string.Empty;

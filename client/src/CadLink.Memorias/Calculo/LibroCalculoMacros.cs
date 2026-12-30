@@ -107,6 +107,8 @@ public sealed partial class LibroCalculo
     /// <summary>Escribe un valor (null = vacia), aunque la celda tuviera formula.</summary>
     internal void PonerDesdeMacro(HojaCalculo h, int f, int c, object? valor)
     {
+        Macros.ContadoresDeMacro.Contar("celdas escritas por la macro");
+        Macros.ProgresoDeMacro.Celda();
         var k = HojaCalculo.Clave(f, c);
         h.Celdas.TryGetValue(k, out var vieja);
 
@@ -120,15 +122,27 @@ public sealed partial class LibroCalculo
             return;
         }
 
+        // Encima de una formula del libro que se puede forzar (o ya forzada), la formula se guarda como al
+        // escribir a mano (LibroCalculo.Forzar.cs): asi se puede volver a «automatico».
+        var delLibro = vieja?.DelLibro
+                       ?? (vieja is { Formula: true } && (!vieja.Editada || vieja.Automatica) && SePuedeForzar(h, k, vieja) ? TextoDeFormula(h, f, c)?[1..] : null);
         SoltarCopias(h, vieja);
-        var cel = new Celda { Valor = valor, Guardado = vieja?.Guardado, Editada = true };
+        var cel = new Celda { Valor = valor, Guardado = vieja?.Guardado, Editada = true, DelLibro = delLibro };
         h.Celdas[k] = cel;
         h.MaxFila = Math.Max(h.MaxFila, f);
         h.MaxColumna = Math.Max(h.MaxColumna, c);
 
         if (vieja?.Formula == true)
         {
-            _usadas = null;
+            // Si se guardo la formula, lo que usa sigue contando como dato (CeldasUsadas): basta otra huella.
+            if (delLibro is not null)
+            {
+                FormulasCambiaron();
+            }
+            else
+            {
+                _usadas = null;
+            }
         }
 
         TodoCambia();
@@ -149,8 +163,20 @@ public sealed partial class LibroCalculo
 
         var k = HojaCalculo.Clave(f, c);
         h.Celdas.TryGetValue(k, out var vieja);
+
+        // La formula del libro de una celda forzada la deja otra vez en «automatico»; otra formula la deja
+        // forzada (con la del libro guardada). La misma formula del libro que ya tenia (DevolverElArmado de
+        // CadLinkTrabes.bas) sigue siendo del libro, no una escrita.
+        var delLibro = vieja?.DelLibro;
+        var automatica = delLibro is not null
+            ? EsLaFormula("=" + formula, delLibro)
+            : vieja is { Formula: true } && (!vieja.Editada || vieja.Automatica) && TextoDeFormula(h, f, c) is { } antes && EsLaFormula("=" + formula, antes[1..]);
         SoltarCopias(h, vieja);
-        h.Celdas[k] = new Celda { Formula = true, Texto = formula, Generacion = -1, Guardado = vieja?.Guardado, Editada = true, Valor = vieja?.Valor };
+        h.Celdas[k] = new Celda
+        {
+            Formula = true, Texto = formula, Generacion = -1, Guardado = vieja?.Guardado, Editada = true, Valor = vieja?.Valor,
+            DelLibro = automatica ? null : delLibro, Automatica = automatica,
+        };
         h.MaxFila = Math.Max(h.MaxFila, f);
         h.MaxColumna = Math.Max(h.MaxColumna, c);
         _usadas = null;

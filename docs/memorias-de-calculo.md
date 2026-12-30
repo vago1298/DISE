@@ -35,7 +35,7 @@ El cálculo de las hojas lo hace Excel, con los libros tal como están: no se re
    ```
 
    **Qué aparece y qué no.** Cada sección tiene «Aparece: Automático / Siempre / Nunca».
-   - **Automático** (lo normal): la sección aparece en cuanto tiene algo, sea texto, figuras o una hoja de cálculo. Un capítulo aparece si aparece alguna de sus secciones.
+   - **Automático** (lo normal): la sección aparece en cuanto tiene algo, sea texto, figuras o una hoja de cálculo. Un capítulo aparece si aparece alguna de sus secciones. Una hoja de cálculo que todavía tiene los datos de ejemplo de su plantilla no cuenta: ver «Solo lo del modelo: los libros de ejemplo no salen».
    - **Siempre**: la sección sale aunque esté vacía.
    - **Nunca**: la sección no sale.
 
@@ -256,6 +256,8 @@ El libro «1. ANALISIS SISMICO DINAMICO.xlsm» se revisó contra el MDOC 2015 y 
 - «IRREGULARIDADES» de la hoja IRRE. llamaba a una macro que no existe.
 - «CENTRO DE MASAS Y RIGIDECES» llamaba a `Macro1`, que está repetida en dos módulos.
 
+En la vista como app, ESPECTRO (ER) y (EPR) llevan arriba el mapa de México con las zonas sísmicas, la ficha de los parámetros, la curva del espectro con los periodos del modelo y el cortante basal: ver «El análisis sísmico en la vista de la hoja de espectro». El libro no cambia.
+
 **Hoja TIPOS DE ESTRUCTURA.** Trae las secciones 3.3 a 3.15 con sus Q, Ro y ζe recomendados y una nota del método de cada sección. Con «Aplicar» = SI, esos valores pasan a ESPECTRO (ER); donde la tabla deja vacío, se queda lo capturado. Para industriales, tanques, chimeneas, torres y aerogeneradores no se aplica α.
 
 **Espectros a ETABS y SAP2000.** En la pestaña Hojas de cálculo, con un libro que tenga los nombres SISMOX, SISMOY y ESPECTROSERVICIO, aparece el botón «Espectros a [ETABS y SAP2000 | ETABS | SAP2000]». El botón:
@@ -420,7 +422,7 @@ Los botones de las hojas ya no abren Excel. CadLink lee el código de las macros
 - ETABS y SAP2000: `New ETABSv1.Helper`, `CreateObject("ETABSv1.Helper")`, `GetObject(, "CSI.ETABS.API.ETABSObject")` y los mismos de SAP2000; cada objeto se trata por su interfaz (`cSapModel`, `cStory`...) y los resultados `ByRef` (`GetStories`, `GetTableForDisplayArray`) regresan a las variables de la macro.
 - `Worksheet_Change`: al escribir un dato en la app, corre la macro de la hoja si la tiene (en CARGAS filtra la tabla; en DATOS de muros acomoda lo que sale en la memoria).
 
-**Cómo se ve.** Mientras corre, la barra de la hoja dice «▶ Corriendo …» y aparece «Detener macro». Al terminar, el libro se guarda solo y la app se actualiza. Si la macro se detiene por un error que no atendió, sale el error como en Excel (número, texto y renglón); lo que alcanzó a hacer se queda, como en Excel. Si una macro se queda dando vueltas en su manejador de errores (pasa en Excel cuando ETABS no está instalado), CadLink la detiene y lo dice.
+**Cómo se ve.** Mientras corre, la barra de la hoja dice qué hace la macro y cuánto lleva (lo que la macro escribe en su barra de estado, el procedimiento que corre, los segundos, las llamadas a ETABS o SAP2000 y las celdas escritas; se pone al día dos veces por segundo) y aparece «Detener macro». La ventana sigue libre: puedes desplazarte por la hoja y cambiar de pestaña; en la hoja no se puede escribir mientras tanto (lo dice una franja arriba). Al terminar, el libro se guarda una vez y la app se actualiza una vez (sección «Mientras corre una macro»). Si la macro se detiene por un error que no atendió, sale el error como en Excel (número, texto y renglón); lo que alcanzó a hacer se queda, como en Excel. Si una macro se queda dando vueltas en su manejador de errores (pasa en Excel cuando ETABS no está instalado), CadLink la detiene y lo dice.
 
 **Si ETABS o SAP2000 no contesta.** Cada cosa que la macro le pide a ETABS o SAP2000 va con reloj, y la ventana de CadLink nunca se traba. Si a los 5 s no ha contestado, la barra lo dice y cuenta los segundos: «ETABS no contesta desde hace 5.0 s (DatabaseTables.ApplyEditedTables, aplicar las tablas editadas). Si tiene un cuadro abierto, contéstalo en ETABS (puede estar detrás de CadLink); para dejar de esperar, pulsa «Detener macro».» A los 30 s CadLink pregunta una vez «¿Seguir esperando?» (Sí / No), salvo en lo que tarda de por sí (correr el análisis, diseñar, abrir o guardar el modelo, arrancar el programa), donde solo avisa. «Detener macro» deja de esperar al momento. Si se deja de esperar, la macro se detiene, lo que alcanzó a hacer se queda (como en Excel) y un cuadro dice qué no contestó y qué revisar en ETABS; si ETABS lo termina después, queda anotado en la bitácora. En ese caso CadLink no le regresa a ETABS sus unidades al terminar (no contestaba, y un cambio de unidades que le llegara tarde podría caer en la siguiente macro): revísalas en ETABS. Antes, una llamada que no regresaba dejaba la macro «Corriendo» para siempre y «Detener macro» no hacía nada; es lo más probable detrás de «SINCRONIZAR CON ETABS» congelado después de «Aceptar».
 
@@ -1951,7 +1953,7 @@ Desde la versión de esta ronda, **ningún botón de macro abre Excel**. Lo que 
 - **Formato condicional** (`Range.FormatConditions`: `Add` con `xlCellValue` o `xlTextString`, `Delete`, `.Font.Color`, `.Font.Bold`, `.Interior.Color`). El veredicto de las irregularidades y de las distorsiones sale en verde, rojo o amarillo, y así queda en el Excel exportado.
 - **Gráficas** (`ChartObjects`, `Chart`, `SeriesCollection.NewSeries`, `XValues`, `Values`, marcadores, colores, etiquetas por punto, títulos y ejes). Las de «FUERZA CORTANTE» del libro de sismo y los diagramas P-M de Rev. Muros se guardan como gráficas de Excel, con sus series ligadas a las celdas, y la vista de la hoja en CadLink las dibuja como las demás.
 - **Insertar y borrar celdas y renglones** (`Range.Insert`, `Range.Delete`, `EntireRow`, `EntireColumn`, con `Shift:=xlDown/xlUp/xlToRight/xlToLeft`). Como en Excel: las celdas se recorren con su formato, las fórmulas de todo el libro siguen a sus celdas (un rango crece si se inserta adentro y se achica si se borra; lo que apuntaba a una celda borrada da `#¡REF!`), y se recorren las celdas combinadas, las validaciones, el formato condicional y el área de impresión; con renglones o columnas enteros, también los altos, los anchos y los dibujos. Si el corrimiento partiría una celda combinada, CadLink no lo hace (error 1004, como Excel). Lo usan «Agregar K», «Agregar CC», «Agregar CD», «Agregar CI» y «Quitar renglones en blanco» de Cadenas y Castillos.
-- **Capturas a Word** («CAPTURAS DE HOJAS A WORD» de Rev. Muros). La macro cree que habla con Word; CadLink arma el documento con el generador de la memoria: un subtítulo por hoja y su tabla como la pone la memoria (los valores de ahora, el formato de las celdas, sin lo oculto), con el formato de la empresa y sin portada. El `.docx` queda junto al libro («Memoria_Capturas_AAAAMMDD_HHMM.docx») y el cuadro final de la macro dice dónde. No se abre Word.
+- **Capturas a Word** («CAPTURAS DE HOJAS A WORD» de Rev. Muros). La macro cree que habla con Word; CadLink arma el documento con el generador de la memoria: un subtítulo por hoja y su captura como **imagen vectorial** (EMF, nítida con cualquier zoom), como la pegaba Excel, una por página, al tamaño que le pone la macro, con el formato de la empresa y sin portada (ver «Capturas a Word como imagen»). El `.docx` queda junto al libro («Memoria_Capturas_AAAAMMDD_HHMM.docx») y el cuadro final de la macro dice dónde. No se abre Word.
 - **Los de los modos de vibrar** («Dibujar Modelo», «Animar / Pausar», «Reiniciar», ◀ ▶ ⊕ ⊖) los hace la animación de CadLink en la hoja MODOS, sin correr la macro.
 - `VBA.IsNumeric(...)`, `VBA.Trim$(...)` y las demás funciones de VBA pedidas con el nombre de su biblioteca.
 
@@ -1998,8 +2000,11 @@ Las secciones definidas que ningún frame usa no salen. Solo se diseñan seccion
    corrida más abajo, una piel más gruesa por torsión. Lo que pide otra sección (b, h o f'c: «Aumentar sección»,
    «Aumentar peralte») no lo cambia CadLink: la trabe sale NO CUMPLE y el cuadro dice por qué.
 6. Cada trabe queda en **su propio libro**:
-   - La primera puede ir en el libro donde pulsó el botón, si su hoja TRABE no tiene ya otra trabe del modelo.
-     CadLink pregunta antes, porque se reemplaza lo que tiene. Si contesta «No», todas van en copias.
+   - La primera va en el libro donde pulsó el botón si ese libro todavía tiene **la trabe de ejemplo** de la hoja
+     de la empresa (vea abajo). CadLink no pregunta: la trabe del modelo toma el lugar del ejemplo, y así la memoria
+     no lleva ninguna sección con la trabe de ejemplo.
+   - Si el libro ya tiene una trabe del modelo (diseñada antes) o una que usted llenó a mano (con AGREGAR TRABE, o
+     editada), no se toca y todas las trabes van en copias.
    - Las demás van en copias de este libro, «TRABES DE CONCRETO - NTC 2023 - CORREGIDO - T30X60.xlsm». Con una
      memoria abierta, cada copia entra a la memoria en la sección de trabes. Sin memoria, quedan en
      Documentos\CadLink\Hojas de cálculo.
@@ -2008,6 +2013,19 @@ Las secciones definidas que ningún frame usa no salen. Solo se diseñan seccion
 Los datos que no vienen del modelo (f'c, fy, grupo, apoyos CONTINUO o EXTREMO, c1 y c2, torsión Tu, momentos de
 servicio) salen de la hoja TRABE del libro donde pulsó el botón. Escríbalos antes de diseñar.
 
+**Cuándo un libro «todavía tiene la trabe de ejemplo».** La hoja de la empresa trae una trabe de ejemplo ya llena
+(25 × 50, «Trabe = Envolvente: C25, C26, …»). Un libro la tiene todavía si las casillas que dicen cuál es la trabe
+son las de la hoja de la empresa: «Trabe =», «Ubicación =», b, h, L, los momentos y cortantes con sus
+combinaciones, la envolvente a décimos (AU7:AV17) y el armado (corridas, bastones, estribo, ramas, piel). Es lo
+que pasa con una copia nueva sin tocar. Si solo cambió f'c, fy, los apoyos, c1 y c2, Tu o el grupo, el libro
+sigue teniendo la trabe de ejemplo: la primera trabe del modelo va en él y se queda con esos datos. Si cambió una
+de esas casillas (b = 35, otro armado, un número escrito encima de una fórmula), es una trabe suya y no se toca;
+el cuadro final dice cuál casilla («TRABE!F25 = 35 (la hoja de la empresa: 25)»).
+
+Si todas las trabes del modelo ya tienen su libro y pulsa el botón desde una copia que todavía tiene la trabe de
+ejemplo, no hay trabe nueva que poner en ella. El cuadro lo dice. Quite esa copia de la memoria, o úsela para una
+trabe a mano con AGREGAR TRABE.
+
 **Si vuelve a pulsar DISEÑAR TODAS LAS TRABES**, las trabes que ya tienen su diseño no se tocan: lo que editó en
 ellas se queda. Solo se diseñan las secciones nuevas del modelo. Una trabe «ya tiene su diseño» si este libro o
 una de sus copias dice esa sección en «Trabe =».
@@ -2015,15 +2033,20 @@ una de sus copias dice esa sección en «Trabe =».
 ### DISEÑAR TRABE
 
 Lee el modelo y muestra la lista de las trabes que usa: sección, b × h, cuántas trabes y en qué pisos, y cuáles ya
-tienen diseño. Escriba el número (o el nombre) de la que quiere y CadLink diseña solo esa, con las mismas reglas.
+tienen diseño. Escriba el número (o el nombre) de la que quiere y CadLink diseña solo esa, con las mismas reglas:
+si el libro donde pulsó todavía tiene la trabe de ejemplo, la trabe va en él, sin preguntar; si no, en su copia.
 Si ya tenía diseño, pregunta antes de volver a diseñarla, porque se pierde lo que haya cambiado a mano. Al
-terminar, el libro de esa trabe se abre en CadLink.
+terminar, el libro de esa trabe se abre en CadLink (si quedó en una copia).
 
 ### AGREGAR TRABE
 
-Hace un libro nuevo para una trabe que no quiere diseñar con el modelo: la hoja de la empresa con sus datos por
-omisión. Pide el nombre de la trabe (propone «T-1», «T-2»…), que queda en «Trabe =»; «Ubicación =» queda en blanco.
-Con una memoria abierta entra a la memoria. Al terminar, se abre en CadLink para llenarlo a mano.
+Es para una trabe que no quiere diseñar con el modelo. Pide el nombre de la trabe (propone «T-1», «T-2»…), que
+queda en «Trabe =»; «Ubicación =» queda en blanco.
+- Si el libro donde pulsó todavía tiene la trabe de ejemplo, la trabe nueva es la de ese libro: queda con los
+  datos de la hoja de la empresa para que los cambie, y con su nombre en «Trabe =» ya es suya (deja de ser el
+  ejemplo: otro DISEÑAR TODAS no la toca).
+- Si no, hace un libro nuevo con la hoja de la empresa y sus datos por omisión. Con una memoria abierta entra a la
+  memoria. Al terminar, se abre en CadLink para llenarlo a mano.
 
 ### Cómo se edita un diseño
 
@@ -2062,10 +2085,10 @@ Las celdas se encuentran por sus rótulos, no por su dirección. Un dato que no 
 
 ## La memoria: una sola sección por elemento, sin lo que no se ocupa y con los dibujos de las hojas
 
-### Una sola sección por libro (capítulos 4 y 5)
+### Una sola sección por libro (capítulos 3, 4 y 5)
 
-Cuando un libro va varias veces en la memoria (una copia por trabe, por zapata, por columna de otras dimensiones), en
-los capítulos 4 y 5 todas sus copias salen en **una sola sección**: un número, un título y el texto de la sección una
+Cuando un libro va varias veces en la memoria (una copia por trabe, por zapata, por columna de otras dimensiones, por
+losa), en los capítulos 3, 4 y 5 todas sus copias salen en **una sola sección**: un número, un título y el texto de la sección una
 vez. Adentro va cada copia, una tras otra, con un subtítulo sin número en azul con una raya abajo. Desde la segunda,
 cada copia empieza en hoja nueva si la sección tiene marcada «Cada hoja en página nueva».
 
@@ -2086,7 +2109,10 @@ cada copia empieza en hoja nueva si la sección tiene marcada «Cada hoja en pá
 - El título y el texto de la sección son los de la primera copia. Si otra copia tiene un texto distinto, sale debajo
   de su subtítulo.
 - **El subtítulo sale de la hoja**: el renglón «Trabe =», «Zapata =», «Columna =», «Muro =» o «Cimiento =» del
-  libro, con sus medidas (en TRABE, b y h). Si a una copia le cambias el título, ese título es su subtítulo. Si la
+  libro, con sus medidas (en TRABE, b y h). En las losas: los tableros de la copia en LOSA MACIZA («Identificación del
+  tablero =» de cada hoja que lleva), «Escalera de rampa (7 peraltes de 18.0 cm)» o la dentada, el espesor y los
+  claros de la losa en una dirección («Losa h = 12 cm · 3 claros (3.00, 3.20, 3.00 m)»), el tablero en dos
+  direcciones con su h, y la losa nervada con su «Elemento / nivel» de DATOS. Si a una copia le cambias el título, ese título es su subtítulo. Si la
   hoja no dice nada, va «Trabe 1», «Trabe 2». Si dos copias dicen lo mismo, la segunda lleva su lugar: «Zapata Z-1
   CENTRAL: 2.60 × 2.90 m (3)».
 - **El orden es el del catálogo**: muros, muros de concreto, trabes, trabes dúctiles, columnas, cadenas y castillos,
@@ -2095,7 +2121,8 @@ cada copia empieza en hoja nueva si la sección tiene marcada «Cada hoja en pá
   respeta. Solo las copias de un mismo libro no se separan: salen juntas.
 - **Una memoria que ya tenías** se abre ya junta y en el orden del catálogo, una sola vez. No se pierde nada: solo se
   mueven secciones enteras, con lo que escribiste y palomeaste en cada una.
-- En el capítulo 3 (sistema de piso) dos copias siguen siendo dos secciones.
+- En el capítulo 3 (sistema de piso) también: dos copias de LOSA MACIZA son una sola 3.1, cada una con su
+  subtítulo; las figuras siguen la numeración del capítulo 3.
 
 ### Lo que no se ocupa no sale
 
@@ -2192,3 +2219,250 @@ ve igual. Hoy también lo usa CONDICIONES DE IRREGULARIDAD del libro sísmico (�
 sobre sus columnas). Las tablas con encabezado de uno o dos renglones se ven como antes.
 
 En Excel, en «Ver como hoja» y en la memoria de cálculo la hoja sale como siempre.
+
+## Solo lo del modelo: los libros de ejemplo no salen
+
+Cada libro de la empresa trae datos de ejemplo (la trabe de 25 × 50, las tablas de un modelo de ETABS, los tableros de
+otra casa). Una copia que todavía tiene esos datos **no va en la memoria**: ni sus tablas, ni su título, ni su número. Lo
+que sigue se recorre: si los muros de concreto son de ejemplo, las trabes son la 4.1.
+
+En la vista previa queda un aviso amarillo donde iría la sección (en el Word no sale):
+
+```
+⚠ 4.1 DISEÑO DE TRABES DE CONCRETO · Trabe 1: tiene los datos de ejemplo de la plantilla; no va en la memoria
+  hasta que la llenes o la diseñes desde ETABS.
+⚠ Capítulo 4 · DISEÑO DE MUROS DE CONCRETO ARMADO: tiene los datos de ejemplo de la plantilla; …
+```
+
+En la lista de la izquierda la sección sale con «—» y «(datos de ejemplo)», y al elegirla, debajo del nombre del libro,
+dice lo mismo. Los avisos también salen en el cuadro que aparece al terminar el PDF.
+
+**Cuándo un libro todavía es el ejemplo.** Cuando tiene las mismas hojas que su plantilla de Plantillas/Hojas y lo mismo
+escrito en cada celda de todas ellas, también en las ocultas. «Escrito» es el dato de una celda, o que la celda tiene
+fórmula. No cuentan:
+
+- los resultados de las fórmulas: si Excel o CadLink recalcularon y guardaron sin que cambiara ningún dato, sigue siendo
+  el ejemplo;
+- el formato, los renglones y columnas ocultos, el área de impresión y el orden de las hojas.
+
+En cuanto escribes un dato (en CadLink o en Excel), fuerzas a mano una celda que tenía fórmula, o una macro escribe lo
+que leyó de ETABS (DISEÑAR TODAS LAS TRABES, LEER DE ETABS, los modos, el sismo), el libro ya es de esta obra y sale.
+Si el libro está abierto en Excel y escribiste algo sin guardar, también sale.
+
+**Una sección con algo más.** Si la sección tiene texto, figuras o «Aparece: Siempre», sale con eso y con el aviso, sin
+los cálculos del libro de ejemplo. Por eso los lugares de la memoria modelo que llena el libro de sismo (2.3.1
+CONDICIONES DE REGULARIDAD…) siguen ahí, con el aviso, hasta que el libro tenga los datos del modelo.
+
+**Si no se puede saber, sale.** Un libro propio (que no salió de Plantillas/Hojas), una plantilla que ya no está o un
+libro que no se puede leer salen como siempre. Si actualizas una plantilla después de copiar el libro, la copia ya no es
+igual a la nueva plantilla y también sale.
+
+## Capturas a Word como imagen
+
+«CAPTURAS DE HOJAS A WORD» de Rev. Muros pone cada hoja capturada como **imagen vectorial** (EMF), como la pegaba
+Excel: se ve nítida con cualquier zoom, al imprimir y en el PDF. La dibuja CadLink sin Excel, con lo que la hoja tiene
+ahora:
+
+- los rellenos;
+- los bordes, con su grueso y su color;
+- los textos con su tamaño, negritas, color y alineación;
+- las celdas combinadas;
+- sin lo oculto.
+
+Va una por página, centrada y al tamaño que le pone la macro: al ancho y al alto de la página, hasta 1.6 veces el
+tamaño de la hoja, sin pasar del ancho útil.
+
+Como en Excel, un texto que no cabe pasa a las celdas vacías de al lado. Si aun así no cabe, la letra se achica lo
+necesario en lugar de cortarse o salir «####». La letra es Arial. El texto girado sale derecho y la cursiva sale
+derecha.
+
+La memoria sigue igual: con Excel, las hojas van como la imagen que hace Excel; sin Excel, como tabla de Word.
+
+## Escribir a mano sobre una fórmula del libro (y volver a «automático»)
+
+Algunos libros traen datos que ya tienen una fórmula por omisión. En la hoja TRABE son la **cantidad de
+bastones** (G77, G81 y G85: «escriba un número para forzarla») y **«Colocar»** de la piel (F98). En
+Conexiones de Acero son varias celdas verdes (PORTADA, punto 2: «Algunas celdas verdes traen una fórmula
+por omisión… Puede sobrescribirlas con un valor»). CadLink las deja escribir igual que Excel.
+
+**Cuáles se pueden escribir.** Son las celdas con fórmula que tienen **el color de los datos** de su hoja
+(el verde o amarillo de las celdas que se llenan). Hay una condición: en esa hoja, las fórmulas con ese
+color deben ser pocas, a lo más la mitad de los datos con ese color. Si el color también pinta resultados,
+no sirve para distinguirlos. Con los libros de hoy son 25 celdas:
+
+| Libro | Hoja | Celdas |
+|---|---|---|
+| TRABES DE CONCRETO | TRABE | G77, G81, G85 (bastones), F98 (piel) |
+| Conexiones de Acero | REVISION DE VIGAS | C67 a C70 (los momentos de Cb, «Por omisión: viga simplemente apoyada…») |
+| | VIGAS SECUNDARIAS | C105 (Ec) |
+| | CONTRAVENTEO X | C63 (K fuera del plano), C198 (K de la placa) |
+| | PLACA GUSSET y sus copias 1 a 3 | C11 (E, de la hoja CONTRAVENTEO) |
+| | CONTRAVENTEO EXCENTRICO 1 a 3 | C200 (bc), C201 (nw), C222 (xc) |
+| VIGA HSS | VIGA OR | C80 (Lb, «Por omisión = L») |
+
+Los resultados (las celdas sin el color de los datos) siguen sin poder escribirse. Si escribes en uno, la
+barra de estado dice «Esa celda tiene una fórmula del libro: se calcula sola».
+
+**Cómo se ve.** La celda se ve como un dato. Muestra el valor que da la fórmula, en cursiva y con borde
+punteado, y a un lado la marca **automático**. Pulsa la marca para ver «¿De dónde sale?» con la fórmula.
+
+**Escribir.** Escribe un número (o elige SI / NO en «Colocar»). El valor reemplaza la fórmula, como en
+Excel, y se recalcula todo lo que depende de él. Por ejemplo, con la cantidad de bastones cambian la
+separación libre (F90, F92, F94), el dibujo del armado y las revisiones. Desde ese momento:
+
+- la caja lleva un borde ámbar;
+- la marca dice **a mano · automático daría 3**, o sea lo que daría la fórmula con los datos de ahora;
+- junto a la marca aparece el botón **↺ automático**.
+
+**↺ automático** vuelve a poner la fórmula del libro y el resultado se calcula otra vez. Escribir la
+fórmula a mano en la caja hace lo mismo. Basta con que sea la misma fórmula, aunque tenga otros espacios o
+esté en minúsculas.
+
+**«¿De dónde sale?»** de una celda forzada dice «Escrito a mano» y «La fórmula era…». Muestra la fórmula
+en palabras y como la escribe Excel, lo que daría ahora, y el botón ↺ automático. Mientras la celda está
+forzada no depende de nada. Por eso, si pones el foco en el dato del que dependía (por ejemplo, la varilla
+del bastón), ya no se marca la celda forzada.
+
+**Dónde se guarda.** El valor escrito queda en la celda del libro, como si lo hubieras escrito en Excel.
+La fórmula que tenía se guarda dentro del mismo archivo, en una parte propia de CadLink. Excel la conserva
+al abrir y guardar el libro y no la muestra. Esto tiene tres consecuencias:
+
+- **«Exportar a Excel»** entrega el libro con el valor escrito, igual que Excel.
+- Si ese libro se vuelve a abrir en CadLink, la celda sigue forzada y ↺ automático recupera su fórmula.
+- Si en Excel escribes otra fórmula en esa celda, gana la de Excel. CadLink ya no la toma por forzada.
+
+**La memoria** toma el valor escrito: la tabla de la hoja y la figura del armado de la trabe (por
+ejemplo, 5 bastones si escribiste 5).
+
+**Los botones de macro.** Las macros ven lo forzado como lo vería Excel: un valor, sin fórmula.
+
+- **CALCULAR TODAS LAS TRABES** no toca el armado. Calcula cada trabe con lo que forzaste.
+- **DISEÑAR TODAS LAS TRABES** y **DISEÑAR TRABE** ponen otra vez las fórmulas de los bastones para
+  diseñar desde cero. Cada trabe diseñada en su propio libro sale en automático. Al terminar, la hoja de
+  este libro regresa a como estaba: lo forzado sigue forzado y ↺ automático sigue disponible. Si eliges
+  que una trabe se diseñe «aquí», esa hoja se queda con el diseño, en automático.
+- **«Colocar»** de la piel (F98) no lo cambia ningún botón.
+- Si una macro escribe un valor encima de una de estas celdas, la celda queda forzada y se puede volver a
+  automático.
+
+**Con el libro abierto en tu Excel**, CadLink escribe con Excel. Escribir encima funciona igual, y
+↺ automático manda la fórmula del libro a Excel. Lo que se escriba directamente en Excel no lo recuerda
+CadLink: ahí Excel pierde la fórmula, como siempre.
+
+## El análisis sísmico en la vista de la hoja de espectro
+
+En la pestaña Hojas de cálculo, vista como app, las hojas ESPECTRO (ER) MOC 2015 y ESPECTRO (EPR) MOC 2015 de «1. ANALISIS SISMICO DINAMICO.xlsm» llevan un recuadro arriba, en el apartado «VALORES QUE MODIFICAN EL ESPECTRO». El libro no cambia: ni sus celdas ni sus macros. En Excel y en la memoria todo sigue igual.
+
+Todo lo que muestra el recuadro sale de la hoja. CadLink no calcula el MDOC por su cuenta: lee lo que calcula el libro, con su motor de fórmulas, o lo de Excel si el libro está abierto ahí.
+
+### Lo que se ve
+
+**Los pasos del análisis.** Arriba van las hojas del libro en el orden en que se trabajan:
+1. Tipo de estructura
+2. Espectro (ER y EPR)
+3. Irregularidades
+4. Cortante basal (X y Y)
+5. Torsión
+6. Desplazamientos
+7. Segundo orden
+
+Cada hoja lleva un punto: verde si sus revisiones cumplen, rojo si alguna no cumple, ámbar si hay pendientes. Con el ratón encima dice cuántas. Al pulsarla se abre esa hoja.
+
+**El mapa de México con las zonas sísmicas.** Muestra los 32 estados y las zonas A (baja), B (moderada), C (alta) y D (muy alta) de la figura 1.2 del MDOC CFE 2015, con los colores de la figura.
+- La zona de la hoja (C5) va con su color y su contorno. Las demás van tenues.
+- Con el ratón encima, un globo dice el estado, la zona en ese punto y qué parte del estado es de cada zona. Por ejemplo: «Oaxaca · zona D (Muy alta) · El estado: C 45 % · D 55 %».
+- **Pulsar una zona en el mapa la escribe en C5**, igual que escribir la celda, y la hoja se recalcula. El punto pulsado queda marcado.
+- La leyenda de abajo hace lo mismo: un botón por zona, con su rango de a0r de la tabla 1.3. La zona de la hoja va oprimida, y «← a0r» marca la que le toca a la a0r.
+- Para moverse: la rueda acerca hacia el cursor, arrastrar mueve el mapa, + y − acercan y alejan, y «País» o el doble clic vuelven a todo el país.
+
+El mapa dice que **las zonas son aproximadas, de referencia: la zona que vale es la que se escribe en la hoja**, la de la tabla 1.3 del MDOC con la a0r de PRODISIS del sitio. El libro no trae la ubicación de la obra, así que el mapa no pone un punto por su cuenta. Solo marca el que pulses.
+
+**La ficha.**
+- **Sitio:**
+  - la zona;
+  - la **a0r de PRODISIS**. Se escribe aquí y va a V8 de la hoja. Esa celda está fuera del área de impresión y antes no se veía en la app;
+  - el tipo de terreno, con botones I, II y III que escriben C6.
+- **La revisión de la tabla 1.3.** Con la a0r, el recuadro dice qué zona le toca: D si a0r ≥ 200, C si es de 100 a 200, B si es de 50 a 100 y A si es menor que 50 (cm/s²).
+  - Si coincide con la de la hoja, lo dice en verde.
+  - Si no coincide, lo avisa. Por ejemplo, con la plantilla: «Con a0r = 217.43 cm/s² la tabla 1.3 da la zona D; la hoja tiene C». El botón «Usar D» la escribe.
+- **Espectro de diseño:** a0, c, FIE, Ta, Tb, Tc, k, r, Fsit, Fres y Ts.
+- **Comportamiento:** Q en X y en Y, Ro, ρ en X y en Y, α y ζe.
+- **Análisis estático:** el coeficiente sísmico en X y en Y, que es el mayor ax y el mayor ay de la tabla.
+
+Cada parámetro lleva un «?» con su «¿de dónde sale?»: la tabla o el inciso del MDOC y la celda. Si la celda está en la app, el enlace «ver la fórmula de la hoja» abre su explicación completa.
+
+**La gráfica del espectro.** Dibuja los valores de la tabla de la hoja (renglón 19 en adelante, de 0 a 10 s):
+- las curvas: Sa regional elástico, servicio, diseño X (ax) y diseño Y (ay);
+- Ta, Tb y Tc, marcados con líneas punteadas;
+- los periodos del modelo, Te0X y Te0Y de CORTANTE BASAL X y Y, con su punto sobre la curva de su dirección y su ordenada.
+
+Con el ratón encima, la gráfica lee el renglón de la tabla: T, Sa, servicio, ax, ay, Q'x, Q'y y R, y en qué renglón de la hoja están. Los botones de la leyenda apagan y prenden curvas, y los de 0–2 s, 0–4 s y 0–10 s cambian el rango. Al cambiar la zona, el terreno, la a0r, Ts, el tipo de estructura o cualquier dato de la hoja, la curva se mueve.
+
+Esta gráfica reemplaza en la app a la del libro que dibujaba esas mismas cuatro series. La de ER contra EPR sigue como estaba.
+
+**El cortante basal de X y de Y.** Para cada dirección:
+- el cortante actuante V0 y el peso WT;
+- los mínimos que calcula la hoja: 0.7·a(Te0)·WT/(Q'·R·ρ), a(0)·WT/(Q'(0)·R(0)·ρ) y el mismo con Acd;
+- la barra D/C, que es el mayor mínimo entre V0. Verde hasta 0.90, ámbar hasta 1.00 y rojo arriba;
+- lo que dice la hoja («CUMPLE» y su conclusión) y el inciso;
+- «ir a la hoja», para abrir la hoja de esa dirección.
+
+### En ESPECTRO (EPR)
+
+La zona y el terreno de EPR salen de ER: sus celdas son referencias a las de ER. Por eso en EPR el mapa y los botones no escriben. La ficha dice «se escoge en «ESPECTRO (ER) MOC 2015»» y ese botón lleva a ER.
+
+La a0r de EPR es la de su periodo de retorno (su V8) y sí se escribe aquí. La revisión de la tabla 1.3 se hace en ER, porque va con la a0r del nivel de referencia.
+
+### De dónde salen los datos del mapa
+
+- **Los estados:** Natural Earth, «Admin 1 – States, Provinces», escala 1:10 m. Son de dominio público ([naturalearthdata.com](https://www.naturalearthdata.com/)).
+- **Las zonas:** no hay datos abiertos de la regionalización que se puedan bajar. La capa «Regionalización sísmica (CFE, 2015)» del Atlas Nacional de Riesgos de CENAPRED no respondió. Por eso las zonas se digitalizaron de la figura 1.2 del propio MDOC CFE 2015 (inciso 3.1.3.5, página 25 del PDF):
+  1. La figura se ajustó sobre los estados de Natural Earth. Coinciden en 97 %.
+  2. Cada píxel tomó la zona de su color.
+  3. Las rayas, las letras y la costa tomaron la zona del píxel de color más cercano.
+  4. Los contornos se simplificaron.
+
+  Un píxel de la figura mide unos 4 km. Las islas del Pacífico que la figura no pinta (Revillagigedo, Guadalupe) quedan sin zona.
+- El mapa va dentro de CadLink (68 KB) y no necesita red. Lo arma `tools/mapa_sismico/construir_mapa.py` con el PDF del MDOC y el archivo de Natural Earth.
+
+Prueba: `tools/prueba-memorias`, sección [24]. Para correr solo esa sección: `dotnet run -- sismo`. Para escribir las páginas de ejemplo de ER y EPR en los dos temas: `dotnet run -- sismo-demo`.
+
+## Mientras corre una macro
+
+Los botones de las hojas (los del libro y los de CadLink: «LEER TODO DE ETABS», el 3 «DINÁMICO GRUPO B», «LEER DE ETABS TODAS LAS
+TRABES», «CALCULAR TODAS…», los del análisis sísmico, «SINCRONIZAR CON ETABS») corren en CadLink, aparte de la ventana. La
+ventana no se traba mientras tanto.
+
+### Qué ves
+
+- **La barra de estado**, abajo de la hoja, dice qué hace la macro y cuánto lleva, y se pone al día dos veces por segundo. Por
+  ejemplo: «▶ LEER TODO DE ETABS: 2 de 4, ELEM. MECA. · ExportarElemMecanicosB · 12 s · 3 520 llamadas a ETABS o SAP2000 · 4 210
+  celdas escritas». Lo primero es lo que la macro escribe en su barra (si escribe algo); luego el procedimiento que corre, los
+  segundos, cuántas cosas le ha pedido a ETABS o SAP2000 y cuántas celdas ha escrito.
+- **Una franja anaranjada arriba de la hoja**: la macro está corriendo y mientras tanto no se puede escribir en el libro (lo que
+  escribieras no entraría al cálculo: el libro lo tiene la macro). Puedes desplazarte por la hoja, cambiar de pestaña y pulsar
+  «Detener macro».
+- **«Detener macro»**, a la derecha de la barra: la para entre instrucción e instrucción, o deja de esperar a ETABS si ETABS no
+  contesta. Lo que alcanzó a hacer se queda, como en Excel.
+- **Al terminar**: la barra dice «… terminó en 12.5 s; guardando lo que dejó en el libro…», el libro se guarda **una vez** y la
+  hoja se actualiza **una vez**. Luego sale el cuadro de la macro, si tiene.
+
+Si escribiste un dato justo antes de pulsar el botón, primero se guarda ese dato (sin trabar la ventana) y luego corre la
+macro.
+
+### Si algo se siente lento
+
+1. **Mira si los números de la barra se mueven.** Si los segundos y las llamadas a ETABS suben, CadLink está trabajando: casi
+   siempre es ETABS contestando. Cada cosa que una macro le pide a ETABS cruza a otro programa y tarda de 0.1 a 1 ms; con 350
+   muros en 10 niveles, «LEER TODO DE ETABS» le pide unas 100 000 cosas (en Excel es igual). Deja que termine, o pulsa «Detener
+   macro».
+2. **Si los segundos suben y las llamadas no**, la barra dice «ETABS no contesta desde hace … s»: ETABS tiene un cuadro abierto
+   (puede estar detrás de CadLink), está analizando o se trabó (ver «Si ETABS o SAP2000 no contesta»).
+3. **Si la macro ya terminó y dice «guardando…»**, es el libro grande guardándose: en Rev. Muros con muchos muros, unos segundos.
+   Puedes seguir viendo otras pestañas.
+4. **Si la ventana misma no responde** (no se mueve, no se desplaza), eso no debería pasar: anota qué botón, con qué libro, y qué
+   decía la barra, y mándalo a quien mantiene CadLink.
+
+Para medirlo en la PC de quien mantiene CadLink: `tools/prueba-macros-etabs`, `dotnet run -c Release -- fluidez` (Rev. Muros con
+350 muros en 10 niveles y 1 500 trabes contra el ETABS de prueba: cuánto tarda cada macro, el guardado, y qué se le pide a la
+ventana).

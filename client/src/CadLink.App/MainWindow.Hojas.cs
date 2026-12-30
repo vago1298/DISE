@@ -93,7 +93,10 @@ public partial class MainWindow
 
         if (_macroCorriendo)
         {
-            HojaEstadoText.Text = "Espera a que termine la macro para escribir datos.";
+            // Lo escrito no entra al calculo (lo tiene la macro): la pagina se vuelve a escribir entera al terminar, sin el.
+            HojaEstadoText.Text = "Espera a que termine la macro para escribir datos: lo que escribiste no se tomó.";
+            _appFirma = string.Empty;
+            _hojaFirma = string.Empty;
             return;
         }
 
@@ -951,6 +954,14 @@ public partial class MainWindow
 
     private async Task PintarHojaAsync()
     {
+        // Mientras corre un boton la vista no se rehace (el libro es de la macro y lo que se pintara seria de antes): se pinta una
+        // vez al terminar, con lo guardado (CorrerEnCadLinkAsync). Antes, el reloj de la vista empezaba a pintar con el libro de
+        // antes de la macro y, al terminar, ese pintado viejo iba primero y el guardado esperaba detras.
+        if (_botonCorriendo)
+        {
+            return;
+        }
+
         var ruta = LibroMostrado();
 
         if (_pintandoHoja)

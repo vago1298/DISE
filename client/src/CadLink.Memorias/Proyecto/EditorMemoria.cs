@@ -133,6 +133,15 @@ public static partial class EditorMemoria
     /// </summary>
     public static bool TieneContenido(SeccionMemoria s) => s.Siempre || TieneContenidoPropio(s);
 
+    /// <summary>
+    /// Como TieneContenido, pero sin contar sus hojas de calculo si «sinCalculos» lo dice (su libro tiene los datos de
+    /// ejemplo de la plantilla: Proyecto/DatosDeEjemplo.cs): asi una seccion que solo traia ese libro no sale.
+    /// </summary>
+    private static bool TieneContenido(SeccionMemoria s, Func<SeccionMemoria, bool>? sinCalculos) =>
+        sinCalculos is null || s.Fuente is not { Hojas.Count: > 0 } || !sinCalculos(s)
+            ? TieneContenido(s)
+            : s.Siempre || s.Texto.Trim().Length > 0 || s.Imagenes.Count > 0;
+
     /// <summary>Trae texto, figuras u hojas de calculo (sin contar «aparece siempre»).</summary>
     public static bool TieneContenidoPropio(SeccionMemoria s) =>
         s.Texto.Trim().Length > 0 || s.Imagenes.Count > 0 || (s.Fuente is { } f && f.Hojas.Count > 0);
@@ -578,7 +587,7 @@ public static partial class EditorMemoria
         var n = new int[4];
         var excluidoDesde = int.MaxValue;
 
-        // Las copias de un mismo libro en los capitulos 4 y 5 son una sola seccion: la segunda trabe
+        // Las copias de un mismo libro en los capitulos 3, 4 y 5 son una sola seccion: la segunda trabe
         // lleva el numero de la primera (4.2) y no corre la numeracion.
         var copias = Copias(p.Secciones.Where(x => x.Incluir).ToList());
 
@@ -622,7 +631,14 @@ public static partial class EditorMemoria
     /// capitulo vacio (sin texto y sin secciones con contenido) no sale, para que «3. SISTEMA
     /// DE PISO» no aparezca solo mientras no se agregue ninguna losa.
     /// </summary>
-    public static List<SeccionMemoria> Visibles(ProyectoMemoria p)
+    public static List<SeccionMemoria> Visibles(ProyectoMemoria p) => Visibles(p, null);
+
+    /// <summary>
+    /// Las que salen, sin contar los calculos de las secciones que «sinCalculos» dice (las de un libro con los datos de
+    /// ejemplo de su plantilla, ArmadorMemoria.EsDeEjemplo): una seccion que solo traia ese libro no sale ni ocupa numero;
+    /// una que ademas tiene texto, figuras o «aparece siempre» sale sin esos calculos.
+    /// </summary>
+    public static List<SeccionMemoria> Visibles(ProyectoMemoria p, Func<SeccionMemoria, bool>? sinCalculos)
     {
         var incluidas = new List<SeccionMemoria>();
         var excluidoDesde = int.MaxValue;
@@ -650,11 +666,11 @@ public static partial class EditorMemoria
         for (var i = 0; i < incluidas.Count; i++)
         {
             var s = incluidas[i];
-            var algo = TieneContenido(s);
+            var algo = TieneContenido(s, sinCalculos);
 
             for (var j = i + 1; !algo && j < incluidas.Count && incluidas[j].Nivel > s.Nivel; j++)
             {
-                algo = TieneContenido(incluidas[j]);
+                algo = TieneContenido(incluidas[j], sinCalculos);
             }
 
             if (algo)
@@ -668,9 +684,12 @@ public static partial class EditorMemoria
     }
 
     /// <summary>Numeracion de lo que sale en el documento.</summary>
-    public static Dictionary<SeccionMemoria, string> NumerarVisibles(ProyectoMemoria p)
+    public static Dictionary<SeccionMemoria, string> NumerarVisibles(ProyectoMemoria p) => NumerarVisibles(p, null);
+
+    /// <summary>Numeracion de lo que sale, sin las secciones que solo traen un libro de ejemplo (ver Visibles).</summary>
+    public static Dictionary<SeccionMemoria, string> NumerarVisibles(ProyectoMemoria p, Func<SeccionMemoria, bool>? sinCalculos)
     {
-        var copia = new ProyectoMemoria { Secciones = Visibles(p) };
+        var copia = new ProyectoMemoria { Secciones = Visibles(p, sinCalculos) };
         return Numerar(copia);
     }
 }

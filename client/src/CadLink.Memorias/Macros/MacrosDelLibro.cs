@@ -138,6 +138,12 @@ public sealed class MacrosDelLibro
 
     public FuentesDelLibro Fuentes { get; }
 
+    /// <summary>
+    /// Como va la macro de boton que corre (o la ultima): lo lee la App con su reloj para la barra de estado, sin que la macro le
+    /// pida nada a la ventana (ProgresoDeMacro).
+    /// </summary>
+    public ProgresoDeMacro Progreso { get; private set; } = ProgresoDeMacro.Ninguno;
+
     public IReadOnlyList<ModuloVba> Modulos => _modulos;
 
     /// <summary>Los modulos que no se entendieron (sus macros no se pueden correr; CadLink dice por que).</summary>
@@ -430,6 +436,8 @@ public sealed class MacrosDelLibro
     {
         var reloj = Stopwatch.StartNew();
         ResultadoMacro? res = null;
+        var progreso = new ProgresoDeMacro(referencia);
+        Progreso = progreso;
 
         EnSuHilo(() =>
         {
@@ -449,6 +457,7 @@ public sealed class MacrosDelLibro
             it.Detener = detener;
             excel.Interprete = it;
             var pasos0 = it.Pasos;
+            progreso.Empezar(it);
 
             try
             {
@@ -479,6 +488,7 @@ public sealed class MacrosDelLibro
                 PonerAlDiaLaBase(calculo, anfitrion);
                 TerminarCuadros(it, res?.Estado != EstadoMacro.Detenida, anfitrion);
                 AlTerminar(anfitrion);
+                progreso.Terminar();
             }
         });
         return res ?? new ResultadoMacro(EstadoMacro.ConError, "La macro no terminó.", null, reloj.Elapsed, 0);

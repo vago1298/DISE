@@ -292,9 +292,12 @@ public sealed class ExcelVba : ObjetoVba
         Calculo.MoverHoja(calc, deAlLado is null ? lista.Count : lista.IndexOf(deAlLado));
     }
 
-    internal HojaVba? Hoja(string nombre) =>
-        _hojas.FirstOrDefault(h => string.Equals(h.Nombre, nombre, StringComparison.OrdinalIgnoreCase))
-        ?? _hojas.FirstOrDefault(h => string.Equals(h.Nombre.Trim(), nombre.Trim(), StringComparison.OrdinalIgnoreCase));
+    internal HojaVba? Hoja(string nombre)
+    {
+        ContadoresDeMacro.Contar("hojas buscadas por nombre");
+        return _hojas.FirstOrDefault(h => string.Equals(h.Nombre, nombre, StringComparison.OrdinalIgnoreCase))
+               ?? _hojas.FirstOrDefault(h => string.Equals(h.Nombre.Trim(), nombre.Trim(), StringComparison.OrdinalIgnoreCase));
+    }
 
     /// <summary>El objeto del modulo de un documento: la hoja con ese nombre de codigo, o el libro.</summary>
     public IObjetoVba? ObjetoDelModulo(string modulo)

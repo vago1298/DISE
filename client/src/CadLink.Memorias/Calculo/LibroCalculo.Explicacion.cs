@@ -32,6 +32,12 @@ public sealed partial class LibroCalculo
         return cel.Arbol is null ? null : (cel.Arbol, new Contexto(h, f, c, cel.DF, cel.DC, cel.Matricial));
     }
 
+    /// <summary>El arbol de la formula del libro de una celda forzada a mano (LibroCalculo.Forzar.cs), o null.</summary>
+    internal (Nodo Arbol, Contexto Contexto)? FormulaForzadaDeCelda(HojaCalculo h, int f, int c) =>
+        h.Celdas.TryGetValue(HojaCalculo.Clave(f, c), out var cel) && cel.DelLibro is { } t && ArbolDeForzada(t) is { } a
+            ? (a, new Contexto(h, f, c, 0, 0, false))
+            : null;
+
     /// <summary>
     /// El valor de un pedazo de una formula en la celda de su contexto, como lo usaria la formula:
     /// un rango se vuelve la celda del mismo renglon (o su primer valor), una matriz su primer valor.

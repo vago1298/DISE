@@ -32,15 +32,18 @@ Attribute VB_Name = "CadLinkTrabes"
 '       los bastones, el estribo y sus ramas, la piel) y, si la hoja TRABE pide más (la separación libre, el
 '       cortante, el acero inferior), se ajusta con sus revisiones. Cada trabe queda en su propio libro, una
 '       copia de este (CreateObject("CadLink.Copias")): en la memoria abierta, cada una en su sección; sin
-'       memoria, junto a las copias sueltas. La primera puede ir en este libro, si su hoja TRABE no tiene ya
-'       otra trabe del modelo (se pregunta). Las que ya tienen su diseño (este libro o una copia cuya «Trabe =»
-'       es esa sección) no se tocan: lo que el ingeniero editó en ellas se queda.
+'       memoria, junto a las copias sueltas. La primera va en este libro, sin preguntar, si su hoja TRABE
+'       todavía tiene la trabe de ejemplo de la hoja de la empresa (CeldasDeLaTrabe y CadLink.Copias.Diferencia):
+'       así la memoria no lleva el ejemplo. Si tiene una trabe del modelo o una llenada a mano, no se toca y todas
+'       van en copias. Las que ya tienen su diseño (este libro o una copia cuya «Trabe =» es esa sección) no se
+'       tocan: lo que el ingeniero editó en ellas se queda.
 '   DisenarTrabe (hojas ETABS y TRABE)
 '       La lista de las trabes que usa el modelo (sección, b × h, cuántas trabes y en qué pisos) y el diseño
-'       de la que se escoja; si ya tenía diseño, se pregunta antes de volver a diseñarla.
+'       de la que se escoja, en este libro si tiene la trabe de ejemplo (si no, en su copia); si ya tenía
+'       diseño, se pregunta antes de volver a diseñarla.
 '   AgregarTrabe (hojas ETABS y TRABE)
-'       Un libro nuevo para una trabe que se llena a mano: la hoja de la empresa, con sus datos por omisión,
-'       y el nombre que se escriba en «Trabe =».
+'       Una trabe que se llena a mano, con el nombre que se escriba en «Trabe =» y «Ubicación =» en blanco: en
+'       este libro si tiene la trabe de ejemplo; si no, en un libro nuevo con la hoja de la empresa.
 '
 '   Lo que se usa del libro (sin cambiarlo): Conectar (los mismos avisos con ETABS cerrado) y LeerFrame
 '   (el mismo renglón), por Application.Run. Lo que escribe en TRABE no se le pide a EnviarFila sino que
@@ -748,6 +751,11 @@ Private aDir As Variant, aAntes() As Variant, aFormula() As Boolean
 
 ' Las fórmulas de las cantidades de bastones de la hoja de la empresa: un diseño las usa (la hoja calcula
 ' cuántas hacen falta) aunque el libro tenga escrito un número que las forzaba.
+' Con lo forzado a mano en CadLink (la celda lleva el número y CadLink guarda su fórmula, LibroCalculo.Forzar.cs):
+' DISEÑAR TODAS LAS TRABES y DISEÑAR TRABE ponen estas fórmulas para diseñar cada trabe (cada copia sale en
+' «automático») y al terminar regresan lo que había (DevolverElArmado): lo forzado sigue forzado, con su fórmula
+' para «↺ automático»; la trabe que se diseña «aquí» se queda con el diseño (en automático). «Colocar» de la piel
+' (F98) no lo cambia ningún botón. CALCULAR TODAS LAS TRABES no toca el armado: calcula cada trabe con lo forzado.
 Private Const F_G77 As String = "=IF($F$59>$J$66,ROUNDUP(($F$59-$J$66)/VLOOKUP($B$77,$AN$7:$AP$14,2,FALSE),0),0)"
 Private Const F_G81 As String = "=IF($F$61>$J$70,ROUNDUP(($F$61-$J$70)/VLOOKUP($B$81,$AN$7:$AP$14,2,FALSE),0),0)"
 Private Const F_G85 As String = "=IF($F$63>$J$66,ROUNDUP(($F$63-$J$66)/VLOOKUP($B$85,$AN$7:$AP$14,2,FALSE),0),0)"
@@ -765,7 +773,7 @@ End Sub
 Private Sub Disenar(ByVal todas As Boolean)
     Dim wt As Object, copias As Object, sm As Object, sap As Boolean, cmb As Variant, faltan As String, prev As Long, ret As Long
     Dim ok As Boolean, msg As String, aviso As String, t0 As Double, i As Long, k As Long, elegida As Long, txt As String, lista As String
-    Dim disenos As Object, aqui As String, libre As Boolean, usarAqui As Long, quien() As String, donde() As String, enAqui As Long
+    Dim disenos As Object, aqui As String, ejemplo As Boolean, deModelo As Boolean, cambio As String, quien() As String, donde() As String, enAqui As Long
     Dim hechas As String, nHechas As Long, cumplen As Long, guardadas As String, nGuardadas As Long, r As Variant, res As String, ruta As String
     Dim orden() As Long, resp As Long, ajustes As String, m As Long, resDe() As String
 
@@ -802,13 +810,23 @@ Restaurar:
         Exit Sub
     End If
 
-    ' Los diseños que ya hay: el de este libro (su «Trabe =» es una sección del modelo) y los de sus copias.
-    Set disenos = copias.Disenos(H_TRB, "F" & eFilaDe(wt, "Trabe ="))
+    ' Lo que tiene ahora la hoja TRABE de este libro: la trabe de ejemplo de la hoja de la empresa (sus datos de trabe son
+    ' los de la plantilla: una copia nueva sin tocar, o con solo f'c, apoyos, Tu… cambiados), una trabe del modelo (su
+    ' «Trabe =» es una sección del modelo: diseñada antes) o una que el ingeniero llenó a mano (AGREGAR TRABE, o editada).
+    ' Solo la de ejemplo se reemplaza; las otras dos no se tocan.
+    Entradas wt
+    EntradasDelArmado wt
+    cambio = copias.Diferencia(H_TRB, CeldasDeLaTrabe())
+    ejemplo = (Len(cambio) = 0)
     aqui = Trim(CStr(wt.Cells(eFilaDe(wt, "Trabe ="), 6).Value))
-    libre = True
+    If ejemplo Then aqui = ""
+    deModelo = False
     For k = 1 To nD
-        If dNom(k) = aqui Then libre = False
+        If dNom(k) = aqui Then deModelo = True
     Next k
+
+    ' Los diseños que ya hay en las copias de este libro (por su «Trabe =»).
+    Set disenos = copias.Disenos(H_TRB, "F" & eFilaDe(wt, "Trabe ="))
 
     ' DISEÑAR TRABE: cuál.
     If todas Then
@@ -865,26 +883,18 @@ Restaurar:
         End If
     Next k
 
-    ' La primera trabe nueva puede ir en este libro, si su hoja TRABE no tiene ya el diseño de otra trabe del modelo.
+    ' La primera trabe nueva va en este libro, sin preguntar, si todavía tiene la trabe de ejemplo: así la memoria lleva
+    ' una trabe del modelo en lugar del ejemplo. Las demás, cada una en su copia.
     enAqui = 0
-    If libre Then
+    If ejemplo Then
         For k = 1 To nD
             If quien(k) = "nueva" Then enAqui = k: Exit For
         Next k
-        If enAqui > 0 Then
-            resp = MsgBox("La hoja TRABE de este libro todavía no tiene el diseño de una trabe del modelo (dice «Trabe = " & Corto(aqui, 60) & "»)." & vbCrLf & vbCrLf & _
-                          "¿Diseño en ella la trabe " & dNom(enAqui) & "? Lo que tiene ahora se reemplaza." & IIf(todas, " Las demás van cada una en una copia de este libro.", "") & vbCrLf & vbCrLf & _
-                          "Sí: " & dNom(enAqui) & " en este libro.   No: " & IIf(todas, "todas", "la trabe") & " en copias nuevas; este libro se queda como está.", _
-                          vbYesNoCancel + vbQuestion, IIf(todas, "DISEÑAR TODAS LAS TRABES", "DISEÑAR TRABE"))
-            If resp = vbCancel Then Exit Sub
-            If resp = vbYes Then quien(enAqui) = "aquí" Else enAqui = 0
-        End If
+        If enAqui > 0 Then quien(enAqui) = "aquí"
     End If
 
-    ' Cada una, desde la hoja TRABE de ahora (los datos que no vienen del modelo: f'c, fy, apoyos, grupo…), y la
-    ' de este libro al final, para que la hoja se quede con ella.
-    Entradas wt
-    EntradasDelArmado wt
+    ' Cada una, desde la hoja TRABE de ahora (los datos que no vienen del modelo: f'c, fy, apoyos, grupo…; Entradas y
+    ' EntradasDelArmado, arriba), y la de este libro al final, para que la hoja se quede con ella.
     Revisiones wt
     ReDim orden(1 To nD): ReDim resDe(1 To nD)
     i = 0
@@ -905,7 +915,7 @@ Restaurar:
         If r(0) = "CUMPLE" Then cumplen = cumplen + 1 Else res = res & vbCrLf & "      No cumple: " & r(1)
         If Len(ajustes) > 0 Then res = res & vbCrLf & "      La hoja pidió más que el motor: " & ajustes
         If quien(k) = "aquí" Then
-            res = res & vbCrLf & "      → en este libro"
+            res = res & vbCrLf & "      → en este libro (en lugar de la trabe de ejemplo de la hoja de la empresa)"
         Else
             If quien(k) = "nueva" Then ruta = copias.Ruta(dNom(k)) Else ruta = donde(k)
             ruta = copias.Guardar(ruta, dNom(k))
@@ -925,9 +935,20 @@ Restaurar:
         If Len(resDe(k)) > 0 Then hechas = hechas & IIf(Len(hechas) > 0, vbCrLf, "") & resDe(k)
     Next k
 
+    ' Lo que se dice de este libro cuando no recibió una trabe: la que llenó el ingeniero no se tocó; y la de ejemplo,
+    ' si todas las del modelo ya tenían su libro, sigue ahí (no hubo trabe nueva que poner en su lugar).
+    txt = ""
+    If ejemplo And enAqui = 0 Then
+        txt = "Este libro todavía tiene la trabe de ejemplo de la hoja de la empresa: todas las trabes del modelo ya tienen su libro. " & _
+              "Quítelo de la memoria, o úselo para una trabe a mano con «AGREGAR TRABE»."
+    ElseIf Not ejemplo And Not deModelo Then
+        txt = "Este libro tiene una trabe llenada a mano («Trabe = " & Corto(Trim(CStr(wt.Cells(eFilaDe(wt, "Trabe ="), 6).Value)), 60) & "»; " & cambio & "): no se tocó, y las trabes del modelo van cada una en su copia."
+    End If
+
     If nHechas = 0 Then
         msg = "No se diseñó ninguna trabe: todas las del modelo ya tienen su diseño y no se tocaron (lo que se editó en ellas se queda):" & vbCrLf & guardadas & vbCrLf & vbCrLf & _
               "Para diseñar otra vez una, use «DISEÑAR TRABE» y escójala."
+        If Len(txt) > 0 Then msg = msg & vbCrLf & vbCrLf & txt
         If Len(aviso) > 0 Then msg = msg & vbCrLf & vbCrLf & aviso
         MsgBox msg, vbInformation
         Exit Sub
@@ -936,6 +957,7 @@ Restaurar:
           " con la hoja TRABE, con lo que dice el modelo de " & gPrograma & " (" & Format(Timer - t0, "0.0") & " s): " & cumplen & " " & IIf(cumplen = 1, "cumple", "cumplen") & " y " & (nHechas - cumplen) & " no." & _
           vbCrLf & vbCrLf & hechas
     If nGuardadas > 0 Then msg = msg & vbCrLf & vbCrLf & "Ya tenían su diseño y no se tocaron (lo que se editó en ellas se queda; para diseñar otra vez una, use «DISEÑAR TRABE»):" & vbCrLf & guardadas
+    If Len(txt) > 0 Then msg = msg & vbCrLf & vbCrLf & txt
     If Len(aviso) > 0 Then msg = msg & vbCrLf & vbCrLf & aviso
     msg = msg & vbCrLf & vbCrLf & "Cada trabe es un libro aparte (en la memoria abierta, cada uno en su sección; sin memoria, en " & copias.Carpeta & "). " & _
           "Ábralo, cambie lo que quiera (varillas, cantidades, estribos, apoyos) y la hoja TRABE recalcula y revisa al momento."
@@ -947,9 +969,11 @@ Falla:
     Resume Restaurar
 End Sub
 
-' AGREGAR TRABE: un libro nuevo (la hoja de la empresa, con sus datos por omisión) para una trabe que se llena a mano.
+' AGREGAR TRABE: un libro para una trabe que se llena a mano. Si este libro todavía tiene la trabe de ejemplo de la hoja
+' de la empresa, es este (con los datos de la plantilla, como una copia nueva): queda como de esa trabe con su nombre en
+' «Trabe =» y «Ubicación =» en blanco, y así ya no es el ejemplo. Si no, un libro nuevo con la hoja de la empresa.
 Public Sub AgregarTrabe()
-    Dim copias As Object, disenos As Object, nombre As String, n As Long, ruta As String, wt As Object, fila As Long, fUb As Long
+    Dim copias As Object, disenos As Object, nombre As String, n As Long, ruta As String, wt As Object, fila As Long, fUb As Long, ejemplo As Boolean
 
     Set copias = CreateObject("CadLink.Copias")
     If Not copias.Hay Then MsgBox "Aquí CadLink no puede hacer copias de este libro. Abra el libro desde la pestaña Hojas de cálculo de CadLink.", vbExclamation: Exit Sub
@@ -968,10 +992,45 @@ Public Sub AgregarTrabe()
         MsgBox "Ya hay una trabe que se llama «" & nombre & "»" & IIf(disenos.Exists(nombre), " (" & NombreDeArchivo(disenos(nombre)) & ")", " (este libro)") & ". Escoja otro nombre.", vbExclamation
         Exit Sub
     End If
+    Entradas wt
+    EntradasDelArmado wt
+    ejemplo = (Len(copias.Diferencia(H_TRB, CeldasDeLaTrabe())) = 0)
+    If ejemplo Then
+        wt.Cells(fila, 6).Value = nombre
+        wt.Cells(fUb, 6).Value = ""
+        MsgBox "Trabe «" & nombre & "» agregada en este libro, en lugar de la trabe de ejemplo de la hoja de la empresa (la tiene todavía con sus datos)." & vbCrLf & vbCrLf & _
+               "Llene su hoja TRABE a mano (medidas, momentos y cortantes, armado); la hoja calcula y revisa al momento.", vbInformation
+        Exit Sub
+    End If
     ruta = copias.DeLaPlantilla(copias.Ruta(nombre), nombre, H_TRB, Array("F" & fila, nombre, "F" & fUb, ""))
     MsgBox "Trabe «" & nombre & "» agregada: " & NombreDeArchivo(ruta) & ", con los datos por omisión de la hoja de la empresa." & vbCrLf & vbCrLf & _
            "Llene su hoja TRABE a mano (medidas, momentos y cortantes, armado); la hoja calcula y revisa al momento.", vbInformation
 End Sub
+
+'Las celdas de TRABE que dicen cuál es la trabe: las que escribe un diseño (las de Entradas, las del renglón de la hoja ETABS,
+' y las del armado, EntradasDelArmado), como «F6,F7,F25,…,B66,G66,…». Si son las de la hoja de la empresa, la hoja TRABE
+' todavía tiene la trabe de ejemplo (CadLink.Copias.Diferencia, con la regla de DatosDeEjemplo). Lo demás (f'c, fy, apoyos,
+' c1 y c2, Tu, grupo) no cuenta: un diseño se queda con lo que diga la hoja.
+Private Function CeldasDeLaTrabe() As String
+    Dim k As Long, t As String, i As Long
+    For k = 1 To UBound(eFila)
+        If eFila(k) > 0 Then t = t & IIf(Len(t) > 0, ",", "") & Letras(eCol(k)) & eFila(k)
+    Next k
+    For i = 0 To UBound(aDir)
+        t = t & "," & aDir(i)
+    Next i
+    CeldasDeLaTrabe = t
+End Function
+
+' La columna en letras: 6 → «F», 47 → «AU».
+Private Function Letras(ByVal c As Long) As String
+    Dim t As String
+    Do While c > 0
+        t = Chr(65 + ((c - 1) Mod 26)) & t
+        c = (c - 1) \ 26
+    Loop
+    Letras = t
+End Function
 
 ' El modelo abierto: ETABS o SAP2000 (si están los dos, se pregunta). Nothing, y el aviso, si no hay ninguno.
 Private Function ModeloAbierto(ByRef sap As Boolean) As Object

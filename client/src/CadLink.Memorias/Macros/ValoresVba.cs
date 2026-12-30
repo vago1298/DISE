@@ -308,6 +308,8 @@ public sealed class ArregloVba
     /// <summary>Copia (en VBA, asignar un arreglo lo copia; los registros de adentro tambien).</summary>
     public ArregloVba Copia()
     {
+        ContadoresDeMacro.Contar("arreglos copiados");
+        ContadoresDeMacro.Contar("elementos de arreglo copiados", Datos.Length);
         var c = (ArregloVba)MemberwiseClone();
         c.Inferior = (int[])Inferior.Clone();
         c.Largo = (int[])Largo.Clone();
@@ -808,6 +810,36 @@ public static class Vba
 
     public static object? Operar(Operador op, object? a, object? b, bool compararTexto)
     {
+        // Lo que mas hacen las macros (cuentas y comparaciones entre numeros, o entre textos) va directo: da lo mismo que el camino
+        // de abajo, sin sus veinte preguntas por el tipo (un ciclo de PierSortKey o de la envolvente de las trabes las hace millones
+        // de veces).
+        if (a is double or int && b is double or int && Rapido(op, a, b) is { } r)
+        {
+            return r;
+        }
+
+        if (a is string ta && b is string tb)
+        {
+            switch (op)
+            {
+                case Operador.Concatenar:
+                case Operador.Mas:
+                    return ta + tb;
+                case Operador.Igual:
+                    return CompararTextos(ta, tb, compararTexto) == 0;
+                case Operador.Distinto:
+                    return CompararTextos(ta, tb, compararTexto) != 0;
+                case Operador.Menor:
+                    return CompararTextos(ta, tb, compararTexto) < 0;
+                case Operador.Mayor:
+                    return CompararTextos(ta, tb, compararTexto) > 0;
+                case Operador.MenorIgual:
+                    return CompararTextos(ta, tb, compararTexto) <= 0;
+                case Operador.MayorIgual:
+                    return CompararTextos(ta, tb, compararTexto) >= 0;
+            }
+        }
+
         switch (op)
         {
             case Operador.Concatenar:
@@ -1066,6 +1098,47 @@ public static class Vba
         }
 
         return AritmeticaDoble(op, ADouble(a), ADouble(b));
+    }
+
+    /// <summary>
+    /// Dos numeros (Double o Long) con + − × / ^ o una comparacion, como Aritmetica y Comparar: dos Long suman, restan y
+    /// multiplican en Long (Double si no cabe); lo demas en Double. Null si es otra cosa (\, Mod, And…): va por el camino largo.
+    /// </summary>
+    private static object? Rapido(Operador op, object a, object b)
+    {
+        switch (op)
+        {
+            case Operador.Mas or Operador.Menos or Operador.Por when a is int m && b is int n:
+            {
+                long r = op switch
+                {
+                    Operador.Mas => (long)m + n,
+                    Operador.Menos => (long)m - n,
+                    _ => (long)m * n,
+                };
+
+                return r is >= int.MinValue and <= int.MaxValue ? (int)r : (double)r;
+            }
+
+            case Operador.Mas or Operador.Menos or Operador.Por or Operador.Entre or Operador.Potencia:
+                return AritmeticaDoble(op, a is int da ? da : (double)a, b is int db ? db : (double)b);
+            case Operador.Igual or Operador.Distinto or Operador.Menor or Operador.Mayor or Operador.MenorIgual or Operador.MayorIgual:
+            {
+                var c = (a is int ca ? ca : (double)a).CompareTo(b is int cb ? cb : (double)b);
+                return op switch
+                {
+                    Operador.Igual => c == 0,
+                    Operador.Distinto => c != 0,
+                    Operador.Menor => c < 0,
+                    Operador.Mayor => c > 0,
+                    Operador.MenorIgual => c <= 0,
+                    _ => c >= 0,
+                };
+            }
+
+            default:
+                return null;
+        }
     }
 
     /// <summary>Un texto con numero en una cuenta vale como Double («"5" + 1» es 6).</summary>

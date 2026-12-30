@@ -5,7 +5,7 @@ namespace CadLink.Memorias.Salida;
 // ============================================================================
 //  EL SUBTITULO DE CADA COPIA DE UN LIBRO DENTRO DE SU SECCION
 //
-//  Las copias de un mismo libro en los capitulos 4 y 5 salen en una sola seccion (ver
+//  Las copias de un mismo libro en los capitulos 3, 4 y 5 salen en una sola seccion (ver
 //  Proyecto/CopiasDeUnLibro.cs). Cada una lleva un subtitulo sin numero que la distingue, en este orden:
 //    1. el que se le puso a la copia (SeccionMemoria.Subtitulo; lo pone, por ejemplo, el boton que diseña
 //       todas las trabes de ETABS, una copia por trabe);
@@ -27,7 +27,7 @@ public sealed partial class ArmadorMemoria
     public Dictionary<SeccionMemoria, string> Subtitulos(ProyectoMemoria p)
     {
         ArgumentNullException.ThrowIfNull(p);
-        var visibles = EditorMemoria.Visibles(p);
+        var visibles = Visibles(p);
         return Subtitulos(p, visibles, EditorMemoria.Copias(visibles));
     }
 
@@ -76,7 +76,7 @@ public sealed partial class ArmadorMemoria
         }
 
         if (s.Fuente is { Archivo.Length: > 0 } f && Libro(ArchivoMemoria.Absoluta(Carpeta, f.Archivo), out _) is { } libro
-            && CopiasDeUnLibro.Nombre(s.Plantilla, libro) is { } nombre)
+            && CopiasDeUnLibro.Nombre(s.Plantilla, libro, f.Hojas.Where(h => h.Grafico is null).Select(h => h.Nombre).ToList()) is { } nombre)
         {
             return nombre;
         }

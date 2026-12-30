@@ -730,6 +730,10 @@ public static class GeneradorWord
                         Croquis(sb, cq, anchoUtilTwips);
                         _hojaNueva = false;
                         break;
+                    case BloqueHojaComoImagen hi:
+                        PedazoComoImagen(sb, hi, anchoUtilTwips);
+                        _hojaNueva = false;
+                        break;
                     case BloqueDibujo db:
                         Dibujo(sb, db, pie, anchoUtilTwips);
                         _hojaNueva = false;
@@ -1145,6 +1149,36 @@ public static class GeneradorWord
               .Append("<wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect=\"1\"/></wp:cNvGraphicFramePr>")
               .Append("<a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic>")
               .Append("<pic:nvPicPr><pic:cNvPr id=\"").Append(dib.ToString(Inv)).Append("\" name=\"croquis.emf\"/><pic:cNvPicPr/></pic:nvPicPr>")
+              .Append("<pic:blipFill><a:blip r:embed=\"").Append(rid).Append("\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>")
+              .Append("<pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"").Append(ex.ToString(Inv)).Append("\" cy=\"").Append(ey.ToString(Inv)).Append("\"/></a:xfrm>")
+              .Append("<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr>")
+              .Append("</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>");
+        }
+
+        /// <summary>
+        /// Un pedazo de hoja como imagen de CadLink (las capturas de «CAPTURAS DE HOJAS A WORD»): un EMF centrado, al ancho que
+        /// le toca (Salida/HojaComoImagen.cs), sin pasar del ancho util ni del alto util (menos lo de su titulo), sin pie.
+        /// </summary>
+        private void PedazoComoImagen(StringBuilder sb, BloqueHojaComoImagen hi, double anchoUtilTwips)
+        {
+            if (hi.Tabla.Filas.Count == 0 || hi.Tabla.AnchosPt.Count == 0)
+            {
+                return;
+            }
+
+            var (anchoPt, altoPt) = HojaComoImagen.Tamano(hi.Tabla, hi.AnchoPt, anchoUtilTwips / 20.0, AltoUtilTwips() / 20.0 - 40);
+            var emf = HojaComoImagen.Emf(hi.Tabla, anchoPt, $"{hi.Libro}: {hi.Tabla.Hoja} {hi.Tabla.Rango}");
+            var rid = RegistrarDatos(emf, "emf");
+            var dib = _dibujo++;
+            var (ex, ey) = ((long)Math.Round(anchoPt * 12700), (long)Math.Round(altoPt * 12700));
+            sb.Append("<w:p><w:pPr><w:spacing w:before=\"60\" w:after=\"60\"/><w:jc w:val=\"center\"/></w:pPr><w:r><w:drawing>")
+              .Append("<wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\">")
+              .Append("<wp:extent cx=\"").Append(ex.ToString(Inv)).Append("\" cy=\"").Append(ey.ToString(Inv)).Append("\"/>")
+              .Append("<wp:effectExtent l=\"0\" t=\"0\" r=\"0\" b=\"0\"/>")
+              .Append("<wp:docPr id=\"").Append(dib.ToString(Inv)).Append("\" name=\"Hoja ").Append(dib.ToString(Inv)).Append("\" descr=\"").Append(A(hi.Tabla.Hoja)).Append("\"/>")
+              .Append("<wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect=\"1\"/></wp:cNvGraphicFramePr>")
+              .Append("<a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic>")
+              .Append("<pic:nvPicPr><pic:cNvPr id=\"").Append(dib.ToString(Inv)).Append("\" name=\"hoja.emf\"/><pic:cNvPicPr/></pic:nvPicPr>")
               .Append("<pic:blipFill><a:blip r:embed=\"").Append(rid).Append("\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>")
               .Append("<pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"").Append(ex.ToString(Inv)).Append("\" cy=\"").Append(ey.ToString(Inv)).Append("\"/></a:xfrm>")
               .Append("<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr>")

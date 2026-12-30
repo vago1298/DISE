@@ -119,7 +119,7 @@ internal static class InteractivaHtml
             Num(r.Id);
         }
 
-        foreach (var (id, f) in ex.Formulas)
+        foreach (var (id, f) in ex.Formulas.Concat(ex.Forzadas))
         {
             Num(id);
 
@@ -165,8 +165,9 @@ internal static class InteractivaHtml
         var plantillas = new List<IReadOnlyList<object>>();
         var plantillaDe = new Dictionary<string, int>(StringComparer.Ordinal);
         var formulas = new object?[ids.Count];
+        var forzadas = new Dictionary<string, object>(StringComparer.Ordinal);
 
-        foreach (var (id, f) in ex.Formulas)
+        foreach (var (id, f, esForzada) in ex.Formulas.Select(kv => (kv.Key, kv.Value, false)).Concat(ex.Forzadas.Select(kv => (kv.Key, kv.Value, true))))
         {
             var clave = JsonSerializer.Serialize(f.Piezas);
 
@@ -180,7 +181,14 @@ internal static class InteractivaHtml
             var refs = f.Referencias.Select(r => r.StartsWith("ax", StringComparison.Ordinal)
                 ? (object)r
                 : r.IndexOf('@') is var a and > 0 ? new object[] { numero[r[..a]], Tx(r[(a + 1)..]) } : numero[r]).ToList();
-            formulas[numero[id]] = new object[] { t, refs };
+            if (esForzada)
+            {
+                forzadas[numero[id].ToString(System.Globalization.CultureInfo.InvariantCulture)] = new object[] { t, refs };
+            }
+            else
+            {
+                formulas[numero[id]] = new object[] { t, refs };
+            }
         }
 
         var listas = new List<int[]>();
@@ -223,6 +231,7 @@ internal static class InteractivaHtml
             ["n"] = nombres,
             ["t"] = plantillas,
             ["f"] = formulas,
+            ["fz"] = forzadas,
             ["gl"] = listas,
             ["g"] = precedentes,
             ["x"] = ex.Auxiliares.ToDictionary(kv => kv.Key, kv => kv.Value.Direccion),
@@ -396,7 +405,7 @@ tr.afectado td{background:{{afectado}} !important;}
   if(!EX||!document.querySelector||!document.createElement||!document.addEventListener) return;
   var ERR=window.__errInteractiva=[];
   function seguro(f){ return function(){ try{ return f.apply(this,arguments); }catch(e){ ERR.push(String(e&&e.message||e)); } }; }
-  var C=EX.c||[], NS=EX.ns||[], N=EX.n||[], T=EX.t||[], F=EX.f||[], GL=EX.gl||[], G=EX.g||[], X=EX.x||{}, XV=EX.xv||{}, R=EX.r||[], SEC=EX.s||[];
+  var C=EX.c||[], NS=EX.ns||[], N=EX.n||[], T=EX.t||[], F=EX.f||[], FZ=EX.fz||{}, GL=EX.gl||[], G=EX.g||[], X=EX.x||{}, XV=EX.xv||{}, R=EX.r||[], SEC=EX.s||[];
   var DC={}, ES={}, porId={}, porApartado={};
   C.forEach(function(id,i){ porId[id]=i; });
   R.forEach(function(r){ if(r[4]!=null) DC[r[0]]=r[4]; ES[r[0]]=true; });
@@ -606,8 +615,17 @@ tr.afectado td{background:{{afectado}} !important;}
     var e=el(i), f=F[i], tit=$('ex-titulo'), atras=$('ex-atras');
     if(tit){ tit.textContent=nombre(i); tit.title=nombre(i); }
     if(atras) atras.hidden=!historia.length;
-    var res=conUnidad(i), h='';
-    if(f&&T[f[0]]){
+    var res=conUnidad(i), h='', fz=FZ[i], w=e&&e.dataset&&e.dataset.auto?$('z'+C[i]):null, forzada=!!w&&w.classList.contains('forzada');
+    // Una formula del libro que se puede forzar: automatico (la formula, como un resultado) o escrita a mano (la que era).
+    if(w&&forzada){
+      f=null;
+      var mz=w.querySelector('.fz-marca'), dar=mz?/daría (.*)$/.exec(mz.textContent):null;
+      h+='<p class="ex-nota"><b>Escrito a mano</b>: '+esc(sim(i))+' = <b>'+esc(res)+'</b>, encima de la fórmula del libro. La fórmula era:</p>';
+      if(fz&&T[fz[0]]) h+='<div class="ex-formula"><span class="ex-lado">'+esc(sim(i))+' =</span><pre class="ex-pre">'+T[fz[0]].map(function(p){ return pieza(p,fz[1],false); }).join('')+'</pre>'+
+        (dar?'<span class="ex-lado">=</span><pre class="ex-pre ex-res">'+esc(dar[1])+'</pre>':'')+'</div>';
+      h+='<p class="ex-nota"><span class="ex-tenue">'+esc(e.dataset.auto)+'</span>'+(dar?' · con los datos de ahora daría <b>'+esc(dar[1])+'</b>':'')+
+        ' <button type="button" class="fz-volver" data-i="'+esc(C[i])+'" style="display:inline-block">↺ automático</button></p>';
+    } else if(f&&T[f[0]]){
       var t=T[f[0]], refs=f[1];
       var nombres=t.map(function(p){ return pieza(p,refs,false); }).join(''), valores=t.map(function(p){ return pieza(p,refs,true); }).join('');
       h+='<div class="ex-formula"><span class="ex-lado">'+esc(sim(i))+' =</span><pre class="ex-pre">'+nombres+'</pre>';
@@ -616,6 +634,7 @@ tr.afectado td{background:{{afectado}} !important;}
     } else {
       h+='<p class="ex-nota">'+esc(sim(i))+' = <b>'+esc(res)+'</b>. Esta celda no tiene fórmula en la hoja: es un dato, un valor fijo o lo escribió una macro.</p>';
     }
+    if(w&&!forzada) h+='<p class="ex-nota"><b>Automático</b>: lo calcula la fórmula del libro. Escribe un valor en la caja para forzarlo, como en Excel; «↺ automático» vuelve a poner la fórmula.</p>';
     if(e&&e.dataset&&e.dataset.antes!=null) h+='<p class="ex-antes">Antes del último dato: '+esc(e.dataset.antes)+'</p>';
     var fila=e&&e.closest?e.closest('.renglon'):null, nota=fila&&fila.querySelector?fila.querySelector('.nota'):null;
     if(nota&&nota.textContent) h+='<p class="ex-nota"><span class="ex-rot">Nota de la hoja:</span>'+esc(nota.textContent)+'</p>';
@@ -709,6 +728,7 @@ tr.afectado td{background:{{afectado}} !important;}
     var t=ev.target; if(!t||!t.closest) return;
     var b, k;
     if((b=t.closest('#ex-cerrar'))){ cerrar(); return; }
+    if((b=t.closest('.fz-marca'))){ k=porId[b.getAttribute('data-i')]; if(k!=null) mostrar(k,false); return; }
     if(!t.closest('button')&&(b=t.closest('.ex-cabeza'))){ var ex=$('explica'); if(ex) ex.classList.toggle('plegado'); return; }
     if((b=t.closest('#ex-atras'))){ if(historia.length) mostrar(historia.pop(),false); return; }
     if((b=t.closest('.ex-ir'))){ irA(+b.getAttribute('data-i'),true); return; }

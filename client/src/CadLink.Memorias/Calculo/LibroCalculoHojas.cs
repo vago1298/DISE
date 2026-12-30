@@ -78,12 +78,14 @@ public sealed partial class LibroCalculo
                     Fija = c.Fija || (c.Formula && texto is null),
                     Generacion = -1,
                     Editada = true,
+                    DelLibro = c.DelLibro,
                 };
             }
 
             nueva.MaxFila = copiaDe.MaxFila;
             nueva.MaxColumna = copiaDe.MaxColumna;
             nueva.Listas.AddRange(copiaDe.Listas);
+            nueva.Forzables = copiaDe.Forzables is null ? null : new HashSet<long>(copiaDe.Forzables);
         }
 
         _hojas.Insert(Math.Clamp(posicion, 0, _hojas.Count), nueva);
@@ -178,6 +180,11 @@ public sealed partial class LibroCalculo
                         c.Texto = n;
                         c.Editada = true;
                     }
+                }
+
+                if (c.DelLibro is { } d && d.Contains(viejo, StringComparison.OrdinalIgnoreCase))
+                {
+                    c.DelLibro = CambiarHojaEnFormula(d, viejo, nuevo);
                 }
             }
         }

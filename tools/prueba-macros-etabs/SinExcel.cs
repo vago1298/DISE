@@ -214,7 +214,7 @@ internal static class PruebaSinExcel
     /// Rev. Muros.Mampo, con los muros de ejemplo de la plantilla. Lo esperado (como Excel): DIBUJAR un muro dos veces
     /// deja una sola grafica «DiagramaPM» (la macro borra la anterior); «GRÁFICAS P-M» con «2 = todos» agrega la hoja
     /// GRAFICAS P-M despues de DIAGRAMA P-M con una grafica por muro de concreto; las capturas dejan un .docx junto al
-    /// libro con un titulo y una tabla por hoja capturada (las que dice el cuadro final de la macro), sin portada.
+    /// libro con un titulo y una imagen vectorial (EMF) por hoja capturada (las que dice el cuadro final de la macro), sin portada.
     /// </summary>
     private static void Muros(string hojas, string salida)
     {
@@ -276,10 +276,19 @@ internal static class PruebaSinExcel
                 documento = rd.ReadToEnd();
             }
 
+            // Desde la ronda 9 cada captura va como imagen vectorial (EMF) que dibuja CadLink, no como tabla.
+            var imagenes = Regex.Matches(documento, "name=\"hoja.emf\"").Count;
             var tablas = Regex.Matches(documento, "<w:tbl>").Count;
+            int emfs;
+
+            using (var z = ZipFile.OpenRead(docx))
+            {
+                emfs = z.Entries.Count(e => e.FullName.StartsWith("word/media/", StringComparison.Ordinal) && e.FullName.EndsWith(".emf", StringComparison.Ordinal));
+            }
+
             var texto = string.Concat(Regex.Matches(documento, "<w:t(?:\\s[^>]*)?>([^<]*)</w:t>").Select(m => m.Groups[1].Value + " "));
-            Check($"el documento lleva una tabla por captura ({tablas} de {capturas}) con el título de cada una, sin la portada de la memoria",
-                tablas == capturas && texto.Contains("MEMORIA DE CALCULO - REVISION DE MUROS NTC 2023", StringComparison.Ordinal)
+            Check($"el documento lleva una imagen (EMF) por captura ({imagenes} de {capturas}, {emfs} EMF), ninguna tabla, con el título de cada una, sin la portada de la memoria",
+                imagenes == capturas && emfs == capturas && tablas == 0 && texto.Contains("MEMORIA DE CALCULO - REVISION DE MUROS NTC 2023", StringComparison.Ordinal)
                 && texto.Contains("PLANTA BAJA - Cargas verticales  (CV-PB)", StringComparison.Ordinal) && !texto.Contains("MEMORIA DE CÁLCULO", StringComparison.Ordinal),
                 texto.Length > 300 ? texto[..300] : texto);
         }

@@ -57,6 +57,16 @@ if (process.argv[2] === '--encabezados') {
   process.exit(0);
 }
 
+// «--forzar» (seccion [23]): una formula del libro que se puede forzar (la cantidad de bastones de TRABE) con el DOM con
+// arbol de dom.js: escribir un valor, recibir de CadLink que quedo forzada, ver de donde sale, «↺ automático» y recibir
+// que volvio la formula; se corre aparte, al final de este archivo (escenarioForzar).
+//
+//      node pagina.js --forzar PAGINA.html ID VALOR VALORES_FORZADA.json PAGINA_FORZADA.html VALORES_AUTOMATICA.json
+if (process.argv[2] === '--forzar') {
+  escenarioForzar(process.argv[3], process.argv[4], process.argv[5], process.argv[6], process.argv[7], process.argv[8]);
+  process.exit(0);
+}
+
 const conLigados = process.argv[2] === '--ligados';
 const conModos = process.argv[2] === '--modos';
 // «--modos-lento»: la misma pagina con cuadros que llegan cada 100 ms (una maquina que no alcanza).
@@ -688,5 +698,66 @@ function escenarioEncabezados(rutaPagina, idLista, idEspejo, valor) {
   if (lista) { lista.value = antes; despachar(lista, { type: 'change' }); }
   r.enviados = enviados;
   r.errInteractiva = (ventana.__errInteractiva || []).slice();
+  process.stdout.write(JSON.stringify(r));
+}
+
+function escenarioForzar(rutaPagina, id, valor, rutaForzada, rutaPaginaForzada, rutaAutomatica) {
+  const { crear, despachar } = require('./dom.js');
+  const r = { errores: [], errInteractiva: [] };
+  const enviados = [];
+
+  // Una pagina en su DOM de mentira, con sus scripts corridos.
+  function cargar(ruta) {
+    const relojes = [];
+    const reloj = { setTimeout: (fn) => { relojes.push(fn); return relojes.length; }, clearTimeout: () => {} };
+    const { ventana, documento } = crear(fs.readFileSync(ruta, 'utf8'), reloj);
+    const chrome = { webview: { postMessage: (o) => enviados.push(JSON.parse(JSON.stringify(o))) } };
+    ventana.chrome = chrome;
+    const contexto = vm.createContext({
+      window: ventana, document: documento, chrome, console, setTimeout: reloj.setTimeout, clearTimeout: reloj.clearTimeout,
+      sessionStorage: ventana.sessionStorage,
+    });
+    for (const s of documento.querySelectorAll('script').map((x) => x.textContent)) {
+      try { vm.runInContext(s, contexto); } catch (e) { r.errores.push('al cargar: ' + e.message); }
+    }
+    const $ = (x) => documento.getElementById(x);
+    const p = { ventana, documento, $, caja: $(id), envoltura: $('z' + id) };
+    p.marca = p.envoltura ? p.envoltura.querySelector('.fz-marca') : null;
+    p.volver = p.envoltura ? p.envoltura.querySelector('.fz-volver') : null;
+    p.estado = () => ({ forzada: p.envoltura ? p.envoltura.classList.contains('forzada') : null, marca: p.marca ? p.marca.textContent : null, valor: p.caja ? p.caja.value : null });
+    p.panel = () => (p.$('ex-cuerpo') ? p.$('ex-cuerpo').textContent : null);
+    p.cadlink = (ruta2) => { try { ventana.cadlink(JSON.parse(fs.readFileSync(ruta2, 'utf8'))); } catch (e) { r.errores.push('cadlink: ' + e.message); } };
+    p.fin = () => { r.errInteractiva.push(...(ventana.__errInteractiva || [])); };
+    return p;
+  }
+
+  // 1) La pagina en automatico: la marca, «¿De dónde sale?» con la formula del libro, y escribir el valor.
+  const a = cargar(rutaPagina);
+  r.hay = { caja: !!a.caja, envoltura: !!a.envoltura, auto: a.caja ? a.caja.dataset.auto : null, volver: !!a.volver };
+  r.alAbrir = a.estado();
+  if (a.marca) despachar(a.marca, { type: 'click', bubbles: true });
+  r.panelAuto = a.panel();
+  if (a.caja) { a.caja.value = valor; despachar(a.caja, { type: 'change', bubbles: true }); }
+  r.alEscribir = enviados.slice();
+
+  // 2) CadLink calcula y dice que quedo forzada (en la misma pagina, antes de reescribirla).
+  a.cadlink(rutaForzada);
+  r.forzada = a.estado();
+  a.fin();
+
+  // 3) Como cambio la firma, CadLink escribe la pagina otra vez: «¿De dónde sale?» dice la formula que era.
+  const b = cargar(rutaPaginaForzada);
+  r.reescrita = b.estado();
+  if (b.marca) despachar(b.marca, { type: 'click', bubbles: true });
+  r.panelForzada = b.panel();
+  r.botonEnPanel = !!(b.$('ex-cuerpo') && b.$('ex-cuerpo').querySelector('.fz-volver'));
+
+  // 4) «↺ automático»: manda la formula del libro; y CadLink la pone otra vez.
+  const n0 = enviados.length;
+  if (b.volver) despachar(b.volver, { type: 'click', bubbles: true });
+  r.alVolver = enviados.slice(n0);
+  b.cadlink(rutaAutomatica);
+  r.automatica = b.estado();
+  b.fin();
   process.stdout.write(JSON.stringify(r));
 }

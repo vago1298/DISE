@@ -183,6 +183,9 @@ public sealed partial class Interprete
     /// <summary>Cuantas instrucciones lleva (para saber que sigue viva).</summary>
     public long Pasos => _pasos;
 
+    /// <summary>El procedimiento que corre ahora (lo lee la barra de estado de la App desde su hilo: ProgresoDeMacro).</summary>
+    internal string? ProcedimientoActual => _actual.Proc?.Nombre;
+
     private void IniciarVariablesDeModulo()
     {
         _variablesPublicas.Clear();
@@ -884,6 +887,7 @@ public sealed partial class Interprete
 
     private Enlace Resolver(string nombre, Marco m)
     {
+        ContadoresDeMacro.Contar("nombres resueltos (sin lo ya resuelto)");
         if (m.Proc is { } p)
         {
             if (p.Lugares!.TryGetValue(nombre, out var i))

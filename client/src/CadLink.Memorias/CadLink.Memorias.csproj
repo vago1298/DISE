@@ -62,6 +62,11 @@
     <!-- El del boton «LEER TODO DE ETABS» del PANEL de Rev. Muros.Mampo: corre las macros de ETABS del
          libro, sin tocarlas, con una sola conexion y un solo cuadro al final. En memoria. -->
     <EmbeddedResource Include="Macros\CadLinkMampo.bas" LogicalName="CadLink.Memorias.Macros.CadLinkMampo.bas" />
+
+    <!-- El mapa de Mexico con las zonas sismicas A, B, C y D de la vista de las hojas de espectro del libro de
+         sismo (Salida/SismoHtml): los estados de Natural Earth (dominio publico) y las zonas digitalizadas de la
+         figura 1.2 del MDOC CFE 2015. Lo arma tools/mapa_sismico/construir_mapa.py (ahi dice de donde sale cada cosa). -->
+    <EmbeddedResource Include="Sismo\mapa-zonas-sismicas.json" LogicalName="CadLink.Memorias.Sismo.mapa-zonas-sismicas.json" />
   </ItemGroup>
 
   <PropertyGroup>

@@ -180,6 +180,18 @@ public static class GeneradorHtml
                 continue;
             }
 
+            // Un pedazo de hoja como imagen de CadLink: la misma escena que el EMF del Word, como SVG.
+            if (cuerpo[i] is BloqueHojaComoImagen comoImagen)
+            {
+                var (w, h) = HojaComoImagen.Tamano(comoImagen.Tabla, comoImagen.AnchoPt, anchoUtilPt, AltoHojaComoImagenPt);
+                var svg = System.Text.RegularExpressions.Regex.Replace(HojaComoImagen.Svg(comoImagen.Tabla),
+                    "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"[^\"]*\" height=\"[^\"]*\"",
+                    "<svg xmlns=\"http://www.w3.org/2000/svg\" role=\"img\" aria-label=\"" + H(comoImagen.Tabla.Hoja) + "\" width=\"100%\" height=\"100%\"");
+                sb.Append("<div class=\"croquis\" style=\"width:").Append(Pt(w)).Append(";height:").Append(Pt(h)).Append("\">").Append(svg.TrimEnd()).Append("</div>");
+                hojaNueva = false;
+                continue;
+            }
+
             switch (cuerpo[i])
             {
                 case BloqueTitulo { Nivel: 1 } t:
@@ -328,6 +340,9 @@ public static class GeneradorHtml
         sb.Append("</body></html>");
         return sb.ToString();
     }
+
+    /// <summary>Lo mas alto que va un pedazo de hoja como imagen en la vista previa (el alto util de la hoja menos su titulo), pt.</summary>
+    private const double AltoHojaComoImagenPt = 600;
 
     /// <summary>Un croquis de la hoja a su tamaño (como Excel al 100 %), sin pasar del ancho de la hoja; centrado.</summary>
     private static string CroquisHtml(BloqueCroquis cq, double anchoUtilPt)

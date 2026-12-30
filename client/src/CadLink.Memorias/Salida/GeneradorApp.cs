@@ -40,6 +40,10 @@ namespace CadLink.Memorias.Salida;
 //  factor y la velocidad de la hoja van en Valores ({modos: {m, f, v}}) cuando cambian. Las paginas
 //  sin modos quedan como antes, byte por byte.
 //
+//  LAS HOJAS DE ESPECTRO DEL LIBRO DE SISMO (SismoDeHoja) llevan el recuadro del analisis sismico
+//  (SismoHtml: el mapa de las zonas, la ficha, la curva y el cortante basal), con su estado en
+//  window.__sismo y en Valores ({sismo: ...}) cuando cambia, y su script despues del de la pagina.
+//
 //  LO INTERACTIVO (InteractivaHtml, con lo de ExplicacionDeHoja): la barra de estado, el panel de
 //  «¿de donde sale?», el indice de los apartados bajo la hoja elegida (cada tarjeta lleva su id, «a3»),
 //  la D/C de cada revision y el croquis a un lado de sus datos. Sus datos van en window.__explica y su
@@ -86,6 +90,14 @@ public static class GeneradorApp
         if (app.Refuerzo is not null)
         {
             sb.Append(RefuerzoHtml.Css(oscuro));
+        }
+
+        // Y lo del analisis sismico (SismoHtml).
+        var sismo = app.Sismo;
+
+        if (sismo is not null)
+        {
+            sb.Append(SismoHtml.Css(oscuro));
         }
 
         sb.Append("</style></head><body>");
@@ -213,6 +225,9 @@ public static class GeneradorApp
                     case ModosApp mv:
                         sb.Append("<div class=\"modos\" id=\"").Append(ModosHtml.Id).Append("\">").Append(ModosHtml.Contenido(mv, deLaAnimacion)).Append("</div>");
                         break;
+                    case SismoApp sz:
+                        sb.Append(SismoHtml.Bloque(sz));
+                        break;
                     case string nota:
                         sb.Append("<p class=\"nota-larga\">").Append(H(nota)).Append("</p>");
                         break;
@@ -240,6 +255,12 @@ public static class GeneradorApp
             app.Graficas.ToDictionary(g => "g" + g.Indice.ToString(Inv), g => (object)new { d = Definicion(g.Definicion), s = Series(g) })))
           .Append(";window.__oscuro=").Append(oscuro ? "true" : "false").Append(';');
 
+        // Los del analisis sismico (el estado, el mapa y los colores del tema), igual (antes que los de «¿de donde sale?»).
+        if (sismo is not null)
+        {
+            sb.Append("window.__sismo=").Append(SismoHtml.Datos(app, sismo, oscuro).Replace("</", "<\\/", StringComparison.Ordinal)).Append(';');
+        }
+
         // Lo de «¿de donde sale?», la red de los datos y las revisiones (InteractivaHtml).
         if (app.Celdas.Any())
         {
@@ -264,6 +285,11 @@ public static class GeneradorApp
         if (app.Refuerzo is not null)
         {
             sb.Append(RefuerzoHtml.Script);
+        }
+
+        if (sismo is not null)
+        {
+            sb.Append(SismoHtml.Script);
         }
 
         sb.Append("</body></html>");
@@ -360,10 +386,19 @@ public static class GeneradorApp
 
         if (c.EsDato)
         {
+            // Una formula del libro que se puede forzar: la caja con su valor, la marca «automático» (o «a mano») y
+            // «↺ automático», que manda otra vez la formula del libro (data-auto) como cualquier dato.
+            var auto = c.FormulaDelLibro is { } fl ? "\" data-auto=\"" + H(fl) : string.Empty;
+
+            if (auto.Length > 0)
+            {
+                sb.Append("<span class=\"forzable").Append(c.Forzada ? " forzada" : string.Empty).Append("\" id=\"z").Append(id).Append("\">");
+            }
+
             if (c.Opciones is { Count: > 0 } ops)
             {
                 sb.Append("<select class=\"dato").Append(enTabla ? " chico" : string.Empty).Append("\" id=\"").Append(id)
-                  .Append("\" data-f=\"").Append(c.Fila.ToString(Inv)).Append("\" data-c=\"").Append(c.Columna.ToString(Inv)).Append(deEspejo).Append("\">");
+                  .Append("\" data-f=\"").Append(c.Fila.ToString(Inv)).Append("\" data-c=\"").Append(c.Columna.ToString(Inv)).Append(deEspejo).Append(auto).Append("\">");
 
                 // Un valor que no esta en la lista (o vacio) tambien se ve, para no cambiarlo sin querer.
                 foreach (var o in ops.Contains(c.Crudo) ? ops : ops.Prepend(c.Crudo))
@@ -372,18 +407,35 @@ public static class GeneradorApp
                 }
 
                 sb.Append("</select>");
-                return;
+            }
+            else
+            {
+                sb.Append("<input class=\"dato").Append(enTabla ? " chico" : string.Empty).Append("\" id=\"").Append(id)
+                  .Append("\" data-f=\"").Append(c.Fila.ToString(Inv)).Append("\" data-c=\"").Append(c.Columna.ToString(Inv)).Append(deEspejo).Append(auto)
+                  .Append("\" value=\"").Append(H(c.Crudo)).Append("\" title=\"").Append(H(c.Texto)).Append("\" spellcheck=\"false\">");
             }
 
-            sb.Append("<input class=\"dato").Append(enTabla ? " chico" : string.Empty).Append("\" id=\"").Append(id)
-              .Append("\" data-f=\"").Append(c.Fila.ToString(Inv)).Append("\" data-c=\"").Append(c.Columna.ToString(Inv)).Append(deEspejo)
-              .Append("\" value=\"").Append(H(c.Crudo)).Append("\" title=\"").Append(H(c.Texto)).Append("\" spellcheck=\"false\">");
+            if (auto.Length > 0)
+            {
+                sb.Append("<button type=\"button\" class=\"fz-marca\" data-i=\"").Append(id).Append("\" title=\"").Append(H(TituloDeForzable(c))).Append("\">")
+                  .Append(H(MarcaDeForzable(c))).Append("</button><button type=\"button\" class=\"fz-volver\" data-i=\"").Append(id)
+                  .Append("\" title=\"Vuelve a poner la fórmula del libro: ").Append(H(c.FormulaDelLibro!)).Append("\">↺ automático</button></span>");
+            }
+
             return;
         }
 
         sb.Append("<span class=\"resultado").Append(c.Estado.Length > 0 ? " " + c.Estado : string.Empty).Append("\" id=\"")
           .Append(id).Append(deEspejo).Append("\">").Append(H(c.Texto)).Append("</span>");
     }
+
+    /// <summary>Lo que dice la marca junto a la caja: «automático», o «a mano · automático daría 2».</summary>
+    public static string MarcaDeForzable(CampoApp c) =>
+        !c.Forzada ? "automático" : c.Daria is { Length: > 0 } d ? "a mano · automático daría " + d : "a mano";
+
+    private static string TituloDeForzable(CampoApp c) => c.Forzada
+        ? "Escrito a mano encima de la fórmula del libro (" + c.FormulaDelLibro + "). «↺ automático» la vuelve a poner. Pulsa para ver de dónde salía."
+        : "Lo calcula la fórmula del libro (" + c.FormulaDelLibro + "). Escribe un valor en la caja para forzarlo, como en Excel. Pulsa para ver de dónde sale.";
 
     private static void Tabla(StringBuilder sb, TablaApp t, int numero)
     {
@@ -632,7 +684,8 @@ public static class GeneradorApp
             if (anteriores is not null)
             {
                 var huella = c.Texto + "\u0001" + c.Crudo + "\u0001" + c.Estado
-                             + (esRevision ? "\u0001" + (dc?.ToString("R", Inv) ?? "-") : string.Empty);
+                             + (esRevision ? "\u0001" + (dc?.ToString("R", Inv) ?? "-") : string.Empty)
+                             + (c.FormulaDelLibro is null ? string.Empty : "\u0001" + (c.Forzada ? "z" : "a") + c.Daria);
 
                 if (anteriores.TryGetValue(id, out var ya) && ya == huella)
                 {
@@ -642,9 +695,12 @@ public static class GeneradorApp
                 anteriores[id] = huella;
             }
 
-            res[id] = esRevision
-                ? new { t = c.Texto, v = c.Crudo, e = c.Estado, d = c.EsDato, r = dc }
-                : new { t = c.Texto, v = c.Crudo, e = c.Estado, d = c.EsDato };
+            // Las formulas que se pueden forzar dicen si estan forzadas («z») y lo que daria la formula («za»).
+            res[id] = c.FormulaDelLibro is not null
+                ? new { t = c.Texto, v = c.Crudo, e = c.Estado, d = c.EsDato, z = c.Forzada ? 1 : 0, za = MarcaDeForzable(c) }
+                : esRevision
+                    ? new { t = c.Texto, v = c.Crudo, e = c.Estado, d = c.EsDato, r = dc }
+                    : new { t = c.Texto, v = c.Crudo, e = c.Estado, d = c.EsDato };
         }
 
         // Lo que muestran las celdas que usan las formulas y no estan en la app (para «¿de donde sale?»).
@@ -734,6 +790,12 @@ public static class GeneradorApp
             RefuerzoHtml.Valores(refuerzo, res, anteriores);
         }
 
+        // El recuadro del analisis sismico: su estado completo, si cambio (SismoHtml).
+        if (app.Sismo is { } sismo)
+        {
+            SismoHtml.Valores(app, sismo, res, anteriores);
+        }
+
         // Los modos de vibrar: el modelo va con la pagina (su huella esta en la firma); aqui solo el
         // modo, el factor y la velocidad de la hoja, cuando cambian (la pagina cambia lo que cambio).
         if (app.Modos is { } modos)
@@ -810,11 +872,16 @@ public static class GeneradorApp
     if(x.tagName==='SELECT'){ x.onchange=mandar; }
     else { x.onchange=mandar; x.onkeydown=function(e){ if(e.key==='Enter'){ mandar(); e.preventDefault(); } if(e.key==='Escape'){ x.value=x._antes; x.blur(); } }; }
   });
+  // ↺ automatico: manda otra vez la formula del libro (data-auto) como el dato de la caja; CadLink la vuelve a poner.
+  if(document.addEventListener) document.addEventListener('click',function(e){ var b=e.target&&e.target.closest?e.target.closest('.fz-volver'):null; if(!b) return;
+    var x=document.getElementById(b.dataset.i); if(!x||!x.dataset.auto) return; x.classList.add('calculando'); x._antes=x.dataset.auto; enviar({f:+x.dataset.f,c:+x.dataset.c,v:x.dataset.auto}); });
   // Las listas de un encabezado repetido (EJE Y con el de EJE X) son espejo de las de la primera tabla: la misma celda.
   var ESP={};
   document.querySelectorAll('[data-espejo]').forEach(function(x){ (ESP[x.dataset.espejo]=ESP[x.dataset.espejo]||[]).push(x); });
   function alDia(el,n,cambian){
-    if(el.classList.contains('dato')){ el.classList.remove('calculando'); if(document.activeElement!==el){ el.value=n.v; el._antes=n.v; } el.title=n.t; return; }
+    if(el.classList.contains('dato')){ el.classList.remove('calculando'); if(document.activeElement!==el){ el.value=n.v; el._antes=n.v; } el.title=n.t;
+      if(n.z!==undefined){ var w=document.getElementById('z'+el.id), m=w&&w.querySelector('.fz-marca'); if(w){ w.classList.toggle('forzada',!!n.z); } if(m) m.textContent=n.za; }
+      return; }
     if(el.textContent!==n.t){ el.textContent=n.t; el.classList.add('cambio'); cambian.push(el); }
     el.classList.remove('cumple','no-cumple'); if(n.e) el.classList.add(n.e);
   }
@@ -1044,6 +1111,14 @@ h1{{font-size:18px;margin:4px 0 2px 0;}}
 select.dato.chico{{width:auto;}}
 .dato:focus{{outline:none;border-color:{marca};box-shadow:0 0 0 1px {marca};}}
 .dato.calculando{{background:{encima};}}
+.forzable{{display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap;}}
+.forzable:not(.forzada) .dato{{font-style:italic;color:{tenue};border-style:dashed;}}
+.forzable.forzada .dato{{border-color:#c98a00;box-shadow:inset 3px 0 0 #c98a00;}}
+.fz-marca{{font:inherit;font-size:11px;padding:1px 7px;border:1px solid {borde};border-radius:9px;background:{cromo};color:{tenue};cursor:pointer;}}
+.forzable.forzada .fz-marca{{color:#c98a00;border-color:#c98a00;background:transparent;}}
+.fz-volver{{display:none;font:inherit;font-size:11px;padding:1px 8px;border:1px solid {marca};border-radius:9px;background:{tarjeta};color:{marca};cursor:pointer;}}
+.fz-volver:hover{{background:{marca};color:#fff;}}
+.forzable.forzada .fz-volver{{display:inline-block;}}
 .resultado{{font-weight:600;font-variant-numeric:tabular-nums;}}
 .resultado.conclusion{{font-weight:600;display:block;padding:4px 0;}}
 .resultado.cambio{{background:{cambio};border-radius:3px;}}

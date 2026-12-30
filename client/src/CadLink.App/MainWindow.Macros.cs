@@ -200,53 +200,75 @@ public partial class MainWindow
             ExcelMotor.Soltar(ruta);
         }
 
-        // Lo que el usuario escribio va al archivo antes: si la macro no se pudiera terminar en CadLink, el
-        // libro vuelve a lo de ese archivo.
-        GuardarCalculoAhora(ruta);
-        var motor = await MotorAsync(ruta);
-        var formato = _armadorHojas.Libro(ruta, out _);
-
-        if (motor is null || formato is null)
-        {
-            AvisarQueNoCorrio(leyenda, macro, "CadLink no pudo leer el libro para calcularlo", null, null);
-            return false;
-        }
-
-        // Con funciones que CadLink no calcula, esas celdas conservan el resultado de Excel: la macro corre igual
-        // y se dice cuales.
-        var sinCalcular = motor.Libro.CalculaTodo
-            ? string.Empty
-            : " Ojo: el libro usa funciones que CadLink no calcula (" + string.Join(", ", motor.Libro.NoSoportadas.Take(5)) + "); esas celdas conservan el resultado de Excel.";
-        var anfitrion = new AnfitrionDeMacros(this, Path.GetFileNameWithoutExtension(ruta), _hojaEntrada);
+        // Desde aqui el libro es de la macro: no se escribe en el, la vista no se rehace (MainWindow.Fluidez.cs) y el guardado
+        // de la pausa espera; «Detener macro» ya sirve.
+        _macroCorriendo = true;
+        _botonCorriendo = true;
+        _timerGuardarHoja?.Stop();
         _detenerMacro = new CancellationTokenSource();
         var detener = _detenerMacro.Token;
-        _macroCorriendo = true;
         DetenerMacroBoton.Visibility = Visibility.Visible;
-        HojaEstadoText.Text = $"▶ Corriendo «{leyenda}» en CadLink (sin Excel; ETABS por su API)…";
         Cursor = System.Windows.Input.Cursors.AppStarting;
+        var anfitrion = new AnfitrionDeMacros(this, Path.GetFileNameWithoutExtension(ruta), _hojaEntrada, conReloj: true);
+        MotorDeLibro motor;
+        string sinCalcular;
         ResultadoMacro resultado;
 
         try
         {
+            // Lo que el usuario escribio va al archivo antes (si la macro no se pudiera terminar en CadLink, el libro vuelve a lo
+            // de ese archivo), en segundo plano: antes trababa la ventana hasta 3 s en Rev. Muros.
+            await GuardarAntesDeLaMacroAsync(ruta);
+            var leido = await MotorAsync(ruta);
+            var formato = await Task.Run(() => _armadorHojas.Libro(ruta, out _));
+
+            if (leido is null || formato is null)
+            {
+                AvisarQueNoCorrio(leyenda, macro, "CadLink no pudo leer el libro para calcularlo", null, null);
+                return false;
+            }
+
+            motor = leido;
+
+            // Con funciones que CadLink no calcula, esas celdas conservan el resultado de Excel: la macro corre igual
+            // y se dice cuales.
+            sinCalcular = motor.Libro.CalculaTodo
+                ? string.Empty
+                : " Ojo: el libro usa funciones que CadLink no calcula (" + string.Join(", ", motor.Libro.NoSoportadas.Take(5)) + "); esas celdas conservan el resultado de Excel.";
+            HojaEstadoText.Text = $"▶ Corriendo «{leyenda}» en CadLink (sin Excel; ETABS por su API)…";
+            EmpezarBarraDeLaMacro(leyenda, macros, anfitrion);
+            await BloquearVistaDeLaHojaAsync(true, leyenda);
+            var m = motor;
             resultado = await Task.Run(() =>
             {
-                motor.Turno.Wait();
+                m.Turno.Wait();
 
                 try
                 {
-                    return macros.Correr(macro, motor.Libro, formato, ruta, anfitrion, hoja, _celdaActivaApp, detener);
+                    return macros.Correr(macro, m.Libro, formato, ruta, anfitrion, hoja, _celdaActivaApp, detener);
                 }
                 finally
                 {
-                    motor.Turno.Release();
+                    m.Turno.Release();
                 }
             });
         }
         finally
         {
+            TerminarBarraDeLaMacro();
             _macroCorriendo = false;
+            _botonCorriendo = false;
             DetenerMacroBoton.Visibility = Visibility.Collapsed;
             Cursor = null;
+
+            // El guardado de la pausa vuelve (si quedo algo pendiente de antes del boton).
+            if (_hojasPorGuardar.Count > 0)
+            {
+                _timerGuardarHoja?.Start();
+            }
+
+            // La pagina vuelve a dejar escribir (tambien si la macro no llego a empezar).
+            await BloquearVistaDeLaHojaAsync(false, leyenda);
         }
 
         if (resultado.Estado == EstadoMacro.NoSoportada)
@@ -267,8 +289,13 @@ public partial class MainWindow
             return false;
         }
 
+        // Un solo guardado, al final, y despues un solo pintado con lo guardado (si un guardado de la pausa iba a la mitad,
+        // primero ese).
+        await EsperarGuardadoAsync(motor);
+
         if (motor.Libro.HayCambios)
         {
+            HojaEstadoText.Text = $"«{leyenda}» terminó en {resultado.Tiempo.TotalSeconds:0.0} s; guardando lo que dejó en el libro…";
             await GuardarCalculoAsync(ruta);
         }
 
@@ -395,13 +422,23 @@ public partial class MainWindow
         private readonly MainWindow _ventana;
         private readonly string _libro;
         private readonly CadLink.Memorias.Proyecto.HojaCatalogo? _entrada;
+        private readonly bool _conReloj;
+        private string? _ultimoEstado;
 
-        public AnfitrionDeMacros(MainWindow ventana, string libro, CadLink.Memorias.Proyecto.HojaCatalogo? entrada = null)
+        /// <summary>
+        /// «conReloj»: un boton, cuya barra de estado la pone el reloj de la ventana (MainWindow.Fluidez.cs, EmpezarBarraDeLaMacro):
+        /// la barra de la macro solo se guarda aqui. Sin reloj (el Worksheet_Change de una hoja), se pone como antes.
+        /// </summary>
+        public AnfitrionDeMacros(MainWindow ventana, string libro, CadLink.Memorias.Proyecto.HojaCatalogo? entrada = null, bool conReloj = false)
         {
             _ventana = ventana;
             _libro = libro;
             _entrada = entrada;
+            _conReloj = conReloj;
         }
+
+        /// <summary>Lo ultimo que la macro puso en Application.StatusBar (null: la de siempre). Lo lee el reloj de la ventana.</summary>
+        public string? UltimoEstado => Volatile.Read(ref _ultimoEstado);
 
         /// <summary>Las copias del libro que hizo la macro (CadLink.Copias: un libro por trabe): su ruta y si es nueva.</summary>
         public List<(string Ruta, bool Nueva)> Copias { get; } = new();
@@ -421,7 +458,10 @@ public partial class MainWindow
             }
 
             var entrada = _entrada;
-            _ventana.Dispatcher.Invoke(() => _ventana.CopiaDeUnBoton(ruta, nueva, entrada));
+
+            // Lo que hay que leer de la copia se lee aqui, en el hilo de la macro; a la ventana solo le toca agregarla.
+            var leidas = nueva && entrada is not null ? _ventana.LeerCopiaFueraDeLaVentana(ruta) : null;
+            _ventana.Dispatcher.Invoke(() => _ventana.CopiaDeUnBoton(ruta, nueva, entrada, leidas));
         }
 
         /// <summary>Los ultimos avisos (Debug.Print y lo que paso por dentro), para explicar un error.</summary>
@@ -470,8 +510,17 @@ public partial class MainWindow
         public string? Pedir(string texto, string titulo, string porOmision) =>
             _ventana.Dispatcher.Invoke(() => _ventana.PedirTexto(texto, Titulo(titulo), porOmision));
 
-        public void Estado(string? texto) =>
-            _ventana.Dispatcher.InvokeAsync(() => _ventana.HojaEstadoText.Text = "▶ " + (texto ?? "Corriendo la macro en CadLink…"));
+        public void Estado(string? texto)
+        {
+            Volatile.Write(ref _ultimoEstado, texto);
+
+            // La de un boton la pone el reloj de la ventana (a lo mas dos veces por segundo): una macro que escribe su barra en
+            // cada renglon ya no le manda un pedido por renglon a la ventana.
+            if (!_conReloj)
+            {
+                _ventana.Dispatcher.InvokeAsync(() => _ventana.HojaEstadoText.Text = "▶ " + (texto ?? "Corriendo la macro en CadLink…"));
+            }
+        }
 
         public void Anotar(string linea)
         {

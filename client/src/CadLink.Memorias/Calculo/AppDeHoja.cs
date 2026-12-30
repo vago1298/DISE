@@ -40,8 +40,13 @@ namespace CadLink.Memorias.Calculo;
 //  Al exportar a Excel sale el libro de la empresa con su formato y los datos de la app.
 // ============================================================================
 
-/// <summary>Un dato o un resultado de la app.</summary>
-public sealed record CampoApp(int Fila, int Columna, bool EsDato, string Texto, string Crudo, string Estado, IReadOnlyList<string>? Opciones);
+/// <summary>
+/// Un dato o un resultado de la app. «FormulaDelLibro»: en un dato que es una formula del libro que se puede
+/// forzar (CeldasForzables), esa formula («=IF(…)»); «Forzada»: se escribio a mano encima; «Daria»: lo que daria
+/// la formula con los datos de ahora (solo si esta forzada).
+/// </summary>
+public sealed record CampoApp(int Fila, int Columna, bool EsDato, string Texto, string Crudo, string Estado, IReadOnlyList<string>? Opciones,
+    string? FormulaDelLibro = null, bool Forzada = false, string? Daria = null);
 
 /// <summary>
 /// Un renglon de la app: nombre, sus datos o resultados, unidad y nota. «Entre»: los textos
@@ -165,7 +170,7 @@ public sealed class BloqueApp
     /// <summary>0, o 1 en el panel derecho de las hojas con dos columnas de calculo.</summary>
     public int Panel { get; init; }
 
-    /// <summary>En orden: RenglonApp, TablaApp, GraficaApp, DibujoApp, FiguraInteraccionApp, ModosApp, RefuerzoMuroApp o string (una nota).</summary>
+    /// <summary>En orden: RenglonApp, TablaApp, GraficaApp, DibujoApp, FiguraInteraccionApp, ModosApp, RefuerzoMuroApp, SismoApp o string (una nota).</summary>
     public List<object> Partes { get; } = new();
 
     /// <summary>Los botones de macro que estan en este apartado de la hoja (los corre Excel, como siempre).</summary>
@@ -211,6 +216,9 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
     /// <summary>El dibujo del refuerzo del muro (Rev. Muros y MUROS DE CONCRETO ARMADO: RefuerzoDeHoja), o null si no lo trae.</summary>
     public RefuerzoMuroApp? Refuerzo => Bloques.SelectMany(b => b.Partes).OfType<RefuerzoMuroApp>().FirstOrDefault();
 
+    /// <summary>El recuadro del analisis sismico (las hojas de espectro del MDOC: SismoDeHoja), o null si no lo trae.</summary>
+    public SismoApp? Sismo => Bloques.SelectMany(b => b.Partes).OfType<SismoApp>().FirstOrDefault();
+
     public int Datos => Celdas.Count(c => c.EsDato);
 
     public int Resultados => Celdas.Count(c => !c.EsDato);
@@ -231,7 +239,10 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
                            + (Figura is { } f ? "|3d:" + f.Fila.ToString(System.Globalization.CultureInfo.InvariantCulture) : string.Empty)
                            + (Dibujos.Any() ? "|dib:" + string.Join(",", Dibujos.Select(d => d.Figura.Huella)) : string.Empty)
                            + (Modos is { } m ? "|modos:" + m.Huella : string.Empty)
-                           + (Refuerzo is { } rf ? "|ref:" + rf.Firma : string.Empty);
+                           + (Refuerzo is { } rf ? "|ref:" + rf.Firma : string.Empty)
+                           + (Sismo is not null ? "|sismo" : string.Empty)
+                           // Forzar o volver a automatico cambia lo que explica la pagina («¿de dónde sale?» y lo que mueve cada dato).
+                           + (Celdas.Any(c => c.Forzada) ? "|fz:" + string.Join(",", Celdas.Where(c => c.Forzada).Select(c => $"{c.Fila}.{c.Columna}")) : string.Empty);
 
     private static readonly Regex NoCumple = new(@"\bNO\s+CUMPLE\b|^NO\s+PASA|\bINSUFICIENTE\b|^NO\s+APLICA\b(?!.)|\bFALLA\b|^\s*=>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex Cumple = new(@"\bCUMPLE\b|\bOK\b|\bSI\s+PASA\b|^PASA\b|\bSUFICIENTE\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -286,33 +297,8 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
         // de casi todas las celdas que usan las formulas. Un numero con ese relleno tambien es
         // dato aunque ninguna formula lo use todavia (la carga viva media de la losa), como lo ve
         // quien llena la hoja en Excel.
-        string? colorDeDatos = null;
-        var colores = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        var conReferencia = 0;
-
-        foreach (var f in filas)
-        {
-            foreach (var c in columnas)
-            {
-                if (calc.Clase(hf.Nombre, f, c) != ClaseDeCelda.Valor || !calc.EsDato(hf.Nombre, f, c))
-                {
-                    continue;
-                }
-
-                conReferencia++;
-
-                if (Relleno(f, c) is { } r)
-                {
-                    colores[r] = colores.GetValueOrDefault(r) + 1;
-                }
-            }
-        }
-
-        if (colores.Count > 0 && colores.MaxBy(kv => kv.Value) is var (color, veces)
-            && veces >= 3 && veces >= 0.6 * conReferencia && !color.Equals("FFFFFF", StringComparison.OrdinalIgnoreCase))
-        {
-            colorDeDatos = color;
-        }
+        // Con ese color, una formula del libro tambien es dato: se escribe a mano encima (CeldasForzables).
+        var (colorDeDatos, colorParaForzar) = CeldasForzables.Colores(calc, formato, hf, filas, columnas);
 
         // Un texto con el color de los datos junto a su nombre («Proyecto =», «Identificación =» de la
         // losa nervada y de la viga HSS) también es dato: lo escribe quien llena la hoja aunque ninguna
@@ -339,7 +325,22 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
             IReadOnlyList<string>? opciones = null;
             var dato = false;
 
-            if (clase is ClaseDeCelda.Valor or ClaseDeCelda.Escrita)
+            // Una formula que el libro presenta como dato (la cantidad de bastones de TRABE): se ve como dato con
+            // su valor calculado y la marca «automático»; al escribir, el valor reemplaza la formula (forzada).
+            string? delLibro = null;
+
+            if (CeldasForzables.Es(calc, formato, hf, colorParaForzar, f, c))
+            {
+                calc.PermitirForzar(hf.Nombre, f, c);
+                delLibro = calc.FormulaDelLibro(hf.Nombre, f, c);
+            }
+
+            if (delLibro is not null)
+            {
+                opciones = calc.Opciones(hf.Nombre, f, c);
+                dato = true;
+            }
+            else if (clase is ClaseDeCelda.Valor or ClaseDeCelda.Escrita)
             {
                 opciones = calc.Opciones(hf.Nombre, f, c);
                 dato = opciones is not null || clase == ClaseDeCelda.Escrita || calc.EsDato(hf.Nombre, f, c)
@@ -352,7 +353,7 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
 
             // Una formula de puro numero («=0.9», el FR de la losa) es un valor fijo: se muestra
             // como resultado. Una de puro texto («="t·m"») es texto.
-            var resultado = clase == ClaseDeCelda.Resultado || (clase == ClaseDeCelda.Constante && v is double or bool);
+            var resultado = delLibro is null && (clase == ClaseDeCelda.Resultado || (clase == ClaseDeCelda.Constante && v is double or bool));
 
             if (!resultado && !dato)
             {
@@ -371,7 +372,15 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
                 null => string.Empty,
                 _ => ConvExcel.Texto(v),
             };
-            return new CampoApp(f, c, dato, texto, crudo, dato ? string.Empty : EstadoDe(texto), opciones);
+
+            if (delLibro is null)
+            {
+                return new CampoApp(f, c, dato, texto, crudo, dato ? string.Empty : EstadoDe(texto), opciones);
+            }
+
+            var forzada = calc.Forzada(hf.Nombre, f, c) is not null;
+            var daria = forzada && vivos is null && calc.ValorDeLaFormulaDelLibro(hf.Nombre, f, c) is { } x ? TextoDe(f, c, x) : null;
+            return new CampoApp(f, c, true, texto, crudo, string.Empty, opciones, delLibro, forzada, daria);
         }
 
         var contenido = new Dictionary<int, SortedDictionary<int, object>>();
@@ -424,8 +433,13 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
         // Los modos de vibrar animados reemplazan a la grafica de su ancla: esa ni se lee.
         var modos = ModosDeHoja.Leer(calc, formato, hf, vivos);
         Marca("modos");
+
+        // Igual el recuadro del analisis sismico: la grafica del libro con las series que el dibuja no va.
+        var sismo = SismoDeHoja.Leer(calc, formato, hf, vivos);
+        Marca("sismo");
         PonerBotones(lector.Bloques, botones, hueco, area.Fila1);
-        PonerGraficas(lector.Bloques, GraficasEnVivo(calc, formato, hf, vivos, modos is null ? null : g => ModosDeHoja.Reemplaza(modos, g)), hueco, area.Fila1);
+        PonerGraficas(lector.Bloques, GraficasEnVivo(calc, formato, hf, vivos, modos is null && sismo is null ? null
+            : g => (modos is not null && ModosDeHoja.Reemplaza(modos, g)) || (sismo is not null && SismoDeHoja.Reemplaza(sismo, g))), hueco, area.Fila1);
         Marca("graficas");
         PonerDibujos(lector.Bloques, DibujosEnVivo(calc, formato, hf, valores, vivos), hueco, area.Fila1);
         Marca("dibujos");
@@ -434,6 +448,7 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
         RefuerzoDeHoja.Poner(lector.Bloques, RefuerzoDeHoja.Leer(calc, formato, hf, vivos), hueco, area.Fila1);
         Marca("refuerzo");
         PonerModos(lector.Bloques, modos, hueco, area.Fila1);
+        PonerSismo(lector.Bloques, sismo, hueco, area.Fila1);
         var explicacion = ExplicacionDeHoja.Leer(calc, formato, hf, lector.Bloques, vivos is not null);
         Marca("explicacion");
         return new AppDeHoja(libro, hf.Nombre, lector.Bloques) { Explicacion = explicacion, Tiempos = tiempos };
@@ -467,6 +482,29 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
                       ?? bloques.LastOrDefault(x => x.Fila <= modos.Fila)
                       ?? bloques[0];
         destino.Partes.Insert(0, modos);
+    }
+
+    /// <summary>
+    /// El recuadro del analisis sismico va al principio del apartado de la zona sismica (C5): arriba de los
+    /// datos que mueven el espectro, para ver el mapa, la ficha y la curva mientras se cambian.
+    /// </summary>
+    private static void PonerSismo(List<BloqueApp> bloques, SismoApp? sismo, (int Desde, int Hasta)? hueco, int primeraFila)
+    {
+        if (sismo is null)
+        {
+            return;
+        }
+
+        if (bloques.Count == 0)
+        {
+            bloques.Add(new BloqueApp { Fila = primeraFila });
+        }
+
+        var panel = hueco is { } h && sismo.Columna > (h.Desde + h.Hasta) / 2 ? 1 : 0;
+        var destino = bloques.LastOrDefault(x => x.Panel == panel && x.Fila <= sismo.Fila)
+                      ?? bloques.LastOrDefault(x => x.Fila <= sismo.Fila)
+                      ?? bloques[0];
+        destino.Partes.Insert(0, sismo);
     }
 
     // ---------------------------------------------------------------- los dibujos de la hoja

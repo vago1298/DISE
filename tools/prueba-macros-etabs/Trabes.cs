@@ -625,6 +625,20 @@ internal static class PruebaTrabes
 
     // ------------------------------------------------------------------ cien trabes
 
+    /// <summary>El modelo de «n» trabes de concreto en los tres pisos (para medir cuanto tarda: tools/prueba-macros-etabs/Fluidez.cs).</summary>
+    internal static void ModeloDeMuchas(int n)
+    {
+        var lista = new List<Trabe>();
+
+        for (var i = 0; i < n; i++)
+        {
+            var (p, k) = (i % 3, i / 3);
+            lista.Add(new Trabe($"{i + 1}", $"B{k + 1}", Pisos[p].Piso, k % 4 == 3 ? "T30X60" : "T25X50", 450 + (10 * (k % 8)), 300 * k, 18 + (k % 9), 300_000 + (40_000 * (k % 7)), 11));
+        }
+
+        Modelo(lista, conOmitidos: false);
+    }
+
     private static void Cien(string plantilla, string salida)
     {
         Console.WriteLine("[trabes] cien trabes (cuánto tarda)");

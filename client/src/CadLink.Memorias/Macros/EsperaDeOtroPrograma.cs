@@ -106,6 +106,10 @@ public static class EsperaDeOtroPrograma
             throw new MacroDetenida();
         }
 
+        ProgresoDeMacro.Llamada();
+
+        // Para medir (apagado en la App): cuantas llamadas y cuanto tardo el programa en contestarlas.
+        using var medida = ContadoresDeMacro.Activos ? ContadoresDeMacro.Medir("ETABS o SAP2000 · " + miembro) : default;
         var enCurso = new EnCurso(llamada);
         ThreadPool.QueueUserWorkItem(static e => e.Correr(), enCurso, preferLocal: false);
 

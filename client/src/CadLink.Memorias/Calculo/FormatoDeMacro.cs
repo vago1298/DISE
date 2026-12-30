@@ -252,8 +252,12 @@ internal sealed class EstilosDelLibro
 
     public EstiloCelda Estilo(int xf)
     {
-        if (_sucio)
+        // Los estilos solo se agregan al final (Derivar, IdDeFormato): uno que ya estaba no cambia, y se da sin volver a
+        // leer todos. Antes se leian todos otra vez con cada estilo nuevo (los bordes de ELEM. MECA. de Rev. Muros:
+        // cientos de veces por macro).
+        if (_sucio && xf >= _leidos.Cantidad)
         {
+            using var medida = Macros.ContadoresDeMacro.Medir("estilos del libro leídos otra vez");
             _leidos = EstilosExcel.Leer(_doc, _tema);
             _sucio = false;
         }

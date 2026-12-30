@@ -86,6 +86,12 @@ public sealed class ExplicacionDeHoja
     /// <summary>Por id: la formula en palabras de cada celda de la app que tiene formula.</summary>
     public IReadOnlyDictionary<string, FormulaEnPalabras> Formulas { get; private init; } = new Dictionary<string, FormulaEnPalabras>();
 
+    /// <summary>
+    /// Las celdas forzadas a mano (LibroCalculo.Forzar.cs): la formula del libro que tenian, en palabras (para «escrito a
+    /// mano; la fórmula era …»). No entran a la red: la celda ya no depende de lo que usaba la formula.
+    /// </summary>
+    public IReadOnlyDictionary<string, FormulaEnPalabras> Forzadas { get; private init; } = new Dictionary<string, FormulaEnPalabras>();
+
     /// <summary>Por id («ax4»): las celdas fuera de la app que usan las formulas de la app.</summary>
     public IReadOnlyDictionary<string, CeldaAuxiliar> Auxiliares { get; private init; } = new Dictionary<string, CeldaAuxiliar>();
 
@@ -166,6 +172,7 @@ public sealed class ExplicacionDeHoja
         {
             Nombres = estatico.Nombres,
             Formulas = estatico.Formulas,
+            Forzadas = estatico.Forzadas,
             Auxiliares = estatico.Auxiliares,
             Precedentes = estatico.Precedentes,
             Revisiones = estatico.Revisiones,
@@ -433,7 +440,8 @@ public sealed class ExplicacionDeHoja
         Dictionary<string, FormulaEnPalabras> Formulas,
         Dictionary<string, CeldaAuxiliar> Auxiliares,
         Dictionary<string, IReadOnlyList<string>> Precedentes,
-        List<RevisionDeHoja> Revisiones);
+        List<RevisionDeHoja> Revisiones,
+        Dictionary<string, FormulaEnPalabras> Forzadas);
 
     /// <summary>Todo lo de una hoja, en el hilo de pila grande del calculo.</summary>
     private sealed class Analisis
@@ -510,12 +518,37 @@ public sealed class ExplicacionDeHoja
             var usados = new HashSet<(int Fila, int Columna)>();
             var arboles = new Dictionary<(int Fila, int Columna), Nodo>();
 
+            var forzadas = new Dictionary<string, FormulaEnPalabras>(StringComparer.Ordinal);
+
             foreach (var pos in _porIndice)
             {
                 var celda = _celdas[pos];
 
                 if (_calc.FormulaDeCelda(_hoja, pos.Fila, pos.Columna) is not { } fc)
                 {
+                    // Forzada a mano: la formula del libro que tenia, solo para decirla.
+                    if (_calc.FormulaForzadaDeCelda(_hoja, pos.Fila, pos.Columna) is { } ff)
+                    {
+                        try
+                        {
+                            var f = EnPalabras(ff.Arbol, ff.Contexto, celda);
+                            forzadas[Id(pos.Fila, pos.Columna)] = f;
+                            usados.Add(pos);
+
+                            foreach (var r in f.Referencias)
+                            {
+                                if (IdACelda(r) is { } q)
+                                {
+                                    usados.Add(q);
+                                }
+                            }
+                        }
+                        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or IndexOutOfRangeException or InvalidCastException)
+                        {
+                            // Como en los resultados: una formula rara no impide lo demas.
+                        }
+                    }
+
                     continue;
                 }
 
@@ -598,7 +631,7 @@ public sealed class ExplicacionDeHoja
                 }
             }
 
-            return new Estatico(nombres, formulas, _auxiliares.Values.ToDictionary(x => x.Id, StringComparer.Ordinal), precedentes, revisiones);
+            return new Estatico(nombres, formulas, _auxiliares.Values.ToDictionary(x => x.Id, StringComparer.Ordinal), precedentes, revisiones, forzadas);
         }
 
         /// <summary>Lo que cambia con cada calculo: los valores de las celdas auxiliares y la D/C de cada revision.</summary>

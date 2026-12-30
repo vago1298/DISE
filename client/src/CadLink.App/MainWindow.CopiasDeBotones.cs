@@ -1,3 +1,4 @@
+using CadLink.Memorias.Excel;
 using CadLink.Memorias.Macros;
 using CadLink.Memorias.Proyecto;
 
@@ -30,16 +31,17 @@ public partial class MainWindow
 
     /// <summary>
     /// Una copia que acaba de escribir un boton de CadLink (en el hilo de la ventana): lo que CadLink tuviera de ese archivo se
-    /// olvida (se reemplazo) y, si es nueva y hay memoria abierta, entra a la memoria con su seccion.
+    /// olvida (se reemplazo) y, si es nueva y hay memoria abierta, entra a la memoria con su seccion. «leidas»: sus secciones, ya
+    /// leidas en el hilo de la macro (MainWindow.Fluidez.cs), para no leer el libro aqui.
     /// </summary>
-    private void CopiaDeUnBoton(string ruta, bool nueva, HojaCatalogo? entrada)
+    private void CopiaDeUnBoton(string ruta, bool nueva, HojaCatalogo? entrada, (List<SeccionDelLibro> Secciones, bool ConTabla)? leidas = null)
     {
         _motores.Remove(ruta);
         _macrosDeLibros.Remove(ruta);
 
         if (nueva && entrada is not null && _memoria is not null && _rutaMemoria is not null && DentroDeLaMemoria(ruta))
         {
-            AgregarLibro(ruta, entrada, entrada.Capitulo, entrada.Titulo);
+            AgregarLibro(ruta, entrada, entrada.Capitulo, entrada.Titulo, leidas);
         }
     }
 

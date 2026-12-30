@@ -615,7 +615,8 @@ internal static class PruebaFigura3D
             // Los dibujos de la hoja (seccion [10]) ponen su huella al final de la firma («|dib:…»); aqui
             // cuenta que el diagrama no agregue nada.
             // El recuadro del armado de la trabe (seccion [19]) pone la suya («|ref:…»): tampoco es del diagrama.
-            var firma = Regex.Replace(Regex.Replace(app.Firma, @"\|ref:[^|]*$", string.Empty), @"\|dib:[^|]*$", string.Empty);
+            // Y el recuadro del analisis sismico de la hoja de espectro (seccion [24]) pone «|sismo».
+            var firma = Regex.Replace(Regex.Replace(Regex.Replace(app.Firma, @"\|sismo$", string.Empty), @"\|ref:[^|]*$", string.Empty), @"\|dib:[^|]*$", string.Empty);
             var ok = app.Figura is null && firma == FirmaDeAntes(app) && !app.Firma.Contains("|3d", StringComparison.Ordinal)
                      && !html.Contains("id=\"f3d\"", StringComparison.Ordinal) && !Json(GeneradorApp.Valores(app)).TryGetProperty("f3d", out _);
             bien &= ok;

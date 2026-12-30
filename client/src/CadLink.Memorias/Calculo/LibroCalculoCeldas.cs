@@ -156,8 +156,17 @@ public sealed partial class LibroCalculo
                         cel.Editada = true;
                     }
                 }
+
+                // La formula del libro de una celda forzada (LibroCalculo.Forzar.cs) se mueve igual.
+                if (cel.DelLibro is { } d)
+                {
+                    cel.DelLibro = AjustarReferencias(d, hoja.Nombre, op);
+                }
             }
         }
+
+        // Las que se pueden forzar las vuelve a marcar la app de la hoja (CeldasForzables); las forzadas van con su celda.
+        h.Forzables = h.Celdas.Where(kv => kv.Value.DelLibro is not null).Select(kv => kv.Key).ToHashSet();
 
         foreach (var k in _nombres.Keys.ToList())
         {

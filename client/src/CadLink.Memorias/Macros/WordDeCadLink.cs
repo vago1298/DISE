@@ -12,13 +12,18 @@ namespace CadLink.Memorias.Macros;
 //  CreateObject("Word.Application") da este Word de CadLink: el documento se arma en memoria (sus
 //  parrafos, con su estilo, su salto de pagina y su alineacion, y las capturas en su lugar) y SaveAs2
 //  lo escribe con el generador de la memoria (Salida/GeneradorWord.cs), con el formato de la empresa:
-//  los titulos como subtitulos, cada captura como la tabla de la hoja que pone la memoria (TablaDeHoja:
-//  los valores de ahora, el formato de las celdas, sin lo oculto), nitida al imprimir como el metarchivo
-//  que pegaba Excel. No se abre Word ni Excel; el cuadro final de la macro dice donde quedo el archivo.
+//  los titulos como subtitulos y cada captura como IMAGEN VECTORIAL (EMF), como el metarchivo que pegaba
+//  Excel: la dibuja CadLink con la tabla de la hoja que pone la memoria (TablaDeHoja: los valores de
+//  ahora, el formato de las celdas, sin lo oculto; Salida/HojaComoImagen.cs), nitida con cualquier zoom,
+//  al imprimir y en el PDF. Su tamaño es el de la macro: InlineShape.Width y Height dicen lo que mide el
+//  rango (como la imagen de Excel al 100 %) y lo que la macro le pone (AjustarUltimaImagen la ajusta al
+//  ancho y al alto de la pagina, hasta 1.6 veces) es lo que mide en el Word, sin pasar del ancho util.
+//  Va centrada, una por pagina (el titulo de cada una lleva su salto de pagina). No se abre Word ni
+//  Excel; el cuadro final de la macro dice donde quedo el archivo.
 //
-//  Lo que la macro hace y que solo cambia como se ve en Word (margenes, KeepWithNext, LockAspectRatio,
-//  el ancho de la imagen) se acepta; la tabla siempre va al ancho util de la pagina. Lo demas de Word
-//  (tablas propias, campos, encabezados) no lo usa ningun libro: CadLink dice que (NoSoportadoEnCadLink).
+//  Lo que la macro hace y que solo cambia como se ve en Word (margenes, KeepWithNext, LockAspectRatio)
+//  se acepta. Lo demas de Word (tablas propias, campos, encabezados) no lo usa ningun libro: CadLink dice
+//  que (NoSoportadoEnCadLink).
 // ============================================================================
 
 /// <summary>Lo que se pego en el documento: la captura de un rango de una hoja (Range.CopyPicture).</summary>
@@ -36,6 +41,12 @@ internal sealed class ParrafoDeWord
     public int Alineacion { get; set; }
 
     public CapturaDeRango? Captura { get; set; }
+
+    /// <summary>La tabla de la captura (la arma DocumentoWordVba.TablaDe una vez), o null.</summary>
+    public TablaMemoria? Tabla { get; set; }
+
+    /// <summary>Lo que mide la captura a lo ancho en el documento, pt (InlineShape.Width), o null: la de la pagina.</summary>
+    public double? AnchoPt { get; set; }
 }
 
 /// <summary>Word.Application.</summary>
@@ -217,7 +228,18 @@ internal sealed class DocumentoWordVba : ObjetoVba
         throw new NoSoportadoEnCadLink("Document." + miembro);
     }
 
-    /// <summary>El .docx con el generador de la memoria: titulos, textos y cada captura como la tabla de su hoja.</summary>
+    /// <summary>La tabla de la captura de un parrafo (con los valores de cuando se copio), o null si no tiene o su hoja ya no esta.</summary>
+    internal TablaMemoria? TablaDe(ParrafoDeWord p)
+    {
+        if (p.Tabla is null && p.Captura is { } c && _word.Excel?.Formato?.Hoja(c.Hoja) is { } hoja)
+        {
+            p.Tabla = TablaDeHoja.Extraer(_word.Excel.Formato, hoja, c.Rango, c.Valores, c.FilasOcultas);
+        }
+
+        return p.Tabla;
+    }
+
+    /// <summary>El .docx con el generador de la memoria: titulos, textos y cada captura como su imagen vectorial.</summary>
     private void Guardar(string ruta)
     {
         // La macro arma la ruta con «\» (la de Windows); fuera de Windows (las pruebas) va con «/».
@@ -227,7 +249,6 @@ internal sealed class DocumentoWordVba : ObjetoVba
         }
 
         var memoria = new MemoriaArmada { SoloCuerpo = true };
-        var formato = _word.Excel?.Formato;
 
         foreach (var p in Parrafos)
         {
@@ -241,10 +262,9 @@ internal sealed class DocumentoWordVba : ObjetoVba
                 memoria.Cuerpo.Add(new BloqueParrafo(p.Texto.TrimEnd('\r', '\n'), p.Estilo is -2 or -3 ? TipoParrafo.Subtitulo : p.Alineacion == 1 ? TipoParrafo.Centrado : TipoParrafo.Normal));
             }
 
-            if (p.Captura is { } c && formato?.Hoja(c.Hoja) is { } hoja)
+            if (TablaDe(p) is { } tabla)
             {
-                var tabla = TablaDeHoja.Extraer(formato, hoja, c.Rango, c.Valores, c.FilasOcultas);
-                memoria.Cuerpo.Add(new BloqueTabla(tabla, Path.GetFileNameWithoutExtension(_word.Excel?.Ruta ?? string.Empty), false));
+                memoria.Cuerpo.Add(new BloqueHojaComoImagen(tabla, Path.GetFileNameWithoutExtension(_word.Excel?.Ruta ?? string.Empty), p.AnchoPt ?? 0));
             }
         }
 
@@ -483,7 +503,7 @@ internal sealed class EstiloWordVba : ObjetoVba
     }
 }
 
-/// <summary>InlineShapes: las capturas pegadas (para ajustarles el ancho, que aqui va siempre al de la pagina).</summary>
+/// <summary>InlineShapes: las capturas pegadas (para ajustarles el tamaño, como hace la macro).</summary>
 internal sealed class ImagenesWordVba : ObjetoVba
 {
     private readonly DocumentoWordVba _doc;
@@ -499,27 +519,40 @@ internal sealed class ImagenesWordVba : ObjetoVba
         return miembro.ToLowerInvariant() switch
         {
             "count" => lista.Count,
-            "" or "item" => Vba.ALong(args[0]) is var i && i >= 1 && i <= lista.Count ? new ImagenWordVba(lista[i - 1]) : throw new ErrorVba(5941),
+            "" or "item" => Vba.ALong(args[0]) is var i && i >= 1 && i <= lista.Count ? new ImagenWordVba(_doc, lista[i - 1]) : throw new ErrorVba(5941),
             _ => throw new NoSoportadoEnCadLink("InlineShapes." + miembro),
         };
     }
 }
 
-/// <summary>Una captura pegada: su tamaño (la tabla va al ancho util de la pagina; lo que la macro le pone no la cambia).</summary>
+/// <summary>
+/// Una captura pegada. Su tamaño de inicio es el del rango (pt, como la imagen de Excel al 100 %); lo que le pone la macro es lo
+/// que mide en el Word (con su proporcion: LockAspectRatio, como lo deja Word al pegar una imagen).
+/// </summary>
 internal sealed class ImagenWordVba : ObjetoVba
 {
     private readonly ParrafoDeWord _p;
-    private double _ancho = 468;
-    private double _alto = 300;
+    private readonly double _anchoRango;
+    private readonly double _altoRango;
 
-    public ImagenWordVba(ParrafoDeWord p) => _p = p;
+    public ImagenWordVba(DocumentoWordVba doc, ParrafoDeWord p)
+    {
+        _p = p;
+        var t = doc.TablaDe(p);
+        _anchoRango = Math.Max(1, t?.AnchoTotalPt ?? 468);
+        _altoRango = Math.Max(1, t?.Filas.Sum(f => f.AltoPt) ?? 300);
+    }
 
     public override string Tipo => "InlineShape";
 
+    private double Ancho => _p.AnchoPt ?? _anchoRango;
+
+    private double Alto => Ancho * _altoRango / _anchoRango;
+
     public override object? Leer(string miembro, ArgsVba args) => miembro.ToLowerInvariant() switch
     {
-        "width" => _ancho,
-        "height" => _alto,
+        "width" => Ancho,
+        "height" => Alto,
         "lockaspectratio" => -1,
         "range" => null,
         _ => throw new NoSoportadoEnCadLink("InlineShape." + miembro),
@@ -530,11 +563,10 @@ internal sealed class ImagenWordVba : ObjetoVba
         switch (miembro.ToLowerInvariant())
         {
             case "width":
-                _alto *= Vba.ADouble(valor) / Math.Max(1, _ancho);
-                _ancho = Vba.ADouble(valor);
+                _p.AnchoPt = Math.Max(1, Vba.ADouble(valor));
                 return;
             case "height":
-                _alto = Vba.ADouble(valor);
+                _p.AnchoPt = Math.Max(1, Vba.ADouble(valor)) * _anchoRango / _altoRango;
                 return;
             case "lockaspectratio":
                 return;

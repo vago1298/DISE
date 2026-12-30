@@ -430,7 +430,8 @@ public sealed partial class ArmadorMemoria
 
         foreach (var s in EditorMemoria.Visibles(p))
         {
-            if (s.Fuente is not { ComoImagen: true } f || f.Hojas.Count == 0 || string.IsNullOrWhiteSpace(f.Archivo))
+            // Las de ejemplo no salen (ArmadorMemoria.Ejemplos.cs): no hace falta su imagen.
+            if (s.Fuente is not { ComoImagen: true } f || f.Hojas.Count == 0 || string.IsNullOrWhiteSpace(f.Archivo) || EsDeEjemplo(s, vivos))
             {
                 continue;
             }
@@ -586,12 +587,20 @@ public sealed partial class ArmadorMemoria
         {
             Avisar(doc, $"No se encontró la imagen de la portada «{p.Datos.ImagenPortada}».");
         }
-        var visibles = EditorMemoria.Visibles(p);
+        // Las secciones que solo traen un libro con los datos de ejemplo de su plantilla no salen (ArmadorMemoria.Ejemplos.cs):
+        // queda su aviso donde irian. Las que tienen algo mas salen sin esos calculos, con el aviso.
+        var candidatas = EditorMemoria.Visibles(p);
+        var ejemplo = candidatas.Where(x => EsDeEjemplo(x, vivos)).ToHashSet();
+        var visibles = ejemplo.Count == 0 ? candidatas : EditorMemoria.Visibles(p, ejemplo.Contains);
         var numeros = EditorMemoria.Numerar(new ProyectoMemoria { Secciones = visibles });
+        var avisosAlFinal = new List<string>();
+        var avisosAntes = ejemplo.Count == 0
+            ? new Dictionary<SeccionMemoria, List<string>>()
+            : AvisosDeEjemplo(p, candidatas, visibles, ejemplo, numeros, avisosAlFinal);
         var capitulo = "1";
         var figura = 0;
 
-        // Las copias de un mismo libro en los capitulos 4 y 5 salen en una sola seccion: la primera da el
+        // Las copias de un mismo libro en los capitulos 3, 4 y 5 salen en una sola seccion: la primera da el
         // titulo, el numero y el texto, y cada una lleva su subtitulo (ver CopiasDeUnLibro.cs).
         var copias = EditorMemoria.Copias(visibles);
         var subtitulos = Subtitulos(p, visibles, copias);
@@ -605,6 +614,11 @@ public sealed partial class ArmadorMemoria
             var s = visibles[i];
             var nivel = Math.Clamp(s.Nivel, 1, 3);
             var numero = numeros.TryGetValue(s, out var n) ? n : string.Empty;
+
+            foreach (var aviso in avisosAntes.GetValueOrDefault(s) ?? new List<string>())
+            {
+                Avisar(doc, aviso);
+            }
             var titulo = Campos.Sustituir(s.Titulo, p.Datos).Trim();
 
             // El padre que aparece (el capitulo de una seccion, la seccion de una subseccion).
@@ -652,7 +666,11 @@ public sealed partial class ArmadorMemoria
 
                 AgregarImagenes(doc, s, numero, donde, capitulo, ref figura);
 
-                if (s.Fuente is { } fc && fc.Hojas.Count > 0)
+                if (ejemplo.Contains(s))
+                {
+                    Avisar(doc, $"{donde}: {TextoDeEjemplo}");
+                }
+                else if (s.Fuente is { } fc && fc.Hojas.Count > 0)
                 {
                     AgregarCalculos(doc, s, fc, numero, Campos.Sustituir(cabeza.Titulo, p.Datos).Trim() + " · " + sub, vivos, () => $"{capitulo}.{++figura}");
                 }
@@ -701,11 +719,20 @@ public sealed partial class ArmadorMemoria
                 doc.Cuerpo.Add(new BloqueCopia(subtitulos.GetValueOrDefault(s, string.Empty), s.Id, false));
             }
 
-            if (s.Fuente is { } f && f.Hojas.Count > 0)
+            if (ejemplo.Contains(s))
+            {
+                Avisar(doc, $"{numero} {titulo}{(copias.ContainsKey(s) ? " · " + subtitulos.GetValueOrDefault(s, string.Empty) : string.Empty)}: {TextoDeEjemplo}");
+            }
+            else if (s.Fuente is { } f && f.Hojas.Count > 0)
             {
                 // Los diagramas de interaccion de las hojas siguen la numeracion de las figuras del capitulo.
                 AgregarCalculos(doc, s, f, numero, titulo, vivos, () => $"{capitulo}.{++figura}");
             }
+        }
+
+        foreach (var aviso in avisosAlFinal)
+        {
+            Avisar(doc, aviso);
         }
 
         return doc;
