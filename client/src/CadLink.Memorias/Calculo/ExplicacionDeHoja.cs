@@ -241,6 +241,14 @@ public sealed class ExplicacionDeHoja
 
                         break;
                     case TablaApp t:
+                        // Las listas del encabezado de varios renglones (la varilla del refuerzo distribuido de
+                        // MC-PB): cada una con el nombre de su columna, como un renglon («BARRA HORIZ., #»).
+                        foreach (var c in t.Controles)
+                        {
+                            var unidad = t.Niveles!.UnidadDeLista.GetValueOrDefault(c.Columna);
+                            res.TryAdd((c.Fila, c.Columna), new CeldaDeLaApp(c, k, new RenglonApp(c.Fila, t.NombreDeColumna(c.Columna), new[] { c }, unidad, null), 0, null, 0, 0));
+                        }
+
                         for (var i = 0; i < t.Filas.Count; i++)
                         {
                             for (var j = 0; j < t.Filas[i].Count; j++)

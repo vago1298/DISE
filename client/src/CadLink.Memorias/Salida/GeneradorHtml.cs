@@ -151,6 +151,35 @@ public static class GeneradorHtml
 
         for (var i = 0; i < cuerpo.Count; i++)
         {
+            // Una copia del libro dentro de la seccion: su subtitulo, sin numero; la segunda y las que siguen,
+            // en hoja nueva (como en el Word).
+            if (cuerpo[i] is BloqueCopia copia)
+            {
+                if (copia.SaltoAntes && !hojaNueva)
+                {
+                    Nueva();
+                }
+
+                sb.Append("<p class=\"copia\" id=\"s-").Append(H(copia.Id)).Append("\">").Append(H(copia.Texto)).Append("</p>");
+                hojaNueva = false;
+                continue;
+            }
+
+            // Un dibujo de CadLink (el refuerzo del muro) o un croquis de la hoja: la misma escena que el EMF del Word.
+            if (cuerpo[i] is BloqueDibujo dibujo)
+            {
+                sb.Append(DibujosDeLaMemoria.Html(dibujo, anchoUtilPt));
+                hojaNueva = false;
+                continue;
+            }
+
+            if (cuerpo[i] is BloqueCroquis croquis)
+            {
+                sb.Append(CroquisHtml(croquis, anchoUtilPt));
+                hojaNueva = false;
+                continue;
+            }
+
             switch (cuerpo[i])
             {
                 case BloqueTitulo { Nivel: 1 } t:
@@ -257,6 +286,11 @@ public static class GeneradorHtml
                     sb.Append(DiagramaEnLaMemoria.Html(dg, anchoUtilPt));
                     hojaNueva = false;
                     break;
+                case BloqueDibujoDeTrabe:
+                    // El armado de la trabe de la hoja TRABE: sus SVG, como en el Word (TrabeEnLaMemoria).
+                    sb.Append(TrabeEnLaMemoria.Html((BloqueDibujoDeTrabe)cuerpo[i], anchoUtilPt));
+                    hojaNueva = false;
+                    break;
                 case BloqueTabla bt:
                     if (bt.SaltoAntes && !hojaNueva)
                     {
@@ -271,8 +305,11 @@ public static class GeneradorHtml
                         Nueva();
                     }
 
+                    // La parte de un pedazo con celdas en blanco: a la misma escala que lo demas, desde su orilla.
                     sb.Append("<img class=\"calc\" src=\"").Append(H(new Uri(ic.Ruta).AbsoluteUri)).Append("\" style=\"width:")
-                      .Append(Pt(anchoUtilPt)).Append("\" alt=\"\">");
+                      .Append(ic.Fraccion is > 0 and < 0.999
+                          ? Pt(anchoUtilPt * ic.Fraccion) + ";margin:6pt 0 6pt " + Pt(anchoUtilPt * ic.Margen)
+                          : Pt(anchoUtilPt)).Append("\" alt=\"\">");
                     hojaNueva = false;
                     break;
                 case BloqueAviso a:
@@ -290,6 +327,17 @@ public static class GeneradorHtml
         sb.Append(Paginacion);
         sb.Append("</body></html>");
         return sb.ToString();
+    }
+
+    /// <summary>Un croquis de la hoja a su tamaño (como Excel al 100 %), sin pasar del ancho de la hoja; centrado.</summary>
+    private static string CroquisHtml(BloqueCroquis cq, double anchoUtilPt)
+    {
+        var k = CroquisEnLaMemoria.PtPorPx(cq.Escena, anchoUtilPt);
+        var svg = CadLink.Diseno.Graficos.SvgDeEscena.Escribir(cq.Escena);
+        svg = System.Text.RegularExpressions.Regex.Replace(svg, "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"[^\"]*\" height=\"[^\"]*\"",
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" role=\"img\" aria-label=\"" + H(cq.Nombre) + "\" width=\"100%\" height=\"100%\"")
+            .Replace(" id=\"fondo\"", string.Empty, StringComparison.Ordinal).Replace(" id=\"primitivas\"", string.Empty, StringComparison.Ordinal);
+        return "<div class=\"croquis\" style=\"width:" + Pt(cq.Escena.Ancho * k) + ";height:" + Pt(cq.Escena.Alto * k) + "\">" + svg.TrimEnd() + "</div>";
     }
 
     /// <summary>
@@ -790,6 +838,7 @@ h2{{color:#002060;font-size:20pt;text-transform:uppercase;margin:12pt 0 6pt 0;li
 h3{{color:#1F3763;font-size:16pt;margin:12pt 0 4pt 0;line-height:1.5;}}
 .par{{text-align:justify;margin:0 0 8pt {Pt(DisenoMemoria.PtTw(DisenoMemoria.TextoIzquierda))};}}
 .sub{{font-weight:bold;margin:12pt 0 6pt 0;}}
+.copia{{font-weight:bold;color:#002060;font-size:13pt;margin:0 0 8pt 0;padding-bottom:2pt;border-bottom:1pt solid #002060;}}
 .vin{{text-align:justify;margin:0 0 4pt 57pt;text-indent:-18pt;}}
 .vin::before{{content:'•';display:inline-block;width:18pt;}}
 .cen{{text-align:center;margin:0 0 6pt 0;}}
@@ -797,6 +846,8 @@ figure{{margin:12pt 0;text-align:center;}}
 img.calc{{display:block;margin:6pt auto;}}
 figure img{{max-width:100%;max-height:640pt;}}
 figcaption{{font-style:italic;margin-top:4pt;}}
+.croquis{{margin:6pt auto;}}
+.nota-dibujo{{font-size:8pt;text-align:left;margin:2pt 0 0 0;line-height:1.2;}}
 .origen{{font-size:8pt;color:#8a8a8a;margin:10pt 0 2pt 0;font-family:Segoe UI,Arial,sans-serif;}}
 .salto{{border-top:2px dashed #b9c3d6;margin:18pt 0 8pt 0;}}
 .aviso{{background:#fff4ce;border:1px solid #e0b100;color:#5c4400;padding:6pt 8pt;margin:8pt 0;font-size:10pt;font-family:Segoe UI,Arial,sans-serif;}}

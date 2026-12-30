@@ -88,8 +88,10 @@ internal static class PruebaFiguraEnLaMemoria
     private static void EnSuLugar(MemoriaArmada doc)
     {
         var d = Diagramas(doc);
-        Check("la memoria con columnas y muros lleva dos diagramas de interacción, numerados 4.1 y 4.2 en el índice de figuras",
-            d.Count == 2 && d[0].Numero == "4.1" && d[1].Numero == "4.2" && doc.Figuras.Select(f => f.Numero).SequenceEqual(new[] { "4.1", "4.2" }),
+        // Entre los dos va la figura del refuerzo del muro (4.2), despues del diagrama de MURO (ver [19]).
+        Check("la memoria con columnas y muros lleva dos diagramas de interacción, numerados 4.1 y 4.3 en el índice de figuras (la 4.2 es el refuerzo del muro)",
+            d.Count == 2 && d[0].Numero == "4.1" && d[1].Numero == "4.3" && doc.Figuras.Select(f => f.Numero).SequenceEqual(new[] { "4.1", "4.2", "4.3" })
+            && doc.Figuras[1] is BloqueDibujo { Hoja: "MURO" },
             string.Join(", ", d.Select(x => x.Numero)));
 
         if (d.Count != 2)
@@ -97,9 +99,15 @@ internal static class PruebaFiguraEnLaMemoria
             return;
         }
 
+        // Los muros de concreto van antes que las columnas, como en el catalogo (4.1 muros, 4.2 columnas),
+        // aunque la memoria los agrego al reves.
+        var col = d.First(x => x.Hoja == "COLUMNA");
+        var muro = d.First(x => x.Hoja == "MURO");
+        Check("en el orden del catálogo: la del muro es la 4.1 y la de la columna la 4.3",
+            muro.Numero == "4.1" && col.Numero == "4.3", muro.Numero + " " + col.Numero);
         Check("sus pies: «Diagrama de interacción de diseño de la columna de 40 × 50 cm, 4#8 + 6#6» y «… del muro de 400 × 25 cm»",
-            d[0].Pie == "Diagrama de interacción de diseño de la columna de 40 × 50 cm, 4#8 + 6#6" && d[1].Pie == "Diagrama de interacción de diseño del muro de 400 × 25 cm",
-            d[0].Pie + " | " + d[1].Pie);
+            col.Pie == "Diagrama de interacción de diseño de la columna de 40 × 50 cm, 4#8 + 6#6" && muro.Pie == "Diagrama de interacción de diseño del muro de 400 × 25 cm",
+            col.Pie + " | " + muro.Pie);
 
         bool Despues(BloqueDiagrama b, string hoja, string siguiente)
         {
@@ -110,9 +118,9 @@ internal static class PruebaFiguraEnLaMemoria
         }
 
         Check("cada figura va después de la última tabla de la hoja de su ancla (COLUMNA, MURO) y antes de COMBINACIONES",
-            Despues(d[0], "COLUMNA", "COMBINACIONES") && Despues(d[1], "MURO", "COMBINACIONES") && d[0].Hoja == "COLUMNA" && d[1].Libro == Muros);
+            Despues(col, "COLUMNA", "COMBINACIONES") && Despues(muro, "MURO", "COMBINACIONES") && col.Libro == Columnas && muro.Libro == Muros);
         Check("con la vista guardada en CadLink_3D_Vista (azimut −45°, elevación 26°, la demanda 1) y las D/C de la hoja (9 y 14)",
-            d.All(x => x.Figura is { Azimut: -45, Elevacion: 26, Resaltada: 0 }) && d[0].Figura.RelacionesDeLaHoja == 9 && d[1].Figura.RelacionesDeLaHoja == 14,
+            d.All(x => x.Figura is { Azimut: -45, Elevacion: 26, Resaltada: 0 }) && col.Figura.RelacionesDeLaHoja == 9 && muro.Figura.RelacionesDeLaHoja == 14,
             string.Join(" | ", d.Select(x => $"{x.Figura.Azimut} {x.Figura.Elevacion} {x.Figura.Resaltada} {x.Figura.RelacionesDeLaHoja}")));
         Check("sin avisos del diagrama", !doc.Avisos.Any(a => a.Contains("diagrama", StringComparison.OrdinalIgnoreCase)), string.Join(" | ", doc.Avisos));
     }
@@ -243,8 +251,8 @@ internal static class PruebaFiguraEnLaMemoria
                     + Regex.Escape(System.Security.SecurityElement.Escape(" " + b.Pie)!), RegexOptions.Singleline));
         }
 
-        Check("Word: el índice de figuras trae las dos", documento.Contains("Fig. 4.1 Diagrama de interacción de diseño de la columna", StringComparison.Ordinal)
-                                                     && documento.Contains("Fig. 4.2 Diagrama de interacción de diseño del muro", StringComparison.Ordinal));
+        Check("Word: el índice de figuras trae las dos", documento.Contains("Fig. 4.3 Diagrama de interacción de diseño de la columna", StringComparison.Ordinal)
+                                                     && documento.Contains("Fig. 4.1 Diagrama de interacción de diseño del muro", StringComparison.Ordinal));
         return emfs;
     }
 
@@ -608,7 +616,7 @@ internal static class PruebaFiguraEnLaMemoria
         {
             Check("con «Diagramas» apagado la sección sale sin las figuras (y el Word, sin EMF): las mismas tablas en el mismo orden",
                 Diagramas(sin).Count == 0 && sin.Figuras.Count == 0 && !z.Entries.Any(e => e.FullName.EndsWith(".emf", StringComparison.Ordinal))
-                && Firma(sin.Cuerpo) == Firma(con.Cuerpo.Where(x => x is not BloqueDiagrama)));
+                && Firma(sin.Cuerpo) == Firma(con.Cuerpo.Where(x => x is not BloqueDiagrama and not BloqueDibujo and not BloqueCroquis)));
         }
 
         Check("«Diagramas» se guarda en la memoria y una memoria de antes (sin él) lo trae encendido",
@@ -671,6 +679,15 @@ internal static class PruebaFiguraEnLaMemoria
         }
 
         var apagadaEmpresa = armador.Armar(q);
+
+        // La hoja TRABE lleva con la opcion encendida el armado de su trabe (seccion [20]); sin el, todo lo demas es igual.
+        var trabes = encendida.Cuerpo.OfType<BloqueDibujoDeTrabe>().Count();
+        var sinTrabe = new MemoriaArmada { Datos = encendida.Datos, ImagenPortada = encendida.ImagenPortada };
+        sinTrabe.Indice.AddRange(encendida.Indice);
+        sinTrabe.Figuras.AddRange(encendida.Figuras.Where(x => x is not BloqueDibujoDeTrabe));
+        sinTrabe.Cuerpo.AddRange(encendida.Cuerpo.Where(x => x is not BloqueDibujoDeTrabe));
+        sinTrabe.Avisos.AddRange(encendida.Avisos);
+        encendida = sinTrabe;
         string Documento(MemoriaArmada d, string nombre)
         {
             var r = Path.Combine(salida, nombre);
@@ -680,11 +697,16 @@ internal static class PruebaFiguraEnLaMemoria
             return s.ReadToEnd();
         }
 
-        Check($"los {libros} libros de la empresa no traen el bloque: la memoria, la vista previa y el Word son los mismos con «Diagramas» encendido o apagado",
-            libros == 13 && Diagramas(encendida).Count == 0 && Firma(encendida.Cuerpo) == Firma(apagadaEmpresa.Cuerpo)
-            && encendida.Avisos.SequenceEqual(apagadaEmpresa.Avisos) && GeneradorHtml.Escribir(encendida) == GeneradorHtml.Escribir(apagadaEmpresa)
-            && Documento(encendida, "empresa-con-diagramas.docx") == Documento(apagadaEmpresa, "empresa-sin-diagramas.docx"),
-            $"{libros} · {Diagramas(encendida).Count} diagramas");
+        // La casilla tambien quita los croquis de las hojas (memoria8): apagada, la memoria es la de antes sin ellos. Y la hoja
+        // TRABE lleva con la opcion encendida el armado de su trabe (dibujo8), que se quito arriba (sinTrabe).
+        var croquisEmpresa = encendida.Cuerpo.OfType<BloqueCroquis>().Count();
+        Check($"los {libros} libros de la empresa no traen el bloque: con «Diagramas» encendido o apagado la memoria es la misma salvo sus {croquisEmpresa} croquis y la figura del armado de la trabe, y apagada el Word no lleva croquis",
+            libros == 13 && trabes == 1 && Diagramas(encendida).Count == 0 && !encendida.Cuerpo.OfType<BloqueDibujo>().Any()
+            && Firma(encendida.Cuerpo.Where(x => x is not BloqueCroquis)) == Firma(apagadaEmpresa.Cuerpo) && !apagadaEmpresa.Cuerpo.OfType<BloqueCroquis>().Any()
+            && encendida.Avisos.SequenceEqual(apagadaEmpresa.Avisos) && croquisEmpresa > 0
+            && Documento(encendida, "empresa-con-diagramas.docx").Contains("croquis.emf", StringComparison.Ordinal)
+            && !Documento(apagadaEmpresa, "empresa-sin-diagramas.docx").Contains("croquis.emf", StringComparison.Ordinal),
+            $"{libros} · {trabes} trabes · {Diagramas(encendida).Count} diagramas · {croquisEmpresa} croquis");
     }
 
     /// <summary>Lo que define una lista de bloques para compararla: tipo, titulo, tabla (hoja, rango, renglones y textos), figura y aviso.</summary>

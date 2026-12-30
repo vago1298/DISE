@@ -45,13 +45,24 @@ public sealed class HojaCalculo
         Externa = externa;
     }
 
-    public string Nombre { get; }
+    /// <summary>Su nombre (lo cambia una macro: ws.Name = …, LibroCalculoHojas.cs).</summary>
+    public string Nombre { get; internal set; }
 
-    /// <summary>Su lugar en el libro (el localSheetId de los nombres).</summary>
+    /// <summary>
+    /// Su lugar en el libro cuando se leyo (el localSheetId de los nombres). No cambia si una macro agrega o
+    /// borra hojas: una hoja nueva lleva uno que no tiene ninguna otra; al guardar, EscritorLibro pone el
+    /// lugar que queda en el archivo.
+    /// </summary>
     public int Indice { get; }
 
-    /// <summary>La parte del archivo («xl/worksheets/sheet3.xml»).</summary>
-    internal string? Parte { get; }
+    /// <summary>La parte del archivo («xl/worksheets/sheet3.xml»); null en una hoja que agrego una macro y todavia no se guarda.</summary>
+    internal string? Parte { get; set; }
+
+    /// <summary>
+    /// Una hoja que agrego una macro (Worksheets.Add, ws.Copy) y todavia no esta en el archivo: la parte del
+    /// archivo de la que se copio (su formato, sus dibujos), o "" si es una hoja en blanco. Null en las demas.
+    /// </summary>
+    internal string? Plantilla { get; set; }
 
     public bool Externa { get; }
 
@@ -1797,6 +1808,8 @@ public sealed partial class LibroCalculo
         _cambiosSinGuardar = false;
         FormatoPendiente = null;
         _nombresDeMacro.Clear();
+        EstructuraGuardada();
+        CorrimientosGuardados();
 
         foreach (var h in _hojas)
         {

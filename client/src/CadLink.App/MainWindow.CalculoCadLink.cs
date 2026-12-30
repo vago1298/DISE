@@ -538,11 +538,11 @@ public partial class MainWindow
             : "Este libro usa funciones que CadLink todavía no calcula (" + string.Join(", ", motor.Libro.NoSoportadas.Take(5)) + "): sus datos se calculan con Excel.";
         var destino = Path.Combine(Path.GetDirectoryName(RutaVista())!, "app.html");
 
-        // La pagina se escribe fuera del hilo de la ventana; lo de las macros (MotivoExcel usa lo de la
+        // La pagina se escribe fuera del hilo de la ventana; lo de las macros (MotivoSinCadLink usa lo de la
         // ventana) se pregunta antes, aqui.
         var oscuro = Tema.Oscuro;
         var motivos = app.Botones.Select(b => b.Macro).Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(x => x, x => MotivoExcel(ruta, x), StringComparer.OrdinalIgnoreCase);
+            .ToDictionary(x => x, x => MotivoSinCadLink(ruta, x), StringComparer.OrdinalIgnoreCase);
         var html = await Task.Run(() => GeneradorApp.Html(app, titulo, hojas, oscuro, aviso, x => motivos.TryGetValue(x, out var mo) ? mo : "no se revisó"));
         await File.WriteAllTextAsync(destino, html, new System.Text.UTF8Encoding(false));
         core.Navigate(new Uri(destino).AbsoluteUri + "?v=" + (++_vueltaVista).ToString(System.Globalization.CultureInfo.InvariantCulture));

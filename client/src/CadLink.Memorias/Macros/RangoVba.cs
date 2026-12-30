@@ -31,7 +31,7 @@ public enum ModoRango
     Columnas,
 }
 
-public sealed class RangoVba : ObjetoVba, IRecorribleVba
+public sealed partial class RangoVba : ObjetoVba, IRecorribleVba
 {
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
@@ -687,6 +687,12 @@ public sealed class RangoVba : ObjetoVba, IRecorribleVba
     private bool ColumnaOculta(int c) =>
         X.CambiosSiHay?.Hojas.TryGetValue(Hoja.Nombre, out var ch) == true && ch.ColumnasOcultas.TryGetValue(c, out var o) ? o : Hoja.Formato?.ColumnasOcultas.Contains(c) == true;
 
+    /// <summary>El ancho de la columna en puntos (0 si esta oculta), como lo cuenta Range.Left.</summary>
+    internal double AnchoDeColumnaEnPuntos(int c) => ColumnaOculta(c) ? 0 : Math.Round(AnchoGuardado(c) * 5.25, 2);
+
+    /// <summary>El alto del renglon en puntos (0 si esta oculto), como lo cuenta Range.Top.</summary>
+    internal double AltoEnPuntos(int f) => AltoDe(f);
+
     private double AltoDe(int f)
     {
         if (FilaOculta(f))
@@ -1132,13 +1138,38 @@ public sealed class RangoVba : ObjetoVba, IRecorribleVba
                 Rellenar(false);
                 return null;
             case "insert":
+                return InsertarOBorrar(args, insertar: true);
             case "delete":
+                return InsertarOBorrar(args, insertar: false);
             case "cut":
             case "insertindent":
-                throw new NoSoportadoEnCadLink($"insertar, borrar o cortar celdas (Range.{miembro})");
+                throw new NoSoportadoEnCadLink($"cortar celdas (Range.{miembro})");
             case "formatconditions":
-                throw new NoSoportadoEnCadLink("formato condicional (FormatConditions)");
+                return args.Count == 0 ? new FormatosCondicionalesVba(this) : new FormatosCondicionalesVba(this).Leer(string.Empty, args);
             case "copypicture":
+            {
+                // La «imagen» del rango para pegarla en el Word de CadLink (WordDeCadLink.cs): sus valores de ahora y lo
+                // que la macro oculto; el formato lo pone la tabla de la memoria (TablaDeHoja) con el de la hoja.
+                var valores = new Dictionary<(int Fila, int Columna), object?>();
+
+                for (var f = A.Fila1; f <= Math.Min(A.Fila2, A.Fila1 + 2000); f++)
+                {
+                    for (var c = A.Columna1; c <= Math.Min(A.Columna2, A.Columna1 + 200); c++)
+                    {
+                        if (X.Calculo.Existe(Hoja.Calculo, f, c))
+                        {
+                            valores[(f, c)] = X.Calculo.ValorDirecto(Hoja.Calculo, f, c);
+                        }
+                    }
+                }
+
+                var ocultas = X.CambiosSiHay?.Hojas.TryGetValue(Hoja.Nombre, out var chc) == true
+                    ? chc.FilasOcultas.Where(kv => kv.Value).Select(kv => kv.Key).ToList()
+                    : new List<int>();
+                X.Captura = new CapturaDeRango(Hoja.NombreDelFormato ?? Hoja.Nombre, A, valores, ocultas);
+                return true;
+            }
+
             case "chart":
             case "comment":
             case "addcomment":

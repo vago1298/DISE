@@ -610,10 +610,10 @@ internal static class PruebaTrabes
         var etabs = botones.GetValueOrDefault("ETABS") ?? new List<BotonMacro>();
         var textos = string.Join(" · ", etabs.Select(x => x.Texto));
         Check($"en la copia con otro nombre también, en la hoja ETABS junto a los suyos ({textos})",
-            etabs.Count == 4 && etabs[2].Texto == "LEER DE ETABS TODAS LAS TRABES DE CONCRETO" && etabs[3].Texto == "CALCULAR TODAS LAS TRABES"
-            && etabs[2].Fila1 == etabs[1].Fila1 && etabs[2].Columna1 > etabs[1].Columna2 && (botones.GetValueOrDefault("TRABE")?.Count ?? 0) == 1);
+            etabs.Count == 7 && etabs[2].Texto == "LEER DE ETABS TODAS LAS TRABES DE CONCRETO" && etabs[3].Texto == "CALCULAR TODAS LAS TRABES"
+            && etabs[2].Fila1 == etabs[1].Fila1 && etabs[2].Columna1 > etabs[1].Columna2 && (botones.GetValueOrDefault("TRABE")?.Count ?? 0) == 4);
         var app = AppDeHoja.Armar(LibroCalculo.Abrir(copia), LibroConFormato.Abrir(copia), "ETABS", "TRABES (2).xlsm", etabs);
-        Check("y en la app de la hoja ETABS, con los botones del libro", app.Botones.Count(x => MacrosDeCadLink.EsDeCadLink(x.Macro)) == 2 && app.Botones.Count() == 4);
+        Check("y en la app de la hoja ETABS, con los botones del libro", app.Botones.Count(x => MacrosDeCadLink.EsDeCadLink(x.Macro)) == 5 && app.Botones.Count() == 7);
 
         var f = new FuentesDelLibro();
         f.Hojas.AddRange(new[] { "TRABE", "ETABS" });

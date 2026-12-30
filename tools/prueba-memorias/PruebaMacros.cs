@@ -204,7 +204,7 @@ internal static class PruebaMacros
         return res.Estado == EstadoMacro.Terminada ? 0 : 1;
     }
 
-    /// <summary>Cada boton de los libros: si CadLink corre su macro, o por que sigue con Excel.</summary>
+    /// <summary>Cada boton de los libros: si CadLink corre su macro, o que le falta (ningun boton se manda a Excel).</summary>
     private static void Botones(string carpetaHojas, Action<string, bool, string> check)
     {
         var total = 0;
@@ -233,7 +233,7 @@ internal static class PruebaMacros
                         enCadLink++;
                     }
 
-                    Console.WriteLine($"     {(motivo is null ? "CadLink" : "Excel  ")} {Path.GetFileNameWithoutExtension(ruta)[..Math.Min(22, Path.GetFileNameWithoutExtension(ruta).Length)],-22} {b.Macro,-48} {motivo}");
+                    Console.WriteLine($"     {(motivo is null ? "CadLink" : "falta  ")} {Path.GetFileNameWithoutExtension(ruta)[..Math.Min(22, Path.GetFileNameWithoutExtension(ruta).Length)],-22} {b.Macro,-48} {motivo}");
                 }
             }
         }

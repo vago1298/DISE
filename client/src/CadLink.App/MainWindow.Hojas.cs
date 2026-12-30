@@ -2,6 +2,7 @@ using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using CadLink.Memorias.Excel;
+using CadLink.Memorias.Macros;
 using CadLink.Memorias.Proyecto;
 using CadLink.Memorias.Salida;
 using Microsoft.Web.WebView2.Core;
@@ -159,17 +160,28 @@ public partial class MainWindow
         _firmaVivos = string.Empty;
     }
 
-    /// <summary>Corre la macro de un boton de la hoja en Excel, sobre la copia de trabajo.</summary>
-    /// <summary>Macros rapidas, sin preguntas: corren con Excel escondido (las de cadenas y castillos).</summary>
-    private static readonly HashSet<string> MacrosSinVentana = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "AgregarK", "AgregarCC", "AgregarCD", "AgregarCI", "QuitarRenglonesEnBlanco",
-    };
-
+    /// <summary>
+    /// Un boton de macro de la hoja: lo corre CadLink, con su interprete de VBA, sobre la copia de trabajo
+    /// (MainWindow.Macros.cs). Nunca abre Excel (lo pidio el usuario: «todas las macros que vengan de Excel
+    /// ... se deben adecuar para que solo se ejecuten directamente en CadLink, sin abrir pestañas de Excel»).
+    /// Si algo de la macro todavia no lo hace CadLink, lo dice (que boton, que instruccion y donde) y no toca
+    /// el libro. Con el libro abierto en el Excel del usuario (o en la vista de Excel de CadLink) no se corre:
+    /// los dos escribirian el mismo archivo y uno perderia lo del otro; se pide cerrarlo.
+    /// </summary>
     private void EjecutarBoton(string macro, string texto)
     {
         if (macro.Length == 0 || _hojaEntrada is null || (HojaPestanaCombo.SelectedItem as ComboBoxItem)?.Tag is not string hoja)
         {
+            return;
+        }
+
+        var leyenda = string.IsNullOrWhiteSpace(texto) ? macro : texto.Replace('\n', ' ').Trim();
+
+        // Los de dibujar y animar del libro de modos los hace la animacion de CadLink en la pagina (ModosHtml):
+        // si alguno llega aqui (una hoja sin la animacion), se dice donde esta.
+        if (MacrosDelLibro.LaHaceLaVista(macro))
+        {
+            HojaEstadoText.Text = $"«{leyenda}» lo hace CadLink en la animación de los modos de la hoja MODOS (sin Excel): usa sus botones ahí.";
             return;
         }
 
@@ -187,120 +199,37 @@ public partial class MainWindow
             return;
         }
 
-        // CadLink corre la macro el mismo, sin abrir Excel (MainWindow.Macros.cs), salvo que use
-        // algo que todavia no hace sin Excel (graficas, formas, Word) o que el libro este abierto
-        // en el Excel del usuario.
-        var motivo = CalculaCadLink(_hojaRuta) ? MotivoExcel(_hojaRuta, macro) : "el libro está abierto en Excel";
-
-        if (motivo is null)
+        if (!CalculaCadLink(_hojaRuta))
         {
-            _ = CorrerOExcelAsync(_hojaRuta, hoja, macro, texto);
+            AvisarQueNoCorrio(leyenda, macro, "el libro está abierto en Excel (en tu Excel o en la vista de Excel de CadLink)", null,
+                "Cierra el libro en Excel (guárdalo antes si cambiaste algo ahí) o sal de la vista de Excel, y vuelve a pulsar el botón. " +
+                "CadLink no corre la macro mientras Excel tiene el libro: los dos escribirían el mismo archivo y uno perdería lo del otro.");
             return;
         }
 
-        CorrerConExcel(_hojaRuta, hoja, macro, texto, motivo);
+        // Lo que CadLink ve en el codigo antes de correr (MacrosDelLibro.Revisar): si algo no lo hace todavia, se
+        // dice ahora, sin empezar.
+        if (MotivoSinCadLink(_hojaRuta, macro) is { } motivo)
+        {
+            AvisarQueNoCorrio(leyenda, macro, motivo, null, null);
+            return;
+        }
+
+        _ = CorrerEnCadLinkAsync(_hojaRuta, hoja, macro, texto);
     }
-
-    /// <summary>La corre CadLink; si al final no pudo (usa algo que no hace sin Excel), Excel.</summary>
-    private async Task CorrerOExcelAsync(string ruta, string hoja, string macro, string texto)
-    {
-        if (!await CorrerEnCadLinkAsync(ruta, hoja, macro, texto))
-        {
-            CorrerConExcel(ruta, hoja, macro, texto, MotivoExcel(ruta, macro));
-        }
-    }
-
-    /// <summary>La macro con Excel, como antes (dentro de CadLink, a la vista).</summary>
-    private void CorrerConExcel(string ruta, string hoja, string macro, string texto, string? motivo)
-    {
-        // Un boton de CadLink no esta en el libro: Excel no lo tiene (MainWindow.Macros.cs).
-        if (AvisarSiEsBotonDeCadLink(macro, texto, motivo))
-        {
-            return;
-        }
-
-        _hojaRuta = ruta;
-
-        // Lo que se calculo en CadLink va al archivo antes de que Excel abra el libro.
-        GuardarCalculoAhora(_hojaRuta);
-
-        // Las de agregar y quitar renglones corren sin abrir la ventana de Excel y se guardan
-        // enseguida: se ve el cambio al momento.
-        if (MacrosSinVentana.Contains(macro))
-        {
-            if (!ExcelMotor.EjecutarMacroSinVentana(_hojaRuta, macro))
-            {
-                HojaEstadoText.Text = ExcelMotor.Error ?? "No se pudo correr la macro.";
-                return;
-            }
-
-            _hojasPorGuardar.Add(_hojaRuta);
-            _hojaFirma = string.Empty;
-            _appClave = string.Empty;
-            GuardarHojasEditadas();
-            HojaEstadoText.Text = $"Listo: «{texto.Replace('\n', ' ').Trim()}».";
-            return;
-        }
-
-        // Las demas macros (las que preguntan, las de ETABS) corren en el Excel de dentro de
-        // CadLink, a la vista: asi sus cuadros salen ahi y se ve lo que hacen.
-        MostrarExcelIntegrado();
-
-        if (!ExcelMotor.EjecutarMacro(_hojaRuta, hoja, macro))
-        {
-            HojaEstadoText.Text = ExcelMotor.Error ?? "No se pudo correr la macro.";
-            return;
-        }
-
-        var leyenda = string.IsNullOrWhiteSpace(texto) ? macro : texto.Replace('\n', ' ').Trim();
-        HojaEstadoText.Text = $"▶ Corriendo «{leyenda}» con Excel" + (motivo is null ? string.Empty : $" (porque {motivo})") +
-                              ". Si la macro pregunta algo, el cuadro sale al frente; lo que escriba se ve aquí y se guarda solo al terminar.";
-        VigilarCuadrosDeMacro(_hojaRuta);
-
-        // Lo que haga la macro se guarda en cuanto Excel quede libre (el guardado reintenta).
-        _hojasPorGuardar.Add(_hojaRuta);
-        _timerGuardarHoja?.Stop();
-        _timerGuardarHoja?.Start();
-        _hojaFirma = string.Empty;
-        _appClave = string.Empty;
-    }
-
-    private System.Windows.Threading.DispatcherTimer? _timerCuadros;
 
     /// <summary>
-    /// Mientras corre una macro (hasta 5 minutos), pone al frente sus cuadros (MsgBox,
-    /// InputBox, formularios): con Excel escondido no habria donde contestarlos.
+    /// La macro no se corrio (o se detuvo antes de terminar porque usa algo que CadLink todavia no hace): la barra
+    /// de estado y un cuadro dicen que boton, por que, y donde (modulo, procedimiento y renglon de la macro).
     /// </summary>
-    private void VigilarCuadrosDeMacro(string ruta)
+    private void AvisarQueNoCorrio(string leyenda, string macro, string porque, string? donde, string? queHacer)
     {
-        var pid = ExcelMotor.ProcesoDe(ruta);
-
-        if (pid <= 0)
-        {
-            return;
-        }
-
-        _timerCuadros?.Stop();
-        var hasta = DateTime.Now.AddMinutes(5);
-        var vistos = 0;
-        _timerCuadros = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
-        _timerCuadros.Tick += (_, _) =>
-        {
-            var n = VentanasDeExcel.AlFrente(pid);
-
-            if (n > vistos)
-            {
-                HojaEstadoText.Text = "La macro pregunta algo: contesta el cuadro que salió al frente.";
-            }
-
-            vistos = n;
-
-            if (DateTime.Now > hasta)
-            {
-                _timerCuadros?.Stop();
-            }
-        };
-        _timerCuadros.Start();
+        HojaEstadoText.Text = $"«{leyenda}» no se corrió: {porque.Split('\n')[0]}" + (string.IsNullOrEmpty(donde) ? "." : $" ({donde}).");
+        MessageBox.Show(this,
+            $"CadLink no pudo correr el botón «{leyenda}» (macro «{macro}»).\n\n" +
+            $"Por qué: {porque}" + (string.IsNullOrEmpty(donde) ? string.Empty : $"\nEn: {donde}") + "\n\n" +
+            (queHacer ?? "El libro se quedó como estaba: no se cambió nada. Esto no se manda a Excel; avísale a quien mantiene CadLink qué botón fue y lo que dice aquí."),
+            "Botón «" + leyenda + "»", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     private void GuardarHojasEditadas()

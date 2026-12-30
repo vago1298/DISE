@@ -288,6 +288,7 @@ public static class Simulador
         CasosParaMostrar = null;
         CombinacionesParaMostrar = null;
         ModeloFalsoDeCargas.Reiniciar();
+        ModeloFalsoSismico.Reiniciar();
     }
 }
 
@@ -586,6 +587,16 @@ public class wDatabaseTables : cDatabaseTables
             return 0;
         }
 
+        // Las del libro de sismo (Sismo.cs), si el inventario las encendio.
+        if (ModeloFalsoSismico.Tabla(TableKey) is { } sismica)
+        {
+            FieldsKeysIncluded = sismica.Campos;
+            TableData = sismica.Datos;
+            NumberRecords = sismica.Datos.Length / sismica.Campos.Length;
+            TableVersion = 1;
+            return 0;
+        }
+
         if (TableKey != "Mass Summary by Story")
         {
             return 1;
@@ -611,7 +622,7 @@ public class wDatabaseTables : cDatabaseTables
     {
         // Las que tiene un modelo analizado, con su nombre de ETABS (la clave y el nombre son el mismo texto).
         TableKey = new[] { "Mass Summary by Story", ModeloFalsoDeFuerzas.TablaDeMasas, ModeloFalsoDeFuerzas.TablaDeDesplazamientos, "Story Definitions", Simulador.NombreDeLaTabla }
-            .Concat(ModeloFalsoDeCargas.Tablas).ToArray();
+            .Concat(ModeloFalsoDeCargas.Tablas).Concat(ModeloFalsoSismico.Activo ? ModeloFalsoSismico.Tablas : Array.Empty<string>()).Distinct().ToArray();
         TableName = TableKey.ToArray();
         ImportType = TableKey.Select(t => ModeloFalsoDeCargas.Tablas.Contains(t) ? 2 : 0).ToArray();
         NumberTables = TableKey.Length;

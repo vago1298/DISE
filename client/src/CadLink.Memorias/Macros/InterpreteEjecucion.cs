@@ -146,7 +146,7 @@ public sealed partial class Interprete
             case SAsignar s:
             {
                 var v = Evaluar(s.Valor, m);
-                Asignar(s.Destino, s.EsSet ? v : ValorLet(v), s.EsSet, m);
+                Asignar(s.Destino, s.EsSet ? v : ValorLet(v), s.EsSet, m, s.EsSet ? null : v);
                 return Flujo.Normal;
             }
 
@@ -825,7 +825,11 @@ public sealed partial class Interprete
         return idx;
     }
 
-    private void Asignar(Expr destino, object? valor, bool conSet, Marco m)
+    /// <param name="crudo">
+    /// Lo que dio la expresion antes de tomar su valor por omision: un objeto de Excel que recibe objetos sin Set
+    /// (IRecibeObjetos: «serie.Values = ws.Range(...)» guarda el rango, no sus valores, como en Excel) lo recibe asi.
+    /// </param>
+    private void Asignar(Expr destino, object? valor, bool conSet, Marco m, object? crudo = null)
     {
         switch (destino)
         {
@@ -852,7 +856,7 @@ public sealed partial class Interprete
             case EMiembro mb:
             {
                 var obj = mb.Objeto is null ? Con(m) : Evaluar(mb.Objeto, m);
-                AsignarMiembro(obj, mb.Nombre, ArgsVba.Ninguno, valor, conSet);
+                AsignarMiembro(obj, mb.Nombre, ArgsVba.Ninguno, obj is IRecibeObjetos && crudo is IObjetoVba ? crudo : valor, conSet);
                 return;
             }
 
@@ -1140,9 +1144,15 @@ public sealed partial class Interprete
                 return new ExpresionRegularVba();
             case "wscript.shell":
                 return new ShellVba();
+            case "word.application":
+                // El Word de CadLink (WordDeCadLink.cs): el documento se escribe con el generador de la memoria, sin Word.
+                return new WordVba(Excel as ExcelVba);
             case "cadlink.diseno":
                 // El motor de diseño de CadLink, para los módulos de CadLink (DisenoVba): no es de Excel ni del anfitrión.
                 return new DisenoVba();
+            case "cadlink.copias":
+                // Las copias del libro que hacen los botones de CadLink (CopiasVba): dónde van lo dice el anfitrión.
+                return new CopiasVba(Excel as ExcelVba, Anfitrion);
         }
 
         if (Anfitrion.Crear(clase.Trim()) is { } x)

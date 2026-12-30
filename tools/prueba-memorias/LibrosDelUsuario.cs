@@ -186,8 +186,12 @@ internal static class PruebaLibrosDelUsuario
             raiz = raiz.Parent;
         }
 
+        // Los botones de diseñar (desde «DISEÑAR (UN LIBRO POR TRABE)») sí escriben el armado, con varillas del #4 al #8 y estribos
+        // del #3 al #5 de esa misma tabla (tools/prueba-macros-etabs/DisenoDeTrabes.cs): el #2 tampoco.
         var bas = File.ReadAllText(Path.Combine(raiz!.FullName, "client", "src", "CadLink.Memorias", "Macros", "CadLinkTrabes.bas"));
-        Check("CadLinkTrabes.bas no escribe ninguna varilla en TRABE: no nombra las celdas B66…B85, F50 ni F99, y sus entradas son las diez de siempre",
+        var diseno = bas.IndexOf("'========================================================================== DISEÑAR", StringComparison.Ordinal);
+        bas = diseno > 0 ? bas[..diseno] : bas;
+        Check("CadLinkTrabes.bas (LEER y CALCULAR) no escribe ninguna varilla en TRABE: no nombra las celdas B66…B85, F50 ni F99, y sus entradas son las diez de siempre",
             celdas.All(c => !bas.Contains("\"" + c + "\"", StringComparison.Ordinal))
             && bas.Contains("etiquetas = Array(\"Trabe =\", \"Ubicación =\", \"b =\", \"h =\", \"L =\", \"Mu(-) izq =\", \"Mu(+) =\", \"Mu(-) der =\", \"Vu izq =\", \"Vu der =\")", StringComparison.Ordinal));
     }

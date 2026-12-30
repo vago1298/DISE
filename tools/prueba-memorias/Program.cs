@@ -212,6 +212,15 @@ internal static class Program
             return Fallos.Count == 0 ? 0 : 1;
         }
 
+        // «dotnet run -- juntas»: solo la seccion [19] (una seccion por libro en la memoria, lo que no aplica y los dibujos).
+        if (args.Length >= 1 && args[0] == "juntas")
+        {
+            Console.WriteLine("[19] La memoria: una sola sección por libro, lo que no aplica no sale, y los dibujos");
+            PruebaMemoriaJunta.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(Path.GetTempPath(), "prueba-memorias-juntas"), Check);
+            Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
+            return Fallos.Count == 0 ? 0 : 1;
+        }
+
         if (args.Length >= 1 && args[0] == "modos-demo")
         {
             return PruebaModos.Demo(Path.Combine(plantillas, "Hojas"), args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "prueba-memorias", "modos-demo"));
@@ -249,6 +258,20 @@ internal static class Program
             return PruebaRefuerzo.Demo(Path.Combine(plantillas, "Hojas"), args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "prueba-memorias", "refuerzo-demo"));
         }
 
+        // «dotnet run -- trabe»: solo la prueba del armado de la trabe (seccion 20); «trabe-demo [CARPETA]» escribe sus paginas de ejemplo.
+        if (args.Length >= 1 && args[0] == "trabe")
+        {
+            Console.WriteLine("[20] El armado de la trabe (hoja TRABE): alzado y cortes en la vista de la hoja y en la memoria");
+            PruebaTrabe.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(Path.GetTempPath(), "prueba-memorias-trabe"), Check);
+            Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
+            return Fallos.Count == 0 ? 0 : 1;
+        }
+
+        if (args.Length >= 1 && args[0] == "trabe-demo")
+        {
+            return PruebaTrabe.Demo(Path.Combine(plantillas, "Hojas"), args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "prueba-memorias", "trabe-demo"));
+        }
+
         // «dotnet run -- dibujos [libro [hoja]]»: los dibujos de cada hoja como los dibuja CadLink (sin
         // Excel): cuantas formas hay y cuantas salen, cuanto tarda la primera vez y cuanto pesa el SVG;
         // escribe cada figura como .svg en la salida (prueba-memorias/dibujos) para verla.
@@ -268,6 +291,23 @@ internal static class Program
 
         // «dotnet run -- app [libro [hoja [oscuro]]]»: como sale cada hoja como app (para revisar a ojo;
         // con «oscuro», con el tema oscuro).
+        // «dotnet run -- encabezados»: solo la seccion [21] (EncabezadosDeTabla.cs).
+        if (args.Length >= 1 && args[0] == "encabezados")
+        {
+            Console.WriteLine("[21] Los encabezados de varios renglones de las tablas");
+            PruebaEncabezados.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(raiz, "tools", "prueba-memorias", "js", "pagina.js"), Check);
+            Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
+            return Fallos.Count == 0 ? 0 : 1;
+        }
+
+        // «dotnet run -- vista [archivo]»: como queda cada hoja de cada libro en la vista como app, en texto
+        // (para comparar con diff antes y despues de un cambio a AppDeHoja: EncabezadosDeTabla.cs).
+        if (args.Length >= 1 && args[0] == "vista")
+        {
+            PruebaEncabezados.Volcar(Path.Combine(plantillas, "Hojas"), args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "vista-de-las-hojas.txt"));
+            return 0;
+        }
+
         if (args.Length >= 1 && args[0] == "app")
         {
             var temaOscuro = args.Length > 3 && args[3] == "oscuro";
@@ -459,6 +499,18 @@ internal static class Program
         Console.WriteLine("[18] La base de materiales del libro de cargas (NTC-CyA 2023, tablas 1.A y 1.B, y los tuyos)");
         PruebaBaseDeMateriales.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(raiz, "tools", "datos", "materiales-ntc-cya.csv"),
             Path.Combine(salida, "materiales"), Check);
+
+        Console.WriteLine();
+        Console.WriteLine("[19] La memoria: una sola sección por libro, lo que no aplica no sale, y los dibujos");
+        PruebaMemoriaJunta.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "juntas"), Check);
+
+        Console.WriteLine();
+        Console.WriteLine("[20] El armado de la trabe (hoja TRABE): alzado y cortes en la vista de la hoja y en la memoria");
+        PruebaTrabe.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "trabe"), Check);
+
+        Console.WriteLine();
+        Console.WriteLine("[21] Los encabezados de varios renglones de las tablas (MC-PB de Rev. Muros: grupos, nombres, símbolos y las listas de la varilla arriba de su columna)");
+        PruebaEncabezados.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(raiz, "tools", "prueba-memorias", "js", "pagina.js"), Check);
 
         Console.WriteLine();
         Console.WriteLine(new string('=', 60));
@@ -1476,10 +1528,11 @@ internal static class Program
             !sinCortante.ContainsKey(cortante) && sinCortante[p.Secciones.First(x => x.Plantilla == "torsion")] == "2.3.4");
         cortante.Incluir = true;
 
-        // Una segunda trabe va justo despues de la primera.
+        // Una segunda trabe va justo despues de la primera, en su misma seccion (4.2): ya no es una 4.3 (ver [19]).
         var otraTrabe = EditorMemoria.AgregarHoja(p, CatalogoMemoria.Buscar("trabes"), @"hojas\TRABES (2).xlsm", new[] { "TRABE" }, "DISEÑO DE TRABES DE CONCRETO (EJE B)");
         var nt = EditorMemoria.NumerarVisibles(p);
-        Check("una segunda trabe queda junto a la primera (4.3)", nt[otraTrabe] == "4.3", nt[otraTrabe]);
+        Check("una segunda trabe queda junto a la primera, en su misma sección (4.2)",
+            nt[otraTrabe] == "4.2" && p.Secciones.IndexOf(otraTrabe) == p.Secciones.FindIndex(x => x.Plantilla == "trabes") + 1, nt[otraTrabe]);
         p.Secciones.Remove(otraTrabe);
 
         var armador = new ArmadorMemoria(carpeta);
@@ -1508,7 +1561,11 @@ internal static class Program
             !doc.Avisos.Any(a => a.Contains("TRABE") && a.Contains("sin resultado")), string.Join(" | ", doc.Avisos));
         Check("los campos se sustituyen en la introducción",
             doc.Cuerpo.OfType<BloqueParrafo>().Any(b => b.Texto.Contains("PROYECTO DE CASA HABITACIÓN DE PRUEBA LOCALIZADO EN OAXACA DE JUÁREZ")));
-        Check("la figura se numera 1.1", doc.Figuras.Count == 1 && doc.Figuras[0].Numero == "1.1");
+        // Ademas de la imagen, la hoja TRABE lleva el armado de su trabe como figura de su capitulo (seccion [20]).
+        Check("la figura se numera 1.1 (y el armado de la trabe, en su capítulo)",
+            doc.Figuras.OfType<BloqueImagen>().Count() == 1 && doc.Figuras[0].Numero == "1.1"
+            && doc.Figuras.OfType<BloqueDibujoDeTrabe>().Count() == 1 && doc.Figuras.Count == 2 && doc.Figuras[1].Numero.StartsWith("4.", StringComparison.Ordinal),
+            string.Join(", ", doc.Figuras.Select(f => f.Numero)));
 
         // Valores en vivo: lo que Excel tiene en pantalla gana sobre lo guardado.
         var pedido = armador.Pedidos(p).First(x => x.Ruta.Contains("TRABES"));
@@ -1588,8 +1645,11 @@ internal static class Program
             var cyCalc = long.Parse(mExt.Groups[2].Value) / 12700.0;
             Check("una imagen de cálculo más alta que la hoja se achica a 590 pt (cabe bajo el título de su sección)",
                 Math.Abs(cyCalc - ArmadorMemoria.AltoUtilPt) < 1, $"{cyCalc:0.#} pt");
+            // Los EMF que lleva son los de los croquis de las hojas (ver [19]) y el del armado de la trabe (seccion [20]),
+            // no los de los calculos.
             Check("sin su dibujo vectorial (EMF) el Word lleva el PNG, como antes",
-                z.Entries.Any(e => e.FullName.StartsWith("word/media/clk") && e.FullName.EndsWith(".png")) && !z.Entries.Any(e => e.FullName.EndsWith(".emf")));
+                z.Entries.Any(e => e.FullName.StartsWith("word/media/clk") && e.FullName.EndsWith(".png"))
+                && z.Entries.Count(e => e.FullName.EndsWith(".emf")) == System.Text.RegularExpressions.Regex.Matches(xi, "name=\"croquis.emf\"").Count + docImg.Cuerpo.OfType<BloqueDibujoDeTrabe>().Count());
         }
 
         // Con el dibujo vectorial de Excel junto al PNG («huella.emf»), el Word lleva el EMF: se
@@ -1998,7 +2058,8 @@ internal static class Program
             Check($"{nombre}: conserva los encabezados de la plantilla", partes.Keys.Count(k => k.StartsWith("word/header")) >= 1
                                                                        && documento.Contains("headerReference"));
             Check($"{nombre}: usa el estilo Título 1 de la plantilla", documento.Contains("w:val=\"Ttulo1\""));
-            Check($"{nombre}: no arrastra las fotos de la memoria modelo", partes.Keys.Count(k => k.StartsWith("word/media/")) < 12,
+            // Lo de CadLink (clk…: las imagenes de las secciones y los EMF de los croquis) no cuenta: solo lo de la plantilla.
+            Check($"{nombre}: no arrastra las fotos de la memoria modelo", partes.Keys.Count(k => k.StartsWith("word/media/") && !k.StartsWith("word/media/clk")) < 12,
                 string.Join(", ", partes.Keys.Where(k => k.StartsWith("word/media/"))));
         }
     }

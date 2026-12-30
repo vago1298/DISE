@@ -47,6 +47,16 @@ if (process.argv[2] === '--interactiva') {
   process.exit(0);
 }
 
+// «--encabezados» (seccion [19]): las listas del encabezado de varios renglones de una tabla (MC-PB de Rev.
+// Muros) con el DOM con arbol de dom.js: cambiar la del espejo (EJE Y) y la de la primera tabla, y recibir
+// de CadLink el valor nuevo; se corre aparte, al final de este archivo (escenarioEncabezados).
+//
+//      node pagina.js --encabezados PAGINA.html ID_LISTA ID_ESPEJO VALOR
+if (process.argv[2] === '--encabezados') {
+  escenarioEncabezados(process.argv[3], process.argv[4], process.argv[5], process.argv[6]);
+  process.exit(0);
+}
+
 const conLigados = process.argv[2] === '--ligados';
 const conModos = process.argv[2] === '--modos';
 // «--modos-lento»: la misma pagina con cuadros que llegan cada 100 ms (una maquina que no alcanza).
@@ -627,5 +637,56 @@ function escenarioInteractivo(rutaPagina, rutasValores) {
   r.vuelta = { texto: texto(cfg.resultado), cambiados: conClase('cambiado').length, titulo: res ? res.getAttribute('title') : null };
   r.enviados = enviados;
   r.errInteractiva = errInt();
+  process.stdout.write(JSON.stringify(r));
+}
+
+function escenarioEncabezados(rutaPagina, idLista, idEspejo, valor) {
+  const { crear, despachar } = require('./dom.js');
+  const html = fs.readFileSync(rutaPagina, 'utf8');
+  const relojes = [];
+  const reloj = { setTimeout: (fn) => { relojes.push(fn); return relojes.length; }, clearTimeout: () => {} };
+  const { ventana, documento } = crear(html, reloj);
+  const enviados = [];
+  const chrome = { webview: { postMessage: (o) => enviados.push(JSON.parse(JSON.stringify(o))) } };
+  ventana.chrome = chrome;
+  const contexto = vm.createContext({
+    window: ventana, document: documento, chrome, console, setTimeout: reloj.setTimeout, clearTimeout: reloj.clearTimeout,
+    sessionStorage: ventana.sessionStorage,
+  });
+  const r = { errores: [] };
+
+  for (const s of documento.querySelectorAll('script').map((x) => x.textContent)) {
+    try { vm.runInContext(s, contexto); } catch (e) { r.errores.push('al cargar: ' + e.message); }
+  }
+
+  const $ = (id) => documento.getElementById(id);
+  const lista = $(idLista);
+  const espejo = $(idEspejo);
+  // Donde esta cada lista: el renglon de las listas de su encabezado y su lugar (columna) en ese renglon.
+  const lugar = (el) => {
+    if (!el) return null;
+    const th = el.closest('th');
+    const tr = th ? th.parentNode : null;
+    return { th: th ? th.className : null, tr: tr ? tr.className : null, columna: tr ? tr.children.indexOf(th) : -1, title: th ? th.title : null };
+  };
+  r.hay = { lista: !!lista, espejo: !!espejo, lugarLista: lugar(lista), lugarEspejo: lugar(espejo) };
+  r.ayudas = documento.querySelectorAll('th.con-ayuda').length;
+  r.notas = documento.querySelectorAll('.ayudas-col dt').length;
+
+  // 1) Cambiar la del espejo: manda la celda de la hoja, la misma que la de la primera tabla.
+  if (espejo) { espejo.value = valor; despachar(espejo, { type: 'change' }); }
+  r.trasEspejo = enviados.slice();
+
+  // 2) CadLink calcula y manda el valor nuevo de la celda: se ponen al dia las dos.
+  const antes = lista ? lista.value : null;
+  try {
+    ventana.cadlink({ [idLista]: { t: valor, v: valor, e: '', d: true } });
+  } catch (e) { r.errores.push('cadlink: ' + e.message); }
+  r.alDia = { lista: lista ? lista.value : null, espejo: espejo ? espejo.value : null, antes, calculando: espejo ? espejo.classList.contains('calculando') : null };
+
+  // 3) Volver al valor de antes en la de la primera tabla: se manda (ya sabe que la celda cambio).
+  if (lista) { lista.value = antes; despachar(lista, { type: 'change' }); }
+  r.enviados = enviados;
+  r.errInteractiva = (ventana.__errInteractiva || []).slice();
   process.stdout.write(JSON.stringify(r));
 }

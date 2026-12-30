@@ -43,7 +43,7 @@ El cálculo de las hojas lo hace Excel, con los libros tal como están: no se re
 
    Los datos del proyecto (nombre, ubicación, quién calculó, cédula, fecha, imagen de portada...) se escriben una vez. Los textos los usan con campos como `{PROYECTO}` o `{UBICACION}`.
 
-2. **Agregar hoja**. Elige una hoja de cálculo de la lista y pulsa «Agregar hoja». CadLink copia el libro a `hojas\` y **llena su lugar** en la memoria: la losa maciza en «Losa maciza», los modos en «2.3 → Modos de vibrar», y el libro de acero llena «Viga de acero» y también «Placa base» con su hoja PLACA BASE. Si su lugar ya tiene libro (una segunda trabe), la sección nueva va justo después.
+2. **Agregar hoja**. Elige una hoja de cálculo de la lista y pulsa «Agregar hoja». CadLink copia el libro a `hojas\` y **llena su lugar** en la memoria: la losa maciza en «Losa maciza», los modos en «2.3 → Modos de vibrar», y el libro de acero llena «Viga de acero» y también «Placa base» con su hoja PLACA BASE. Si su lugar ya tiene libro (una segunda trabe), la copia nueva va justo después y, en los capítulos 4 y 5, sale en la misma sección que la primera, con su subtítulo (ver «Una sola sección por libro» más abajo). Las secciones de los libros del catálogo van en el orden del catálogo dentro de su capítulo (4.1 muros, 4.2 trabes, 4.3 cadenas y castillos...), aunque se agreguen en otro orden.
 
    | Hoja de la empresa | Capítulo | Hojas que salen al agregarla |
    |---|---|---|
@@ -91,11 +91,7 @@ En «Hojas de cálculo», o con «Editar en CadLink» en una sección de la memo
 
 Los botones de tus libros salen sobre la hoja, en el mismo lugar y con su texto: los de formulario («SINCRONIZAR CON ETABS», «Extraer Modos»...) y las formas con macro (los del PANEL de muros). Se leen del libro (`BotonesMacro.cs`), así que si agregas uno en Excel aparece solo. Son 74 botones en los 10 libros con macros.
 
-Al pulsar uno, **CadLink corre la macro él mismo, sin abrir Excel** (ver «Las macros corren en CadLink», abajo). Solo los botones que usan algo que CadLink todavía no hace sin Excel (gráficas, formas, Word, formato condicional, insertar renglones) se corren en Excel, sobre la copia de trabajo y nunca sobre la hoja de la empresa:
-- antes activa el libro y su hoja, porque las macros usan la hoja y la celda activas (por ejemplo, «Enviar fila activa»);
-- Excel se muestra mientras la macro corre, para que veas sus avisos, formularios y preguntas, la conexión con ETABS o el dibujo de los modos de vibrar;
-- la macro se lanza con `Application.OnTime`, así CadLink no se congela con las macros largas o con la animación;
-- la hoja de CadLink se va actualizando con lo que la macro escribe, y al terminar el libro se guarda solo y la memoria se actualiza.
+Al pulsar uno, **CadLink corre la macro él mismo; ningún botón abre Excel** (ver «Las macros corren en CadLink», abajo). Corre sobre la copia de trabajo, nunca sobre la hoja de la empresa; usa la hoja y la última celda que tocaste como las activas (por ejemplo, para «Enviar fila activa»); la hoja se actualiza con lo que la macro escribe y al terminar el libro se guarda solo y la memoria se actualiza. Si el libro está abierto en tu Excel (o en la vista de Excel de CadLink), el botón no corre: CadLink pide cerrarlo, porque los dos escribirían el mismo archivo.
 
 Las macros se habilitan para los libros que abre CadLink. Las que leen de ETABS necesitan ETABS abierto, igual que en Excel.
 
@@ -178,8 +174,8 @@ Para regenerar el formato incrustado desde otra memoria terminada (por ejemplo, 
 ## Límites conocidos
 
 - **Fórmulas sin resultado guardado.** El libro de TRABES se guardó con un programa que no es Excel, así que sus fórmulas no traen resultado. Ahora CadLink las calcula (`ArmadorMemoria.ResultadosDeCadLink`, en libros de hasta 8 MB que piden recalcular al abrir) y la memoria sale completa sin abrir Excel.
-- **Gráficas e imágenes dentro de las hojas.** En la memoria de Word, las gráficas (como la de MODOS DE VIBRACION) y las imágenes pegadas en la hoja no se copian a la tabla. Se agregan como figura: copia la gráfica en Excel, pégala en Paint, guárdala como PNG y súbela con «Agregar imágenes...». Con «Pegar como imagen de Excel» van dentro de la imagen de Excel.
-- **Los dibujos que hace CadLink son para la pestaña «Hojas de cálculo».** La app y la vista como hoja los dibujan sin Excel (ver «Los dibujos de la hoja»), pero la memoria de Word no cambió: lleva la imagen de Excel o la tabla, como antes.
+- **Gráficas e imágenes dentro de las hojas.** En la memoria de Word, las gráficas (como la de MODOS DE VIBRACION) y las imágenes pegadas en la hoja no se copian a la tabla (los croquis hechos con formas sí salen: ver «Los croquis de las hojas en la memoria»). Se agregan como figura: copia la gráfica en Excel, pégala en Paint, guárdala como PNG y súbela con «Agregar imágenes...». Con «Pegar como imagen de Excel» van dentro de la imagen de Excel.
+- **Los dibujos que hace CadLink de las hojas.** La app y la vista como hoja los dibujan sin Excel (ver «Los dibujos de la hoja»). En la memoria salen los croquis (formas, cuadros de texto y cotas) después de su pedazo de hoja, con Excel y sin Excel, y el refuerzo del muro como figura numerada (ver «Los croquis de las hojas en la memoria» y «Los dibujos de CadLink como figuras»). Las imágenes pegadas dentro de un croquis y los textos girados no salen en esos croquis.
   - No se dibujan las imágenes EMF o WMF (se dice en un aviso), los dibujos a mano (tinta) ni las formas de dentro de una gráfica: los 291 rellenos de entrepiso de MODOS DE VIBRACIÓN son de la gráfica (los pone la macro de dibujar modos, con Excel), y la gráfica se dibuja en vivo con su propia escala.
   - Los textos se dibujan con la letra del libro si está en la PC (Arial, Calibri, Cambria Math); con otra, un texto puede medir un poco más que en Excel. Un cuadro de texto marcado para recortar lo que no cabe no se recorta: es mejor que se salga a que se corte una letra.
   - Las ecuaciones se pasan a HTML con lo que traen los libros (fracciones, índices, delimitadores, arreglos, raíces, sumatorias); lo que no se conoce sale como sus letras, una tras otra.
@@ -281,7 +277,7 @@ Código: `EspectrosDelLibro`, `CadLink.Etabs.EspectrosCsi`, `tools/sismo_vba_eta
 
 El resto del módulo queda igual. Las copias de trabajo que ya existían traen el módulo anterior: para tener el nuevo, «Copia nueva» del libro de sismo.
 
-**Macros desde CadLink sin abrir Excel.** Los botones de macro de todos los libros corren con Excel escondido. Si la macro pregunta algo (MsgBox, InputBox, formulario o error de VBA), CadLink pone el cuadro al frente (`VentanasDeExcel`). Las pruebas revisan que cada botón de cada libro llame a una macro que existe, que sea pública y que no tenga el nombre repetido.
+**Macros desde CadLink sin abrir Excel.** Los botones de macro de todos los libros los corre CadLink con su intérprete (ver «Las macros corren en CadLink»); Excel ya no se usa para ningún botón. Las pruebas revisan que cada botón de cada libro llame a una macro que existe, que sea pública y que no tenga el nombre repetido.
 
 ## Excel dentro de CadLink
 
@@ -292,7 +288,7 @@ En la pestaña Hojas de cálculo, «Calcular aquí (Excel)» mete la ventana de 
 
 El Excel usado es el motor de CadLink, o el del usuario si ya tenía el libro abierto. Las demás ventanas de libros de ese Excel se esconden.
 
-«Vista para la memoria» guarda el libro y regresa a la vista. Al cambiar de pestaña o cerrar CadLink, el libro se guarda y Excel se saca de la ventana. Al regresar a la pestaña, Excel vuelve a entrar. Los botones de la vista también abren el Excel de dentro y corren ahí la macro. «Exportar a Excel» guarda antes de copiar.
+«Vista para la memoria» guarda el libro y regresa a la vista. Al cambiar de pestaña o cerrar CadLink, el libro se guarda y Excel se saca de la ventana. Al regresar a la pestaña, Excel vuelve a entrar. Los botones de la vista ya no abren el Excel de dentro: los corre CadLink; mientras Excel tiene el libro, CadLink pide salir de la vista de Excel antes de pulsar uno. «Exportar a Excel» guarda antes de copiar.
 
 ## Espectros: SetUser en SAP2000, la tabla de funciones en ETABS
 
@@ -369,7 +365,7 @@ Las hojas de cálculo se editan y se recalculan dentro de CadLink, como MDOC Vie
 - **Qué entiende.** Referencias (A1, $A$1:B5, A:A, 1:3, Hoja!A1, 'Hoja con espacios'!A1, libros externos [1]HOJA!A1), nombres definidos, fórmulas compartidas y de matriz, matrices constantes y 126 funciones: las que usan los libros de la empresa (IF, IFS, IFERROR, VLOOKUP, INDEX, MATCH, TEXT, FIXED, FLOOR, ROUNDUP, MROUND, SUMIFS, COUNTIF, SEARCH, SUBSTITUTE...) y las comunes en hojas de ingeniería. Sigue las reglas de Excel: precedencia (−2^2 = 4), comparación con 15 cifras (0.1+0.2=0.3), búsquedas exactas sin esa tolerancia, redondeo con los decimales que se ven (ROUND(2.675,2) = 2.68), comodines, implícita de un rango en una fórmula normal.
 - **Comprobado contra Excel.** Cada libro se recalcula desde cero y se compara con los resultados que guardó Excel (`dotnet run -- calculo` en `tools/prueba-memorias`). En los 11 libros originales de la empresa dan lo mismo las 1 066 506 fórmulas: sismo 60 128, cargas 2 292, cadenas 308, acero 4 840, losa de cimentación 285, escalera 229, losa maciza 920, muros 996 647 y zapata corrida 857. TRABES no trae resultados de Excel para comparar; usa las mismas funciones.
 - **Al guardar.** Solo cambian las celdas que cambiaron (los datos y los resultados nuevos), cada una con su estilo; las fórmulas quedan tal cual. Un texto nuevo va «en línea» y no toca la tabla de textos. Las partes del archivo que no cambian (las macros, las imágenes, las hojas sin valores nuevos) se copian tal cual, sin volver a comprimirse. El formato, las macros, los botones, las gráficas y las áreas de impresión se copian igual, así que «Exportar a Excel» entrega el libro con el formato con que lo subió la empresa. Se marca `fullCalcOnLoad` para que Excel recalcule al abrirlo. Si una celda deja de tener fórmula se quita `calcChain.xml` y Excel la rehace.
-- **Cuándo sigue Excel.** Cuando el libro está abierto en el Excel del usuario, con «Calcular aquí (Excel)», para las macros (ETABS y botones) y en libros con funciones que CadLink no conoce. Antes de que Excel tome el libro se guarda lo calculado en CadLink; si el Excel escondido de CadLink lo tenía abierto (por las imágenes de la memoria), se cierra primero para que no guarde encima una versión vieja.
+- **Cuándo sigue Excel.** Cuando el libro está abierto en el Excel del usuario, con «Calcular aquí (Excel)» y en libros con funciones que CadLink no conoce. Los botones de macro no: esos los corre siempre CadLink (ver «Las macros corren en CadLink»). Antes de que Excel tome el libro se guarda lo calculado en CadLink; si el Excel escondido de CadLink lo tenía abierto (por las imágenes de la memoria), se cierra primero para que no guarde encima una versión vieja.
 - **Rendimiento.** Cada fórmula se lee una vez por «forma» (las copiadas hacia abajo comparten el mismo árbol) y se calcula cuando se pide su valor (lo que se ve primero). Al calcular una fórmula se anota qué celdas leyó: al escribir un dato solo se vuelve a calcular lo que depende de él (en CS-PB de la revisión de muros, unas 400 fórmulas por dato en lugar de 31 000), y da lo mismo que recalcular todo: está comprobado celda por celda en los 19 libros con 900 datos al azar (`dotnet run -- incremental 50` en `tools/prueba-memorias`). La revisión de muros (un millón de fórmulas) se lee en 2 a 3 s y se recalcula completa en medio segundo; los demás libros, en menos de un segundo. Ver «Qué tan rápido debe sentirse una hoja».
 
 ## El nombre del proyecto en el encabezado
@@ -428,9 +424,9 @@ Los botones de las hojas ya no abren Excel. CadLink lee el código de las macros
 
 **Si ETABS o SAP2000 no contesta.** Cada cosa que la macro le pide a ETABS o SAP2000 va con reloj, y la ventana de CadLink nunca se traba. Si a los 5 s no ha contestado, la barra lo dice y cuenta los segundos: «ETABS no contesta desde hace 5.0 s (DatabaseTables.ApplyEditedTables, aplicar las tablas editadas). Si tiene un cuadro abierto, contéstalo en ETABS (puede estar detrás de CadLink); para dejar de esperar, pulsa «Detener macro».» A los 30 s CadLink pregunta una vez «¿Seguir esperando?» (Sí / No), salvo en lo que tarda de por sí (correr el análisis, diseñar, abrir o guardar el modelo, arrancar el programa), donde solo avisa. «Detener macro» deja de esperar al momento. Si se deja de esperar, la macro se detiene, lo que alcanzó a hacer se queda (como en Excel) y un cuadro dice qué no contestó y qué revisar en ETABS; si ETABS lo termina después, queda anotado en la bitácora. En ese caso CadLink no le regresa a ETABS sus unidades al terminar (no contestaba, y un cambio de unidades que le llegara tarde podría caer en la siguiente macro): revísalas en ETABS. Antes, una llamada que no regresaba dejaba la macro «Corriendo» para siempre y «Detener macro» no hacía nada; es lo más probable detrás de «SINCRONIZAR CON ETABS» congelado después de «Aceptar».
 
-**Lo que todavía corre Excel.** Antes de correr, CadLink revisa todo lo que la macro llama (`MacrosDelLibro.Revisar`). Si usa gráficas de Excel, formas, Word, formato condicional, o insertar o borrar renglones, ese botón se corre con Excel como antes, y la barra y el globo del botón dicen por qué. De los 60 botones distintos de los libros, 40 corren completos en CadLink: todos los de ETABS de cargas, acero, losas, trabes, zapata, modos (conectar y extraer), muros (pier labels, longitudes, elementos mecánicos, antepechos, distorsiones, mostrar niveles) y de sismo (espectros, TXT, masas modales, cortante basal, centros de masa y rigidez, joints de SAP2000). Los 5 de cadenas empiezan en CadLink y, cuando tienen que insertar o borrar renglones, pasan solos a Excel escondido, como antes. Siguen con Excel los otros 15: IRREGULARIDADES y las distorsiones de sismo (formato condicional), fuerza cortante y diagramas P-M (gráficas), dibujar, animar y girar los modos (gráficas y formas; en la hoja como app los hace CadLink en la página, ver «Los modos de vibrar animados en CadLink») y capturas a Word.
+**Ningún botón va a Excel.** Lo que antes mandaba un botón a Excel ya lo hace CadLink, como Excel (ver «Lo que hacía Excel, ahora en CadLink»): agregar, copiar, borrar y renombrar hojas; formato condicional; gráficas; insertar y borrar celdas y renglones; las capturas a Word. Antes de correr, CadLink revisa todo lo que la macro llama (`MacrosDelLibro.Revisar`); si algo no lo hace todavía, o la macro llega a algo así, el botón no se manda a Excel: un cuadro dice qué botón, qué instrucción y dónde (módulo, procedimiento y renglón), y el libro se queda como estaba. Los de dibujar, animar y girar los modos los hace la animación de CadLink en la hoja MODOS (ver «Los modos de vibrar animados en CadLink»). Los 90 botones de los 14 libros con botones corren en CadLink (`tools/prueba-macros-etabs`, `dotnet run -- inventario`).
 
-**Cómo está hecho.** `CadLink.Memorias/Macros`: `ProyectoVba` lee `xl/vbaProject.bin` (archivo compuesto MS-CFB y la compresión de MS-OVBA); `Lexico` y `Analizador` leen cada módulo; `Interprete` lo corre; `ExcelVba` y `RangoVba` son Excel sobre `LibroCalculo` y `LibroConFormato`; `ObjetoExterno` habla con la API de CSI por reflexión; `FormatoDeMacro` y `EscritorLibro` guardan el formato. En `CadLink.Etabs`, `ObjetosCsi` da el Helper, el objeto abierto y los tipos de la librería; en la app, `MainWindow.Macros.cs` decide quién corre cada botón y muestra los cuadros.
+**Cómo está hecho.** `CadLink.Memorias/Macros`: `ProyectoVba` lee `xl/vbaProject.bin` (archivo compuesto MS-CFB y la compresión de MS-OVBA); `Lexico` y `Analizador` leen cada módulo; `Interprete` lo corre; `ExcelVba` y `RangoVba` son Excel sobre `LibroCalculo` y `LibroConFormato`; `ObjetoExterno` habla con la API de CSI por reflexión; `FormatoDeMacro` y `EscritorLibro` guardan el formato. En `CadLink.Etabs`, `ObjetosCsi` da el Helper, el objeto abierto y los tipos de la librería; en la app, `MainWindow.Macros.cs` corre cada botón y muestra los cuadros, y `MainWindow.Hojas.cs` (`AvisarQueNoCorrio`) dice por qué uno no corrió.
 
 Comprobado en `tools/prueba-memorias` (apartado 7): los 199 módulos de los 10 libros (23,884 renglones) se leen; el código de cada módulo sale igual al que guardó Excel; las reglas de VBA dan lo que da Excel; una macro de prueba escribe valores, fórmulas, formato, combinadas, anchos, renglones ocultos, una lista y un nombre, y el libro guardado los trae y conserva sus macros. Con `dotnet run -- todos`, cada botón que corre CadLink se corre sin ETABS sobre una copia: los de muros (ACTUALIZAR FILAS, MOSTRAR NIVELES...) terminan como en Excel. En `tools/prueba-macros-etabs`, con un ETABS de prueba: «LLENAR NIVELES DESDE ETABS» de zapata y losa de cimentación llena la tabla con los niveles, pesos y alturas, y regresa las unidades; «MANDAR ESPECTROS A ETABS Y SAP2000» carga las tres funciones por la tabla, con el modelo bloqueado pregunta antes de desbloquear, y conserva las demás funciones. «SINCRONIZAR CON ETABS» de cargas crea, cambia y deja igual los Load Sets que dice su cuadro; con «Cancelar» no toca ETABS; con el modelo bloqueado pregunta antes de desbloquear; y con un ETABS que tarda o no contesta, la barra avisa, CadLink pregunta, «Detener macro» la detiene y el libro vuelve a sincronizar después sin problema.
 
@@ -530,8 +526,9 @@ CadLink recalcula el bloque, que sale de fórmulas de una hoja oculta. Así la f
 aunque Excel no haya guardado. El archivo no se toca. El dibujo se guarda mientras no cambien el archivo ni esos
 valores: rehacer la vista previa no lo vuelve a calcular.
 
-**Cómo se quita.** Debajo de «Hojas que salen en la memoria» está la casilla «Con su diagrama de interacción 3D
-(figura)». Solo aparece con un libro que trae el bloque. Sin marcar, la sección sale solo con sus hojas, como antes
+**Cómo se quita.** Debajo de «Hojas que salen en la memoria» está la casilla «Con sus dibujos de CadLink como figuras
+(diagrama de interacción 3D, refuerzo del muro)». Solo aparece con un libro que trae el bloque, otro dibujo de CadLink o
+croquis en sus hojas; quita también esos. Sin marcar, la sección sale solo con sus hojas, como antes
 (`FuenteExcel.Diagramas` en el `.memoria.json`). Las memorias hechas antes no la traen y la figura sale. Si no sale
 la hoja del ancla, tampoco sale la figura.
 
@@ -1945,3 +1942,253 @@ En la pestaña «Hojas de cálculo», con la hoja vista como app:
 5. Para medirlo en la PC: en `tools/prueba-memorias`, `dotnet run -- tiempos "LIBRO.xlsm" "HOJA"` hace lo mismo que la
    ventana con diez datos y dice cuánto tarda cada paso (escribir, recalcular, armar la página, guardar y lo que pasa
    después de guardar). Sin libro, mide todos los de `Plantillas/Hojas`.
+
+## Lo que hacía Excel, ahora en CadLink
+
+Desde la versión de esta ronda, **ningún botón de macro abre Excel**. Lo que antes mandaba un botón a Excel (o a Excel escondido) lo hace CadLink con su intérprete de VBA, como lo haría Excel, y lo guarda en el libro igual que Excel:
+
+- **Hojas nuevas, copiadas, borradas y renombradas** (`Worksheets.Add`, `ws.Copy Before/After`, `ws.Delete`, `ws.Name =`, `ws.Move`). Una hoja nueva se llama «Hoja1», «Hoja2»…; una copia, «IRREGULARIDADES (2)», con sus valores, fórmulas, formato, botones y gráficas. Al renombrar, las fórmulas y nombres que leían la hoja la siguen («='Otra hoja'!A1»); al borrarla, quedan con `#¡REF!`. Con `DisplayAlerts` encendido, borrar una hoja pregunta, como Excel. Lo usan las irregularidades del libro de sismo (la copia de respaldo en IRREG_RESPALDO, oculta, y la hoja con la que miden el alto de los textos) y «GRÁFICAS P-M» de Rev. Muros.
+- **Formato condicional** (`Range.FormatConditions`: `Add` con `xlCellValue` o `xlTextString`, `Delete`, `.Font.Color`, `.Font.Bold`, `.Interior.Color`). El veredicto de las irregularidades y de las distorsiones sale en verde, rojo o amarillo, y así queda en el Excel exportado.
+- **Gráficas** (`ChartObjects`, `Chart`, `SeriesCollection.NewSeries`, `XValues`, `Values`, marcadores, colores, etiquetas por punto, títulos y ejes). Las de «FUERZA CORTANTE» del libro de sismo y los diagramas P-M de Rev. Muros se guardan como gráficas de Excel, con sus series ligadas a las celdas, y la vista de la hoja en CadLink las dibuja como las demás.
+- **Insertar y borrar celdas y renglones** (`Range.Insert`, `Range.Delete`, `EntireRow`, `EntireColumn`, con `Shift:=xlDown/xlUp/xlToRight/xlToLeft`). Como en Excel: las celdas se recorren con su formato, las fórmulas de todo el libro siguen a sus celdas (un rango crece si se inserta adentro y se achica si se borra; lo que apuntaba a una celda borrada da `#¡REF!`), y se recorren las celdas combinadas, las validaciones, el formato condicional y el área de impresión; con renglones o columnas enteros, también los altos, los anchos y los dibujos. Si el corrimiento partiría una celda combinada, CadLink no lo hace (error 1004, como Excel). Lo usan «Agregar K», «Agregar CC», «Agregar CD», «Agregar CI» y «Quitar renglones en blanco» de Cadenas y Castillos.
+- **Capturas a Word** («CAPTURAS DE HOJAS A WORD» de Rev. Muros). La macro cree que habla con Word; CadLink arma el documento con el generador de la memoria: un subtítulo por hoja y su tabla como la pone la memoria (los valores de ahora, el formato de las celdas, sin lo oculto), con el formato de la empresa y sin portada. El `.docx` queda junto al libro («Memoria_Capturas_AAAAMMDD_HHMM.docx») y el cuadro final de la macro dice dónde. No se abre Word.
+- **Los de los modos de vibrar** («Dibujar Modelo», «Animar / Pausar», «Reiniciar», ◀ ▶ ⊕ ⊖) los hace la animación de CadLink en la hoja MODOS, sin correr la macro.
+- `VBA.IsNumeric(...)`, `VBA.Trim$(...)` y las demás funciones de VBA pedidas con el nombre de su biblioteca.
+
+**Si algo no se puede.** Antes de correr, CadLink revisa lo que la macro llama. Si usa algo que todavía no hace (dibujar formas sobre la hoja, cortar celdas, PowerPoint), o la corrida llega a algo así, el botón no se corre: un cuadro dice qué botón, qué instrucción y dónde (módulo, procedimiento y renglón de la macro), y el libro se queda como estaba. Hoy ningún botón de los libros de Plantillas/Hojas llega ahí.
+
+**Si el libro está abierto en Excel.** Con el libro abierto en tu Excel, o en la vista de Excel de CadLink («Calcular aquí (Excel)»), los botones no corren: CadLink pide cerrarlo (guárdalo antes si cambiaste algo) y volver a pulsar el botón. Los dos escribirían el mismo archivo y uno perdería lo del otro.
+
+**Cómo se comprueba.** En `tools/prueba-macros-etabs`:
+- `dotnet run --no-build -- inventario` corre cada botón de cada libro (90 botones en 14 libros) con el ETABS de prueba y dice si CadLink lo corre completo, y si no, qué y dónde. La tabla queda en `$TMPDIR/prueba-macros-etabs/inventario.md`.
+- `dotnet run --no-build -- sin-excel` corre los botones que antes iban a Excel, guarda el libro y lo revisa contra lo que haría Excel: las hojas, el respaldo oculto con sus botones, las gráficas, el formato condicional, el corrimiento de Cadenas y Castillos (fórmulas, área de impresión, combinadas, formato), el `.docx` de las capturas; y que el archivo es un paquete bien hecho y conserva sus macros.
+- `dotnet run --no-build -- solo <secciones>` corre una o varias secciones (la máquina se puede quedar sin memoria con todas juntas).
+
+## Trabes de concreto: diseñar todas las trabes del modelo, una por una o a mano
+
+El libro «TRABES DE CONCRETO - NTC 2023 - CORREGIDO» tiene tres botones de CadLink para diseñar. Están en la hoja
+TRABE, arriba (entre el título y «GRUPO =»), y en la hoja ETABS, abajo de los de leer y calcular. Los corre CadLink,
+sin abrir Excel. Las macros del libro no cambian: «Exportar a Excel» entrega el libro de siempre.
+
+### Cómo se marca una trabe en ETABS o en SAP2000
+
+En el modelo, la sección de la trabe dice «TRABE DE CONCRETO» en sus notas:
+Define > Section Properties > Frame Sections > la sección > Notes. No importan las mayúsculas, los acentos ni los
+espacios de más («Trabe de concreto (eje B)» también sirve). Las contratrabes («CONTRATRABE DE CONCRETO»,
+«CONTRA TRABE…») no entran: se diseñan en su propio módulo, y el cuadro final dice cuántas se saltaron.
+
+Una «trabe» para estos botones es una **sección de trabe que usa el modelo**: la que tiene al menos un frame.
+Las secciones definidas que ningún frame usa no salen. Solo se diseñan secciones rectangulares.
+
+### DISEÑAR TODAS LAS TRABES
+
+1. Lee el modelo abierto: ETABS o SAP2000 (si están abiertos los dos, pregunta cuál). Usa las combinaciones de la
+   hoja ETABS (D7, según el grupo de la estructura).
+2. Para cada sección de trabe que usa el modelo junta la envolvente de todos sus frames: la mayor b, h y L, y el
+   mayor de cada momento y cortante, con su combinación y la trabe de donde sale. Es la misma regla de «Leer trabes
+   seleccionadas de ETABS (la más desfavorable)».
+3. Llena la hoja TRABE con esa envolvente. «Trabe =» queda con el nombre de la sección (T25X50) y «Ubicación =»
+   dice qué trabes son («Envolvente de 3 trabes (ETABS): AZOTEA B1, B2 · N1 B1»).
+4. Propone el armado con el detallador de vigas de CadLink (NTC-Concreto 2023): las corridas de arriba y de abajo
+   (varilla y cantidad), la varilla de cada bastón, el estribo y sus ramas, y la piel. Usa varillas del #4 al #8 y
+   estribos del #3 al #5. La cantidad de bastones y la separación de los estribos las sigue calculando la hoja con
+   sus fórmulas.
+5. Revisa con la hoja TRABE. Si la hoja pide más que el motor, CadLink lo ajusta y lo dice en el cuadro: una
+   varilla más gruesa si no alcanza la separación libre, un estribo más grueso o una rama más por cortante, una
+   corrida más abajo, una piel más gruesa por torsión. Lo que pide otra sección (b, h o f'c: «Aumentar sección»,
+   «Aumentar peralte») no lo cambia CadLink: la trabe sale NO CUMPLE y el cuadro dice por qué.
+6. Cada trabe queda en **su propio libro**:
+   - La primera puede ir en el libro donde pulsó el botón, si su hoja TRABE no tiene ya otra trabe del modelo.
+     CadLink pregunta antes, porque se reemplaza lo que tiene. Si contesta «No», todas van en copias.
+   - Las demás van en copias de este libro, «TRABES DE CONCRETO - NTC 2023 - CORREGIDO - T30X60.xlsm». Con una
+     memoria abierta, cada copia entra a la memoria en la sección de trabes. Sin memoria, quedan en
+     Documentos\CadLink\Hojas de cálculo.
+7. El cuadro final dice cada trabe con su armado, si cumple y dónde quedó.
+
+Los datos que no vienen del modelo (f'c, fy, grupo, apoyos CONTINUO o EXTREMO, c1 y c2, torsión Tu, momentos de
+servicio) salen de la hoja TRABE del libro donde pulsó el botón. Escríbalos antes de diseñar.
+
+**Si vuelve a pulsar DISEÑAR TODAS LAS TRABES**, las trabes que ya tienen su diseño no se tocan: lo que editó en
+ellas se queda. Solo se diseñan las secciones nuevas del modelo. Una trabe «ya tiene su diseño» si este libro o
+una de sus copias dice esa sección en «Trabe =».
+
+### DISEÑAR TRABE
+
+Lee el modelo y muestra la lista de las trabes que usa: sección, b × h, cuántas trabes y en qué pisos, y cuáles ya
+tienen diseño. Escriba el número (o el nombre) de la que quiere y CadLink diseña solo esa, con las mismas reglas.
+Si ya tenía diseño, pregunta antes de volver a diseñarla, porque se pierde lo que haya cambiado a mano. Al
+terminar, el libro de esa trabe se abre en CadLink.
+
+### AGREGAR TRABE
+
+Hace un libro nuevo para una trabe que no quiere diseñar con el modelo: la hoja de la empresa con sus datos por
+omisión. Pide el nombre de la trabe (propone «T-1», «T-2»…), que queda en «Trabe =»; «Ubicación =» queda en blanco.
+Con una memoria abierta entra a la memoria. Al terminar, se abre en CadLink para llenarlo a mano.
+
+### Cómo se edita un diseño
+
+Cada diseño es un libro como cualquier copia: ábralo y cambie lo que quiera (varillas, cantidades, estribos,
+apoyos, momentos). La hoja TRABE recalcula y revisa al momento.
+- Con memoria: pestaña Memorias > la sección de la trabe > «Editar en CadLink».
+- Sin memoria: los libros están en Documentos\CadLink\Hojas de cálculo.
+
+Para forzar una cantidad de bastones, escriba el número en su casilla (en lugar de la fórmula), como siempre.
+
+## El armado de la trabe: el dibujo en la vista de la hoja y en la memoria
+
+La hoja TRABE del libro de trabes («TRABES DE CONCRETO - NTC 2023 - CORREGIDO.xlsm», y sus copias con otro nombre de libro o de hoja) lleva ahora el dibujo de su armado, como el detallado de vigas de STRUCTURAL DESIGN. Sale en la hoja como app y en la memoria de cálculo, y cambia al escribir un dato.
+
+**Dónde sale en la hoja como app.** Al final del apartado «BASTONES: CORTES Y LONGITUDES», en el recuadro «Armado de la trabe». Arriba dice la ubicación de la trabe, b × h, el claro entre ejes y Ln. Lleva cuatro dibujos sobre papel blanco, también con el tema Noche:
+
+- **El alzado entre paños.** Muestra los dos apoyos con sus columnas cortadas arriba y abajo, su eje, y la trabe vecina cortada si el apoyo es CONTINUO. Las corridas van en rojo, de apoyo a apoyo. En un apoyo EXTREMO llevan su doblez a 90° de 12 db; en uno CONTINUO siguen al claro vecino. Los bastones van en azul, junto a su lecho, con su longitud desde el paño: los superiores cruzan el apoyo, como el «Habilitado» de la hoja, y el inferior llega al apoyo si la hoja dice «llega al apoyo: anclar Ld». Los estribos van en gris a su separación, el primero a 5 cm de cada paño, y la piel, si va, también en gris. Las marcas de los cortes A, B y C van en azul claro. Las cotas: L entre ejes, los apoyos y Ln de paño a paño, cada bastón desde su paño y la zona de los estribos. Abajo va su rótulo, por ejemplo «63 E#3 @ 12.5 cm en 7.65 m (2 ramas; el primero a 5 cm del paño)». Cada barra lleva su rótulo como en un plano: «4#6 corridas», «3#5 bastón L = 1.59 m». La altura se dibuja a una escala mayor que el largo, como en STRUCTURAL DESIGN, y el pie del dibujo dice cuántas veces.
+- **Los cortes A-A (apoyo izquierdo), B-B (centro) y C-C (apoyo derecho).** A-A y C-C van a un peralte del paño, o a la mitad del bastón superior si es más corto. Cada corte lleva la sección a escala con las barras que pasan por ahí: las corridas como anillos rojos, los bastones rellenos de azul y la piel en gris. También lleva el estribo con sus ganchos de 135°, las grapas si lleva más de dos ramas, las cotas b y h, y debajo sus rótulos: «Sup.: 4#6 corr. + 3#5 bastón», «Inf.: …», el estribo con sus ramas y el recubrimiento, y la piel.
+- Debajo van las notas: las corridas con su área, cada bastón con su longitud y su habilitado, los estribos con sus ganchos, la piel, y lo que dice la hoja de la separación libre de cada lecho (14.2), con su CUMPLE / NO CUMPLE. Si la hoja dice «2 lechos o paquetes», los bastones que no caben se dibujan en un segundo lecho, a 2.5 cm libres del primero.
+- Pulsar un dibujo lo ve a todo lo ancho; pulsarlo otra vez lo regresa.
+
+**De dónde sale cada medida.** Todo sale de la hoja; el dibujo no recalcula nada:
+
+- de GEOMETRÍA: b, h, r libre, L, c1, c2, los apoyos y Ln;
+- el número del estribo, de PERALTE Y CUANTÍAS;
+- las corridas, de las tablas «As corrido SUPERIOR» e «INFERIOR»;
+- los bastones, de sus tres tablas, y sus longitudes, de «BASTONES: CORTES Y LONGITUDES»;
+- las ramas, la separación final y cuántos estribos, de REVISIÓN POR CORTANTE y POR TORSIÓN;
+- la piel, de REFUERZO DE PIEL.
+
+Las celdas se encuentran por sus rótulos, no por su dirección. Un dato que no se entiende (un texto donde va un número, una varilla que no está en la tabla de la hoja, un apoyo que no es CONTINUO ni EXTREMO) se dibuja con un valor por omisión y se dice en una nota bajo el recuadro. La vista nunca se cae por eso.
+
+**En la memoria.** Cada hoja TRABE que sale en la memoria lleva después de sus cálculos una figura numerada en su capítulo, por ejemplo «Fig. 4.1 Armado de la trabe de 25 × 50 cm, L = 8.00 m entre ejes (Piso Story1 · BEAM 1): alzado y cortes». Arriba va el alzado y abajo los tres cortes lado a lado, al ancho de la hoja. Entra en el índice de figuras. En la vista previa son los mismos dibujos (SVG), y en el Word van como dibujo vectorial (EMF), que se ve nítido al imprimir y en el PDF. Si la hoja sale en varios rangos, la figura va después del último. Con el libro abierto en Excel, la figura lleva los datos que Excel tiene en pantalla, aunque no se hayan guardado, y el archivo no se toca. La figura se apaga con la misma opción que el diagrama de interacción, «Con su diagrama de interacción 3D (figura)». Esa casilla todavía no se ve en las secciones de trabes: por ahora la figura sale siempre.
+
+**El libro no cambia.** El dibujo es de CadLink. El libro, sus fórmulas y sus macros quedan igual, y «Exportar a Excel» entrega el libro de siempre.
+
+## La memoria: una sola sección por elemento, sin lo que no se ocupa y con los dibujos de las hojas
+
+### Una sola sección por libro (capítulos 4 y 5)
+
+Cuando un libro va varias veces en la memoria (una copia por trabe, por zapata, por columna de otras dimensiones), en
+los capítulos 4 y 5 todas sus copias salen en **una sola sección**: un número, un título y el texto de la sección una
+vez. Adentro va cada copia, una tras otra, con un subtítulo sin número en azul con una raya abajo. Desde la segunda,
+cada copia empieza en hoja nueva si la sección tiene marcada «Cada hoja en página nueva».
+
+```
+4.1 DISEÑO DE MUROS DE CONCRETO ARMADO
+4.2 DISEÑO DE TRABES DE CONCRETO
+      Trabe T-1 (25 × 50 cm)        sus cálculos
+      Trabe T-2 (30 × 60 cm)        sus figuras, sus cálculos
+      Trabe T-3 (20 × 40 cm)        su texto, sus cálculos
+4.3 DISEÑO DE CADENAS Y CASTILLOS
+```
+
+- En el índice, en la portada del capítulo y en el Word, la 4.2 sale una vez. Las figuras siguen la numeración del
+  capítulo.
+- En la lista de la izquierda cada copia sigue siendo su propia entrada, con el número de su sección y su subtítulo
+  («4.2 DISEÑO DE TRABES DE CONCRETO · Trabe T-2 (30 × 60 cm)»). Ahí se eligen sus hojas, su rango, su texto y sus
+  figuras, como antes.
+- El título y el texto de la sección son los de la primera copia. Si otra copia tiene un texto distinto, sale debajo
+  de su subtítulo.
+- **El subtítulo sale de la hoja**: el renglón «Trabe =», «Zapata =», «Columna =», «Muro =» o «Cimiento =» del
+  libro, con sus medidas (en TRABE, b y h). Si a una copia le cambias el título, ese título es su subtítulo. Si la
+  hoja no dice nada, va «Trabe 1», «Trabe 2». Si dos copias dicen lo mismo, la segunda lleva su lugar: «Zapata Z-1
+  CENTRAL: 2.60 × 2.90 m (3)».
+- **El orden es el del catálogo**: muros, muros de concreto, trabes, trabes dúctiles, columnas, cadenas y castillos,
+  acero; en el 5, losa de cimentación, zapata corrida, zapata aislada, zapata combinada y cimiento de piedra. Por eso,
+  si la obra tiene muros, las trabes son la 4.2 aunque se hayan agregado antes. Lo que muevas con «Subir» y «Bajar» se
+  respeta. Solo las copias de un mismo libro no se separan: salen juntas.
+- **Una memoria que ya tenías** se abre ya junta y en el orden del catálogo, una sola vez. No se pierde nada: solo se
+  mueven secciones enteras, con lo que escribiste y palomeaste en cada una.
+- En el capítulo 3 (sistema de piso) dos copias siguen siendo dos secciones.
+
+### Lo que no se ocupa no sale
+
+Los bloques de una hoja que solo aplican con una opción no salen en la memoria (vista previa, imagen de Excel y Word)
+cuando la opción dice otra cosa. En la hoja como app y en Excel siguen a la vista. Las macros y los libros no
+cambiaron.
+
+| Libro | Hoja | Bloque | Sale solo si |
+|---|---|---|---|
+| TRABES DE CONCRETO | TRABE | REFORZAMIENTO CON PLACAS DE ACERO (columnas T a AL, a la derecha de las deflexiones) | X136 «¿Refuerza?» = SI |
+| CIMIENTO DE PIEDRA | CIMIENTO DE PIEDRA | 7. CIMIENTO DE LINDERO: ESTABILIDAD A TORSIÓN | C16 = LINDERO |
+| Conexiones de Acero | CONEXION CORTANTE | el despatinado (de «Profundidad del despatinado» a «5.») y «Flexión del extremo despatinado» | C40 = SI |
+| | | datos de la unión atornillada; «Distancia a ≤ 9 cm», «Ductilidad» y «Holgura vertical»; 6. TORNILLOS; la ruptura en la línea de tornillos | C53 = ATORNILLADA |
+| | | datos de la unión soldada; 6B. SOLDADURA PLACA–ALMA | C53 = SOLDADA |
+| | CONEXION RBS | Alma atornillada (Q = 3) | C121 = ATORNILLADA |
+| | CONEXION PLACA EXTREMO | 10. ATIESADOR DE LA PLACA | C19 = SI |
+| | ATIESADORES | 4. intermedios / 6. de apoyo | C42 = SI / C114 = SI |
+| | MOMENTO VIGA-VIGA SOLDADA | 3. TRABE QUE RECIBE, Patín inferior en CONTINUIDAD, placa de cortante de CONTINUIDAD / patines a penetración / 8. CRUCE DIRECTO | C10 = SI / C69 = SI / C11 = SI |
+| | UNION VIGA-COLUMNA | 6. LÍMITES DE LA CONEXIÓN PRECALIFICADA y 7. RELACIONES ANCHO/GRUESO | C9 = SI |
+| | | placas atornilladas y 9. TORNILLOS / placas soldadas y 10. SOLDADURA | C68 = SI / C68 = NO |
+| | | placa de corte atornillada / soldada y sus filetes | C241 = ATORNILLADA / SOLDADA |
+| | CONTRAVENTEO X | 7. CRUCE EMPALMADO / 9. SEPARADORES DE ÁNGULOS DOBLES / 10. VIGA INTERMEDIA | C10 = EMPALMADA / C22 = LD / C8 = 2 NIVELES |
+| | PLACA GUSSET (y 1, 2, 3) | 2. y 9. soldada / 3. y 10. atornillada | C17 = SI / NO |
+| | PLACA BASE | fricción / llave de cortante / cortante en las anclas (la interacción sale siempre) | C144 = FRICCION / LLAVE / ANCLAS |
+| | VIBRACIONES | 7. ACTIVIDADES RÍTMICAS | C101 distinto de NINGUNA |
+| Rev. Muros.Mampo | CS-… | malla, varillas en las juntas o ambos | DATOS E69 (lo hace la macro del libro al ocultar las columnas; no cambió) |
+
+- Los bloques se reconocen por su título, no por su renglón. Si un libro cambia y CadLink ya no encuentra el título,
+  el final o la celda de la opción, el bloque sale como siempre. Nunca se esconde de más.
+- Con el libro abierto en Excel, la opción se lee de lo que Excel tiene en pantalla.
+- El reforzamiento de TRABE ocupa media hoja. En la tabla de Word esas celdas van en blanco. En la imagen de Excel,
+  esos renglones van en su propia imagen sin las columnas del bloque, a la misma escala y pegada a la izquierda. Los
+  renglones que solo traían el reforzamiento (158 a 164) ya no salen.
+- LOSA DE ESCALERA (rampa y dentada) y ZAPATA CORRIDA (central y de lindero) no traen una celda que diga cuál se usa:
+  son hojas aparte. Palomea en «Hojas que salen en la memoria» solo la que va.
+
+### Los croquis de las hojas en la memoria
+
+Casi todos los croquis de los libros (la conexión con sus tornillos y cotas, la zapata con su armado, el tablero de la
+losa) están a un lado de lo que se imprime o abajo. En Conexiones de Acero, por ejemplo, el área de impresión es B:E y
+los croquis van de la F a la R. La imagen de Excel de la memoria es la del área de impresión, así que no los llevaba, y
+la tabla de Word no llevaba ningún dibujo.
+
+Ahora cada croquis sale después del pedazo de la hoja donde empieza, sin número, a su tamaño (como Excel al 100 %,
+o más chico si no cabe):
+
+- con la imagen de Excel, los que Excel no copió enteros; sin Excel (tabla de Word), todos;
+- en el Word va como dibujo vectorial (EMF) que Word abre sin complementos; en la vista previa, el mismo dibujo;
+- los textos ligados dicen lo que dicen sus celdas;
+- no salen las imágenes pegadas dentro de un croquis ni los textos girados. Las ecuaciones salen como su texto, en un
+  renglón, y las letras en cursiva salen derechas.
+
+### Los dibujos de CadLink como figuras
+
+Los dibujos que CadLink hace con los datos salen como figuras numeradas después de los cálculos de su hoja, con su pie
+en el índice de figuras:
+
+- **el refuerzo del muro**: después de MURO (MUROS DE CONCRETO ARMADO), después de su diagrama de interacción, y después
+  de DATOS y de cada hoja CS de Rev. Muros, si las palomeas. Va una figura por lámina (varillas en las juntas, malla
+  electrosoldada o muro de concreto armado), con las notas de la norma debajo, en letra chica, con su CUMPLE o NO CUMPLE;
+- el diagrama de interacción 3D, como antes.
+
+La casilla «Con sus dibujos de CadLink como figuras (diagrama de interacción 3D, refuerzo del muro)» de la sección
+quita las figuras y los croquis.
+
+## Los encabezados de las tablas de varios renglones en la vista como app
+
+Las hojas de Rev. Muros con tablas por muro (MC, CS, FC y CV de cada nivel, y MATERIALES) traen arriba de
+la tabla un encabezado de varios renglones: el grupo combinado sobre sus columnas («CORTANTE Y REFUERZO
+DISTRIBUIDO»), el nombre de cada columna («BARRA HORIZ.»), el símbolo con su unidad («s (cm)») y un
+renglón de notas («n·ab/(pt req·t) ≤ 6.5.7.2.1…»). En la vista como app ese encabezado sale como en la hoja:
+
+- **Los grupos** van arriba, cada uno sobre las columnas que abarca; abajo, el nombre y el símbolo de cada
+  columna. Las columnas que Excel tiene ocultas tampoco salen en la app, y el grupo abarca solo las que se ven.
+- **Las listas que valen para toda una columna** van en el primer renglón del encabezado, arriba de su
+  columna, con fondo verde claro: en MC, la varilla del refuerzo horizontal (BARRA HORIZ.) y la del vertical
+  (BARRA VERT.); en CS, la malla (con su área en cm²/m abajo), las caras y la fluencia fyh (con su unidad).
+  Se cambian ahí, como en la hoja, y CadLink recalcula todos los muros.
+- **EJE Y repite el encabezado de EJE X**, con las mismas listas: cambiar una en cualquiera de las dos tablas
+  cambia la misma celda de la hoja, y las dos quedan con el valor nuevo.
+- **Las notas de cada columna** (de dónde sale el valor, el inciso de la norma) salen en el globo al pasar el
+  ratón sobre el nombre de la columna (los nombres con nota van subrayados con puntos). También van completas
+  abajo de la primera tabla, en «Notas de las columnas», que se abre con un clic.
+- **El encabezado se queda fijo** arriba al bajar por una tabla larga (CS y FC con 15 muros o más), y la
+  columna del muro (M1X, M2X…) se queda fija a la izquierda al recorrer la tabla de lado.
+- En CS, el dibujo del refuerzo del muro (la malla) va en EJE X, junto a las listas de la malla que lo mueven.
+
+«¿De dónde sale?» y la barra de estado nombran ahora cada valor con su grupo y su columna: por ejemplo,
+«CORTANTE Y REFUERZO DISTRIBUIDO REV. · M8X» en lugar de «Revisión · M8X».
+
+Esto sale de la forma de la hoja (sus celdas combinadas y sus renglones de textos), sin nada escrito para
+Rev. Muros: cualquier hoja con un encabezado de tres o más renglones, o con listas dentro del encabezado, se
+ve igual. Hoy también lo usa CONDICIONES DE IRREGULARIDAD del libro sísmico («Dirección X» y «Dirección Y»
+sobre sus columnas). Las tablas con encabezado de uno o dos renglones se ven como antes.
+
+En Excel, en «Ver como hoja» y en la memoria de cálculo la hoja sale como siempre.

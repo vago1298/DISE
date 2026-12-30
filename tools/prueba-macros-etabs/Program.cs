@@ -39,6 +39,32 @@ var hojas = Path.Combine(raiz!.FullName, "client", "src", "CadLink.App", "Planti
 var salida = Path.Combine(Path.GetTempPath(), "prueba-macros-etabs");
 Directory.CreateDirectory(salida);
 
+// Una o varias secciones nada mas (la maquina se queda sin memoria con todas juntas):
+//   dotnet run --no-build -- solo niveles espectros trabes muros columnas zapatas acero vigahss mampo conexion modos modo cargas sinexcel inventario
+//   (mampo tambien por partes: mampo1 mampo2 mampo3)
+var solo = args.Length > 1 && args[0] == "solo" ? new HashSet<string>(args.Skip(1), StringComparer.OrdinalIgnoreCase) : null;
+bool Toca(string seccion) => solo is null || solo.Contains(seccion);
+
+// Solo lo de los botones que antes iban a Excel (SinExcel.cs):   dotnet run --no-build -- sin-excel
+if (args.Length > 0 && args[0] == "sin-excel")
+{
+    PruebaSinExcel.Todo(hojas, salida, Check);
+    Console.WriteLine();
+    Console.WriteLine(fallas.Count == 0 ? $" RESULTADO: todo bien ({bien})" : $" FALLARON {fallas.Count}:\n" + string.Join("\n", fallas.Select(f => "  - " + f)));
+    return fallas.Count == 0 ? 0 : 1;
+}
+
+// El inventario solo: cada boton de cada libro, si CadLink lo corre completo sin Excel (Inventario.cs).
+//   dotnet run --no-build -- inventario ["parte del nombre del libro"]
+if (args.Length > 0 && args[0] == "inventario")
+{
+    var inv = Inventario.Hacer(hojas, salida, args.Length > 1 ? args[1] : null, Console.Out);
+    var faltan = inv.Count(r => !r.EnCadLink);
+    Console.WriteLine();
+    Console.WriteLine($" INVENTARIO: {inv.Count - faltan} de {inv.Count} botones corren en CadLink sin Excel · tabla en {Path.Combine(salida, "inventario.md")}");
+    return faltan == 0 ? 0 : 1;
+}
+
 // El «modelo»: tres pisos y sus masas (tonf·s²/m).
 void Modelo()
 {
@@ -52,6 +78,7 @@ void Modelo()
     Simulador.Unidades = eUnits.kN_m_C;
 }
 
+if (Toca("niveles"))
 foreach (var libro in new[] { "ZAPATA_CORRIDA_NTC2023.xlsm", "LOSA DE CIMENTACION NTC2023.xlsm" })
 {
     Console.WriteLine($"[{libro}] LlenarNivelesETABS");
@@ -85,6 +112,7 @@ foreach (var libro in new[] { "ZAPATA_CORRIDA_NTC2023.xlsm", "LOSA DE CIMENTACIO
 // ---------------------------------------------------------------- espectros
 // La macro del libro de sismo (Mandar_Espectros_ETABS_SAP, la del boton de DATOS): se conecta
 // con el Helper, ETABS no trae SetUser ni SetFromFile y las funciones entran por la tabla.
+if (Toca("espectros"))
 foreach (var bloqueado in new[] { false, true })
 {
     Console.WriteLine($"[sismo] Mandar_Espectros_ETABS_SAP con el modelo {(bloqueado ? "bloqueado (contesta Sí a desbloquear)" : "sin bloquear")}");
@@ -127,58 +155,78 @@ foreach (var bloqueado in new[] { false, true })
 // ---------------------------------------------------------------- trabes
 // Los botones que CadLink le agrega al libro de trabes: leer del modelo todas las trabes de
 // concreto y calcularlas todas con la hoja TRABE (Trabes.cs).
-PruebaTrabes.Todo(hojas, salida, Check);
+if (Toca("trabes")) PruebaTrabes.Todo(hojas, salida, Check);
+
+// Los botones de diseñar: DISEÑAR TODAS LAS TRABES, DISEÑAR TRABE y AGREGAR TRABE, con ETABS y con SAP2000
+// (DisenoDeTrabes.cs).
+PruebaDisenoDeTrabes.Todo(hojas, salida, Check);
 
 // ---------------------------------------------------------------- muros de concreto
 // Los botones que CadLink le agrega al libro MUROS DE CONCRETO ARMADO - NTC 2023 (un .xlsx sin
 // macros): leer del modelo todos los muros de concreto (piers) y calcularlos todos con MURO (Muros.cs).
-PruebaMuros.Todo(hojas, salida, Check);
+if (Toca("muros")) PruebaMuros.Todo(hojas, salida, Check);
 
 // ---------------------------------------------------------------- columnas de concreto
 // Los botones que CadLink le agrega al libro COLUMNAS DE CONCRETO - NTC 2023 (un .xlsx sin macros): leer
 // del modelo todas las columnas de concreto y calcularlas todas con COLUMNA (Columnas.cs).
-PruebaColumnas.Todo(hojas, salida, Check);
+if (Toca("columnas")) PruebaColumnas.Todo(hojas, salida, Check);
 
 // ---------------------------------------------------------------- zapatas aisladas
 // Los botones que CadLink le agrega al libro ZAPATA AISLADA - NTC 2023 (un .xlsx sin macros): leer del
 // modelo los apoyos de todas las columnas de concreto con sus reacciones y calcular todas las zapatas con
 // ZAPATA AISLADA y COMBINACIONES (Zapatas.cs).
-PruebaZapatas.Todo(hojas, salida, Check);
+if (Toca("zapatas")) PruebaZapatas.Todo(hojas, salida, Check);
 
 // ---------------------------------------------------------------- vigas de acero
 // Los botones que CadLink le agrega al libro Conexiones de Acero: leer del modelo todas las vigas de
 // acero y calcularlas todas con REVISION DE VIGAS (Acero.cs).
-PruebaAcero.Todo(hojas, salida, Check);
+if (Toca("acero")) PruebaAcero.Todo(hojas, salida, Check);
 
 // ---------------------------------------------------------------- vigas HSS
 // La macro de ETABS del libro VIGA HSS - NTC 2023 que subió el usuario («LEER VIGAS DE ETABS (LO MÁS
 // CRÍTICO)»), sin tocarla, corrida por el intérprete de CadLink (VigaHss.cs).
-PruebaVigaHss.Todo(hojas, salida, Check);
+if (Toca("vigahss")) PruebaVigaHss.Todo(hojas, salida, Check);
 
 // ---------------------------------------------------------------- Rev. Muros.Mampo
 // Las macros de ETABS del libro de la empresa (longitud de muros y elementos mecánicos del grupo B),
 // sin tocarlas, corridas por el intérprete de CadLink (Mampo.cs).
-PruebaMampo.Todo(hojas, salida, Check);
+if (Toca("mampo")) PruebaMampo.Todo(hojas, salida, Check);
+
+// Por partes: solo mampo1, mampo2 o mampo3 (PruebaMampo.Parte).
+foreach (var parte in new[] { 1, 2, 3 })
+{
+    if (solo?.Contains("mampo" + parte) == true)
+    {
+        PruebaMampo.Parte(parte, hojas, salida, Check);
+    }
+}
 
 // ---------------------------------------------------------------- la conexion
 // La secuencia de conexion de STRUCTURAL DESIGN, para los lectores y para las macros, con ETABS y
 // SAP2000 de prueba y lo de Windows puesto por la prueba (Conexion.cs).
-PruebaConexion.Todo(hojas, salida, Check);
+if (Toca("conexion")) PruebaConexion.Todo(hojas, salida, Check);
 
 // ---------------------------------------------------------------- modos de vibrar
 // MODOS DE VIBRACION: la extraccion de ETABS del libro y la de SAP2000 de CadLink, con la misma
 // forma en MODOS y _DATOS (Modos.cs).
-PruebaModos.Todo(hojas, salida, Check);
+if (Toca("modos")) PruebaModos.Todo(hojas, salida, Check);
 
 // ---------------------------------------------------------------- el modo de conexion
 // «ETABS 21» (ETABSv1.dll y SAP2000v1.dll, por omision) o «ETABS 22+» (CSiAPIv1.dll, la libreria comun
 // de CSI), para los lectores y las macros, con la del otro modo de respaldo (ModoDeConexion.cs).
-PruebaModoDeConexion.Todo(hojas, salida, Check);
+if (Toca("modo")) PruebaModoDeConexion.Todo(hojas, salida, Check);
 
 // ---------------------------------------------------------------- el libro de cargas
 // «SINCRONIZAR CON ETABS» de 2. ANALISIS DE CARGAS («se queda congelado ahi»): la sincronizacion completa, «Cancelar»,
 // el modelo bloqueado y un ETABS que tarda o no contesta, con las llamadas a ETABS con reloj (Cargas.cs).
-PruebaCargas.Todo(hojas, salida, Check);
+if (Toca("cargas")) PruebaCargas.Todo(hojas, salida, Check);
+
+// ---------------------------------------------------------------- sin Excel
+// Lo que antes mandaba los botones a Excel (hojas nuevas, copiadas y borradas, formato condicional, graficas,
+// renglones, capturas a Word), hecho por CadLink y guardado como Excel (SinExcel.cs), y el inventario: todos los
+// botones de todos los libros corren en CadLink (Inventario.cs).
+if (Toca("sinexcel")) PruebaSinExcel.Todo(hojas, salida, Check);
+if (Toca("inventario")) Inventario.Todo(hojas, salida, Check);
 
 Console.WriteLine();
 Console.WriteLine(new string('=', 60));

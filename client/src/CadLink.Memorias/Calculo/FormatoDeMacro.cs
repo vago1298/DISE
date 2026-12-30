@@ -42,8 +42,52 @@ internal sealed class CambiosDeHoja
     /// <summary>Las validaciones de la hoja (null: no cambiaron).</summary>
     public List<ValidacionDeHoja>? Validaciones { get; set; }
 
+    /// <summary>Los formatos condicionales de la hoja (null: no cambiaron). FormatoCondicional.cs.</summary>
+    public List<ReglaCondicional>? Condicionales { get; set; }
+
+    /// <summary>Las graficas de la hoja (null: no cambiaron): las que siguen y las nuevas. GraficaDeMacro.cs.</summary>
+    public List<GraficaDeMacro>? Graficas { get; set; }
+
+    /// <summary>Lo mismo para la copia de una hoja (ws.Copy): cada lista es otra.</summary>
+    public CambiosDeHoja Copia()
+    {
+        var c = new CambiosDeHoja
+        {
+            Combinadas = Combinadas?.ToList(),
+            Validaciones = Validaciones?.Select(v => v.Copia()).ToList(),
+            Condicionales = Condicionales?.Select(r => r.Copia()).ToList(),
+        };
+
+        foreach (var (k, v) in Estilos)
+        {
+            c.Estilos[k] = v;
+        }
+
+        foreach (var (k, v) in Altos)
+        {
+            c.Altos[k] = v;
+        }
+
+        foreach (var (k, v) in FilasOcultas)
+        {
+            c.FilasOcultas[k] = v;
+        }
+
+        foreach (var (k, v) in Anchos)
+        {
+            c.Anchos[k] = v;
+        }
+
+        foreach (var (k, v) in ColumnasOcultas)
+        {
+            c.ColumnasOcultas[k] = v;
+        }
+
+        return c;
+    }
+
     public bool Vacia => Estilos.Count == 0 && Altos.Count == 0 && FilasOcultas.Count == 0 && Anchos.Count == 0
-                         && ColumnasOcultas.Count == 0 && Combinadas is null && Validaciones is null;
+                         && ColumnasOcultas.Count == 0 && Combinadas is null && Validaciones is null && Condicionales is null && Graficas is null;
 }
 
 /// <summary>
@@ -107,6 +151,18 @@ internal sealed class ValidacionDeHoja
         }
 
         return res;
+    }
+
+    public ValidacionDeHoja Copia()
+    {
+        var v = new ValidacionDeHoja { Rangos = Rangos.ToList(), Formula1 = Formula1, Formula2 = Formula2 };
+
+        foreach (var (k, x) in Atributos)
+        {
+            v.Atributos[k] = x;
+        }
+
+        return v;
     }
 
     public string Xml()
@@ -259,6 +315,46 @@ internal sealed class EstilosDelLibro
 
     private XElement? Elemento(string coleccion, string nombre, int i) =>
         Coleccion(coleccion).Elements(_m + nombre).ElementAtOrDefault(i);
+
+    /// <summary>
+    /// El formato de una regla de formato condicional (un &lt;dxf&gt;: la fuente y el relleno que pone la regla),
+    /// agregado a styles.xml o el igual que ya estaba; devuelve su indice (el dxfId de la regla).
+    /// </summary>
+    public int AgregarDxf(string? colorFuente, bool? negrita, bool? cursiva, string? relleno)
+    {
+        var dxf = new XElement(_m + "dxf");
+
+        if (colorFuente is not null || negrita is not null || cursiva is not null)
+        {
+            var font = new XElement(_m + "font");
+
+            if (negrita is { } b)
+            {
+                font.Add(new XElement(_m + "b", b ? null : new XAttribute("val", "0")));
+            }
+
+            if (cursiva is { } i)
+            {
+                font.Add(new XElement(_m + "i", i ? null : new XAttribute("val", "0")));
+            }
+
+            if (colorFuente is not null)
+            {
+                font.Add(new XElement(_m + "color", new XAttribute("rgb", "FF" + colorFuente)));
+            }
+
+            dxf.Add(font);
+        }
+
+        if (relleno is not null)
+        {
+            dxf.Add(new XElement(_m + "fill", new XElement(_m + "patternFill", new XElement(_m + "bgColor", new XAttribute("rgb", "FF" + relleno)))));
+        }
+
+        var n = Agregar("dxfs", dxf);
+        Cambiaron = true;
+        return n;
+    }
 
     /// <summary>El estilo que resulta de aplicar el cambio al estilo «xf» (se crea si no estaba).</summary>
     public int Derivar(int xf, CambioDeEstilo cambio)

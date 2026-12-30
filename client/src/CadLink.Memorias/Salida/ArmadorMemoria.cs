@@ -76,7 +76,26 @@ public sealed record BloqueDiagrama(Calculo.FiguraInteraccionApp Figura, string 
     : BloqueFigura(Numero, Pie);
 
 /// <summary>Los calculos de una hoja como imagen de Excel, sin numero ni pie; «AnchoPt» = el ancho del rango.</summary>
-public sealed record BloqueImagenCalculo(string Ruta, double AnchoPt, string Libro, string Hoja, string Rango, bool SaltoAntes) : Bloque;
+public sealed record BloqueImagenCalculo(string Ruta, double AnchoPt, string Libro, string Hoja, string Rango, bool SaltoAntes) : Bloque
+{
+    /// <summary>
+    /// Lo que mide a lo ancho, como parte del ancho de la hoja (1 = todo). Menos de 1 en la parte de un pedazo
+    /// que lleva celdas en blanco (un bloque que no aplica a la derecha): esas columnas no se copian y lo demas
+    /// sale a la misma escala que el resto del pedazo, pegado a la izquierda.
+    /// </summary>
+    public double Fraccion { get; init; } = 1;
+
+    /// <summary>Lo que se recorre desde la orilla izquierda, como parte del ancho de la hoja.</summary>
+    public double Margen { get; init; }
+}
+
+/// <summary>
+/// El subtitulo de una copia de un libro que va varias veces en la misma seccion («Trabe T-1 (25 × 50 cm)»,
+/// «Zapata 2»): sin numero, no entra al indice. «Id» es el de la seccion de esa copia, para saltar a ella
+/// desde la lista. «SaltoAntes»: empieza en pagina nueva (la segunda copia y las que siguen, con «Cada hoja
+/// en pagina nueva»).
+/// </summary>
+public sealed record BloqueCopia(string Texto, string Id, bool SaltoAntes) : Bloque;
 
 /// <summary>Un aviso para quien edita (falta el libro, la hoja no existe...). No sale en el Word.</summary>
 public sealed record BloqueAviso(string Texto) : Bloque;
@@ -93,6 +112,9 @@ public sealed class MemoriaArmada
     public List<BloqueFigura> Figuras { get; } = new();
     public List<Bloque> Cuerpo { get; } = new();
     public List<string> Avisos { get; } = new();
+
+    /// <summary>Solo el cuerpo, sin portada ni indices (el documento de «CAPTURAS DE HOJAS A WORD», Macros/WordDeCadLink.cs).</summary>
+    public bool SoloCuerpo { get; init; }
 }
 
 /// <summary>Un rango que conviene leer de Excel en vivo, si el libro esta abierto.</summary>
@@ -138,7 +160,7 @@ public sealed record PedidoDeImagen(string Ruta, string Hoja, PiezaDeHoja Pieza)
     public string ClaveValores => ArmadorMemoria.ClaveVivo(Ruta, Hoja, Pieza.Caja);
 }
 
-public sealed class ArmadorMemoria
+public sealed partial class ArmadorMemoria
 {
     private readonly object _candado = new();
     private readonly Dictionary<string, (DateTime Fecha, long Tamano, LibroConFormato Libro)> _cache =
@@ -439,7 +461,7 @@ public sealed class ArmadorMemoria
                     continue;
                 }
 
-                foreach (var pz in Piezas(libro, hoja, ruta, h.Rango, vivos, GraficasAparte(f, h)))
+                foreach (var pz in Piezas(libro, hoja, ruta, h.Rango, vivos, GraficasAparte(f, h)).SelectMany(x => PartesDeLaImagen(hoja, x)).Select(x => x.Parte))
                 {
                     lista.Add(new PedidoDeImagen(ruta, hoja.Nombre, pz)
                     {
@@ -457,7 +479,85 @@ public sealed class ArmadorMemoria
         IReadOnlyDictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>? vivos, bool graficasAparte) =>
         TablaDeHoja.Piezas(libro, hoja, rango,
             caja => vivos is not null && vivos.TryGetValue(ClaveVivo(ruta, hoja.Nombre, caja), out var v) ? v : null,
-            EscalaTabla.AnchoUtilCartaPt, AltoUtilPt, graficasAparte, CatalogoMemoria.FinDeHoja(Path.GetFileName(ruta), hoja.Nombre));
+            EscalaTabla.AnchoUtilCartaPt, AltoUtilPt, graficasAparte, CatalogoMemoria.FinDeHoja(Path.GetFileName(ruta), hoja.Nombre),
+            BloquesOpcionales.QueNoSalen(libro, hoja, (h, f, c) => ValorDe(libro, ruta, h, f, c, vivos)));
+
+    /// <summary>Lo que dice una celda: lo que Excel tiene en pantalla si el libro esta abierto, o lo del libro.</summary>
+    private static object? ValorDe(LibroConFormato libro, string ruta, string hoja, int fila, int columna,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>? vivos)
+    {
+        if (vivos is not null)
+        {
+            var prefijo = Clave(ruta) + "|" + hoja + "|";
+
+            foreach (var (clave, valores) in vivos)
+            {
+                if (clave.StartsWith(prefijo, StringComparison.Ordinal) && valores.TryGetValue((fila, columna), out var v))
+                {
+                    return v;
+                }
+            }
+        }
+
+        return libro.Hoja(hoja) is { } h && h.Celdas.TryGetValue((fila, columna), out var cel) ? cel.Valor : null;
+    }
+
+    /// <summary>
+    /// Como va un pedazo como imagen de Excel: entero, o en partes si lleva celdas en blanco (un bloque que no aplica
+    /// en unas columnas). Excel solo oculta renglones y columnas enteros, asi que los renglones con celdas en blanco
+    /// van en su propia imagen sin esas columnas, a la misma escala que lo demas («Fraccion» y «Margen»: lo que mide
+    /// y donde empieza, como parte del ancho del pedazo).
+    /// </summary>
+    public static List<(PiezaDeHoja Parte, double Fraccion, double Margen)> PartesDeLaImagen(HojaConFormato hoja, PiezaDeHoja pz)
+    {
+        ArgumentNullException.ThrowIfNull(hoja);
+        ArgumentNullException.ThrowIfNull(pz);
+
+        if (pz.CeldasFuera.Count == 0)
+        {
+            return new List<(PiezaDeHoja, double, double)> { (pz, 1, 0) };
+        }
+
+        var r = pz.Rango;
+        var visibles = Enumerable.Range(r.Columna1, r.Columnas)
+            .Where(c => !hoja.ColumnasOcultas.Contains(c) && !pz.ColumnasFuera.Contains(c) && hoja.AnchoColumna(c) > 0.01).ToList();
+        var total = visibles.Sum(c => TablaDeHoja.AnchoEnPuntos(hoja.AnchoColumna(c)));
+        var filas = Enumerable.Range(r.Fila1, r.Filas).Where(f => !pz.FilasFuera.Contains(f)).ToList();
+
+        // Cada renglon con las columnas que van en blanco; los seguidos con las mismas, en una parte.
+        string Blancas(int f) => string.Join(",", pz.CeldasFuera.Where(z => z.Fila1 <= f && f <= z.Fila2).SelectMany(z => Enumerable.Range(z.Columna1, z.Columnas)).Distinct().OrderBy(c => c));
+        var res = new List<(PiezaDeHoja, double, double)>();
+        var k = 0;
+
+        while (k < filas.Count)
+        {
+            var clave = Blancas(filas[k]);
+            var j = k;
+
+            while (j + 1 < filas.Count && Blancas(filas[j + 1]) == clave)
+            {
+                j++;
+            }
+
+            var propias = filas.GetRange(k, j - k + 1).ToHashSet();
+            var cols = clave.Length == 0 ? new HashSet<int>() : clave.Split(',').Select(int.Parse).ToHashSet();
+            var rango = new RangoCeldas(filas[k], r.Columna1, filas[j], r.Columna2);
+            var filasFuera = new SortedSet<int>(Enumerable.Range(rango.Fila1, rango.Filas).Where(f => !propias.Contains(f)));
+            var columnasFuera = new SortedSet<int>(pz.ColumnasFuera.Concat(cols));
+            var quedan = visibles.Where(c => !cols.Contains(c)).ToList();
+            var ancho = quedan.Sum(c => TablaDeHoja.AnchoEnPuntos(hoja.AnchoColumna(c)));
+            var antes = quedan.Count == 0 ? 0 : visibles.TakeWhile(c => c < quedan[0]).Sum(c => TablaDeHoja.AnchoEnPuntos(hoja.AnchoColumna(c)));
+
+            if (quedan.Count > 0 && total > 0)
+            {
+                res.Add((new PiezaDeHoja(rango, pz.Caja, filasFuera, columnasFuera), ancho / total, antes / total));
+            }
+
+            k = j + 1;
+        }
+
+        return res;
+    }
 
     /// <summary>
     /// Las graficas de esta hoja van aparte, cada una por su nombre (el espectro: solo la
@@ -478,6 +578,7 @@ public sealed class ArmadorMemoria
         IReadOnlyDictionary<string, string>? imagenes = null)
     {
         _imagenes = imagenes;
+        _datos = p.Datos;
         var portada = string.IsNullOrWhiteSpace(p.Datos.ImagenPortada) ? null : ArchivoMemoria.Absoluta(Carpeta, p.Datos.ImagenPortada);
         var doc = new MemoriaArmada { Datos = p.Datos, ImagenPortada = portada is not null && File.Exists(portada) ? portada : null };
 
@@ -489,6 +590,12 @@ public sealed class ArmadorMemoria
         var numeros = EditorMemoria.Numerar(new ProyectoMemoria { Secciones = visibles });
         var capitulo = "1";
         var figura = 0;
+
+        // Las copias de un mismo libro en los capitulos 4 y 5 salen en una sola seccion: la primera da el
+        // titulo, el numero y el texto, y cada una lleva su subtitulo (ver CopiasDeUnLibro.cs).
+        var copias = EditorMemoria.Copias(visibles);
+        var subtitulos = Subtitulos(p, visibles, copias);
+        bool EsCopia(SeccionMemoria x) => copias.TryGetValue(x, out var c) && c.Orden > 0;
 
         string Completo(SeccionMemoria x) =>
             (numeros.TryGetValue(x, out var nx) ? nx : string.Empty) + (x.Nivel <= 1 ? ". " : " ") + Campos.Sustituir(x.Titulo, p.Datos).Trim();
@@ -519,8 +626,38 @@ public sealed class ArmadorMemoria
             {
                 for (var j = i + 1; j < visibles.Count && Math.Clamp(visibles[j].Nivel, 1, 3) > 1; j++)
                 {
-                    contenido.Add((Math.Clamp(visibles[j].Nivel, 1, 3), Completo(visibles[j]), visibles[j].Plantilla));
+                    if (!EsCopia(visibles[j]))
+                    {
+                        contenido.Add((Math.Clamp(visibles[j].Nivel, 1, 3), Completo(visibles[j]), visibles[j].Plantilla));
+                    }
                 }
+            }
+
+            // La segunda copia de un libro (y las que siguen) no lleva titulo: va dentro de la seccion de la
+            // primera, con su subtitulo, su texto si es otro, sus figuras y sus calculos.
+            if (copias.TryGetValue(s, out var copia) && copia.Orden > 0)
+            {
+                var cabeza = copia.Cabeza;
+                var sub = subtitulos.GetValueOrDefault(s, string.Empty);
+                doc.Cuerpo.Add(new BloqueCopia(sub, s.Id, s.Fuente?.HojaPorPagina ?? true));
+                var donde = $"{numero} {Campos.Sustituir(cabeza.Titulo, p.Datos).Trim()} · {sub}";
+
+                if (s.Texto.Trim().Length > 0 && s.Texto.Trim() != cabeza.Texto.Trim())
+                {
+                    foreach (var par in Parrafos(Campos.Sustituir(s.Texto, p.Datos)))
+                    {
+                        doc.Cuerpo.Add(par);
+                    }
+                }
+
+                AgregarImagenes(doc, s, numero, donde, capitulo, ref figura);
+
+                if (s.Fuente is { } fc && fc.Hojas.Count > 0)
+                {
+                    AgregarCalculos(doc, s, fc, numero, Campos.Sustituir(cabeza.Titulo, p.Datos).Trim() + " · " + sub, vivos, () => $"{capitulo}.{++figura}");
+                }
+
+                continue;
             }
 
             // Una subseccion que sigue directo al titulo de su padre, sin nada en medio, va en
@@ -555,30 +692,13 @@ public sealed class ArmadorMemoria
                 doc.Cuerpo.Add(par);
             }
 
-            foreach (var img in s.Imagenes)
+            AgregarImagenes(doc, s, numero, $"{numero} {titulo}", capitulo, ref figura);
+
+            // La primera copia de un libro que va varias veces: despues del texto y las figuras de la seccion,
+            // su subtitulo, y luego sus calculos.
+            if (copias.ContainsKey(s))
             {
-                var ruta = ArchivoMemoria.Absoluta(Carpeta, img.Archivo);
-
-                if (!File.Exists(ruta))
-                {
-                    Avisar(doc, $"{numero} {titulo}: no se encontró la imagen «{img.Archivo}».");
-                    continue;
-                }
-
-                figura++;
-                var bi = new BloqueImagen(ruta, $"{capitulo}.{figura}", Campos.Sustituir(img.Pie, p.Datos).Trim());
-                doc.Cuerpo.Add(bi);
-                doc.Figuras.Add(bi);
-
-                // Desplazamientos, como en la memoria modelo: cada captura de ETABS con su nota;
-                // la tabla del libro va despues de las capturas.
-                if (s.Plantilla is "desplazamientos-els" or "desplazamientos-colapso")
-                {
-                    foreach (var par in Parrafos(NotaDesplazamientos))
-                    {
-                        doc.Cuerpo.Add(par);
-                    }
-                }
+                doc.Cuerpo.Add(new BloqueCopia(subtitulos.GetValueOrDefault(s, string.Empty), s.Id, false));
             }
 
             if (s.Fuente is { } f && f.Hojas.Count > 0)
@@ -589,6 +709,36 @@ public sealed class ArmadorMemoria
         }
 
         return doc;
+    }
+
+    /// <summary>Las figuras que se pegaron en la seccion, numeradas en su capitulo («donde»: «4.2 TRABES» para los avisos).</summary>
+    private void AgregarImagenes(MemoriaArmada doc, SeccionMemoria s, string numero, string donde, string capitulo, ref int figura)
+    {
+        foreach (var img in s.Imagenes)
+        {
+            var ruta = ArchivoMemoria.Absoluta(Carpeta, img.Archivo);
+
+            if (!File.Exists(ruta))
+            {
+                Avisar(doc, $"{donde}: no se encontró la imagen «{img.Archivo}».");
+                continue;
+            }
+
+            figura++;
+            var bi = new BloqueImagen(ruta, $"{capitulo}.{figura}", Campos.Sustituir(img.Pie, _datos).Trim());
+            doc.Cuerpo.Add(bi);
+            doc.Figuras.Add(bi);
+
+            // Desplazamientos, como en la memoria modelo: cada captura de ETABS con su nota;
+            // la tabla del libro va despues de las capturas.
+            if (s.Plantilla is "desplazamientos-els" or "desplazamientos-colapso")
+            {
+                foreach (var par in Parrafos(NotaDesplazamientos))
+                {
+                    doc.Cuerpo.Add(par);
+                }
+            }
+        }
     }
 
     private void AgregarCalculos(MemoriaArmada doc, SeccionMemoria s, FuenteExcel f, string numero, string titulo,
@@ -627,7 +777,20 @@ public sealed class ArmadorMemoria
             {
                 AgregarDiagrama(doc, ruta, libro, hojaDelDiagrama!, vivos, numero, titulo, siguienteFigura);
             }
+
+            // Los dibujos de CadLink de esta hoja (el refuerzo del muro...), despues de su ultima entrada y del diagrama.
+            if (f.Diagramas && libro.Hoja(hojas[i].Nombre) is { } hd
+                && i == hojas.FindLastIndex(x => x.Grafico is null && ReferenceEquals(libro.Hoja(x.Nombre), hd)))
+            {
+                AgregarDibujos(doc, ruta, libro, hd, vivos, numero, titulo, siguienteFigura);
+            }
+
+            // El armado de la trabe de una hoja TRABE (TrabeEnLaMemoria), despues de su ultima entrada.
+            TrabeDespues(doc, ruta, libro, hojas, i, f, vivos, numero, titulo, siguienteFigura);
         }
+
+        // Los croquis que ya salieron en la seccion, por hoja (una hoja puede ir en varias entradas).
+        var croquisPuestos = new Dictionary<string, HashSet<int>>(StringComparer.Ordinal);
 
         foreach (var h in hojas)
         {
@@ -672,17 +835,41 @@ public sealed class ArmadorMemoria
                 continue;
             }
 
+            // Los croquis de la hoja (formas de Excel), despues del pedazo donde empiezan; con la casilla de los dibujos.
+            var croquis = f.Diagramas ? Croquis(libro, hoja) : new List<(FiguraDeDibujos, Diseno.Graficos.Escena2D)>();
+
+            if (!croquisPuestos.TryGetValue(hoja.Nombre, out var puestos))
+            {
+                croquisPuestos[hoja.Nombre] = puestos = new HashSet<int>();
+            }
+
             foreach (var pz in piezas)
             {
                 var r = pz.Rango;
+                var esUltimo = ReferenceEquals(pz, piezas[^1]);
 
-                if (f.ComoImagen && _imagenes is not null && _imagenes.TryGetValue(ClaveImagen(ruta, hoja.Nombre, pz), out var png) && File.Exists(png))
+                // Como imagen de Excel: el pedazo entero o, si lleva celdas en blanco, sus partes (todas, o va como tabla).
+                var partes = PartesDeLaImagen(hoja, pz);
+                var pngs = partes.Select(x => _imagenes is not null && _imagenes.TryGetValue(ClaveImagen(ruta, hoja.Nombre, x.Parte), out var p) && File.Exists(p) ? p : null).ToList();
+
+                if (f.ComoImagen && partes.Count > 0 && pngs.All(x => x is not null))
                 {
-                    var ancho = Enumerable.Range(r.Columna1, r.Columnas)
-                        .Where(c => !hoja.ColumnasOcultas.Contains(c) && !pz.ColumnasFuera.Contains(c))
-                        .Sum(c => TablaDeHoja.AnchoEnPuntos(hoja.AnchoColumna(c)));
-                    doc.Cuerpo.Add(new BloqueImagenCalculo(png, ancho, Path.GetFileName(ruta), hoja.Nombre, r.ToString(), f.HojaPorPagina && !primera));
+                    for (var k = 0; k < partes.Count; k++)
+                    {
+                        var (parte, fraccion, margen) = partes[k];
+                        var rp = parte.Rango;
+                        var ancho = Enumerable.Range(rp.Columna1, rp.Columnas)
+                            .Where(c => !hoja.ColumnasOcultas.Contains(c) && !parte.ColumnasFuera.Contains(c))
+                            .Sum(c => TablaDeHoja.AnchoEnPuntos(hoja.AnchoColumna(c)));
+                        doc.Cuerpo.Add(new BloqueImagenCalculo(pngs[k]!, ancho, Path.GetFileName(ruta), hoja.Nombre, rp.ToString(), k == 0 && f.HojaPorPagina && !primera)
+                        {
+                            Fraccion = fraccion,
+                            Margen = margen,
+                        });
+                    }
+
                     primera = false;
+                    PonerCroquis(doc, croquis, puestos, pz, comoImagen: true, esUltimo, Path.GetFileName(ruta), hoja.Nombre);
                     continue;
                 }
 
@@ -690,12 +877,13 @@ public sealed class ArmadorMemoria
                 vivos?.TryGetValue(ClaveVivo(ruta, hoja.Nombre, pz.Caja), out enVivo);
 
                 // Sin los renglones que no son dato (castillos sin medidas, muros que no existen).
-                var tabla = TablaDeHoja.Extraer(libro, hoja, r, enVivo, pz.FilasFuera.ToList(), pz.ColumnasFuera.ToList());
+                var tabla = TablaDeHoja.Extraer(libro, hoja, r, enVivo, pz.FilasFuera.ToList(), pz.ColumnasFuera.ToList(), pz.CeldasFuera);
 
                 // La primera hoja de la seccion va pegada a su titulo; las demas, con
                 // «una hoja por pagina», empiezan en pagina nueva como al imprimir.
                 doc.Cuerpo.Add(new BloqueTabla(tabla, Path.GetFileName(ruta), f.HojaPorPagina && !primera));
                 primera = false;
+                PonerCroquis(doc, croquis, puestos, pz, comoImagen: false, esUltimo, Path.GetFileName(ruta), hoja.Nombre);
 
                 if (tabla.FormulasSinValor > 0 && enVivo is null)
                 {
@@ -950,6 +1138,9 @@ public sealed class ArmadorMemoria
     };
 
     private IReadOnlyDictionary<string, string>? _imagenes;
+
+    // Los datos de la memoria que se esta armando (los campos de los pies de las figuras).
+    private DatosMemoria _datos = new();
 
     public static string ClaveVivo(string ruta, string hoja, RangoCeldas r) => $"{Clave(ruta)}|{hoja}|{r}";
 

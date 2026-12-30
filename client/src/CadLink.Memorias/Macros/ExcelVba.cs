@@ -17,8 +17,10 @@ namespace CadLink.Memorias.Macros;
 //    - escribir pone el valor o la formula en el calculo, y lo que la macro cambia de formato se
 //      anota (CambiosDeFormato) para guardarlo en el libro;
 //    - Worksheet_Change de la hoja corre si EnableEvents esta encendido, como en Excel.
-//  Lo que no se puede hacer igual sin Excel (graficas, formas, insertar renglones, copiar hojas)
-//  detiene la macro con NoSoportadoEnCadLink y ese boton se corre con Excel.
+//  Tambien lo que cambia la forma del libro: agregar, copiar, borrar y renombrar hojas (aqui y en
+//  LibroCalculoHojas.cs), insertar y borrar renglones y celdas (RangoVba), el formato condicional y
+//  las graficas (GraficasVba.cs). Lo que todavia no se hace igual sin Excel detiene la macro con
+//  NoSoportadoEnCadLink, y CadLink dice que boton y que instruccion (ya no se manda a Excel).
 // ============================================================================
 
 public sealed class ExcelVba : ObjetoVba
@@ -40,12 +42,15 @@ public sealed class ExcelVba : ObjetoVba
         Anfitrion = anfitrion;
 
         var codigos = fuentes.HojaPorCodigo.ToDictionary(kv => kv.Value, kv => kv.Key, StringComparer.OrdinalIgnoreCase);
-        var indice = 0;
 
-        foreach (var info in formato.Hojas)
+        // Las hojas en el orden del calculo: el del libro, con las que una macro anterior agrego, copio o
+        // borro y todavia no se guardan (LibroCalculoHojas.cs). Las demas son las del archivo.
+        foreach (var h in calculo.Hojas.Where(h => !h.Externa))
         {
-            codigos.TryGetValue(info.Nombre, out var codigo);
-            _hojas.Add(new HojaVba(this, info.Nombre, ++indice, codigo ?? info.Nombre, info.Oculta));
+            var antes = h.Parte is not null && calculo.NombresDeAntes.TryGetValue(h.Parte, out var a) ? a : h.Nombre;
+            var info = h.Plantilla is null ? formato.Info(antes) : null;
+            codigos.TryGetValue(antes, out var codigo);
+            _hojas.Add(new HojaVba(this, h.Nombre, codigo ?? h.Nombre, info?.Oculta ?? false) { NombreDelFormato = info?.Nombre });
         }
 
         // Las partes de cada hoja (para leer sus validaciones si una macro las cambia).
@@ -89,6 +94,9 @@ public sealed class ExcelVba : ObjetoVba
 
     internal RangoVba? Portapapeles { get; set; }
 
+    /// <summary>Lo ultimo que se copio como imagen (Range.CopyPicture), para pegarlo en el Word de CadLink.</summary>
+    internal CapturaDeRango? Captura { get; set; }
+
     public bool ScreenUpdating { get; private set; } = true;
 
     public bool EnableEvents { get; private set; } = true;
@@ -101,6 +109,187 @@ public sealed class ExcelVba : ObjetoVba
             HojaActiva = h;
             Seleccion = new RangoVba(h, new RangoCeldas(fila, columna, fila, columna));
         }
+    }
+
+    internal int Posicion(HojaVba h) => _hojas.IndexOf(h);
+
+    // ------------------------------------------------------------------ hojas nuevas, copiadas, borradas
+
+    private static readonly char[] NoVanEnNombre = { ':', '\\', '/', '?', '*', '[', ']' };
+
+    /// <summary>
+    /// Una hoja nueva (en blanco, o copia de «copiaDe») antes de «antes» o despues de «despues» (si no dicen,
+    /// al final). Queda activa, como en Excel. El calculo pone sus celdas (LibroCalculo.AgregarHoja); aqui se
+    /// copia el formato que la macro le haya puesto a la de origen.
+    /// </summary>
+    internal HojaVba AgregarHoja(HojaVba? copiaDe, HojaVba? antes, HojaVba? despues)
+    {
+        string nombre;
+
+        if (copiaDe is null)
+        {
+            var n = 1;
+
+            while (Hoja("Hoja" + n) is not null)
+            {
+                n++;
+            }
+
+            nombre = "Hoja" + n;
+        }
+        else
+        {
+            // «IRREGULARIDADES (2)», como Excel (con el nombre cortado para que quepa en 31 letras).
+            var n = 2;
+
+            do
+            {
+                var sufijo = " (" + n + ")";
+                nombre = (copiaDe.Nombre.Length + sufijo.Length > 31 ? copiaDe.Nombre[..(31 - sufijo.Length)] : copiaDe.Nombre) + sufijo;
+                n++;
+            }
+            while (Hoja(nombre) is not null);
+        }
+
+        var lugar = antes is not null ? Posicion(antes) : despues is not null ? Posicion(despues) + 1 : _hojas.Count;
+
+        if (lugar < 0)
+        {
+            throw new ErrorVba(1004, "La hoja de Before / After no está en el libro.");
+        }
+
+        // El lugar en el calculo: el de la hoja de al lado (las listas son las mismas, en el mismo orden).
+        var calcDeAlLado = lugar < _hojas.Count ? Calculo.Hoja(_hojas[lugar].Nombre) : null;
+        var lugarCalc = calcDeAlLado is null ? Calculo.Hojas.Count : Calculo.Hojas.ToList().IndexOf(calcDeAlLado);
+        Calculo.AgregarHoja(nombre, lugarCalc, copiaDe?.Calculo);
+
+        var codigo = 1;
+
+        while (_hojas.Any(h => string.Equals(h.CodeName, "Hoja" + codigo, StringComparison.OrdinalIgnoreCase)) || Fuentes.HojaPorCodigo.ContainsKey("Hoja" + codigo))
+        {
+            codigo++;
+        }
+
+        var nueva = new HojaVba(this, nombre, "Hoja" + codigo, false) { NombreDelFormato = copiaDe?.NombreDelFormato };
+        _hojas.Insert(lugar, nueva);
+
+        if (copiaDe is not null)
+        {
+            if (_partes.TryGetValue(copiaDe.Nombre, out var parte))
+            {
+                _partes[nombre] = parte;
+            }
+
+            if (CambiosSiHay?.Hojas.TryGetValue(copiaDe.Nombre, out var ch) == true)
+            {
+                Cambios.Hojas[nombre] = ch.Copia();
+            }
+
+            // Una copia de una hoja oculta tambien sale oculta (Excel copia su estado).
+            if (CambiosSiHay?.EstadoDeHojas.TryGetValue(copiaDe.Nombre, out var estado) == true)
+            {
+                Cambios.EstadoDeHojas[nombre] = estado;
+            }
+            else if (copiaDe.Oculta)
+            {
+                Cambios.EstadoDeHojas[nombre] = "hidden";
+            }
+        }
+
+        HojaActiva = nueva;
+        Seleccion = new RangoVba(nueva, new RangoCeldas(1, 1, 1, 1));
+        return nueva;
+    }
+
+    /// <summary>ws.Delete: con DisplayAlerts pregunta, como Excel; devuelve True si la borro.</summary>
+    internal bool BorrarHoja(HojaVba h)
+    {
+        if (h.Borrada)
+        {
+            throw new ErrorVba(424);
+        }
+
+        if (_hojas.Count(x => !x.Oculta && !(CambiosSiHay?.EstadoDeHojas.TryGetValue(x.Nombre, out var e) == true && e != "visible")) <= 1 && !EstaOculta(h))
+        {
+            throw new ErrorVba(1004, "Un libro debe contener al menos una hoja visible.");
+        }
+
+        if (_alertas && Anfitrion.Mensaje($"CadLink eliminará permanentemente la hoja «{h.Nombre}». ¿Desea continuar?", 1 + 48, "Microsoft Excel") != 1)
+        {
+            return false;
+        }
+
+        Calculo.BorrarHoja(h.Calculo);
+        var lugar = Posicion(h);
+        _hojas.Remove(h);
+        h.Borrada = true;
+        _partes.Remove(h.Nombre);
+        _xmlDeHojas.Remove(h.Nombre);
+        CambiosSiHay?.Hojas.Remove(h.Nombre);
+        CambiosSiHay?.EstadoDeHojas.Remove(h.Nombre);
+
+        if (ReferenceEquals(HojaActiva, h))
+        {
+            HojaActiva = _hojas.Skip(Math.Max(0, lugar - 1)).FirstOrDefault(x => !EstaOculta(x)) ?? _hojas.FirstOrDefault(x => !EstaOculta(x));
+            Seleccion = HojaActiva is null ? null : new RangoVba(HojaActiva, new RangoCeldas(1, 1, 1, 1));
+        }
+
+        return true;
+    }
+
+    private bool EstaOculta(HojaVba h) =>
+        CambiosSiHay?.EstadoDeHojas.TryGetValue(h.Nombre, out var e) == true ? e != "visible" : h.Oculta;
+
+    /// <summary>ws.Name = …: con las reglas de Excel (sin «: \ / ? * [ ]», hasta 31 letras, sin repetir).</summary>
+    internal void RenombrarHoja(HojaVba h, string nuevo)
+    {
+        if (string.Equals(h.Nombre, nuevo, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        if (nuevo.Length == 0 || nuevo.Length > 31 || nuevo.IndexOfAny(NoVanEnNombre) >= 0 || nuevo.StartsWith('\'') || nuevo.EndsWith('\'')
+            || nuevo.Equals("Historial", StringComparison.OrdinalIgnoreCase) || nuevo.Equals("History", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ErrorVba(1004, "El nombre de la hoja no es válido.");
+        }
+
+        if (Hoja(nuevo) is { } otra && !ReferenceEquals(otra, h))
+        {
+            throw new ErrorVba(1004, "Ese nombre ya lo tiene otra hoja.");
+        }
+
+        var viejo = h.Nombre;
+        Calculo.RenombrarHoja(h.Calculo, nuevo);
+        h.Nombre = nuevo;
+        MoverClave(_partes, viejo, nuevo);
+        MoverClave(_xmlDeHojas, viejo, nuevo);
+
+        if (CambiosSiHay is { } c)
+        {
+            MoverClave(c.Hojas, viejo, nuevo);
+            MoverClave(c.EstadoDeHojas, viejo, nuevo);
+        }
+    }
+
+    private static void MoverClave<T>(Dictionary<string, T> d, string viejo, string nuevo)
+    {
+        if (d.Remove(viejo, out var v))
+        {
+            d[nuevo] = v;
+        }
+    }
+
+    /// <summary>ws.Move Before / After, dentro del libro.</summary>
+    internal void MoverHoja(HojaVba h, HojaVba? antes, HojaVba? despues)
+    {
+        _hojas.Remove(h);
+        var lugar = antes is not null ? Posicion(antes) : despues is not null ? Posicion(despues) + 1 : _hojas.Count;
+        _hojas.Insert(Math.Clamp(lugar, 0, _hojas.Count), h);
+        var calc = h.Calculo;
+        var deAlLado = lugar < _hojas.Count - 1 ? Calculo.Hoja(_hojas[lugar + 1].Nombre) : null;
+        var lista = Calculo.Hojas.Where(x => !ReferenceEquals(x, calc)).ToList();
+        Calculo.MoverHoja(calc, deAlLado is null ? lista.Count : lista.IndexOf(deAlLado));
     }
 
     internal HojaVba? Hoja(string nombre) =>
@@ -693,10 +882,33 @@ internal sealed class HojasVba : ObjetoVba, IRecorribleVba
             }
 
             case "add":
+            {
+                // Worksheets.Add [Before], [After], [Count], [Type]: hojas en blanco antes de la activa (o donde
+                // digan), la ultima queda activa; devuelve esa.
+                var antes = args.Arg(0, "Before") as HojaVba;
+                var despues = args.Arg(1, "After") as HojaVba;
+                var cuantas = args.Hay(2, "Count") ? Math.Max(1, Vba.ALong(args.Arg(2, "Count"))) : 1;
+
+                if (args.Hay(3, "Type") && Vba.ALong(args.Arg(3, "Type")) is not (-4167 or 1))
+                {
+                    throw new NoSoportadoEnCadLink("agregar una hoja de gráfica o de macros (Sheets.Add con Type)");
+                }
+
+                HojaVba? ultima = null;
+
+                for (var i = 0; i < cuantas; i++)
+                {
+                    ultima = _x.AgregarHoja(null, antes ?? (despues is null ? _x.HojaActiva : null), despues);
+                }
+
+                return ultima;
+            }
+
             case "copy":
             case "delete":
             case "move":
-                throw new NoSoportadoEnCadLink("agregar, copiar o borrar hojas (Sheets." + miembro + ")");
+                // Sheets(Array(...)).Copy y las demas sobre varias hojas a la vez.
+                throw new NoSoportadoEnCadLink("copiar, mover o borrar varias hojas a la vez (Sheets." + miembro + ")");
             case "visible":
                 return -1;
             case "application":
@@ -711,30 +923,37 @@ internal sealed class HojasVba : ObjetoVba, IRecorribleVba
 /// <summary>Una hoja.</summary>
 public sealed class HojaVba : ObjetoVba
 {
-    internal HojaVba(ExcelVba x, string nombre, int indice, string codeName, bool oculta)
+    internal HojaVba(ExcelVba x, string nombre, string codeName, bool oculta)
     {
         Excel = x;
         Nombre = nombre;
-        Indice = indice;
         CodeName = codeName;
         Oculta = oculta;
     }
 
     internal ExcelVba Excel { get; }
 
-    internal string Nombre { get; }
+    /// <summary>Su nombre de ahora (ws.Name = … lo cambia).</summary>
+    internal string Nombre { get; set; }
 
-    internal int Indice { get; }
+    /// <summary>Su lugar entre las hojas del libro (desde 1): cambia si una macro agrega, borra o mueve hojas.</summary>
+    internal int Indice => Excel.Posicion(this) + 1;
 
     internal string CodeName { get; }
 
     internal bool Oculta { get; private set; }
 
+    /// <summary>La hoja del archivo de la que se lee su formato (la de origen en una copia; null en una hoja nueva en blanco).</summary>
+    internal string? NombreDelFormato { get; set; }
+
+    /// <summary>Ya no esta en el libro (ws.Delete): usarla da error, como en Excel.</summary>
+    internal bool Borrada { get; set; }
+
     public override string Tipo => "Worksheet";
 
-    internal HojaCalculo Calculo => Excel.Calculo.Hoja(Nombre) ?? throw new ErrorVba(1004, $"La hoja «{Nombre}» no se puede calcular.");
+    internal HojaCalculo Calculo => (Borrada ? null : Excel.Calculo.Hoja(Nombre)) ?? throw new ErrorVba(Borrada ? 424 : 1004, $"La hoja «{Nombre}» no se puede calcular.");
 
-    internal HojaConFormato? Formato => Excel.Formato.Hoja(Nombre);
+    internal HojaConFormato? Formato => NombreDelFormato is null ? null : Excel.Formato.Hoja(NombreDelFormato);
 
     private static readonly HashSet<string> Miembros = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -826,8 +1045,13 @@ public sealed class HojaVba : ObjetoVba
                 }
 
                 throw new NoSoportadoEnCadLink("Worksheet.Paste");
-            case "shapes":
             case "chartobjects":
+            {
+                var co = new GraficasDeHojaVba(this);
+                return args.Count == 0 ? co : co.Leer(string.Empty, args);
+            }
+
+            case "shapes":
             case "pictures":
             case "oleobjects":
             case "hyperlinks":
@@ -835,9 +1059,30 @@ public sealed class HojaVba : ObjetoVba
             case "pivottables":
                 throw new NoSoportadoEnCadLink($"Worksheet.{miembro} (formas, gráficas, vínculos)");
             case "copy":
-            case "delete":
             case "move":
-                throw new NoSoportadoEnCadLink($"copiar, mover o borrar una hoja (Worksheet.{miembro})");
+            {
+                var antes = args.Arg(0, "Before") as HojaVba;
+                var despues = args.Arg(1, "After") as HojaVba;
+
+                if (antes is null && despues is null)
+                {
+                    throw new NoSoportadoEnCadLink($"copiar o mover la hoja a un libro nuevo (Worksheet.{miembro} sin Before ni After)");
+                }
+
+                if (miembro.Equals("copy", StringComparison.OrdinalIgnoreCase))
+                {
+                    Excel.AgregarHoja(this, antes, despues);
+                }
+                else
+                {
+                    Excel.MoverHoja(this, antes, despues);
+                }
+
+                return null;
+            }
+
+            case "delete":
+                return Excel.BorrarHoja(this);
         }
 
         throw new NoSoportadoEnCadLink("Worksheet." + miembro);
@@ -863,7 +1108,8 @@ public sealed class HojaVba : ObjetoVba
             case "displaypagebreaks":
                 return;
             case "name":
-                throw new NoSoportadoEnCadLink("cambiarle el nombre a una hoja");
+                Excel.RenombrarHoja(this, Vba.ACadena(valor));
+                return;
         }
 
         base.Escribir(miembro, args, valor);
@@ -888,7 +1134,7 @@ internal sealed class NombresVba : ObjetoVba, IRecorribleVba
 
     private List<(string Nombre, int? Hoja, string Formula)> Lista() =>
         _x.Calculo.NombresDefinidos()
-            .Where(n => _hoja is null || n.Hoja == _hoja.Indice - 1)
+            .Where(n => _hoja is null || n.Hoja == _hoja.Calculo.Indice)
             .Where(n => !n.Nombre.StartsWith("_xlnm.", StringComparison.Ordinal))
             .ToList();
 
@@ -909,7 +1155,7 @@ internal sealed class NombresVba : ObjetoVba, IRecorribleVba
                 {
                     var local = _hoja is null ? null : _x.Calculo.Hoja(_hoja.Nombre);
                     var f = _x.Calculo.FormulaDeNombre(s, local ?? (_x.HojaActiva is { } ha ? _x.Calculo.Hoja(ha.Nombre) : null));
-                    return f is null ? throw new ErrorVba(1004, $"No existe el nombre «{s}».") : new NombreVba(_x, s, _hoja is null ? null : _hoja.Indice - 1, f);
+                    return f is null ? throw new ErrorVba(1004, $"No existe el nombre «{s}».") : new NombreVba(_x, s, _hoja?.Calculo.Indice, f);
                 }
 
                 var lista = Lista();
@@ -936,8 +1182,8 @@ internal sealed class NombresVba : ObjetoVba, IRecorribleVba
                     formula = Vba.ACadena(refiere);
                 }
 
-                _x.Calculo.DefinirNombre(nombre, formula, _hoja is null ? null : _hoja.Indice - 1);
-                return new NombreVba(_x, nombre, _hoja is null ? null : _hoja.Indice - 1, formula.TrimStart('='));
+                _x.Calculo.DefinirNombre(nombre, formula, _hoja?.Calculo.Indice);
+                return new NombreVba(_x, nombre, _hoja?.Calculo.Indice, formula.TrimStart('='));
             }
         }
 
@@ -986,7 +1232,7 @@ internal sealed class NombreVba : ObjetoVba
     }
 
     /// <summary>El rango al que se refiere el nombre, o null si no es un rango.</summary>
-    public RangoVba? Rango() => RangoVba.DeReferencia(_x, _formula, _hoja is { } i && i < _x.Hojas.Count ? _x.Hojas[i] : _x.HojaActiva);
+    public RangoVba? Rango() => RangoVba.DeReferencia(_x, _formula, _hoja is { } i ? _x.Hojas.FirstOrDefault(h => !h.Borrada && _x.Calculo.Hoja(h.Nombre)?.Indice == i) ?? _x.HojaActiva : _x.HojaActiva);
 }
 
 // ---------------------------------------------------------------- funciones de hoja

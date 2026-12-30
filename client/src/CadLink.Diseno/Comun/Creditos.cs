@@ -28,8 +28,8 @@ public static class Creditos
 
     /// <summary>Lo que se dice en «Acerca de»: una línea.</summary>
     public const string Resumen =
-        "El diseño con las NTC 2023, sus hojas de cálculo, el diagrama de interacción 3D y el dibujo del refuerzo de " +
-        "los muros adaptan los algoritmos y los colores de STRUCTURAL DESIGN, de Luis Maldonado de la Torre (licencia MIT). " +
+        "El diseño con las NTC 2023, sus hojas de cálculo, el diagrama de interacción 3D y los dibujos del refuerzo de " +
+        "los muros y del armado de las trabes adaptan los algoritmos y los colores de STRUCTURAL DESIGN, de Luis Maldonado de la Torre (licencia MIT). " +
         "Ver Ayuda → Agradecimientos.";
 
     /// <summary>
@@ -65,7 +65,7 @@ public static class Creditos
         "El diseño de vigas, columnas, muros de concreto armado, mampostería confinada, cimentación, losas y " +
         "escaleras con las NTC 2023 de la Ciudad de México, el diagrama de interacción 3D de columnas y muros " +
         "de concreto armado, el dibujo del refuerzo de los muros en la vista de las hojas (varillas, estribos, " +
-        "grapas y cotas), y las hojas de cálculo «... - NTC 2023» (columnas, muros de concreto armado, " +
+        "grapas y cotas), el del armado de las trabes en la vista de la hoja y en la memoria (alzado y cortes), y las hojas de cálculo «... - NTC 2023» (columnas, muros de concreto armado, " +
         "trabes dúctiles, losa en una dirección, zapata aislada, zapata combinada y cimiento de piedra) adaptan " +
         "los algoritmos del programa STRUCTURAL DESIGN, de Luis Maldonado de la Torre (Universidad Nacional " +
         "de Ingeniería, Perú), escrito para las normas peruanas E.030, E.060 y E.070:\n" +

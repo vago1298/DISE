@@ -78,6 +78,30 @@ internal static class PruebaMampo
         LosGrupos(hojas, salida);
     }
 
+    /// <summary>
+    /// Una parte nada mas (con toda la sección junta la máquina se queda sin memoria): 1 = las macros del libro, 2 = los
+    /// cuadros juntados, la conexión de la corrida y el botón «LEER TODO DE ETABS», 3 = los grupos A y B.
+    /// </summary>
+    public static void Parte(int parte, string hojas, string salida, Action<string, bool, string> comprobar)
+    {
+        _check = comprobar;
+
+        switch (parte)
+        {
+            case 1:
+                LasMacrosDelLibro(hojas, salida);
+                break;
+            case 2:
+                LosCuadrosJuntados();
+                LaConexionDeLaCorrida();
+                ElBoton(hojas, salida);
+                break;
+            default:
+                LosGrupos(hojas, salida);
+                break;
+        }
+    }
+
     private static void LasMacrosDelLibro(string hojas, string salida)
     {
         Console.WriteLine($"[{Libro}] las macros de ETABS del libro, en CadLink");
@@ -86,8 +110,9 @@ internal static class PruebaMampo
         var macros = MacrosDelLibro.Leer(copia);
         var noCorren = DeEtabs.Where(m => macros.Revisar(m) is not null).Select(m => $"{m}: {macros.Revisar(m)}").ToList();
         Check($"MacrosDelLibro.Revisar: CadLink corre completas las {DeEtabs.Length} macros del PANEL (las de ETABS y las de filas) y las que llaman", noCorren.Count == 0, string.Join(" | ", noCorren));
-        Check("y dice por qué no corren «Capturas_a_Word» (Word) y «Diagrama_PM_Todos» (gráficas de Excel)",
-            macros.Revisar("Capturas_a_Word") is not null && macros.Revisar("Diagrama_PM_Todos") is not null,
+        // Ronda 8: ningún botón va a Excel; las capturas a Word y las gráficas P-M también las hace CadLink (SinExcel.cs).
+        Check("y también «Capturas_a_Word» (Word) y «Diagrama_PM_Todos» (gráficas), que antes iban a Excel",
+            macros.Revisar("Capturas_a_Word") is null && macros.Revisar("Diagrama_PM_Todos") is null,
             $"{macros.Revisar("Capturas_a_Word")} / {macros.Revisar("Diagrama_PM_Todos")}");
 
         // ---- botón 2: longitud de muros

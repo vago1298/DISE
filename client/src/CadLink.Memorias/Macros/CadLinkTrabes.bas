@@ -1,6 +1,6 @@
 Attribute VB_Name = "CadLinkTrabes"
 '==========================================================================================
-' CadLinkTrabes  -  todas las trabes de concreto del modelo de ETABS, de un jalón
+' CadLinkTrabes  -  todas las trabes de concreto del modelo de ETABS (o de SAP2000), de un jalón
 '
 ' Escrito desde cero para CadLink. Este módulo no está en el libro ni se escribe en él: CadLink lo
 ' agrega EN MEMORIA a las macros de «TRABES DE CONCRETO» cuando lee su proyecto de VBA (el libro se
@@ -23,6 +23,24 @@ Attribute VB_Name = "CadLinkTrabes"
 '       renglón activo a TRABE»), se calcula y su resumen se escribe a la derecha de la tabla (AQ:BD;
 '       AP queda vacía): si cumple, qué revisiones no, el armado y los estribos que da la hoja, las D/C
 '       de flexión y de cortante y la flecha. Al final la hoja TRABE queda como estaba.
+'
+'   DisenarTodasLasTrabes (hojas ETABS y TRABE)
+'       Un diseño por cada sección de trabe que USA el modelo abierto de ETABS o de SAP2000 (las secciones con
+'       «TRABE DE CONCRETO» en sus notas que tienen frames; las definidas que ningún frame usa no cuentan), con
+'       la envolvente de sus trabes (las reglas de «Leer trabe crítica» del libro). El armado lo propone el
+'       detallador de vigas de CadLink (CreateObject("CadLink.Diseno").ProponerTrabe: corridas, la varilla de
+'       los bastones, el estribo y sus ramas, la piel) y, si la hoja TRABE pide más (la separación libre, el
+'       cortante, el acero inferior), se ajusta con sus revisiones. Cada trabe queda en su propio libro, una
+'       copia de este (CreateObject("CadLink.Copias")): en la memoria abierta, cada una en su sección; sin
+'       memoria, junto a las copias sueltas. La primera puede ir en este libro, si su hoja TRABE no tiene ya
+'       otra trabe del modelo (se pregunta). Las que ya tienen su diseño (este libro o una copia cuya «Trabe =»
+'       es esa sección) no se tocan: lo que el ingeniero editó en ellas se queda.
+'   DisenarTrabe (hojas ETABS y TRABE)
+'       La lista de las trabes que usa el modelo (sección, b × h, cuántas trabes y en qué pisos) y el diseño
+'       de la que se escoja; si ya tenía diseño, se pregunta antes de volver a diseñarla.
+'   AgregarTrabe (hojas ETABS y TRABE)
+'       Un libro nuevo para una trabe que se llena a mano: la hoja de la empresa, con sus datos por omisión,
+'       y el nombre que se escriba en «Trabe =».
 '
 '   Lo que se usa del libro (sin cambiarlo): Conectar (los mismos avisos con ETABS cerrado) y LeerFrame
 '   (el mismo renglón), por Application.Run. Lo que escribe en TRABE no se le pide a EnviarFila sino que
@@ -715,4 +733,758 @@ Private Function Mayor(ByVal a As Variant, ByVal b As Variant) As Variant
     Else
         Mayor = a
     End If
+End Function
+
+'========================================================================== DISEÑAR (UN LIBRO POR TRABE)
+' Las secciones de trabe que usa el modelo (Secciones): nombre, b y h, cuántas trabes, sus pisos y
+' etiquetas (para el cuadro y para «Ubicación =»), y la envolvente de sus trabes en un renglón de 40
+' columnas como los de la hoja ETABS (la que «Leer trabe crítica» del libro manda a TRABE).
+Private dNom() As String, dB() As Variant, dH() As Variant, dCuantas() As Long, dPisos() As String, dDonde() As String, dFila() As Variant, nD As Long
+Private gPrograma As String
+
+' Los datos del armado en TRABE, los que escribe el diseño: lo que tenían al empezar (vuelve al final, o
+' cada vez que una trabe se diseña en una copia) y si era fórmula.
+Private aDir As Variant, aAntes() As Variant, aFormula() As Boolean
+
+' Las fórmulas de las cantidades de bastones de la hoja de la empresa: un diseño las usa (la hoja calcula
+' cuántas hacen falta) aunque el libro tenga escrito un número que las forzaba.
+Private Const F_G77 As String = "=IF($F$59>$J$66,ROUNDUP(($F$59-$J$66)/VLOOKUP($B$77,$AN$7:$AP$14,2,FALSE),0),0)"
+Private Const F_G81 As String = "=IF($F$61>$J$70,ROUNDUP(($F$61-$J$70)/VLOOKUP($B$81,$AN$7:$AP$14,2,FALSE),0),0)"
+Private Const F_G85 As String = "=IF($F$63>$J$66,ROUNDUP(($F$63-$J$66)/VLOOKUP($B$85,$AN$7:$AP$14,2,FALSE),0),0)"
+
+' DISEÑAR TODAS LAS TRABES: un diseño por cada sección de trabe que usa el modelo de ETABS o de SAP2000.
+Public Sub DisenarTodasLasTrabes()
+    Disenar True
+End Sub
+
+' DISEÑAR TRABE: la lista de las secciones de trabe que usa el modelo, para diseñar solo la que se escoja.
+Public Sub DisenarTrabe()
+    Disenar False
+End Sub
+
+Private Sub Disenar(ByVal todas As Boolean)
+    Dim wt As Object, copias As Object, sm As Object, sap As Boolean, cmb As Variant, faltan As String, prev As Long, ret As Long
+    Dim ok As Boolean, msg As String, aviso As String, t0 As Double, i As Long, k As Long, elegida As Long, txt As String, lista As String
+    Dim disenos As Object, aqui As String, libre As Boolean, usarAqui As Long, quien() As String, donde() As String, enAqui As Long
+    Dim hechas As String, nHechas As Long, cumplen As Long, guardadas As String, nGuardadas As Long, r As Variant, res As String, ruta As String
+    Dim orden() As Long, resp As Long, ajustes As String, m As Long, resDe() As String
+
+    t0 = Timer
+    Set wt = ThisWorkbook.Worksheets(H_TRB)
+    msg = HojaTrabeConocida(wt)
+    If Len(msg) > 0 Then MsgBox "La hoja TRABE no es la que conoce CadLink: " & msg & "." & vbCrLf & "No se diseñó nada.", vbExclamation: Exit Sub
+    Set copias = CreateObject("CadLink.Copias")
+    If Not copias.Hay Then MsgBox "Aquí CadLink no puede hacer copias de este libro, y cada trabe diseñada va en su propio libro. Abra el libro desde la pestaña Hojas de cálculo de CadLink.", vbExclamation: Exit Sub
+
+    Set sm = ModeloAbierto(sap)
+    If sm Is Nothing Then Exit Sub
+    If Not sm.GetModelIsLocked Then MsgBox "El modelo no tiene resultados. Corra el análisis en " & gPrograma & ".", vbExclamation: Exit Sub
+    cmb = CombinacionesDeD7(sm, faltan)
+    If IsEmpty(cmb) Then MsgBox "Ninguna combinación de la lista existe en el modelo:" & vbCrLf & faltan, vbExclamation: Exit Sub
+
+    prev = sm.GetPresentUnits
+    ret = sm.SetPresentUnits(KGF_CM)
+    On Error GoTo Falla
+    aviso = Secciones(sm, sap, cmb)
+    ok = True
+
+Restaurar:
+    On Error Resume Next
+    ret = sm.SetPresentUnits(prev)
+    On Error GoTo 0
+    If Not ok Then MsgBox "No se pudo leer el modelo de " & gPrograma & " (" & msg & ")." & vbCrLf & gPrograma & " se quedó con sus unidades y no se diseñó nada.", vbCritical: Exit Sub
+    If Len(faltan) > 0 Then aviso = aviso & IIf(Len(aviso) > 0, vbCrLf & vbCrLf, "") & "No existen en el modelo (se omiten):" & vbCrLf & SinSaltoFinal(faltan)
+
+    If nD = 0 Then
+        MsgBox "No se diseñó nada: el modelo no tiene trabes de concreto rectangulares con resultados." & vbCrLf & vbCrLf & _
+               IIf(Len(aviso) > 0, aviso, "Ninguna sección de frame dice «" & MARCA & "» en sus notas. Márquelas en " & gPrograma & ": " & _
+               "Define > Section Properties > Frame Sections > la sección > Notes > «" & MARCA & "»."), vbExclamation
+        Exit Sub
+    End If
+
+    ' Los diseños que ya hay: el de este libro (su «Trabe =» es una sección del modelo) y los de sus copias.
+    Set disenos = copias.Disenos(H_TRB, "F" & eFilaDe(wt, "Trabe ="))
+    aqui = Trim(CStr(wt.Cells(eFilaDe(wt, "Trabe ="), 6).Value))
+    libre = True
+    For k = 1 To nD
+        If dNom(k) = aqui Then libre = False
+    Next k
+
+    ' DISEÑAR TRABE: cuál.
+    If todas Then
+        elegida = 0
+    Else
+        lista = ""
+        For k = 1 To nD
+            lista = lista & k & ") " & dNom(k) & " · " & Medidas(k) & " · " & dCuantas(k) & IIf(dCuantas(k) = 1, " trabe", " trabes") & " en " & dPisos(k)
+            If dNom(k) = aqui Then
+                lista = lista & " (ya diseñada: en este libro)"
+            ElseIf disenos.Exists(dNom(k)) Then
+                lista = lista & " (ya diseñada)"
+            End If
+            lista = lista & vbCrLf
+        Next k
+        txt = InputBox("Las trabes que usa el modelo de " & gPrograma & " (secciones con «" & MARCA & "» en sus notas que tienen frames):" & vbCrLf & vbCrLf & _
+                       lista & vbCrLf & "Escriba el número (o el nombre) de la que quiere diseñar:", "DISEÑAR TRABE", "1")
+        If Len(Trim(txt)) = 0 Then Exit Sub
+        elegida = 0
+        If IsNumeric(Trim(txt)) Then
+            If CLng(Trim(txt)) >= 1 And CLng(Trim(txt)) <= nD Then elegida = CLng(Trim(txt))
+        End If
+        If elegida = 0 Then
+            For k = 1 To nD
+                If StrComp(dNom(k), Trim(txt), vbTextCompare) = 0 Then elegida = k
+            Next k
+        End If
+        If elegida = 0 Then MsgBox "«" & txt & "» no es una de las trabes de la lista: no se diseñó nada.", vbExclamation: Exit Sub
+    End If
+
+    ' Dónde va cada una: «aquí» (este libro), un archivo (una copia que ya la tiene, o una nueva) o «» (se queda como está).
+    ReDim quien(1 To nD): ReDim donde(1 To nD)
+    For k = 1 To nD
+        If todas Or k = elegida Then
+            If dNom(k) = aqui Then
+                quien(k) = "aquí"
+            ElseIf disenos.Exists(dNom(k)) Then
+                quien(k) = "copia": donde(k) = disenos(dNom(k))
+            Else
+                quien(k) = "nueva"
+            End If
+            ' Una que ya tiene su diseño no se toca al diseñar todas (lo que se editó se queda); al escogerla, se pregunta.
+            If quien(k) <> "nueva" Then
+                If todas Then
+                    guardadas = guardadas & IIf(nGuardadas > 0, vbCrLf, "") & "  " & dNom(k) & ": " & IIf(quien(k) = "aquí", "en este libro", NombreDeArchivo(donde(k)))
+                    nGuardadas = nGuardadas + 1
+                    quien(k) = ""
+                Else
+                    resp = MsgBox("La trabe " & dNom(k) & " ya tiene su diseño (" & IIf(quien(k) = "aquí", "en este libro", NombreDeArchivo(donde(k))) & ")." & vbCrLf & vbCrLf & _
+                                  "¿La diseño otra vez con lo que dice ahora el modelo? Lo que se cambió a mano en ese diseño se pierde.", vbYesNo + vbQuestion, "DISEÑAR TRABE")
+                    If resp <> vbYes Then Exit Sub
+                End If
+            End If
+        End If
+    Next k
+
+    ' La primera trabe nueva puede ir en este libro, si su hoja TRABE no tiene ya el diseño de otra trabe del modelo.
+    enAqui = 0
+    If libre Then
+        For k = 1 To nD
+            If quien(k) = "nueva" Then enAqui = k: Exit For
+        Next k
+        If enAqui > 0 Then
+            resp = MsgBox("La hoja TRABE de este libro todavía no tiene el diseño de una trabe del modelo (dice «Trabe = " & Corto(aqui, 60) & "»)." & vbCrLf & vbCrLf & _
+                          "¿Diseño en ella la trabe " & dNom(enAqui) & "? Lo que tiene ahora se reemplaza." & IIf(todas, " Las demás van cada una en una copia de este libro.", "") & vbCrLf & vbCrLf & _
+                          "Sí: " & dNom(enAqui) & " en este libro.   No: " & IIf(todas, "todas", "la trabe") & " en copias nuevas; este libro se queda como está.", _
+                          vbYesNoCancel + vbQuestion, IIf(todas, "DISEÑAR TODAS LAS TRABES", "DISEÑAR TRABE"))
+            If resp = vbCancel Then Exit Sub
+            If resp = vbYes Then quien(enAqui) = "aquí" Else enAqui = 0
+        End If
+    End If
+
+    ' Cada una, desde la hoja TRABE de ahora (los datos que no vienen del modelo: f'c, fy, apoyos, grupo…), y la
+    ' de este libro al final, para que la hoja se quede con ella.
+    Entradas wt
+    EntradasDelArmado wt
+    Revisiones wt
+    ReDim orden(1 To nD): ReDim resDe(1 To nD)
+    i = 0
+    For k = 1 To nD
+        If quien(k) <> "" And quien(k) <> "aquí" Then i = i + 1: orden(i) = k
+    Next k
+    For k = 1 To nD
+        If quien(k) = "aquí" Then i = i + 1: orden(i) = k
+    Next k
+
+    For i = 1 To UBound(orden)
+        k = orden(i)
+        If k = 0 Then Exit For
+        Application.StatusBar = "Diseñando la trabe " & dNom(k) & " (" & i & ")…"
+        r = UnDiseno(wt, k, ajustes)
+        res = "  " & dNom(k) & " (" & Medidas(k) & ", " & dCuantas(k) & IIf(dCuantas(k) = 1, " trabe", " trabes") & "): " & r(0) & " · arriba " & r(2) & _
+              IIf(Len(r(3) & r(4)) > 0, " y bastones " & Unir(r(3), r(4)), "") & "; abajo " & r(5) & IIf(Len(r(6)) > 0, " y bastón " & r(6), "") & "; " & r(7)
+        If r(0) = "CUMPLE" Then cumplen = cumplen + 1 Else res = res & vbCrLf & "      No cumple: " & r(1)
+        If Len(ajustes) > 0 Then res = res & vbCrLf & "      La hoja pidió más que el motor: " & ajustes
+        If quien(k) = "aquí" Then
+            res = res & vbCrLf & "      → en este libro"
+        Else
+            If quien(k) = "nueva" Then ruta = copias.Ruta(dNom(k)) Else ruta = donde(k)
+            ruta = copias.Guardar(ruta, dNom(k))
+            res = res & vbCrLf & "      → " & NombreDeArchivo(ruta)
+            ' La que sigue parte de la hoja TRABE de antes, no de esta.
+            For m = 1 To UBound(eFila)
+                Devolver wt, m
+            Next m
+            DevolverElArmado wt
+        End If
+        resDe(k) = res
+        nHechas = nHechas + 1
+    Next i
+    Application.StatusBar = False
+    ' En el cuadro, en el orden de las secciones.
+    For k = 1 To nD
+        If Len(resDe(k)) > 0 Then hechas = hechas & IIf(Len(hechas) > 0, vbCrLf, "") & resDe(k)
+    Next k
+
+    If nHechas = 0 Then
+        msg = "No se diseñó ninguna trabe: todas las del modelo ya tienen su diseño y no se tocaron (lo que se editó en ellas se queda):" & vbCrLf & guardadas & vbCrLf & vbCrLf & _
+              "Para diseñar otra vez una, use «DISEÑAR TRABE» y escójala."
+        If Len(aviso) > 0 Then msg = msg & vbCrLf & vbCrLf & aviso
+        MsgBox msg, vbInformation
+        Exit Sub
+    End If
+    msg = nHechas & IIf(nHechas = 1, " trabe diseñada", " trabes diseñadas") & " con el detallador de CadLink (NTC-Concreto 2023) y revisada" & IIf(nHechas = 1, "", "s") & _
+          " con la hoja TRABE, con lo que dice el modelo de " & gPrograma & " (" & Format(Timer - t0, "0.0") & " s): " & cumplen & " " & IIf(cumplen = 1, "cumple", "cumplen") & " y " & (nHechas - cumplen) & " no." & _
+          vbCrLf & vbCrLf & hechas
+    If nGuardadas > 0 Then msg = msg & vbCrLf & vbCrLf & "Ya tenían su diseño y no se tocaron (lo que se editó en ellas se queda; para diseñar otra vez una, use «DISEÑAR TRABE»):" & vbCrLf & guardadas
+    If Len(aviso) > 0 Then msg = msg & vbCrLf & vbCrLf & aviso
+    msg = msg & vbCrLf & vbCrLf & "Cada trabe es un libro aparte (en la memoria abierta, cada uno en su sección; sin memoria, en " & copias.Carpeta & "). " & _
+          "Ábralo, cambie lo que quiera (varillas, cantidades, estribos, apoyos) y la hoja TRABE recalcula y revisa al momento."
+    MsgBox msg, IIf(cumplen < nHechas, vbExclamation, vbInformation)
+    Exit Sub
+
+Falla:
+    msg = "error " & Err.Number & ": " & Err.Description
+    Resume Restaurar
+End Sub
+
+' AGREGAR TRABE: un libro nuevo (la hoja de la empresa, con sus datos por omisión) para una trabe que se llena a mano.
+Public Sub AgregarTrabe()
+    Dim copias As Object, disenos As Object, nombre As String, n As Long, ruta As String, wt As Object, fila As Long, fUb As Long
+
+    Set copias = CreateObject("CadLink.Copias")
+    If Not copias.Hay Then MsgBox "Aquí CadLink no puede hacer copias de este libro. Abra el libro desde la pestaña Hojas de cálculo de CadLink.", vbExclamation: Exit Sub
+    Set wt = ThisWorkbook.Worksheets(H_TRB)
+    fila = eFilaDe(wt, "Trabe =")
+    fUb = eFilaDe(wt, "Ubicación =")
+    If fila = 0 Or fUb = 0 Then MsgBox "La hoja TRABE no tiene los renglones «Trabe =» y «Ubicación =»: no es la que conoce CadLink.", vbExclamation: Exit Sub
+    Set disenos = copias.Disenos(H_TRB, "F" & fila)
+    n = disenos.Count + 1
+    Do While disenos.Exists("T-" & n) Or Trim(CStr(wt.Cells(fila, 6).Value)) = "T-" & n
+        n = n + 1
+    Loop
+    nombre = Trim(InputBox("Nombre de la trabe nueva (así se llama en su hoja TRABE y en la memoria; por ejemplo «T-3 eje B»):", "AGREGAR TRABE", "T-" & n))
+    If Len(nombre) = 0 Then Exit Sub
+    If disenos.Exists(nombre) Or Trim(CStr(wt.Cells(fila, 6).Value)) = nombre Then
+        MsgBox "Ya hay una trabe que se llama «" & nombre & "»" & IIf(disenos.Exists(nombre), " (" & NombreDeArchivo(disenos(nombre)) & ")", " (este libro)") & ". Escoja otro nombre.", vbExclamation
+        Exit Sub
+    End If
+    ruta = copias.DeLaPlantilla(copias.Ruta(nombre), nombre, H_TRB, Array("F" & fila, nombre, "F" & fUb, ""))
+    MsgBox "Trabe «" & nombre & "» agregada: " & NombreDeArchivo(ruta) & ", con los datos por omisión de la hoja de la empresa." & vbCrLf & vbCrLf & _
+           "Llene su hoja TRABE a mano (medidas, momentos y cortantes, armado); la hoja calcula y revisa al momento.", vbInformation
+End Sub
+
+' El modelo abierto: ETABS o SAP2000 (si están los dos, se pregunta). Nothing, y el aviso, si no hay ninguno.
+Private Function ModeloAbierto(ByRef sap As Boolean) As Object
+    Dim etabs As Object, sap2000 As Object, resp As Long
+    Set etabs = Abierto("CSI.ETABS.API.ETABSObject", "ETABSv1.Helper")
+    Set sap2000 = Abierto("CSI.SAP2000.API.SapObject", "SAP2000v1.Helper")
+    If Not etabs Is Nothing And Not sap2000 Is Nothing Then
+        resp = MsgBox("Están abiertos ETABS y SAP2000. ¿Leo las trabes del modelo de ETABS?" & vbCrLf & vbCrLf & "Sí: de ETABS.   No: de SAP2000.", vbYesNoCancel + vbQuestion)
+        If resp = vbCancel Then Exit Function
+        If resp = vbNo Then Set etabs = Nothing
+    End If
+    If Not etabs Is Nothing Then
+        sap = False: gPrograma = "ETABS"
+        Set ModeloAbierto = etabs
+    ElseIf Not sap2000 Is Nothing Then
+        sap = True: gPrograma = "SAP2000"
+        Set ModeloAbierto = sap2000
+    Else
+        MsgBox "No se encontró ETABS ni SAP2000 abierto. Abra el modelo (analizado) y vuelva a pulsar el botón.", vbExclamation
+    End If
+End Function
+
+' El SapModel del programa abierto, o Nothing, sin avisos: GetObject y, si no responde, el Helper de su API (en
+' CadLink las dos recorren la secuencia de conexión completa, la de STRUCTURAL DESIGN).
+Private Function Abierto(ByVal progid As String, ByVal helper As String) As Object
+    Dim app As Object, sm As Object
+    On Error Resume Next
+    Set app = GetObject(, progid)
+    If Err.Number <> 0 Then Err.Clear: Set app = Nothing
+    If app Is Nothing Then
+        Set app = CreateObject(helper).GetObject(progid)
+        If Err.Number <> 0 Then Err.Clear: Set app = Nothing
+    End If
+    If Not app Is Nothing Then
+        Set sm = app.SapModel
+        If Err.Number <> 0 Then Err.Clear: Set sm = Nothing
+    End If
+    On Error GoTo 0
+    Set Abierto = sm
+End Function
+
+' Las secciones de trabe que usa el modelo, cada una con la envolvente de sus trabes (dNom…, nD). Las mismas
+' reglas que «LEER DE ETABS TODAS LAS TRABES DE CONCRETO»: «TRABE DE CONCRETO» en las notas de la sección, en
+' palabras completas, sin contratrabes, solo rectangulares, y el renglón de cada trabe con LeerFrame del libro
+' (en SAP2000, con FilaDeSap2000, el mismo cálculo). Una sección que ningún frame usa no sale: no está en la
+' lista de frames. Devuelve lo que no entró, contado y con nombre.
+Private Function Secciones(sm As Object, ByVal sap As Boolean, cmb As Variant) As String
+    Dim n As Long, nom() As String, sec() As String, pis() As String, pt1() As String, pt2() As String
+    Dim x1() As Double, y1() As Double, z1() As Double, x2() As Double, y2() As Double, z2() As Double
+    Dim ang() As Double, dx1() As Double, dx2() As Double, dy1() As Double, dy2() As Double, dz1() As Double, dz2() As Double, card() As Long
+    Dim clase As Object, cual As Object, nivel As Object, noRect As Object, ilegibles As Object, contras As Object, etq As Object
+    Dim i As Long, j As Long, k As Long, f As Variant, e As Variant, ret As Long, lab As String, piso As String, sinRes As String, nSinRes As Long
+    Dim nudos As Object, s As String, sAuto As String, p1 As String, p2 As String, c As Variant, z As Double, r As String
+    Dim claves() As String, orden() As Long, tmpN() As String, tmpF() As Variant, tmpE() As Object, porPiso As Object, pk As Variant
+
+    Set clase = CreateObject("Scripting.Dictionary")
+    Set cual = CreateObject("Scripting.Dictionary")
+    Set nivel = CreateObject("Scripting.Dictionary")
+    Set noRect = CreateObject("Scripting.Dictionary")
+    Set ilegibles = CreateObject("Scripting.Dictionary")
+    Set contras = CreateObject("Scripting.Dictionary")
+    nD = 0
+
+    ' Todos los frames: en ETABS de un jalón; en SAP2000 (sin GetAllFrames ni pisos) uno por uno, y su «piso» es su elevación.
+    If sap Then
+        ret = sm.FrameObj.GetNameList(n, nom)
+        If ret <> 0 Then Err.Raise 1004, , "SAP2000 no dio la lista de frames (FrameObj.GetNameList)"
+        If n > 0 Then
+            ReDim sec(0 To n - 1): ReDim pis(0 To n - 1): ReDim z1(0 To n - 1): ReDim z2(0 To n - 1)
+        End If
+        Set nudos = CreateObject("Scripting.Dictionary")
+        For i = 0 To n - 1
+            s = "": sAuto = "": p1 = "": p2 = ""
+            On Error Resume Next
+            ret = -1
+            ret = sm.FrameObj.GetSection(nom(i), s, sAuto)
+            If Err.Number <> 0 Or ret <> 0 Then s = ""
+            Err.Clear
+            On Error GoTo 0
+            sec(i) = s
+            ret = sm.FrameObj.GetPoints(nom(i), p1, p2)
+            If ret <> 0 Then Err.Raise 1004, , "SAP2000 no dio los nudos de la barra " & nom(i) & " (FrameObj.GetPoints)"
+            c = Nudo(sm, nudos, p1): z1(i) = c(2)
+            c = Nudo(sm, nudos, p2): z2(i) = c(2)
+            pis(i) = Elevacion(z1(i), z2(i))
+        Next i
+    Else
+        ret = sm.FrameObj.GetAllFrames(n, nom, sec, pis, pt1, pt2, x1, y1, z1, x2, y2, z2, ang, dx1, dx2, dy1, dy2, dz1, dz2, card)
+        If ret <> 0 Then Err.Raise 1004, , "ETABS no dio la lista de frames (FrameObj.GetAllFrames)"
+    End If
+
+    For i = 0 To n - 1
+        If Not clase.Exists(sec(i)) Then
+            If Len(Trim(sec(i))) = 0 Or UCase(Trim(sec(i))) = "NONE" Then clase.Add sec(i), 0 Else clase.Add sec(i), ClaseDeSeccion(sm, sec(i))
+        End If
+    Next i
+
+    ReDim tmpN(1 To n + 1): ReDim tmpF(1 To n + 1)
+    For i = 0 To n - 1
+        Select Case clase(sec(i))
+            Case 1
+                f = Empty
+                On Error Resume Next
+                If sap Then f = FilaDeSap2000(sm, nom(i), pis(i), cmb) Else f = Application.Run("ModTrabesETABS.LeerFrame", sm, nom(i), cmb)
+                If Err.Number <> 0 Then f = Empty
+                Err.Clear
+                On Error GoTo 0
+                If IsEmpty(f) Then
+                    nSinRes = nSinRes + 1
+                    If nSinRes <= MAX_NOMBRES Then
+                        lab = nom(i): piso = pis(i)
+                        If Not sap Then
+                            On Error Resume Next
+                            ret = sm.FrameObj.GetLabelFromName(nom(i), lab, piso)
+                            Err.Clear
+                            On Error GoTo 0
+                            If Len(lab) = 0 Then lab = nom(i)
+                        End If
+                        sinRes = sinRes & IIf(nSinRes > 1, ", ", "") & lab & " (" & piso & ")"
+                    End If
+                Else
+                    z = z1(i)
+                    If z2(i) > z Then z = z2(i)
+                    If Not nivel.Exists(CStr(f(1))) Then
+                        nivel.Add CStr(f(1)), z
+                    ElseIf z > nivel(CStr(f(1))) Then
+                        nivel(CStr(f(1))) = z
+                    End If
+                    ' La envolvente de la sección, con las reglas de «Leer trabe crítica» del libro: la mayor b, h y L, y el
+                    ' mayor de cada momento y cortante con su combinación y la trabe de donde sale.
+                    If Not cual.Exists(sec(i)) Then
+                        nD = nD + 1
+                        cual.Add sec(i), nD
+                        tmpN(nD) = sec(i)
+                        e = f
+                        For j = 9 To 17 Step 2
+                            If Len(CStr(e(j))) > 0 Then e(j) = e(j) & " [" & f(0) & " " & f(1) & "]"
+                        Next j
+                        tmpF(nD) = Array(e, CreateObject("Scripting.Dictionary"))
+                    Else
+                        k = cual(sec(i))
+                        e = tmpF(k)(0)
+                        For j = 5 To 7
+                            If Val(CStr(f(j))) > Val(CStr(e(j))) Then e(j) = f(j)
+                        Next j
+                        For j = 8 To 16 Step 2
+                            If f(j) > e(j) Then e(j) = f(j): e(j + 1) = f(j + 1) & " [" & f(0) & " " & f(1) & "]"
+                        Next j
+                        For j = 18 To 39
+                            If f(j) > e(j) Then e(j) = f(j)
+                        Next j
+                        tmpF(k) = Array(e, tmpF(k)(1))
+                    End If
+                    k = cual(sec(i))
+                    Set porPiso = tmpF(k)(1)
+                    If porPiso.Exists(CStr(f(1))) Then porPiso(CStr(f(1))) = porPiso(CStr(f(1))) & vbTab & CStr(f(0)) Else porPiso.Add CStr(f(1)), CStr(f(0))
+                End If
+            Case 2
+                Contar noRect, sec(i)
+            Case 3
+                Contar ilegibles, sec(i)
+            Case 4
+                Contar contras, sec(i)
+        End Select
+    Next i
+
+    ' En orden natural de su nombre (T25X50 antes que T30X60), y en cada una sus pisos de arriba hacia abajo.
+    If nD > 0 Then
+        ReDim claves(1 To nD): ReDim orden(1 To nD)
+        For k = 1 To nD
+            claves(k) = ClaveNatural(tmpN(k)): orden(k) = k
+        Next k
+        Ordenar claves, orden, nD
+        ReDim dNom(1 To nD): ReDim dB(1 To nD): ReDim dH(1 To nD): ReDim dCuantas(1 To nD): ReDim dPisos(1 To nD): ReDim dDonde(1 To nD): ReDim dFila(1 To nD)
+        For k = 1 To nD
+            e = tmpF(orden(k))(0)
+            Set porPiso = tmpF(orden(k))(1)
+            dNom(k) = tmpN(orden(k))
+            dB(k) = e(5): dH(k) = e(6)
+            DescribirPisos porPiso, nivel, dPisos(k), dDonde(k), dCuantas(k)
+            e(0) = dNom(k)
+            dFila(k) = e
+        Next k
+    End If
+
+    If contras.Count > 0 Then r = Contratrabes(contras)
+    If noRect.Count > 0 Or ilegibles.Count > 0 Or nSinRes > 0 Then r = r & IIf(Len(r) > 0, vbCrLf & vbCrLf, "") & Omitidos(noRect, ilegibles, nSinRes, sinRes)
+    Secciones = r
+End Function
+
+' Los pisos de una sección, de arriba hacia abajo («AZOTEA, N2, N1»), sus trabes por piso en orden natural
+' («AZOTEA B1, B2, B10 · N2 B3») y cuántas son.
+Private Sub DescribirPisos(porPiso As Object, nivel As Object, ByRef pisos As String, ByRef donde As String, ByRef cuantas As Long)
+    Dim k As Variant, n As Long, claves() As String, orden() As Long, nombres() As String, i As Long, j As Long, labs As Variant
+    Dim cl() As String, ol() As Long, t As String, puestos As Long
+    n = porPiso.Count
+    ReDim claves(1 To n): ReDim orden(1 To n): ReDim nombres(1 To n)
+    For Each k In porPiso.Keys
+        i = i + 1
+        nombres(i) = CStr(k)
+        claves(i) = Format(1000000000# - nivel(CStr(k)), "0000000000.000") & "|" & ClaveNatural(CStr(k))
+        orden(i) = i
+    Next k
+    Ordenar claves, orden, n
+    pisos = "": donde = "": cuantas = 0
+    For i = 1 To n
+        labs = Split(porPiso(nombres(orden(i))), vbTab)
+        ReDim cl(1 To UBound(labs) + 1): ReDim ol(1 To UBound(labs) + 1)
+        For j = 0 To UBound(labs)
+            cl(j + 1) = ClaveNatural(CStr(labs(j))): ol(j + 1) = j
+        Next j
+        Ordenar cl, ol, UBound(labs) + 1
+        t = ""
+        For j = 1 To UBound(labs) + 1
+            If puestos < MAX_NOMBRES Then t = t & IIf(Len(t) > 0, ", ", "") & labs(ol(j))
+            puestos = puestos + 1
+        Next j
+        cuantas = cuantas + UBound(labs) + 1
+        pisos = pisos & IIf(i > 1, ", ", "") & nombres(orden(i))
+        If Len(t) > 0 Then donde = donde & IIf(Len(donde) > 0, " · ", "") & nombres(orden(i)) & " " & t
+    Next i
+    If puestos > MAX_NOMBRES Then donde = donde & " y " & (puestos - MAX_NOMBRES) & " más"
+End Sub
+
+' «25 × 50 cm».
+Private Function Medidas(ByVal k As Long) As String
+    Medidas = Cifra(Val(CStr(dB(k)))) & " × " & Cifra(Val(CStr(dH(k)))) & " cm"
+End Function
+
+' 25 → «25»; 25.5 → «25.5».
+Private Function Cifra(ByVal v As Double) As String
+    If Abs(v - Round(v, 0)) < 0.001 Then Cifra = Format(v, "0") Else Cifra = Format(v, "0.0")
+End Function
+
+' Una trabe en la hoja TRABE: la envolvente de su sección (con las reglas de «Enviar renglón activo a TRABE»), su
+' nombre en «Trabe =» y sus trabes en «Ubicación =»; el armado que propone el motor, ajustado si la hoja pide
+' más; y su resumen, como el de «CALCULAR TODAS LAS TRABES» (AQ..BD). En «ajustes», lo que se cambió de lo del motor.
+Private Function UnDiseno(wt As Object, ByVal k As Long, ByRef ajustes As String) As Variant
+    Dim r As Object, lista As String, v As Double
+    Llenar wt, dFila(k)
+    If eFila(2) > 0 Then wt.Cells(eFila(2), 6).Value = "Envolvente de " & dCuantas(k) & IIf(dCuantas(k) = 1, " trabe", " trabes") & " (" & gPrograma & "): " & dDonde(k)
+    DevolverElArmado wt
+    If Not wt.Range("G77").HasFormula Then wt.Range("G77").Formula = F_G77
+    If Not wt.Range("G81").HasFormula Then wt.Range("G81").Formula = F_G81
+    If Not wt.Range("G85").HasFormula Then wt.Range("G85").Formula = F_G85
+
+    Set r = CreateObject("CadLink.Diseno").ProponerTrabe(wt)
+    ajustes = ""
+    If r("Propuesta") Then
+        PonerLecho wt, "B66", "G66", "B67", "G67", r("SupVarilla"), r("SupCantidad"), r("SupVarilla2"), r("SupCantidad2")
+        PonerLecho wt, "B70", "G70", "B71", "G71", r("InfVarilla"), r("InfCantidad"), r("InfVarilla2"), r("InfCantidad2")
+        ' La varilla de cada bastón (la del motor, o la de las corridas de su lecho si el motor no lo pide: la hoja
+        ' revisa en el eje del apoyo y puede pedir uno); su cantidad la calcula la hoja.
+        If r("BastonIzq") > 0 Then v = r("BastonIzq") Else v = r("SupVarilla")
+        wt.Range("B77").Value = v
+        If r("BastonDer") > 0 Then v = r("BastonDer") Else v = r("SupVarilla")
+        wt.Range("B85").Value = v
+        If r("BastonInf") > 0 Then v = r("BastonInf") Else v = r("InfVarilla")
+        wt.Range("B81").Value = v
+        If r("Estribo") > 0 Then wt.Range("F50").Value = r("Estribo")
+        If r("Ramas") >= 2 Then wt.Range("X91").Value = r("Ramas")
+        If r("Piel") > 0 Then wt.Range("F99").Value = r("Piel")
+        ajustes = Ajustar(wt)
+    Else
+        ' Sin propuesta del motor, el armado de la hoja, ajustado con sus revisiones.
+        ajustes = "el motor no propuso (" & r("Motivo") & "); se ajustó el armado de la hoja: " & Ajustar(wt)
+    End If
+    UnDiseno = Resumen(wt, lista)
+End Function
+
+' Las corridas de un lecho: las de esquina y las intermedias (la segunda varilla de la hoja; sin intermedias, la misma
+' varilla con cantidad 0, para que la hoja la encuentre en su tabla).
+Private Sub PonerLecho(wt As Object, ByVal cv As String, ByVal cn As String, ByVal cv2 As String, ByVal cn2 As String, ByVal v As Double, ByVal n As Double, ByVal v2 As Double, ByVal n2 As Double)
+    If v <= 0 Or n <= 0 Then Exit Sub
+    wt.Range(cv).Value = v
+    wt.Range(cn).Value = n
+    If n2 > 0 And v2 > 0 Then
+        wt.Range(cv2).Value = v2
+        wt.Range(cn2).Value = n2
+    Else
+        wt.Range(cv2).Value = v
+        wt.Range(cn2).Value = 0
+    End If
+End Sub
+
+' Lo que la hoja TRABE pide además de lo del motor (el motor revisa en el paño con la compatibilidad de deformaciones;
+' la hoja, en el eje del apoyo y con sus fórmulas), un cambio a la vez y otra vez la hoja, mientras haya revisiones
+' que se arreglan con el armado: la separación libre (una varilla más gruesa en el bastón o en las corridas), el
+' cortante (un estribo más grueso o una rama más), el acero inferior y la piel. Lo que pide otra sección (b, h o
+' f'c: «Aumentar sección», «Sobrereforzada», «Aumentar peralte», «Replantear dimensiones») no se toca: lo
+' decide el ingeniero. Devuelve lo que se cambió.
+Private Function Ajustar(wt As Object) As String
+    Dim paso As Long, hecho As String, r As String
+    For paso = 1 To 20
+        hecho = ""
+        If Pide(wt, "L90") Then
+            hecho = MasGruesa(wt, "B77", "G77", "B66", "G66", "B67", "G67", "bastón superior izquierdo", "separación libre")
+        ElseIf Pide(wt, "L94") Then
+            hecho = MasGruesa(wt, "B85", "G85", "B66", "G66", "B67", "G67", "bastón superior derecho", "separación libre")
+        ElseIf Pide(wt, "L92") Then
+            hecho = MasGruesa(wt, "B81", "G81", "B70", "G70", "B71", "G71", "bastón inferior", "separación libre")
+        ElseIf Pide(wt, "M70") Or Pide(wt, "AD132") Then
+            wt.Range("G70").Value = wt.Range("G70").Value + 1
+            hecho = "una corrida inferior más (" & Texto(wt, "AN21") & ")"
+        ElseIf Pide(wt, "AD131") Then
+            wt.Range("G66").Value = wt.Range("G66").Value + 1
+            hecho = "una corrida superior más (" & Texto(wt, "AN20") & ")"
+        ElseIf Pide(wt, "AD100") Or Pide(wt, "AD103") Then
+            If wt.Range("F50").Value < 5 And Siguiente(wt, wt.Range("F50").Value, 5) > 0 Then
+                wt.Range("F50").Value = Siguiente(wt, wt.Range("F50").Value, 5)
+                hecho = "estribo del #" & wt.Range("F50").Value
+            ElseIf wt.Range("X91").Value < 4 Then
+                wt.Range("X91").Value = wt.Range("X91").Value + 1
+                hecho = wt.Range("X91").Value & " ramas de estribo"
+            End If
+        ElseIf Pide(wt, "AD130") Or Pide(wt, "L106") Then
+            If Siguiente(wt, wt.Range("F99").Value, 8) > 0 Then
+                wt.Range("F99").Value = Siguiente(wt, wt.Range("F99").Value, 8)
+                hecho = "piel del #" & wt.Range("F99").Value
+            End If
+        End If
+        If Len(hecho) = 0 Then Exit For
+        r = r & IIf(Len(r) > 0, "; ", "") & hecho
+    Next paso
+    Ajustar = r
+End Function
+
+' La revisión de esa celda no pasa («=>…»).
+Private Function Pide(wt As Object, ByVal celda As String) As Boolean
+    Pide = Left(Texto(wt, celda), 2) = "=>"
+End Function
+
+' Separación libre que no alcanza: el bastón con una varilla más gruesa (menos barras), o, si ya no hay, las corridas de
+' ese lecho (la misma área con menos barras).
+Private Function MasGruesa(wt As Object, ByVal cb As String, ByVal cnb As String, ByVal cv As String, ByVal cn As String, ByVal cv2 As String, ByVal cn2 As String, _
+                           ByVal que As String, ByVal porque As String) As String
+    Dim s As Double, area As Double, n As Double
+    If wt.Range(cnb).Value > 0 Then
+        s = Siguiente(wt, wt.Range(cb).Value, 8)
+        If s > 0 Then
+            wt.Range(cb).Value = s
+            MasGruesa = que & " del #" & s & " (" & porque & ")"
+            Exit Function
+        End If
+    End If
+    s = Siguiente(wt, wt.Range(cv).Value, 8)
+    If s = 0 Then Exit Function
+    area = wt.Range(cn).Value * AreaDe(wt, wt.Range(cv).Value) + wt.Range(cn2).Value * AreaDe(wt, wt.Range(cv2).Value)
+    n = Int(area / AreaDe(wt, s) - 0.000001) + 1
+    If n < 2 Then n = 2
+    wt.Range(cv).Value = s: wt.Range(cn).Value = n
+    wt.Range(cv2).Value = s: wt.Range(cn2).Value = 0
+    MasGruesa = "corridas del #" & s & " (" & porque & ")"
+End Function
+
+' La varilla que sigue a «v» en la tabla de la hoja (AN7:AN14), hasta «tope»; 0 si no hay.
+Private Function Siguiente(wt As Object, ByVal v As Double, ByVal tope As Double) As Double
+    Dim f As Long, x As Variant, mejor As Double
+    For f = 7 To 14
+        x = wt.Cells(f, 40).Value
+        If VarType(x) = vbDouble Then
+            If x > v + 0.000001 And x <= tope + 0.000001 Then
+                If mejor = 0 Or x < mejor Then mejor = x
+            End If
+        End If
+    Next f
+    Siguiente = mejor
+End Function
+
+' El área de una varilla en la tabla de la hoja (AO).
+Private Function AreaDe(wt As Object, ByVal v As Double) As Double
+    Dim f As Long
+    For f = 7 To 14
+        If Abs(Val(CStr(wt.Cells(f, 40).Value)) - v) < 0.000001 Then AreaDe = Val(CStr(wt.Cells(f, 41).Value)): Exit Function
+    Next f
+    AreaDe = 1
+End Function
+
+' Los datos del armado de TRABE (las corridas, los bastones, el estribo, sus ramas y la piel): lo que tienen ahora.
+Private Sub EntradasDelArmado(wt As Object)
+    Dim i As Long
+    aDir = Array("B66", "G66", "B67", "G67", "B70", "G70", "B71", "G71", "B77", "G77", "B81", "G81", "B85", "G85", "F50", "X91", "F99", "F98")
+    ReDim aAntes(0 To UBound(aDir)): ReDim aFormula(0 To UBound(aDir))
+    For i = 0 To UBound(aDir)
+        aFormula(i) = wt.Range(aDir(i)).HasFormula
+        If aFormula(i) Then aAntes(i) = wt.Range(aDir(i)).Formula Else aAntes(i) = wt.Range(aDir(i)).Value
+    Next i
+End Sub
+
+Private Sub DevolverElArmado(wt As Object)
+    Dim i As Long
+    For i = 0 To UBound(aDir)
+        If aFormula(i) Then wt.Range(aDir(i)).Formula = aAntes(i) Else wt.Range(aDir(i)).Value = aAntes(i)
+    Next i
+End Sub
+
+' El renglón de un frame de SAP2000, con el mismo cálculo que LeerFrame del libro (la API de SAP2000 no tiene etiquetas
+' ni pisos: la etiqueta es el nombre del frame y el piso, su elevación). Empty si no hay resultados.
+Private Function FilaDeSap2000(sm As Object, ByVal nom As String, ByVal piso As String, cmb As Variant) As Variant
+    Dim f(0 To 39) As Variant, ret As Long, secc As String, sAuto As String, p1 As String, p2 As String
+    Dim x1 As Double, y1 As Double, z1 As Double, x2 As Double, y2 As Double, z2 As Double, Lc As Double
+    Dim fn As String, mat As String, t3 As Double, t2 As Double, col As Long, notes As String, guid As String
+    Dim nR As Long, obj() As String, sta() As Double, elm() As String, esta() As Double, cas() As String, stp() As String, stn() As Double
+    Dim P() As Double, V2() As Double, V3() As Double, T() As Double, M2() As Double, M3() As Double
+    Dim i As Long, j As Long, k As Long, a As Long, b As Long, xi As Double, m As Double, xk As Double, clave As String
+    Dim mneg(0 To 10) As Double, mpos(0 To 10) As Double
+
+    ret = sm.FrameObj.GetSection(nom, secc, sAuto)
+    ret = sm.FrameObj.GetPoints(nom, p1, p2)
+    ret = sm.PointObj.GetCoordCartesian(p1, x1, y1, z1)
+    ret = sm.PointObj.GetCoordCartesian(p2, x2, y2, z2)
+    Lc = Sqr((x2 - x1) ^ 2 + (y2 - y1) ^ 2 + (z2 - z1) ^ 2)
+    f(0) = nom: f(1) = piso: f(2) = nom: f(3) = "BEAM": f(4) = secc: f(7) = Round(Lc / 100, 3)
+    On Error Resume Next
+    ret = sm.PropFrame.GetRectangle(secc, fn, mat, t3, t2, col, notes, guid)
+    If ret = 0 And t3 > 0 Then f(5) = Round(t2, 1): f(6) = Round(t3, 1)
+    On Error GoTo 0
+    ret = sm.Results.Setup.DeselectAllCasesAndCombosForOutput
+    For i = 0 To UBound(cmb)
+        ret = sm.Results.Setup.SetComboSelectedForOutput(CStr(cmb(i)), True)
+    Next i
+    ret = sm.Results.FrameForce(nom, 0, nR, obj, sta, elm, esta, cas, stp, stn, P, V2, V3, T, M2, M3)
+    If ret <> 0 Or nR = 0 Or Lc <= 0 Then FilaDeSap2000 = Empty: Exit Function
+    f(8) = 0#: f(10) = 0#: f(12) = 0#: f(14) = 0#: f(16) = 0#
+    For i = 0 To nR - 1
+        xi = sta(i) / Lc
+        m = M3(i) / 100000#
+        clave = cas(i) & IIf(Len(stp(i)) > 0, " (" & stp(i) & ")", "")
+        If xi <= 1 / 3 And -m > f(8) Then f(8) = -m: f(9) = clave
+        If xi >= 2 / 3 And -m > f(12) Then f(12) = -m: f(13) = clave
+        If m > f(10) Then f(10) = m: f(11) = clave & " x=" & Format(sta(i) / 100, "0.00") & " m"
+        If xi <= 0.5 And Abs(V2(i)) / 1000# > f(14) Then f(14) = Abs(V2(i)) / 1000#: f(15) = clave
+        If xi > 0.5 And Abs(V2(i)) / 1000# > f(16) Then f(16) = Abs(V2(i)) / 1000#: f(17) = clave
+    Next i
+    a = 0
+    Do While a < nR
+        b = a
+        Do While b + 1 < nR
+            If cas(b + 1) <> cas(a) Or stp(b + 1) <> stp(a) Or stn(b + 1) <> stn(a) Or sta(b + 1) < sta(b) Then Exit Do
+            b = b + 1
+        Loop
+        For k = 0 To 10
+            xk = k / 10 * Lc
+            m = Interpolar(sta, M3, a, b, xk) / 100000#
+            If -m > mneg(k) Then mneg(k) = -m
+            If m > mpos(k) Then mpos(k) = m
+        Next k
+        a = b + 1
+    Loop
+    For k = 0 To 10
+        f(18 + k) = Round(mneg(k), 3): f(29 + k) = Round(mpos(k), 3)
+    Next k
+    For j = 8 To 16 Step 2
+        f(j) = Round(f(j), 3)
+    Next j
+    FilaDeSap2000 = f
+End Function
+
+' Como Interp del libro: el valor de una curva (renglones a..b) en xv, en línea recta entre estaciones.
+Private Function Interpolar(x() As Double, y() As Double, ByVal a As Long, ByVal b As Long, ByVal xv As Double) As Double
+    Dim i As Long
+    If xv <= x(a) Then Interpolar = y(a): Exit Function
+    If xv >= x(b) Then Interpolar = y(b): Exit Function
+    For i = a To b - 1
+        If xv >= x(i) And xv <= x(i + 1) Then
+            If x(i + 1) - x(i) < 0.000001 Then Interpolar = y(i) Else Interpolar = y(i) + (y(i + 1) - y(i)) * (xv - x(i)) / (x(i + 1) - x(i))
+            Exit Function
+        End If
+    Next i
+End Function
+
+' Las coordenadas de un nudo de SAP2000 (cm), pedidas una vez.
+Private Function Nudo(sm As Object, nudos As Object, ByVal p As String) As Variant
+    Dim x As Double, y As Double, z As Double, ret As Long
+    If nudos.Exists(p) Then Nudo = nudos(p): Exit Function
+    ret = sm.PointObj.GetCoordCartesian(p, x, y, z)
+    If ret <> 0 Then Err.Raise 1004, , "SAP2000 no dio las coordenadas del nudo " & p & " (PointObj.GetCoordCartesian)"
+    nudos.Add p, Array(x, y, z)
+    Nudo = nudos(p)
+End Function
+
+' El «piso» de una barra de SAP2000: su elevación, «Z = 3.50 m» («Z = 3.50 a 4.20 m» si está inclinada).
+Private Function Elevacion(ByVal za As Double, ByVal zb As Double) As String
+    Dim t As Double
+    If zb < za Then t = za: za = zb: zb = t
+    If zb - za <= 0.5 Then
+        Elevacion = "Z = " & Format(za / 100, "0.00") & " m"
+    Else
+        Elevacion = "Z = " & Format(za / 100, "0.00") & " a " & Format(zb / 100, "0.00") & " m"
+    End If
+End Function
+
+' El renglón de TRABE que se nombra así en la columna B (B1:B400), o 0.
+Private Function eFilaDe(wt As Object, ByVal etiqueta As String) As Long
+    Dim b As Variant, m As Long
+    b = wt.Range("B1:B400").Value
+    For m = 1 To 400
+        If Trim(CStr(b(m, 1))) = etiqueta Then eFilaDe = m: Exit Function
+    Next m
+End Function
+
+Private Function NombreDeArchivo(ByVal ruta As String) As String
+    Dim i As Long
+    i = InStrRev(Replace(ruta, "/", "\"), "\")
+    NombreDeArchivo = Mid(ruta, i + 1)
+End Function
+
+Private Function Corto(ByVal t As String, ByVal n As Long) As String
+    If Len(t) <= n Then Corto = t Else Corto = Left(t, n - 1) & "…"
+End Function
+
+' «2 Ø#5 · L = 95 cm» y «2 Ø#5 · L = 90 cm» → «izq. 2 Ø#5 · L = 95 cm, der. 2 Ø#5 · L = 90 cm».
+Private Function Unir(ByVal izq As String, ByVal der As String) As String
+    If Len(izq) > 0 Then Unir = "izq. " & izq
+    If Len(der) > 0 Then Unir = Unir & IIf(Len(Unir) > 0, ", ", "") & "der. " & der
 End Function

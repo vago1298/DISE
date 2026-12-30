@@ -425,8 +425,12 @@ public static class GeneradorWord
             _seccionesDelCuerpo = 0;
             _finDeApartado = -1;
 
-            Portada(cuerpo, doc);
-            Indice(cuerpo, doc);
+            if (!doc.SoloCuerpo)
+            {
+                Portada(cuerpo, doc);
+                Indice(cuerpo, doc);
+            }
+
             Cuerpo(cuerpo, doc, anchoUtil);
 
             var documento = new StringBuilder(cuerpo.Length + 4096);
@@ -722,6 +726,18 @@ public static class GeneradorWord
                         Diagrama(sb, dg, pie, anchoUtilTwips);
                         _hojaNueva = false;
                         break;
+                    case BloqueCroquis cq:
+                        Croquis(sb, cq, anchoUtilTwips);
+                        _hojaNueva = false;
+                        break;
+                    case BloqueDibujo db:
+                        Dibujo(sb, db, pie, anchoUtilTwips);
+                        _hojaNueva = false;
+                        break;
+                    case BloqueDibujoDeTrabe dt:
+                        Trabe(sb, dt, pie, anchoUtilTwips);
+                        _hojaNueva = false;
+                        break;
                     case BloqueTabla bt:
                         if (bt.SaltoAntes && !_hojaNueva)
                         {
@@ -739,6 +755,9 @@ public static class GeneradorWord
 
                         ImagenCalculo(sb, ic, anchoUtilTwips);
                         _hojaNueva = false;
+                        break;
+                    case BloqueCopia c:
+                        Copia(sb, c);
                         break;
                     case BloqueAviso:
                         // Los avisos son para quien edita; no salen en el documento.
@@ -789,7 +808,9 @@ public static class GeneradorWord
             // cabe debajo del titulo de su seccion y no se va solo a la pagina siguiente
             // dejando el titulo abandonado. Un pedazo que se paso un poco (la grafica del
             // cortante basal) sale apenas mas angosto.
-            var anchoEmu = anchoUtilTwips * 635;
+            // La parte de un pedazo con celdas en blanco (un bloque que no aplica) mide solo lo suyo, a la misma escala.
+            var parte = ic.Fraccion is > 0 and < 0.999;
+            var anchoEmu = anchoUtilTwips * 635 * (parte ? ic.Fraccion : 1);
             var altoEmu = anchoEmu * py / px;
             var maxY = Math.Min(AltoUtilTwips() * 635.0 * 0.95, ArmadorMemoria.AltoUtilPt * 12700.0);
 
@@ -803,7 +824,11 @@ public static class GeneradorWord
             var cy = (long)altoEmu;
             var dib = _dibujo++;
 
-            sb.Append("<w:p><w:pPr><w:spacing w:before=\"60\" w:after=\"60\"/><w:jc w:val=\"center\"/></w:pPr><w:r><w:drawing>")
+            sb.Append("<w:p><w:pPr><w:spacing w:before=\"60\" w:after=\"60\"/>")
+              .Append(parte
+                  ? $"<w:ind w:left=\"{Math.Round(ic.Margen * anchoUtilTwips).ToString(Inv)}\"/><w:jc w:val=\"left\"/>"
+                  : "<w:jc w:val=\"center\"/>")
+              .Append("</w:pPr><w:r><w:drawing>")
               .Append("<wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\">")
               .Append("<wp:extent cx=\"").Append(cx.ToString(Inv)).Append("\" cy=\"").Append(cy.ToString(Inv)).Append("\"/>")
               .Append("<wp:effectExtent l=\"0\" t=\"0\" r=\"0\" b=\"0\"/>")
@@ -818,6 +843,30 @@ public static class GeneradorWord
         }
 
         private bool _hojaNueva;
+
+        /// <summary>
+        /// El subtitulo de una copia del libro dentro de su seccion («Trabe T-2 (25 × 50 cm)»): en negritas, azul
+        /// marino, con una raya abajo, pegado a lo que sigue y sin estilo de titulo (no entra al indice). La segunda
+        /// copia y las que siguen empiezan en hoja nueva. Lleva el marcador de su seccion, para saltar a ella.
+        /// </summary>
+        private void Copia(StringBuilder sb, BloqueCopia c)
+        {
+            var id = _marcador++;
+            // El orden de pPr es el del esquema: keepNext, pageBreakBefore, pBdr, spacing.
+            sb.Append("<w:p><w:pPr><w:keepNext/>");
+
+            if (c.SaltoAntes && !_hojaNueva)
+            {
+                sb.Append("<w:pageBreakBefore/>");
+            }
+
+            sb.Append("<w:pBdr><w:bottom w:val=\"single\" w:sz=\"8\" w:space=\"1\" w:color=\"002060\"/></w:pBdr>")
+              .Append("<w:spacing w:before=\"0\" w:after=\"160\"/></w:pPr>")
+              .Append("<w:bookmarkStart w:id=\"").Append(id.ToString(Inv)).Append("\" w:name=\"_Sec_").Append(A(c.Id)).Append("\"/>")
+              .Append(Run(c.Texto, negrita: true, mediosPuntos: 26, color: "002060"))
+              .Append("<w:bookmarkEnd w:id=\"").Append(id.ToString(Inv)).Append("\"/></w:p>");
+            _hojaNueva = false;
+        }
 
         private string RunFuerte(string texto)
         {
@@ -1077,6 +1126,57 @@ public static class GeneradorWord
             var rid = RegistrarDatos(DiagramaEnLaMemoria.Emf(dg, d), "emf");
             FiguraEnLinea(sb, rid, (long)Math.Round(d.AnchoPt * 12700), (long)Math.Round(d.AltoPt * 12700), dg.Numero, $"diagrama {dg.Numero}.emf");
             PieDeFigura(sb, dg.Numero, dg.Pie, estiloPie);
+        }
+
+        /// <summary>Un croquis de la hoja (formas de Excel): un EMF centrado, a su tamaño o al ancho de la hoja, sin pie.</summary>
+        private void Croquis(StringBuilder sb, BloqueCroquis cq, double anchoUtilTwips)
+        {
+            var k = CroquisEnLaMemoria.PtPorPx(cq.Escena, anchoUtilTwips / 20.0);
+            var anchoPt = cq.Escena.Ancho * k;
+            var emf = EmfDeEscena.Escribir(new[] { new EscenaEnLienzo(cq.Escena, 0, 0) }, cq.Escena.Ancho, cq.Escena.Alto, anchoPt, $"{cq.Hoja}: {cq.Nombre}");
+            var rid = RegistrarDatos(emf, "emf");
+            var dib = _dibujo++;
+            var (ex, ey) = ((long)Math.Round(anchoPt * 12700), (long)Math.Round(cq.Escena.Alto * k * 12700));
+            sb.Append("<w:p><w:pPr><w:spacing w:before=\"60\" w:after=\"60\"/><w:jc w:val=\"center\"/></w:pPr><w:r><w:drawing>")
+              .Append("<wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\">")
+              .Append("<wp:extent cx=\"").Append(ex.ToString(Inv)).Append("\" cy=\"").Append(ey.ToString(Inv)).Append("\"/>")
+              .Append("<wp:effectExtent l=\"0\" t=\"0\" r=\"0\" b=\"0\"/>")
+              .Append("<wp:docPr id=\"").Append(dib.ToString(Inv)).Append("\" name=\"Croquis ").Append(dib.ToString(Inv)).Append("\" descr=\"").Append(A(cq.Hoja + ": " + cq.Nombre)).Append("\"/>")
+              .Append("<wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect=\"1\"/></wp:cNvGraphicFramePr>")
+              .Append("<a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic>")
+              .Append("<pic:nvPicPr><pic:cNvPr id=\"").Append(dib.ToString(Inv)).Append("\" name=\"croquis.emf\"/><pic:cNvPicPr/></pic:nvPicPr>")
+              .Append("<pic:blipFill><a:blip r:embed=\"").Append(rid).Append("\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>")
+              .Append("<pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"").Append(ex.ToString(Inv)).Append("\" cy=\"").Append(ey.ToString(Inv)).Append("\"/></a:xfrm>")
+              .Append("<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr>")
+              .Append("</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>");
+        }
+
+        /// <summary>Un dibujo de CadLink (el refuerzo del muro): un EMF con sus escenas, su pie y sus notas en letra chica.</summary>
+        private void Dibujo(StringBuilder sb, BloqueDibujo db, string? estiloPie, double anchoUtilTwips)
+        {
+            if (db.Figura.Escenas.Count == 0)
+            {
+                return;
+            }
+
+            var d = DibujosDeLaMemoria.Disposicion(db.Figura, anchoUtilTwips / 20.0);
+            var rid = RegistrarDatos(DibujosDeLaMemoria.Emf(db, d), "emf");
+            FiguraEnLinea(sb, rid, (long)Math.Round(d.AnchoPt * 12700), (long)Math.Round(d.AltoPt * 12700), db.Numero, $"dibujo {db.Numero}.emf");
+            PieDeFigura(sb, db.Numero, db.Pie, estiloPie);
+
+            foreach (var n in db.Figura.Notas)
+            {
+                sb.Append("<w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"40\"/></w:pPr>").Append(Run(n, mediosPuntos: 16)).Append("</w:p>");
+            }
+        }
+
+        /// <summary>El armado de la trabe de una hoja TRABE: el EMF de TrabeEnLaMemoria (las escenas de la vista previa), con su pie.</summary>
+        private void Trabe(StringBuilder sb, BloqueDibujoDeTrabe dt, string? estiloPie, double anchoUtilTwips)
+        {
+            var (emf, ancho, alto) = TrabeEnLaMemoria.Emf(dt, anchoUtilTwips / 20.0);
+            var rid = RegistrarDatos(emf, "emf");
+            FiguraEnLinea(sb, rid, (long)Math.Round(ancho * 12700), (long)Math.Round(alto * 12700), dt.Numero, $"trabe {dt.Numero}.emf");
+            PieDeFigura(sb, dt.Numero, dt.Pie, estiloPie);
         }
 
         /// <summary>El parrafo centrado de una figura con su dibujo en linea (se queda con su pie: keepNext). «ex», «ey»: EMU.</summary>

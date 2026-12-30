@@ -24,9 +24,13 @@ namespace CadLink.App;
 /// libro con sus macros y botones, y en Excel funcionan como siempre.
 /// </para>
 /// <para>
-/// Antes de correr se revisa todo lo que la macro llama (MacrosDelLibro.Revisar). Si usa algo
-/// que CadLink todavia no hace sin Excel (graficas, formas, Word, formato condicional), ese boton
-/// se corre con Excel como antes, y se dice por que.
+/// Ningun boton abre Excel (lo pidio el usuario). Lo que antes los mandaba a Excel ya lo hace CadLink:
+/// hojas nuevas, copiadas y borradas, formato condicional, graficas, insertar y borrar renglones, las
+/// capturas a Word. Antes de correr se revisa todo lo que la macro llama (MacrosDelLibro.Revisar); si
+/// usa algo que CadLink todavia no hace, o la corrida llega a algo asi (EstadoMacro.NoSoportada), CadLink
+/// dice que boton, que instruccion y donde (MainWindow.Hojas.cs, AvisarQueNoCorrio), y el libro se queda
+/// como estaba. El inventario de tools/prueba-macros-etabs (dotnet run -- inventario) corre cada boton de
+/// cada libro y dice cuales corren completos.
 /// </para>
 /// <para>
 /// El interprete de cada libro se queda vivo mientras no cambien sus macros, como Excel con el
@@ -37,9 +41,8 @@ namespace CadLink.App;
 /// Los botones de CadLink (CadLink.Memorias/Macros/MacrosDeCadLink: «LEER DE ETABS TODAS LAS
 /// TRABES DE CONCRETO» y «CALCULAR TODAS LAS TRABES» en TRABES, «Conectar SAP2000» y «Extraer modos
 /// de SAP2000» en MODOS DE VIBRACION, «LEER DE ETABS TODOS LOS MUROS DE CONCRETO» y «CALCULAR TODOS
-/// LOS MUROS» en MUROS DE CONCRETO ARMADO) llegan aqui como los del libro y los corre CadLink igual;
-/// Excel no los tiene, asi que nunca se le mandan (AvisarSiEsBotonDeCadLink). El de muros es un .xlsx
-/// sin proyecto de VBA: sus unicas macros son las de CadLink, y MacrosDe las lee igual.
+/// LOS MUROS» en MUROS DE CONCRETO ARMADO) llegan aqui como los del libro y los corre CadLink igual.
+/// El de muros es un .xlsx sin proyecto de VBA: sus unicas macros son las de CadLink, y MacrosDe las lee igual.
 /// </para>
 /// <para>
 /// Las macros se conectan a ETABS y SAP2000 con la misma secuencia que los lectores de CadLink (la de
@@ -150,8 +153,8 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Null si CadLink corre esa macro; si no, por que sigue con Excel.</summary>
-    private string? MotivoExcel(string ruta, string macro)
+    /// <summary>Null si CadLink corre esa macro; si no, lo que todavia no hace de ella (y donde).</summary>
+    private string? MotivoSinCadLink(string ruta, string macro)
     {
         var m = MacrosDe(ruta);
 
@@ -172,15 +175,22 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// Corre la macro de un boton en CadLink. False si no se pudo empezar (entonces se corre con
-    /// Excel, como antes).
+    /// Corre la macro de un boton en CadLink. False si no se pudo empezar o no se pudo terminar en CadLink (ya
+    /// se le dijo al usuario por que; nunca se manda a Excel).
     /// </summary>
     private async Task<bool> CorrerEnCadLinkAsync(string ruta, string hoja, string macro, string texto)
     {
+        var leyenda = string.IsNullOrWhiteSpace(texto) ? macro : texto.Replace('\n', ' ').Trim();
         var macros = MacrosDe(ruta);
 
-        if (macros is null || _macroCorriendo)
+        if (_macroCorriendo)
         {
+            return false;
+        }
+
+        if (macros is null)
+        {
+            AvisarQueNoCorrio(leyenda, macro, "CadLink no pudo leer las macros del libro", null, null);
             return false;
         }
 
@@ -190,19 +200,24 @@ public partial class MainWindow
             ExcelMotor.Soltar(ruta);
         }
 
-        // Lo que el usuario escribio va al archivo antes: si la macro no se pudiera terminar en
-        // CadLink, Excel la corre desde ese archivo.
+        // Lo que el usuario escribio va al archivo antes: si la macro no se pudiera terminar en CadLink, el
+        // libro vuelve a lo de ese archivo.
         GuardarCalculoAhora(ruta);
         var motor = await MotorAsync(ruta);
         var formato = _armadorHojas.Libro(ruta, out _);
 
-        if (motor is null || formato is null || !motor.Libro.CalculaTodo)
+        if (motor is null || formato is null)
         {
+            AvisarQueNoCorrio(leyenda, macro, "CadLink no pudo leer el libro para calcularlo", null, null);
             return false;
         }
 
-        var leyenda = string.IsNullOrWhiteSpace(texto) ? macro : texto.Replace('\n', ' ').Trim();
-        var anfitrion = new AnfitrionDeMacros(this, Path.GetFileNameWithoutExtension(ruta));
+        // Con funciones que CadLink no calcula, esas celdas conservan el resultado de Excel: la macro corre igual
+        // y se dice cuales.
+        var sinCalcular = motor.Libro.CalculaTodo
+            ? string.Empty
+            : " Ojo: el libro usa funciones que CadLink no calcula (" + string.Join(", ", motor.Libro.NoSoportadas.Take(5)) + "); esas celdas conservan el resultado de Excel.";
+        var anfitrion = new AnfitrionDeMacros(this, Path.GetFileNameWithoutExtension(ruta), _hojaEntrada);
         _detenerMacro = new CancellationTokenSource();
         var detener = _detenerMacro.Token;
         _macroCorriendo = true;
@@ -236,16 +251,19 @@ public partial class MainWindow
 
         if (resultado.Estado == EstadoMacro.NoSoportada)
         {
-            // Lo que alcanzo a hacer no se guarda: Excel la corre desde el archivo.
+            // Lo que alcanzo a hacer no se guarda: el libro vuelve a lo del archivo (lo de antes del boton). La
+            // proxima vez se dice antes de empezar.
             _motores.Remove(ruta);
-            _macrosDeLibros[ruta]?.Motivos.Remove(macro);
 
             if (_macrosDeLibros.TryGetValue(ruta, out var mc) && mc is not null)
             {
-                mc.Motivos[macro] = resultado.Mensaje;
+                mc.Motivos[macro] = "usa " + resultado.Mensaje + (string.IsNullOrEmpty(resultado.Donde) ? string.Empty : " (en " + resultado.Donde + ")");
             }
 
-            HojaEstadoText.Text = $"«{leyenda}» usa {resultado.Mensaje}: eso CadLink todavía no lo hace sin Excel, así que se corre con Excel.";
+            _hojaFirma = string.Empty;
+            _appClave = string.Empty;
+            AvisarQueNoCorrio(leyenda, macro, "usa " + resultado.Mensaje + ", que CadLink todavía no hace", resultado.Donde, null);
+            await PintarHojaAsync();
             return false;
         }
 
@@ -262,7 +280,7 @@ public partial class MainWindow
         switch (resultado.Estado)
         {
             case EstadoMacro.Terminada:
-                HojaEstadoText.Text = $"Listo: «{leyenda}» (CadLink, sin Excel, {resultado.Tiempo.TotalSeconds:0.0} s).";
+                HojaEstadoText.Text = $"Listo: «{leyenda}» (CadLink, sin Excel, {resultado.Tiempo.TotalSeconds:0.0} s)." + sinCalcular;
                 break;
             case EstadoMacro.Detenida:
                 HojaEstadoText.Text = $"«{leyenda}» se detuvo. Lo que alcanzó a hacer se quedó, como en Excel.";
@@ -286,6 +304,10 @@ public partial class MainWindow
                 break;
         }
 
+        // Los libros aparte que hizo un boton de CadLink (DISEÑAR TODAS LAS TRABES, DISEÑAR TRABE, AGREGAR TRABE):
+        // en el panel, y el de una sola trabe se abre aqui (MainWindow.CopiasDeBotones.cs).
+        AbrirCopiaDeUnBoton(anfitrion.Copias, macro);
+
         await PintarHojaAsync();
         return true;
     }
@@ -294,33 +316,6 @@ public partial class MainWindow
     {
         _detenerMacro?.Cancel();
         HojaEstadoText.Text = "Deteniendo la macro…";
-    }
-
-    /// <summary>
-    /// Los botones de CadLink (MacrosDeCadLink: los de las hojas ETABS de TRABES y de MUROS DE
-    /// CONCRETO ARMADO, los de SAP2000 de MODOS) no estan en las macros del libro, asi que Excel no
-    /// los tiene. Si un camino los iba a mandar a Excel (el libro
-    /// abierto en Excel, o CadLink no pudo empezar), se dice que el boton es de CadLink y por que no
-    /// corrio, en vez de pedirle a Excel una macro que no existe. True si era uno de esos.
-    /// </summary>
-    private bool AvisarSiEsBotonDeCadLink(string macro, string texto, string? motivo)
-    {
-        if (!MacrosDeCadLink.EsDeCadLink(macro))
-        {
-            return false;
-        }
-
-        var leyenda = string.IsNullOrWhiteSpace(texto) ? macro : texto.Replace('\n', ' ').Trim();
-        var porque = motivo ?? "CadLink no pudo empezarlo";
-        HojaEstadoText.Text = $"«{leyenda}» es un botón de CadLink (no está en las macros del libro y Excel no lo tiene): ahora no se pudo correr porque {porque}.";
-        MessageBox.Show(this,
-            $"«{leyenda}» es un botón de CadLink: no está en las macros del libro, así que Excel no lo tiene y solo lo corre CadLink.\n\n" +
-            $"Ahora no se pudo correr porque {porque}." +
-            (motivo is not null && motivo.Contains("abierto en Excel", StringComparison.Ordinal)
-                ? "\n\nCierra el libro en Excel (o sal de la vista de Excel) y vuelve a pulsarlo."
-                : string.Empty),
-            "Botón de CadLink", MessageBoxButton.OK, MessageBoxImage.Information);
-        return true;
     }
 
     /// <summary>La ultima celda que el usuario toco en la app (para ActiveCell, como «ENVIAR FILA ACTIVA»).</summary>
@@ -399,11 +394,34 @@ public partial class MainWindow
     {
         private readonly MainWindow _ventana;
         private readonly string _libro;
+        private readonly CadLink.Memorias.Proyecto.HojaCatalogo? _entrada;
 
-        public AnfitrionDeMacros(MainWindow ventana, string libro)
+        public AnfitrionDeMacros(MainWindow ventana, string libro, CadLink.Memorias.Proyecto.HojaCatalogo? entrada = null)
         {
             _ventana = ventana;
             _libro = libro;
+            _entrada = entrada;
+        }
+
+        /// <summary>Las copias del libro que hizo la macro (CadLink.Copias: un libro por trabe): su ruta y si es nueva.</summary>
+        public List<(string Ruta, bool Nueva)> Copias { get; } = new();
+
+        /// <summary>Donde van las copias: las hojas de la memoria abierta, o las copias sueltas. Sin entrada del catalogo, ninguna.</summary>
+        public string? CarpetaDeCopias() => _entrada is null ? null : _ventana.Dispatcher.Invoke(() => _ventana.CarpetaDeCopias());
+
+        /// <summary>La hoja de la empresa del libro (Plantillas/Hojas).</summary>
+        public string? PlantillaDelLibro() => _entrada is null ? null : _ventana.Dispatcher.Invoke(() => _ventana.PlantillaDe(_entrada));
+
+        /// <summary>Una copia escrita por la macro: a la memoria abierta, en su seccion (MainWindow.CopiasDeBotones.cs).</summary>
+        public void CopiaLista(string ruta, string nombre, bool nueva)
+        {
+            lock (Copias)
+            {
+                Copias.Add((ruta, nueva));
+            }
+
+            var entrada = _entrada;
+            _ventana.Dispatcher.Invoke(() => _ventana.CopiaDeUnBoton(ruta, nueva, entrada));
         }
 
         /// <summary>Los ultimos avisos (Debug.Print y lo que paso por dentro), para explicar un error.</summary>

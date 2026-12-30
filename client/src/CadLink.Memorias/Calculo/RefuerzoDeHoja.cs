@@ -270,7 +270,8 @@ public sealed record MuroDeConcretoArmado
 
 /// <summary>
 /// El dibujo del refuerzo del muro en la vista de la hoja: va en el apartado de su ancla. Lleva el muro de
-/// mamposteria (Rev. Muros) o el de concreto armado (MUROS DE CONCRETO ARMADO).
+/// mamposteria (Rev. Muros) o el de concreto armado (MUROS DE CONCRETO ARMADO), o el armado de la trabe de la
+/// hoja TRABE (TrabeDeHoja): el mismo recuadro, asi la vista de la hoja no necesita otro enganche.
 /// </summary>
 public sealed class RefuerzoMuroApp
 {
@@ -290,6 +291,9 @@ public sealed class RefuerzoMuroApp
 
     /// <summary>El muro de concreto armado, o null.</summary>
     public MuroDeConcretoArmado? Concreto { get; init; }
+
+    /// <summary>La trabe de concreto de la hoja TRABE (su alzado y sus cortes), o null.</summary>
+    public TrabeDeConcreto? Trabe { get; init; }
 
     /// <summary>Que refuerzo horizontal se dibuja en el de mamposteria.</summary>
     public RefuerzoHorizontalDeMuro Opcion { get; init; } = RefuerzoHorizontalDeMuro.Malla;
@@ -356,7 +360,7 @@ internal static class RefuerzoDeHoja
     {
         try
         {
-            return Mamposteria(calc, formato, hf, vivos) ?? Concreto(calc, formato, hf, vivos);
+            return Mamposteria(calc, formato, hf, vivos) ?? Concreto(calc, formato, hf, vivos) ?? TrabeDeHoja.Leer(calc, hf, vivos);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or ArithmeticException or FormatException
                                        or IndexOutOfRangeException or KeyNotFoundException or NullReferenceException)
@@ -380,6 +384,20 @@ internal static class RefuerzoDeHoja
         if (bloques.Count == 0)
         {
             bloques.Add(new BloqueApp { Fila = primeraFila });
+        }
+
+        // Un ancla dentro del encabezado de varios renglones de una tabla (CS de Rev. Muros: la malla y sus
+        // caras van arriba de su columna, en el encabezado de EJE X): el dibujo va con esa tabla, justo antes
+        // de ella, junto a las listas que lo mueven.
+        foreach (var b in bloques)
+        {
+            var k = b.Partes.FindIndex(p => p is TablaApp { Niveles: { } n, EncabezadoRepetido: false } && n.Fila1 <= parte.Fila && parte.Fila <= n.Fila2);
+
+            if (k >= 0)
+            {
+                b.Partes.Insert(k, parte);
+                return;
+            }
         }
 
         var panel = hueco is { } h && parte.Columna > (h.Desde + h.Hasta) / 2 ? 1 : 0;

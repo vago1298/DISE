@@ -206,10 +206,15 @@ public static class TablaDeHoja
     /// «soloAreasConValores»: las areas que solo tienen dibujos no salen (cuando las graficas de
     /// la hoja van aparte, cada una por su nombre).
     /// «terminaEn»: desde el renglon que dice eso ya no sale nada (CatalogoMemoria.FinesDeHoja).
+    /// «noSalen»: los bloques de la hoja que no aplican con los datos (BloquesOpcionales): los que
+    /// abarcan todo el ancho quitan sus renglones; los que solo ocupan unas columnas (el reforzamiento
+    /// con placas de la hoja TRABE, a la derecha) dejan esas celdas en blanco (PiezaDeHoja.CeldasFuera),
+    /// y sus renglones sin nada mas tampoco salen.
     /// </summary>
     public static List<PiezaDeHoja> Piezas(LibroConFormato libro, HojaConFormato hoja, string? rangoPedido,
         Func<RangoCeldas, IReadOnlyDictionary<(int Fila, int Columna), object?>?>? vivosDe = null,
-        double anchoUtilPt = 504, double altoMaximoPt = 600, bool soloAreasConValores = false, string? terminaEn = null)
+        double anchoUtilPt = 504, double altoMaximoPt = 600, bool soloAreasConValores = false, string? terminaEn = null,
+        IReadOnlyList<RangoCeldas>? noSalen = null)
     {
         var info = libro.Info(hoja.Nombre);
         var res = new List<PiezaDeHoja>();
@@ -249,7 +254,51 @@ public static class TablaDeHoja
             }
 
             // Renglones que no son dato.
-            var noSalen = new SortedSet<int>(SeccionesDelLibro.FilasSinDatos(hoja, area, vivos));
+            var fuera = new SortedSet<int>(SeccionesDelLibro.FilasSinDatos(hoja, area, vivos));
+
+            // Los bloques que no aplican: a todo lo ancho de la caja, sus renglones no salen; los de unas
+            // columnas, esas celdas en blanco (y el renglon tampoco sale si no tiene nada mas).
+            var enBlanco = new List<RangoCeldas>();
+
+            foreach (var z in noSalen ?? Array.Empty<RangoCeldas>())
+            {
+                if (z.Fila2 < area.Fila1 || z.Fila1 > area.Fila2 || z.Columna2 < caja.Columna1 || z.Columna1 > caja.Columna2)
+                {
+                    continue;
+                }
+
+                var f1 = Math.Max(z.Fila1, area.Fila1);
+                var f2 = Math.Min(z.Fila2, area.Fila2);
+
+                if (z.Columna1 <= caja.Columna1 && z.Columna2 >= caja.Columna2)
+                {
+                    for (var f = f1; f <= f2; f++)
+                    {
+                        fuera.Add(f);
+                    }
+
+                    continue;
+                }
+
+                var zc = new RangoCeldas(f1, Math.Max(z.Columna1, caja.Columna1), f2, Math.Min(z.Columna2, caja.Columna2));
+
+                for (var f = f1; f <= f2; f++)
+                {
+                    var conAlgo = Enumerable.Range(caja.Columna1, caja.Columnas)
+                        .Any(c => (c < zc.Columna1 || c > zc.Columna2) && !columnasFuera.Contains(c) && Visible(c) && TieneValor(Valor(f, c)))
+                        || hoja.Dibujos.Any(d => d.Celdas.Fila1 <= f && f <= d.Celdas.Fila2 && (d.Celdas.Columna2 < zc.Columna1 || d.Celdas.Columna1 > zc.Columna2)
+                                                 && d.Celdas.Columna2 >= caja.Columna1 && d.Celdas.Columna1 <= caja.Columna2);
+
+                    if (!conAlgo)
+                    {
+                        fuera.Add(f);
+                    }
+                }
+
+                enBlanco.Add(zc);
+            }
+
+            var noSalenFilas = fuera;
 
             if (tc is { } tcol)
             {
@@ -260,7 +309,7 @@ public static class TablaDeHoja
                     if (hoja.Celdas.TryGetValue((f, tcol.Desde), out var cel) && cel.EsFormula
                         && Valor(f, tcol.Desde) is string { Length: 0 })
                     {
-                        noSalen.Add(f);
+                        noSalenFilas.Add(f);
                     }
                 }
             }
@@ -269,7 +318,7 @@ public static class TablaDeHoja
             var titulo = tf is { } tr && tr.Desde < area.Fila1
                 ? Enumerable.Range(tr.Desde, tr.Hasta - tr.Desde + 1).Where(FilaVisible).ToList()
                 : new List<int>();
-            var cuerpo = Enumerable.Range(area.Fila1, area.Filas).Where(f => FilaVisible(f) && !noSalen.Contains(f)).ToList();
+            var cuerpo = Enumerable.Range(area.Fila1, area.Filas).Where(f => FilaVisible(f) && !noSalenFilas.Contains(f)).ToList();
 
             // Lo del final de la hoja que no va en la memoria (la trazabilidad de los datos de
             // IRREGULARIDADES): por su texto, porque el renglon cambia con el numero de niveles.
@@ -351,8 +400,12 @@ public static class TablaDeHoja
             {
                 var dentro = trozo.ToHashSet();
                 var r = new RangoCeldas(trozo.Min(), caja.Columna1, trozo.Max(), caja.Columna2);
-                var fuera = new SortedSet<int>(Enumerable.Range(r.Fila1, r.Filas).Where(f => !dentro.Contains(f)));
-                res.Add(new PiezaDeHoja(r, caja, fuera, columnasFuera));
+                var filasFuera = new SortedSet<int>(Enumerable.Range(r.Fila1, r.Filas).Where(f => !dentro.Contains(f)));
+                var blancas = enBlanco.Where(z => z.Fila2 >= r.Fila1 && z.Fila1 <= r.Fila2)
+                    .Select(z => new RangoCeldas(Math.Max(z.Fila1, r.Fila1), z.Columna1, Math.Min(z.Fila2, r.Fila2), z.Columna2))
+                    .Where(z => Enumerable.Range(z.Fila1, z.Filas).Any(dentro.Contains))
+                    .ToList();
+                res.Add(new PiezaDeHoja(r, caja, filasFuera, columnasFuera) { CeldasFuera = blancas });
             }
         }
 
@@ -579,7 +632,7 @@ public static class TablaDeHoja
     /// </summary>
     public static TablaMemoria Extraer(LibroConFormato libro, HojaConFormato hoja, RangoCeldas rango,
         IReadOnlyDictionary<(int Fila, int Columna), object?>? vivos = null, IReadOnlyCollection<int>? ocultar = null,
-        IReadOnlyCollection<int>? ocultarColumnas = null)
+        IReadOnlyCollection<int>? ocultarColumnas = null, IReadOnlyList<RangoCeldas>? enBlanco = null)
     {
         var estilos = libro.Estilos;
 
@@ -685,6 +738,14 @@ public static class TablaDeHoja
                 if (vivos is not null && vivos.TryGetValue((origenF, origenC), out var vivo))
                 {
                     valor = vivo;
+                }
+
+                // Un bloque que no aplica (PiezaDeHoja.CeldasFuera): la celda va vacia, sin bordes ni relleno (si es
+                // una combinada, con su tamaño, para que el renglon cubra la cuadricula).
+                if (enBlanco is { Count: > 0 } && enBlanco.Any(z => z.Contiene(f, c)))
+                {
+                    fila.Celdas.Add(new CeldaTabla { ColSpan = span.Col, RowSpan = span.Row, Fila = origenF, Columna = origenC });
+                    continue;
                 }
 
                 // Solo la que no trae resultado: un «""» calculado (renglon sin datos) es un resultado.
@@ -853,8 +914,16 @@ public static class TablaDeHoja
 /// </summary>
 public sealed record PiezaDeHoja(RangoCeldas Rango, RangoCeldas Caja, IReadOnlySet<int> FilasFuera, IReadOnlySet<int> ColumnasFuera)
 {
+    /// <summary>
+    /// Las celdas del pedazo que van en blanco: un bloque que no aplica y solo ocupa unas columnas (el
+    /// reforzamiento con placas de la hoja TRABE). En la tabla salen vacias; la imagen de Excel no puede
+    /// ocultar un pedazo de renglon, asi que ArmadorMemoria la pide en partes (PartesDeLaImagen).
+    /// </summary>
+    public IReadOnlyList<RangoCeldas> CeldasFuera { get; init; } = Array.Empty<RangoCeldas>();
+
     /// <summary>Para la cache de imagenes: el rango y lo que se oculta.</summary>
-    public string Firma => $"{Rango}|f{Comprimir(FilasFuera)}|c{Comprimir(ColumnasFuera)}";
+    public string Firma => $"{Rango}|f{Comprimir(FilasFuera)}|c{Comprimir(ColumnasFuera)}"
+                           + (CeldasFuera.Count == 0 ? string.Empty : "|b" + string.Join(",", CeldasFuera));
 
     private static string Comprimir(IReadOnlySet<int> s)
     {

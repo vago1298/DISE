@@ -10,7 +10,10 @@ namespace CadLink.Memorias.Macros;
 //  lo que el libro no trae:
 //    - en la hoja ETABS de TRABES DE CONCRETO, «LEER DE ETABS TODAS LAS TRABES DE CONCRETO» (los
 //      frames del modelo con «TRABE DE CONCRETO» en las notas de su seccion) y «CALCULAR TODAS LAS
-//      TRABES» (cada renglon por la hoja TRABE, con su resumen al lado): CadLinkTrabes.bas;
+//      TRABES» (cada renglon por la hoja TRABE, con su resumen al lado): CadLinkTrabes.bas; y en las hojas ETABS y
+//      TRABE, «DISEÑAR TODAS LAS TRABES» (un diseño por cada seccion de trabe que usa el modelo de ETABS o de SAP2000,
+//      con el detallador de vigas de CadLink.Diseno, cada uno en su libro: CreateObject("CadLink.Copias")), «DISEÑAR
+//      TRABE» (la que se escoja de la lista) y «AGREGAR TRABE» (un libro nuevo para llenarlo a mano);
 //    - en la hoja MODOS de MODOS DE VIBRACION, «Conectar SAP2000» y «Extraer modos de SAP2000»: lo
 //      mismo que «Conectar ETABS» y «Extraer modos» del libro, con el modelo abierto en SAP2000, y la
 //      hoja MODOS y _DATOS quedan con la misma forma que deja la extraccion de ETABS: CadLinkModos.bas;
@@ -74,6 +77,18 @@ public static class MacrosDeCadLink
 
     /// <summary>La hoja donde van los dos botones del libro de trabes (y los de los libros de muros, de columnas, de zapatas aisladas y de Conexiones de Acero).</summary>
     public const string HojaDeLosBotones = "ETABS";
+
+    /// <summary>La macro de «DISEÑAR TODAS LAS TRABES» (un diseño por cada sección de trabe que usa el modelo, cada uno en su libro).</summary>
+    public const string DisenarTodas = ModuloTrabes + ".DisenarTodasLasTrabes";
+
+    /// <summary>La macro de «DISEÑAR TRABE» (la lista de las trabes que usa el modelo y el diseño de la que se escoja).</summary>
+    public const string DisenarUna = ModuloTrabes + ".DisenarTrabe";
+
+    /// <summary>La macro de «AGREGAR TRABE» (un libro nuevo con la hoja de la empresa, para llenarlo a mano).</summary>
+    public const string AgregarUna = ModuloTrabes + ".AgregarTrabe";
+
+    /// <summary>La hoja de trabes donde también van esos tres botones.</summary>
+    public const string HojaDeTrabe = "TRABE";
 
     /// <summary>El modulo de CadLink para el libro de modos de vibrar.</summary>
     public const string ModuloModos = "CadLinkModos";
@@ -172,6 +187,7 @@ public static class MacrosDeCadLink
     private static IReadOnlyList<LibroDeCadLink> Libros => _libros ??= new[]
     {
         new LibroDeCadLink(ModuloTrabes, HojaDeLosBotones, "TRABE", EsLibroDeTrabes, new[] { ModuloTrabes }, BotonesDeTrabes),
+        new LibroDeCadLink(ModuloTrabes, HojaDeTrabe, HojaDeLosBotones, EsLibroDeTrabes, new[] { ModuloTrabes }, BotonesDeDisenoEnTrabe),
         new LibroDeCadLink(ModuloModos, HojaDeModos, "_DATOS", EsLibroDeModos, new[] { ModuloModos }, BotonesDeModos),
         new LibroDeCadLink(ModuloMuros, HojaDeLosBotones, "MURO", EsLibroDeMuros, new[] { ModuloEtabs, ModuloMuros }, BotonesDeMuros),
         new LibroDeCadLink(ModuloColumnas, HojaDeLosBotones, "COLUMNA", EsLibroDeColumnas, new[] { ModuloEtabs, ModuloColumnas }, BotonesDeColumnas),
@@ -422,13 +438,31 @@ public static class MacrosDeCadLink
         var ultimo = (yaEnLaHoja ?? Array.Empty<BotonMacro>()).OrderBy(b => b.Columna2).ThenBy(b => b.DesplX2).LastOrDefault();
         var (c, f1, y1, f2, y2) = ultimo is null ? (10, 3, 1.5, 5, 7.5) : (ultimo.Columna2 + 1, ultimo.Fila1, ultimo.DesplY1, ultimo.Fila2, ultimo.DesplY2);
 
-        // Cuatro columnas cada uno, con el mismo aire de 7.5 pt (10 px) que dejan entre si los del libro.
+        // Cuatro columnas cada uno, con el mismo aire de 7.5 pt (10 px) que dejan entre si los del libro. Los de diseñar,
+        // abajo (renglones 6 a 8), desde donde empiezan los del libro (J).
+        var primero = (yaEnLaHoja ?? Array.Empty<BotonMacro>()).OrderBy(b => b.Columna1).ThenBy(b => b.DesplX1).FirstOrDefault();
+        var d = primero?.Columna1 ?? 10;
+
         return new[]
         {
             new BotonMacro("LEER DE ETABS TODAS LAS TRABES DE CONCRETO", LeerTodas, c, 7.5, f1, y1, c + 4, 0, f2, y2, null, null),
             new BotonMacro("CALCULAR TODAS LAS TRABES", CalcularTodas, c + 4, 7.5, f1, y1, c + 8, 0, f2, y2, null, null),
+            new BotonMacro("DISEÑAR TODAS LAS TRABES", DisenarTodas, d, 0, 6, 1.5, d + 4, 0, 8, 7.5, null, null),
+            new BotonMacro("DISEÑAR TRABE", DisenarUna, d + 4, 7.5, 6, 1.5, d + 7, 0, 8, 7.5, null, null),
+            new BotonMacro("AGREGAR TRABE", AgregarUna, d + 7, 7.5, 6, 1.5, d + 10, 0, 8, 7.5, null, null),
         };
     }
+
+    /// <summary>
+    /// Los botones de diseñar en la hoja TRABE (los mismos de la hoja ETABS), arriba, entre el título y «GRUPO =» (renglones 3 y
+    /// 4, columnas B a Y: la hoja es una cuadrícula de columnas angostas).
+    /// </summary>
+    private static IReadOnlyList<BotonMacro> BotonesDeDisenoEnTrabe(IReadOnlyList<BotonMacro>? yaEnLaHoja) => new[]
+    {
+        new BotonMacro("DISEÑAR TODAS LAS TRABES", DisenarTodas, 2, 0, 3, 1.5, 11, 0, 4, 9, null, null),
+        new BotonMacro("DISEÑAR TRABE", DisenarUna, 11, 7.5, 3, 1.5, 18, 0, 4, 9, null, null),
+        new BotonMacro("AGREGAR TRABE", AgregarUna, 18, 7.5, 3, 1.5, 25, 0, 4, 9, null, null),
+    };
 
     /// <summary>
     /// Los botones de SAP2000 de la hoja MODOS: a la altura de «Conectar ETABS» y «Extraer modos» del

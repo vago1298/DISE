@@ -105,9 +105,10 @@ public sealed class FuenteExcel
     public bool HojaPorPagina { get; set; } = true;
 
     /// <summary>
-    /// El diagrama de interaccion 3D de la hoja que lo trae (columnas y muros de concreto armado, bloque
-    /// CadLink_3D) sale como figura numerada despues de los calculos de esa hoja. False = la seccion
-    /// sale solo con sus hojas, como antes. Las memorias hechas antes no lo traen: sale.
+    /// Los dibujos que hace CadLink de los datos salen como figuras numeradas despues de los calculos de
+    /// su hoja: el diagrama de interaccion 3D de la hoja que lo trae (columnas y muros de concreto armado,
+    /// bloque CadLink_3D) y los de Salida/DibujosEnLaMemoria (el refuerzo del muro). False = la seccion
+    /// sale solo con sus hojas, como antes. Las memorias hechas antes no lo traen: salen.
     /// </summary>
     public bool Diagramas { get; set; } = true;
 }
@@ -154,6 +155,14 @@ public sealed class SeccionMemoria
 
     /// <summary>Clave del catalogo de hojas de donde salio (para no agregarla dos veces), o null.</summary>
     public string? Plantilla { get; set; }
+
+    /// <summary>
+    /// El nombre de esta copia del libro dentro de su seccion («Trabe T-1 (25 × 50 cm)»), cuando el mismo
+    /// libro va en varias copias en los capitulos 4 y 5 (una por trabe, por zapata...): todas salen en una
+    /// sola seccion y cada una con este subtitulo, sin numero. Null = lo dice la hoja del libro (su nombre
+    /// y sus medidas) o, si no lo dice, «Trabe 2» (ver ArmadorMemoria.Subtitulos).
+    /// </summary>
+    public string? Subtitulo { get; set; }
 }
 
 public sealed class ProyectoMemoria
@@ -168,6 +177,13 @@ public sealed class ProyectoMemoria
     public string? PlantillaWord { get; set; }
 
     public List<SeccionMemoria> Secciones { get; set; } = new();
+
+    /// <summary>
+    /// Las secciones de los libros del catalogo ya estan en el orden del catalogo dentro de su capitulo
+    /// (4.1 muros, 4.2 trabes...). Las memorias hechas antes no lo traen: al abrirlas se ordenan una vez
+    /// (EditorMemoria.OrdenarDelCatalogo) y despues se respeta lo que se mueva con «Subir» y «Bajar».
+    /// </summary>
+    public bool SeccionesEnOrden { get; set; }
 }
 
 public static class ArchivoMemoria
@@ -250,6 +266,17 @@ public static class ArchivoMemoria
         // Una memoria hecha con una version anterior: la grafica del espectro que ahora va
         // aparte y los rangos que cambiaron en el catalogo.
         EditorMemoria.ActualizarDelCatalogo(p);
+
+        // Las copias de un mismo libro (dos trabes, tres zapatas) que quedaron separadas van juntas, en
+        // una sola seccion; y una memoria de antes se pone una vez en el orden del catalogo. No se
+        // pierde nada: solo se mueven secciones enteras, con lo que se les escribio y palomeo.
+        if (!p.SeccionesEnOrden)
+        {
+            EditorMemoria.OrdenarDelCatalogo(p);
+            p.SeccionesEnOrden = true;
+        }
+
+        EditorMemoria.JuntarCopias(p);
         return p;
     }
 

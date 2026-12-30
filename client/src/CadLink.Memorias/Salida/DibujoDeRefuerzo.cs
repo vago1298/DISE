@@ -47,7 +47,7 @@ public sealed record DibujoDelRefuerzo(string Titulo, Escena2D Escena, string De
 public sealed record NotaDelRefuerzo(string Texto, string Estado);
 
 /// <summary>Una lamina: un juego de dibujos con su titulo y sus notas de la norma.</summary>
-/// <param name="Clave">«varillas», «malla» o «concreto».</param>
+/// <param name="Clave">«varillas», «malla», «concreto» o «trabe».</param>
 public sealed record LaminaDeRefuerzo(string Clave, string Titulo, IReadOnlyList<DibujoDelRefuerzo> Dibujos, IReadOnlyList<NotaDelRefuerzo> Notas);
 
 /// <summary>Arma las laminas del refuerzo del muro (ver el encabezado del archivo).</summary>
@@ -55,7 +55,7 @@ public static partial class DibujoDeRefuerzo
 {
     private const double Renglon = 13;
 
-    /// <summary>Las laminas de la parte: una por refuerzo del muro de mamposteria, o la del muro de concreto armado.</summary>
+    /// <summary>Las laminas de la parte: una por refuerzo del muro de mamposteria, la del muro de concreto armado o la de la trabe (DibujoDeRefuerzo.Trabe).</summary>
     public static IReadOnlyList<LaminaDeRefuerzo> Laminas(RefuerzoMuroApp parte)
     {
         ArgumentNullException.ThrowIfNull(parte);
@@ -77,6 +77,11 @@ public static partial class DibujoDeRefuerzo
         if (parte.Concreto is { } c)
         {
             res.Add(LaminaDeConcreto(c));
+        }
+
+        if (parte.Trabe is { } t)
+        {
+            res.Add(LaminaDeTrabe(t));
         }
 
         return res;

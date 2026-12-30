@@ -69,6 +69,28 @@ public interface IAnfitrionVba
     void NoContesto(string programa)
     {
     }
+
+    /// <summary>
+    /// La carpeta donde van las copias de este libro que hacen los botones de CadLink (Macros/CopiasVba: «DISEÑAR TODAS LAS
+    /// TRABES» deja cada trabe en su libro, «AGREGAR TRABE» hace uno nuevo): la de las hojas de la memoria abierta o, sin
+    /// memoria, la de las copias sueltas, donde van hoy las de «Copia nueva». Null si este anfitrión no hace copias (por omisión).
+    /// </summary>
+    string? CarpetaDeCopias() => null;
+
+    /// <summary>
+    /// La hoja de la empresa de la que salió este libro (la de Plantillas/Hojas): su nombre da el de las copias («… - T25X50.xlsm»)
+    /// y es la que copia «AGREGAR TRABE». Null si no se sabe (por omisión): entonces las copias se llaman como el libro.
+    /// </summary>
+    string? PlantillaDelLibro() => null;
+
+    /// <summary>
+    /// Una copia ya escrita en CarpetaDeCopias, en el hilo de la macro: la App la agrega a la memoria abierta con su sección (si
+    /// «nueva»; una que se reemplazó ya la tiene) y olvida lo que tuviera calculado de ese archivo. «nombre» es el del elemento
+    /// («T25X50»). Por omisión no hace nada.
+    /// </summary>
+    void CopiaLista(string ruta, string nombre, bool nueva)
+    {
+    }
 }
 
 public sealed partial class Interprete
@@ -928,6 +950,12 @@ public sealed partial class Interprete
             return new EMiembroYo(nombre);
         }
 
+        // «VBA.IsNumeric(x)», «VBA.Left$(...)», «VBA.vbCrLf»: la biblioteca de VBA con su nombre (como en Excel).
+        if (string.Equals(nombre, "VBA", StringComparison.OrdinalIgnoreCase))
+        {
+            return new EFijo(new LibreriaVba(this, m.Modulo));
+        }
+
         if (Biblioteca.Constante(nombre, out var k))
         {
             return new EFijo(k);
@@ -1387,5 +1415,37 @@ public sealed partial class Interprete
         }
 
         return sb.ToString();
+    }
+}
+
+/// <summary>«VBA.»: las funciones y constantes de VBA pedidas con el nombre de su biblioteca (VBA.IsNumeric, VBA.Trim$).</summary>
+internal sealed class LibreriaVba : ObjetoVba
+{
+    private readonly Interprete _it;
+    private readonly ModuloVba _modulo;
+
+    public LibreriaVba(Interprete it, ModuloVba modulo)
+    {
+        _it = it;
+        _modulo = modulo;
+    }
+
+    public override string Tipo => "VBA";
+
+    public override bool Tiene(string miembro) => Biblioteca.EsFuncion(miembro) || Biblioteca.Constante(miembro, out _);
+
+    public override object? Leer(string miembro, ArgsVba args)
+    {
+        if (Biblioteca.EsFuncion(miembro))
+        {
+            return Biblioteca.Llamar(_it, miembro, args, _modulo);
+        }
+
+        if (Biblioteca.Constante(miembro, out var k))
+        {
+            return k;
+        }
+
+        throw new NoSoportadoEnCadLink("VBA." + miembro);
     }
 }

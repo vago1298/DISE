@@ -30,6 +30,10 @@ namespace CadLink.Memorias.Calculo;
 //    - un renglon con cuatro o mas datos o resultados es parte de una tabla; los que le siguen
 //      pegados con menos valores (un muro al que aun le faltan datos) tambien; su encabezado
 //      son los renglones de textos de arriba (hasta dos, como «LONGITUD» y «L (m)»);
+//    - un encabezado de tres o mas renglones (o con datos dentro, como la lista de la varilla de
+//      MC-PB de Rev. Muros) se lee como en la hoja: los grupos combinados sobre sus columnas, los
+//      nombres, los simbolos con su unidad; las listas y resultados del encabezado van arriba de su
+//      columna y el renglon de las notas, como la ayuda de cada columna (TablaApp.Niveles);
 //    - las hojas con dos columnas de calculo lado a lado (TRABES: el armado a la izquierda y
 //      las revisiones a la derecha, separadas por columnas vacias) se leen como dos paneles:
 //      primero todo el izquierdo y luego el derecho, como se leeria en papel.
@@ -51,7 +55,54 @@ public sealed record RenglonApp(int Fila, string Etiqueta, IReadOnlyList<CampoAp
 /// celda es un CampoApp, un texto (string: el nombre del muro, el nivel) o null.
 /// </summary>
 public sealed record TablaApp(IReadOnlyList<int> Columnas, IReadOnlyList<string> Encabezados, IReadOnlyList<IReadOnlyList<object?>> Filas, int Omitidas,
-    int Fila1 = 0, int Fila2 = 0);
+    int Fila1 = 0, int Fila2 = 0)
+{
+    /// <summary>
+    /// El encabezado de varios renglones, como en la hoja (grupos, nombres, simbolos, las listas de la
+    /// columna y sus notas), o null si la tabla trae el de uno o dos renglones de siempre (Encabezados).
+    /// </summary>
+    public EncabezadoDeTabla? Niveles { get; init; }
+
+    /// <summary>
+    /// El encabezado es el de la tabla anterior (EJE Y debajo de EJE X): sus listas son las mismas celdas
+    /// y en la pagina van como espejo de las de la primera (no entran dos veces en Celdas).
+    /// </summary>
+    public bool EncabezadoRepetido { get; init; }
+
+    /// <summary>Las celdas de dato o resultado del encabezado que son de esta tabla (no las de un encabezado repetido), por columna.</summary>
+    public IEnumerable<CampoApp> Controles => Niveles is { } n && !EncabezadoRepetido
+        ? Columnas.Where(n.Controles.ContainsKey).SelectMany(c => n.Controles[c])
+        : Enumerable.Empty<CampoApp>();
+
+    /// <summary>
+    /// El nombre de una columna de la hoja para un renglon de la app (el de un control del encabezado):
+    /// el nombre y el simbolo («BARRA HORIZ., #»), sin la flecha de las listas.
+    /// </summary>
+    public string NombreDeColumna(int columna)
+    {
+        var i = Columnas.ToList().IndexOf(columna);
+        var partes = (i >= 0 && i < Encabezados.Count ? Encabezados[i] : string.Empty)
+            .Split('\n').Select(x => x.Replace("▼", string.Empty).Trim()).Where(x => x.Length > 0).ToList();
+        return string.Join(", ", partes);
+    }
+}
+
+/// <summary>
+/// Una celda del encabezado de varios renglones: su texto, las columnas de la hoja que abarca (la celda
+/// combinada, de Columna1 a Columna2), el nivel donde empieza (0 arriba) y cuantos niveles abarca.
+/// </summary>
+public sealed record CeldaDeEncabezado(string Texto, int Columna1, int Columna2, int Nivel, int Alto);
+
+/// <summary>
+/// El encabezado de varios renglones de una tabla, como lo trae la hoja (MC-PB de Rev. Muros: el grupo
+/// «CORTANTE Y REFUERZO DISTRIBUIDO» combinado sobre sus columnas, el nombre «BARRA HORIZ.», el simbolo
+/// «# ▼» y, abajo, la lista de la varilla y las notas de cada columna). Por columna de la hoja:
+/// «Controles», las celdas de dato o resultado del encabezado que valen para toda la columna (la varilla
+/// del refuerzo distribuido, la malla y su area en CS); «UnidadDeLista», el texto corto junto a un control
+/// («caras», «kg/cm²»); «Ayudas», las notas de la columna (de donde sale, el inciso de la norma).
+/// </summary>
+public sealed record EncabezadoDeTabla(int Altura, IReadOnlyList<CeldaDeEncabezado> Celdas, IReadOnlyDictionary<int, IReadOnlyList<CampoApp>> Controles,
+    IReadOnlyDictionary<int, string> UnidadDeLista, IReadOnlyDictionary<int, string> Ayudas, int Fila1, int Fila2);
 
 /// <summary>Una serie de una grafica con sus valores de ahora (X e Y en pares; en lineas y barras, X es el numero de categoria).</summary>
 public sealed record SerieApp(string Nombre, string Color, double AnchoPt, bool Marcadores, IReadOnlyList<double> X, IReadOnlyList<double> Y,
@@ -140,7 +191,7 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
     public IEnumerable<CampoApp> Celdas => Bloques.SelectMany(b => b.Partes).SelectMany(p => p switch
     {
         RenglonApp r => r.Valores,
-        TablaApp t => t.Filas.SelectMany(f => f).OfType<CampoApp>(),
+        TablaApp t => t.Controles.Concat(t.Filas.SelectMany(f => f).OfType<CampoApp>()),
         _ => Enumerable.Empty<CampoApp>(),
     });
 
@@ -1047,8 +1098,15 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
         private bool _conTextoLargo;
 
         // Los renglones de puros textos que pueden ser el encabezado de la tabla que sigue; si
-        // no lo son, quedan como notas en su lugar (bloque e indice donde iban).
-        private readonly List<(BloqueApp Bloque, int Indice, int Fila, SortedDictionary<int, string> Textos)> _pendientes = new();
+        // no lo son, quedan como notas en su lugar (bloque e indice donde iban). «Campos»: los datos o
+        // resultados de un renglon del encabezado de varios renglones (la lista de la varilla de MC-PB),
+        // o null en los de puros textos; si no fue encabezado, queda como el renglon que hubiera sido.
+        private readonly List<(BloqueApp Bloque, int Indice, int Fila, SortedDictionary<int, string> Textos, List<CampoApp>? Campos)> _pendientes = new();
+
+        // El encabezado de varios renglones de la tabla que se junta (o null) y si es el de la anterior.
+        private EncabezadoDeTabla? _nivelesTabla;
+        private bool _nivelesRepetidos;
+        private EncabezadoDeTabla? _ultimosNiveles;
 
         // El ultimo encabezado usado y las columnas de esa tabla: la siguiente tabla con las
         // mismas columnas (EJE Y despues de EJE X) lo repite.
@@ -1134,6 +1192,16 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
             {
                 textos[unico.Columna] = unico.Texto;
                 campos.Clear();
+            }
+
+            // Un renglon con datos dentro de un encabezado de varios renglones (la lista de la varilla del
+            // refuerzo distribuido de MC-PB, abajo de los nombres; la malla y sus caras en CS): espera a la
+            // tabla, como los renglones de textos del encabezado.
+            if (campos.Count > 0 && EsDeEncabezado(f, textos, campos))
+            {
+                _pendientes.Add((_actual, _actual.Partes.Count, f, textos, campos));
+                _previo = Previo.Texto;
+                return;
             }
 
             if (EsDeTabla(celdas, textos, campos))
@@ -1231,6 +1299,180 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
             return valores.Count > 0 && valores.All(encabezado.ContainsKey);
         }
 
+        // ------------------------------------------------------ el encabezado de varios renglones
+
+        private static readonly Regex FinDeNombre = new(@"[:=]\s*$", RegexOptions.CultureInvariant);
+
+        // Un numero escrito como texto («1,174», «0», «-0.049», «15%»); un inciso («6.5.7.1.3») no lo es.
+        private static readonly Regex NumeroEnTexto = new(@"^\s*[-−+]?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?\s*%?\s*$", RegexOptions.CultureInvariant);
+
+        // Lo que tiene una nota de columna: un inciso o una ecuacion («6.5.7.2.1», «≤ 25», «n·ab/(pt req·t)»),
+        // de donde sale el valor («DATOS E56», «hoja CV», «captura por muro»), o es larga.
+        private static readonly Regex PareceNota = new(@"\d\.\d|[≤≥·]|\b(ec|tabla|datos|captura|vac[ií]o|hoja|etabs|materiales|criterio|notaci[oó]n|ver)\b",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        /// <summary>Si una celda de un renglon (su texto empieza en la columna k y llega a la de su celda combinada) cae en la columna c.</summary>
+        private bool Cubre(int fila, SortedDictionary<int, string> textos, int c)
+        {
+            foreach (var k in textos.Keys)
+            {
+                if (k > c)
+                {
+                    break;
+                }
+
+                if (c <= HastaColumna(_combinadas, fila, k))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Los renglones pendientes seguidos que terminan en el pendiente «ultimo» (de arriba abajo): en el
+        /// mismo apartado y sin mas de dos renglones vacios entre uno y otro.
+        /// </summary>
+        private List<(BloqueApp Bloque, int Indice, int Fila, SortedDictionary<int, string> Textos, List<CampoApp>? Campos)> Corrida(int ultimo)
+        {
+            var res = new List<(BloqueApp Bloque, int Indice, int Fila, SortedDictionary<int, string> Textos, List<CampoApp>? Campos)>();
+
+            for (var i = ultimo; i >= 0; i--)
+            {
+                var p = _pendientes[i];
+
+                if (res.Count > 0 && (res[0].Fila - p.Fila > 3 || !ReferenceEquals(p.Bloque, res[0].Bloque)))
+                {
+                    break;
+                }
+
+                res.Insert(0, p);
+            }
+
+            return res;
+        }
+
+        /// <summary>
+        /// Si un renglon con datos es parte de un encabezado de varios renglones: va pegado abajo de dos o
+        /// mas renglones de textos (puede haber un renglon vacio en medio), es casi todo textos (las notas
+        /// de cada columna, sin «nombre =»), trae pocos datos o resultados y cada uno cae bajo un titulo de
+        /// columna de arriba (su texto o una celda combinada que lo abarca, como el grupo «CORTANTE Y
+        /// REFUERZO DISTRIBUIDO»). Un formulario («Tipo de suelo: [I]») o un renglon de tabla no lo son.
+        /// </summary>
+        private bool EsDeEncabezado(int f, SortedDictionary<int, string> textos, List<CampoApp> campos)
+        {
+            var tras = _previo == Previo.Texto || (_previo == Previo.Nada && _antesDelVacio == Previo.Texto && _vacios <= 2);
+
+            if (!tras || _pendientes.Count == 0 || f - _pendientes[^1].Fila > 3
+                || !ReferenceEquals(_pendientes[^1].Bloque, _actual) || _pendientes[^1].Indice != _actual.Partes.Count)
+            {
+                return false;
+            }
+
+            // Sus textos son notas o titulos, no valores (un renglon de la tabla de ETABS de Conexiones trae
+            // el piso, el nombre «1,174» y las combinaciones como textos, abajo de su encabezado).
+            if (campos.Count > 4 || textos.Count < 3 || textos.Count < 2 * campos.Count
+                || textos.Values.Any(t => FinDeNombre.IsMatch(t)) || textos.Values.Count(t => NumeroEnTexto.IsMatch(t)) * 5 > textos.Count)
+            {
+                return false;
+            }
+
+            var arriba = Corrida(_pendientes.Count - 1);
+            return arriba.Count >= 2 && campos.All(c => arriba.Any(p => Cubre(p.Fila, p.Textos, c.Columna)));
+        }
+
+        /// <summary>Si el ultimo renglon de un encabezado es el de las notas de cada columna (la mitad o mas de sus textos lo parecen).</summary>
+        private static bool EsDeNotas(SortedDictionary<int, string> textos) =>
+            textos.Count > 0 && textos.Values.Count(t => t.Length > 20 || PareceNota.IsMatch(t)) * 2 >= textos.Count;
+
+        /// <summary>
+        /// El encabezado de varios renglones de la tabla que empieza (columnas «cols»), o null si no lo
+        /// trae: los renglones pendientes seguidos de arriba que abarcan buena parte de sus columnas (una
+        /// cuarta parte, con sus celdas combinadas: el renglon de los grupos), hasta seis; tres o mas, o
+        /// alguno con datos. El ultimo, si es de notas, da la ayuda de cada columna. Con uno o dos
+        /// renglones de puros textos queda el encabezado de siempre (EmpezarTabla).
+        /// </summary>
+        private (List<(BloqueApp Bloque, int Indice, int Fila, SortedDictionary<int, string> Textos, List<CampoApp>? Campos)> Usados, EncabezadoDeTabla Encabezado)?
+            Niveles(HashSet<int> cols)
+        {
+            if (_pendientes.Count == 0 || cols.Count < 3)
+            {
+                return null;
+            }
+
+            var corrida = new List<(BloqueApp Bloque, int Indice, int Fila, SortedDictionary<int, string> Textos, List<CampoApp>? Campos)>();
+
+            foreach (var p in Corrida(_pendientes.Count - 1).AsEnumerable().Reverse())
+            {
+                var cubiertas = cols.Count(c => Cubre(p.Fila, p.Textos, c) || (p.Campos?.Any(x => x.Columna == c) ?? false));
+
+                if (p.Campos is null && (cubiertas < 2 || cubiertas * 4 < cols.Count))
+                {
+                    break;
+                }
+
+                corrida.Insert(0, p);
+
+                if (corrida.Count == 6)
+                {
+                    break;
+                }
+            }
+
+            var conNotas = corrida.Count >= 3 && EsDeNotas(corrida[^1].Textos);
+            var niveles = conNotas ? corrida.Take(corrida.Count - 1).ToList() : corrida;
+
+            if (niveles.Count < 2 || (corrida.Count < 3 && corrida.All(p => p.Campos is null))
+                || niveles.Any(p => p.Textos.Values.Any(t => FinDeNombre.IsMatch(t))))
+            {
+                return null;
+            }
+
+            // Cada texto de un nivel es una celda: abarca las columnas de su celda combinada y, hacia
+            // abajo, los niveles que alcanza su celda combinada («MURO» de A4:A6 abarca el de los nombres).
+            var celdas = new List<CeldaDeEncabezado>();
+
+            for (var n = 0; n < niveles.Count; n++)
+            {
+                var p = niveles[n];
+
+                foreach (var (c, t) in p.Textos)
+                {
+                    var abajo = _combinadas.TryGetValue((p.Fila, c), out var r) ? r.Fila2 : p.Fila;
+                    celdas.Add(new CeldaDeEncabezado(t, c, HastaColumna(_combinadas, p.Fila, c), n, 1 + niveles.Skip(n + 1).Count(q => q.Fila <= abajo)));
+                }
+            }
+
+            var controles = new SortedDictionary<int, IReadOnlyList<CampoApp>>();
+
+            foreach (var g in corrida.Where(p => p.Campos is not null).SelectMany(p => p.Campos!).GroupBy(x => x.Columna))
+            {
+                controles[g.Key] = g.ToList();
+            }
+
+            // Las notas: el texto corto junto a un control es su unidad («caras», «kg/cm²»); lo demas, la ayuda de su columna.
+            var unidades = new SortedDictionary<int, string>();
+            var ayudas = new SortedDictionary<int, string>();
+
+            if (conNotas)
+            {
+                foreach (var (c, t) in corrida[^1].Textos)
+                {
+                    if (controles.ContainsKey(c) && t.Length <= 12 && !PareceNota.IsMatch(t))
+                    {
+                        unidades[c] = t;
+                    }
+                    else
+                    {
+                        ayudas[c] = t;
+                    }
+                }
+            }
+
+            return (corrida, new EncabezadoDeTabla(niveles.Count, celdas, controles, unidades, ayudas, corrida[0].Fila, corrida[^1].Fila));
+        }
+
         /// <summary>Cierra lo pendiente (al cambiar de panel y al final).</summary>
         public void Terminar()
         {
@@ -1249,7 +1491,7 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
             if (textos.Count > 1)
             {
                 // Varios textos: el encabezado de una tabla que sigue, o una nota.
-                _pendientes.Add((_actual, _actual.Partes.Count, f, textos));
+                _pendientes.Add((_actual, _actual.Partes.Count, f, textos, null));
                 _previo = Previo.Texto;
                 return;
             }
@@ -1343,9 +1585,21 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
         private void Renglon(int f, SortedDictionary<int, string> textos, List<CampoApp> campos)
         {
             NotasPendientes();
+            var r = ArmarRenglon(f, textos, campos, out var nombre);
+            _actual.Partes.Add(r);
+            _ultimo = r;
+            _ultimoNombre = nombre;
+            _previo = Previo.Renglon;
+        }
+
+        private RenglonApp ArmarRenglon(int f, SortedDictionary<int, string> textos, List<CampoApp> campos) => ArmarRenglon(f, textos, campos, out _);
+
+        /// <summary>El renglon de la app con su nombre (lo de la izquierda), sus valores, su unidad y su nota.</summary>
+        private RenglonApp ArmarRenglon(int f, SortedDictionary<int, string> textos, List<CampoApp> campos, out SortedDictionary<int, string> nombre)
+        {
             var primera = campos[0].Columna;
             var ultima = campos[^1].Columna;
-            var nombre = new SortedDictionary<int, string>();
+            nombre = new SortedDictionary<int, string>();
             var entre = new SortedDictionary<int, string>();
             var derecha = new List<string>();
 
@@ -1396,11 +1650,7 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
             }
 
             var nota = string.Join(" · ", derecha);
-            var r = new RenglonApp(f, Etiqueta(nombre), campos, unidad, nota.Length > 0 ? nota : null, entre.Count > 0 ? entre : null);
-            _actual.Partes.Add(r);
-            _ultimo = r;
-            _ultimoNombre = nombre;
-            _previo = Previo.Renglon;
+            return new RenglonApp(f, Etiqueta(nombre), campos, unidad, nota.Length > 0 ? nota : null, entre.Count > 0 ? entre : null);
         }
 
         /// <summary>
@@ -1417,10 +1667,23 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
             // Un renglon es de encabezado si tiene texto en buena parte de las columnas de la
             // tabla (no la linea de las ecuaciones que va arriba de algunas columnas).
             _encabezadoTabla = null;
+            _nivelesTabla = null;
+            _nivelesRepetidos = false;
             var minimo = Math.Max(2, (int)Math.Ceiling(cols.Count * 0.4));
-            var usados = _pendientes.Skip(Math.Max(0, _pendientes.Count - 2)).Where(p => p.Textos.Keys.Count(cols.Contains) >= minimo).ToList();
+            var usados = _pendientes.Skip(Math.Max(0, _pendientes.Count - 2)).Where(p => p.Campos is null && p.Textos.Keys.Count(cols.Contains) >= minimo).ToList();
 
-            if (usados.Count > 0 && Cabe(usados.Select(p => p.Textos)))
+            if (Niveles(cols) is { } niveles)
+            {
+                // El encabezado de varios renglones, como en la hoja (grupos, nombres, simbolos, listas y notas).
+                _nivelesTabla = niveles.Encabezado;
+                _encabezadoTabla = niveles.Usados.Select(p => p.Textos).ToList();
+
+                foreach (var u in niveles.Usados)
+                {
+                    _pendientes.Remove(u);
+                }
+            }
+            else if (usados.Count > 0 && Cabe(usados.Select(p => p.Textos)))
             {
                 _encabezadoTabla = usados.Select(p => p.Textos).ToList();
 
@@ -1434,9 +1697,17 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
             {
                 // Las mismas columnas que la tabla anterior (EJE Y despues de EJE X).
                 _encabezadoTabla = _ultimoEncabezado;
+                _nivelesTabla = _ultimosNiveles;
+                _nivelesRepetidos = _ultimosNiveles is not null;
             }
 
             NotasPendientes();
+
+            if (_encabezadoTabla is not null && !ReferenceEquals(_encabezadoTabla, _ultimoEncabezado))
+            {
+                _ultimosNiveles = _nivelesTabla;
+            }
+
             _ultimoEncabezado = _encabezadoTabla ?? _ultimoEncabezado;
         }
 
@@ -1469,9 +1740,18 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
                 return;
             }
 
-            var cols = _columnasTabla.OrderBy(c => c).ToList();
-            var enc = cols.Select(c => string.Join("\n", (_encabezadoTabla ?? new List<SortedDictionary<int, string>>())
-                .Select(r => r.TryGetValue(c, out var t) ? t : null).Where(t => t is not null))).ToList();
+            // Con el encabezado de varios renglones, las columnas de sus listas tambien (aunque ningun muro
+            // tenga ahi un valor), y el encabezado de cada columna son los textos de los niveles que la
+            // abarcan, de arriba abajo: el grupo, el nombre y el simbolo («CORTANTE Y REFUERZO DISTRIBUIDO
+            // / REV.»: asi «¿De dónde sale?» dice de cual revision se trata). Las notas van en la ayuda.
+            var niveles = _nivelesTabla;
+            var cols = _columnasTabla.Union(niveles?.Controles.Keys ?? Enumerable.Empty<int>()).OrderBy(c => c).ToList();
+            var enc = niveles is null
+                ? cols.Select(c => string.Join("\n", (_encabezadoTabla ?? new List<SortedDictionary<int, string>>())
+                    .Select(r => r.TryGetValue(c, out var t) ? t : null).Where(t => t is not null))).ToList()
+                : cols.Select(c => string.Join("\n", niveles.Celdas
+                    .Where(x => x.Columna1 <= c && c <= x.Columna2)
+                    .OrderBy(x => x.Nivel).Select(x => x.Texto))).ToList();
             // Los nombres de los renglones sin su «=» («Mot5=» → «Mot5»).
             var filas = _tabla.Take(MaximoFilasDeTabla)
                 .Select(t => (IReadOnlyList<object?>)cols.Select(c => t.Celdas.TryGetValue(c, out var x)
@@ -1479,11 +1759,17 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
                     : null).ToList())
                 .ToList();
             _actual.Partes.Add(new TablaApp(cols, enc.Any(e => e.Length > 0) ? enc : Array.Empty<string>(), filas,
-                Math.Max(0, _tabla.Count - MaximoFilasDeTabla), _tabla[0].Fila, _tabla[^1].Fila));
+                Math.Max(0, _tabla.Count - MaximoFilasDeTabla), _tabla[0].Fila, _tabla[^1].Fila)
+            {
+                Niveles = niveles,
+                EncabezadoRepetido = niveles is not null && _nivelesRepetidos,
+            });
             _ultimasColumnas = cols.ToHashSet();
             _tabla.Clear();
             _columnasTabla.Clear();
             _encabezadoTabla = null;
+            _nivelesTabla = null;
+            _nivelesRepetidos = false;
         }
 
         /// <summary>
@@ -1495,7 +1781,15 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
         {
             for (var i = _pendientes.Count - 1; i >= 0; i--)
             {
-                var (bloque, indice, f, textos) = _pendientes[i];
+                var (bloque, indice, f, textos, camposDelRenglon) = _pendientes[i];
+
+                if (camposDelRenglon is not null)
+                {
+                    // Un renglon con datos que no fue encabezado: el renglon que hubiera sido.
+                    bloque.Partes.Insert(Math.Min(indice, bloque.Partes.Count), ArmarRenglon(f, textos, camposDelRenglon));
+                    continue;
+                }
+
                 var primero = textos.Values.First();
                 var pegados = textos.Count == 2 && primero.Length is >= 6 and <= 50
                               && textos.Keys.Last() <= HastaColumna(_combinadas, f, textos.Keys.First()) + 1;

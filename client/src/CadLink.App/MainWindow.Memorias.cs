@@ -586,10 +586,18 @@ public partial class MainWindow
         }
 
         var numeros = EditorMemoria.NumerarVisibles(_memoria);
+
+        // Las copias de un mismo libro (dos trabes) salen en una sola seccion: cada una con su subtitulo.
+        var subtitulos = _armador?.Subtitulos(_memoria) ?? new Dictionary<SeccionMemoria, string>();
         var lista = _memoria.Secciones.Select(s =>
         {
             var sale = numeros.TryGetValue(s, out var n);
             var titulo = string.IsNullOrWhiteSpace(s.Titulo) ? "(sin título)" : s.Titulo;
+
+            if (subtitulos.TryGetValue(s, out var sub))
+            {
+                titulo += " · " + sub;
+            }
             return new SeccionVista(s, sale ? $"{n}{(s.Nivel <= 1 ? "." : string.Empty)}  {titulo}" : $"—  {titulo}", s.Nivel, sale);
         }).ToList();
 
@@ -677,8 +685,8 @@ public partial class MainWindow
                 return;
             }
 
-            // La casilla del diagrama de interaccion 3D, solo si el libro lo trae (columnas y muros de concreto armado).
-            MemDiagramasCheck.Visibility = ArmadorMemoria.TieneDiagrama(libro) ? Visibility.Visible : Visibility.Collapsed;
+            // La casilla de los dibujos de CadLink (el diagrama de interaccion 3D, el refuerzo del muro), solo si el libro lleva alguno.
+            MemDiagramasCheck.Visibility = ArmadorMemoria.TieneFiguras(libro) ? Visibility.Visible : Visibility.Collapsed;
 
             foreach (var h in libro.Hojas)
             {

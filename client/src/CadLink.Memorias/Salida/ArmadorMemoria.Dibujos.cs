@@ -1,0 +1,158 @@
+using CadLink.Memorias.Excel;
+
+namespace CadLink.Memorias.Salida;
+
+// ============================================================================
+//  LOS DIBUJOS DE CADLINK EN LA MEMORIA (ver DibujosEnLaMemoria.cs)
+//
+//  Despues de los calculos de una hoja (de su ultima entrada), cada dibujo registrado que la hoja
+//  puede llevar pone sus figuras numeradas. Se calculan con el libro guardado y lo que Excel tenga en
+//  pantalla (como el diagrama 3D: los datos en vivo se escriben en un calculo propio y el archivo no
+//  se toca), y se guardan por libro, hoja y esos valores: rehacer la vista previa sin cambios no
+//  recalcula nada.
+// ============================================================================
+
+public sealed partial class ArmadorMemoria
+{
+    /// <summary>
+    /// ¿El libro lleva dibujos para la memoria (el diagrama 3D, un dibujo de CadLink registrado o los croquis de sus hojas)?
+    /// Para mostrar la casilla de la seccion. No lee las hojas.
+    /// </summary>
+    public static bool TieneFiguras(LibroConFormato libro) =>
+        TieneDiagrama(libro) || DibujosDeLaMemoria.AlgunoEn(libro) || libro.Hojas.Any(h => libro.TieneDibujo(h.Nombre));
+
+    // Las figuras ya hechas, por libro y hoja: su firma, las figuras y los avisos.
+    private readonly Dictionary<string, (string Firma, List<FiguraDeCadLink> Figuras, List<string> Avisos)> _dibujos = new(StringComparer.Ordinal);
+
+    // El ultimo calculo de un libro con sus valores en vivo (las hojas de un libro se dibujan seguidas).
+    private (string Clave, Calculo.LibroCalculo Calculo)? _calculoDeDibujos;
+
+    private void AgregarDibujos(MemoriaArmada doc, string ruta, LibroConFormato libro, HojaConFormato hoja,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>? vivos, string numero, string titulo,
+        Func<string> siguienteFigura)
+    {
+        var dibujos = DibujosDeLaMemoria.Registrados.Where(d => d.PuedeLlevar(libro, hoja.Nombre)).ToList();
+
+        if (dibujos.Count == 0)
+        {
+            return;
+        }
+
+        string firma;
+
+        try
+        {
+            var fi = new FileInfo(ruta);
+            firma = fi.LastWriteTimeUtc.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|"
+                    + fi.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|" + Huella(DatosEnVivo(ruta, vivos));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Avisar(doc, $"{numero} {titulo}: los dibujos de la hoja «{hoja.Nombre}» no salen: {ex.Message}");
+            return;
+        }
+
+        var cual = Clave(ruta) + "|" + hoja.Nombre;
+        (string Firma, List<FiguraDeCadLink> Figuras, List<string> Avisos) hechas;
+
+        lock (_candado)
+        {
+            _dibujos.TryGetValue(cual, out hechas);
+        }
+
+        if (hechas.Firma != firma)
+        {
+            var figuras = new List<FiguraDeCadLink>();
+            var avisos = new List<string>();
+            var calc = CalculoConVivos(ruta, vivos, firma, out var error);
+
+            if (calc is null)
+            {
+                avisos.Add($"no se pudo leer «{Path.GetFileName(ruta)}» ({error}).");
+            }
+            else
+            {
+                var hd = new HojaParaDibujar(ruta, libro, hoja, calc);
+
+                foreach (var d in dibujos)
+                {
+                    try
+                    {
+                        figuras.AddRange(d.Figuras(hd, avisos));
+                    }
+                    catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or ArithmeticException or FormatException
+                                                   or IndexOutOfRangeException or KeyNotFoundException or NullReferenceException)
+                    {
+                        // Un dibujo que no se pudo armar no tumba la memoria: la seccion sale sin el.
+                        avisos.Add($"no se pudo hacer {d.Nombre}: {ex.Message}");
+                    }
+                }
+            }
+
+            hechas = (firma, figuras, avisos);
+
+            lock (_candado)
+            {
+                _dibujos[cual] = hechas;
+            }
+        }
+
+        foreach (var a in hechas.Avisos)
+        {
+            Avisar(doc, $"{numero} {titulo}: hoja «{hoja.Nombre}»: {a}");
+        }
+
+        foreach (var f in hechas.Figuras.Where(x => x.Escenas.Count > 0))
+        {
+            var bloque = new BloqueDibujo(f, siguienteFigura(), f.Pie, Path.GetFileName(ruta), hoja.Nombre);
+            doc.Cuerpo.Add(bloque);
+            doc.Figuras.Add(bloque);
+        }
+    }
+
+    /// <summary>El calculo del libro con los datos que Excel tiene en pantalla (no las formulas), o null con el motivo.</summary>
+    private Calculo.LibroCalculo? CalculoConVivos(string ruta,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>? vivos, string firma, out string? error)
+    {
+        error = null;
+        var clave = Clave(ruta) + "|" + firma;
+
+        lock (_candado)
+        {
+            if (_calculoDeDibujos is { } ya && ya.Clave == clave)
+            {
+                return ya.Calculo;
+            }
+        }
+
+        Calculo.LibroCalculo calc;
+
+        try
+        {
+            calc = Calculo.LibroCalculo.Abrir(ruta);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or System.Xml.XmlException
+                                       or InvalidOperationException)
+        {
+            error = ex.Message;
+            return null;
+        }
+
+        foreach (var ((h, f, c), v) in DatosEnVivo(ruta, vivos))
+        {
+            if (v is ErrorExcel || calc.Hoja(h) is null || calc.EsFormula(h, f, c) || Calculo.LibroCalculo.Iguales(calc.Valor(h, f, c), v))
+            {
+                continue;
+            }
+
+            calc.Escribir(h, f, c, ComoSeEscribe(v), out _);
+        }
+
+        lock (_candado)
+        {
+            _calculoDeDibujos = (clave, calc);
+        }
+
+        return calc;
+    }
+}

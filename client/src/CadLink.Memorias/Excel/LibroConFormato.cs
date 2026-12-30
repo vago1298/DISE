@@ -242,6 +242,19 @@ public sealed class LibroConFormato
     /// <summary>La parte de la hoja («xl/worksheets/sheet3.xml»), o null.</summary>
     internal string? ParteDeHoja(string hoja) => Info(hoja) is { } i && _rutaDeHoja.TryGetValue(i.Nombre, out var r) ? r : null;
 
+    /// <summary>¿La hoja trae un dibujo (formas, imagenes, graficas o botones)? Sin leer la hoja: por sus relaciones.</summary>
+    internal bool TieneDibujo(string hoja)
+    {
+        if (ParteDeHoja(hoja) is not { } parte)
+        {
+            return false;
+        }
+
+        var corte = parte.LastIndexOf('/');
+        var rels = parte[..(corte + 1)] + "_rels/" + parte[(corte + 1)..] + ".rels";
+        return _partes.TryGetValue(rels, out var b) && System.Text.Encoding.UTF8.GetString(b).Contains("/relationships/drawing", StringComparison.Ordinal);
+    }
+
     /// <summary>
     /// Una parte que no se guarda en memoria (una imagen de xl/media), leida del archivo; null si el
     /// libro no se abrio de un archivo, si ya no esta o si no la trae.

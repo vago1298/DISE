@@ -582,10 +582,10 @@
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>
-                                        <!-- Solo con un libro que trae el diagrama de interaccion 3D (columnas y muros de concreto armado). -->
-                                        <CheckBox x:Name="MemDiagramasCheck" Content="Con su diagrama de interacción 3D (figura)" Margin="0,0,0,6" Visibility="Collapsed"
+                                        <!-- Solo con un libro que lleva dibujos de CadLink (el diagrama de interaccion 3D de columnas y muros, el refuerzo del muro). -->
+                                        <CheckBox x:Name="MemDiagramasCheck" Content="Con sus dibujos de CadLink como figuras (diagrama de interacción 3D, refuerzo del muro)" Margin="0,0,0,6" Visibility="Collapsed"
                                                   Checked="OnMemoriaSeccionCambiada" Unchecked="OnMemoriaSeccionCambiada"
-                                                  ToolTip="La superficie de interacción con las demandas y el contorno Mx–My, como figura numerada después de los cálculos de su hoja. Sin marcar, la sección sale solo con sus hojas." />
+                                                  ToolTip="Los dibujos que hace CadLink con los datos (la superficie de interacción con las demandas y el contorno Mx–My, el refuerzo del muro), como figuras numeradas después de los cálculos de su hoja. Sin marcar, la sección sale solo con sus hojas." />
                                         <Expander Header="Cómo se pega" FontSize="11.5">
                                             <StackPanel Margin="4,4,0,0">
                                                 <CheckBox x:Name="MemComoImagenCheck" Content="Como imagen de Excel (como en tu memoria)" Margin="0,0,0,4"

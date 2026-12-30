@@ -54,7 +54,14 @@ internal static class EscritorLibro
     /// se revisa entre formula y formula, entre hoja y hoja y antes de escribir; si se cancela no se escribe
     /// nada y lo que falta guardar sigue pendiente (OperationCanceledException).
     /// </summary>
-    public static void Guardar(LibroCalculo libro, string origen, string destino, CancellationToken cancelar = default)
+    public static void Guardar(LibroCalculo libro, string origen, string destino, CancellationToken cancelar = default) =>
+        Guardar(libro, origen, destino, comoCopia: false, cancelar);
+
+    /// <summary>
+    /// Como Guardar; con «comoCopia» el libro se escribe en otro archivo (Workbook.SaveCopyAs, Macros/CopiasVba) y lo calculado
+    /// sigue pendiente de guardar en el suyo: «origen» no cambia y lo que falta escribir en él no se da por escrito.
+    /// </summary>
+    public static void Guardar(LibroCalculo libro, string origen, string destino, bool comoCopia, CancellationToken cancelar = default)
     {
         var cambios = libro.Cambios(cancelar);
         var formulasCambiaron = false;
@@ -82,6 +89,10 @@ internal static class EscritorLibro
         {
             partes.Leer(zip);
 
+            // Las hojas que agrego, copio, borro o renombro una macro (LibroCalculoHojas.cs): antes que las
+            // celdas, para que las nuevas ya tengan su parte.
+            var mapa = libro.CambioLaEstructura ? EstructuraDeHojas.Poner(partes, libro) : null;
+
             foreach (var hoja in hojas)
             {
                 cancelar.ThrowIfCancellationRequested();
@@ -94,7 +105,19 @@ internal static class EscritorLibro
                 var celdas = cambios.TryGetValue(hoja, out var c) ? c : vacias;
                 CambiosDeHoja? fh = null;
                 formato?.Hojas.TryGetValue(hoja.Nombre, out fh);
-                partes.Cambiar(hoja.Parte, ReescribirHoja(xml, celdas, fh, ref formulasCambiaron));
+                partes.Cambiar(hoja.Parte, ReescribirHoja(xml, celdas, fh, ref formulasCambiaron, formato?.Estilos));
+            }
+
+            // Las graficas que hizo o borro una macro (GraficaDeMacro.cs), en el dibujo de su hoja.
+            if (formato is not null)
+            {
+                foreach (var (nombre, f) in formato.Hojas)
+                {
+                    if (f.Graficas is { } graficas && libro.Hoja(nombre) is { } h)
+                    {
+                        GraficaDeMacro.Poner(partes, libro, h, graficas);
+                    }
+                }
             }
 
             if (formato is not null && formato.Estilos.Cambiaron && partes.Existe("xl/styles.xml"))
@@ -102,12 +125,22 @@ internal static class EscritorLibro
                 partes.Cambiar("xl/styles.xml", formato.Estilos.Xml());
             }
 
+            // Las celdas que una macro inserto o borro (LibroCalculoCeldas.cs): los nombres del libro (tambien las
+            // areas de impresion) y, con renglones o columnas enteros, los dibujos.
+            if (libro.Corrimientos.Count > 0)
+            {
+                CorrimientosEnArchivo(partes, libro);
+            }
+
             if (((formato is not null && formato.EstadoDeHojas.Count > 0) || libro.NombresDeMacro.Count > 0) && partes.Texto("xl/workbook.xml") is { } wb0)
             {
                 partes.Cambiar("xl/workbook.xml", LibroConCambios(wb0, libro, formato));
             }
 
-            if (cambios.Count > 0 || formato is not null)
+            // Con hojas nuevas o borradas la cadena de calculo (que dice el numero de cada hoja) ya no sirve.
+            formulasCambiaron |= mapa is not null;
+
+            if (cambios.Count > 0 || formato is not null || mapa is not null)
             {
                 // Que Excel recalcule todo al abrirlo.
                 if (partes.Texto("xl/workbook.xml") is { } wb)
@@ -140,14 +173,18 @@ internal static class EscritorLibro
         }
 
         File.Move(tmp, destino, overwrite: true);
-        libro.Guardado();
+
+        if (!comoCopia)
+        {
+            libro.Guardado();
+        }
     }
 
     /// <summary>
     /// Las partes del archivo que cambian al guardar: su contenido nuevo y las que se quitan. Los nombres
     /// se buscan sin distinguir mayusculas, como antes; se escriben con el nombre que traen en el archivo.
     /// </summary>
-    private sealed class PartesNuevas
+    internal sealed class PartesNuevas
     {
         private readonly Dictionary<string, ZipArchiveEntry> _entradas = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, string> _nuevas = new(StringComparer.OrdinalIgnoreCase);
@@ -161,7 +198,35 @@ internal static class EscritorLibro
             }
         }
 
-        public bool Existe(string parte) => _entradas.ContainsKey(parte) && !_quitadas.Contains(parte);
+        private readonly Dictionary<string, byte[]> _binarias = new(StringComparer.OrdinalIgnoreCase);
+
+        public bool Existe(string parte) => (_entradas.ContainsKey(parte) || _nuevas.ContainsKey(parte) || _binarias.ContainsKey(parte)) && !_quitadas.Contains(parte);
+
+        /// <summary>Todas las partes que habra en el archivo (para buscar un nombre libre).</summary>
+        public IEnumerable<string> Nombres() =>
+            _entradas.Keys.Concat(_nuevas.Keys).Concat(_binarias.Keys).Where(n => !_quitadas.Contains(n)).Distinct(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Una parte nueva igual a otra, byte por byte (una imagen, la configuracion de impresora de una hoja copiada).</summary>
+        public void CopiarBytes(string origen, string destino)
+        {
+            if (_nuevas.TryGetValue(origen, out var t))
+            {
+                _nuevas[destino] = t;
+            }
+            else if (_binarias.TryGetValue(origen, out var b))
+            {
+                _binarias[destino] = b;
+            }
+            else if (_entradas.TryGetValue(origen, out var e))
+            {
+                using var s = e.Open();
+                using var ms = new MemoryStream();
+                s.CopyTo(ms);
+                _binarias[destino] = ms.ToArray();
+            }
+
+            _quitadas.Remove(destino);
+        }
 
         /// <summary>El texto de la parte: el nuevo si ya se cambio, si no el del archivo; null si no esta.</summary>
         public string? Texto(string parte)
@@ -181,12 +246,17 @@ internal static class EscritorLibro
             return r.ReadToEnd();
         }
 
-        public void Cambiar(string parte, string texto) => _nuevas[parte] = texto;
+        public void Cambiar(string parte, string texto)
+        {
+            _nuevas[parte] = texto;
+            _quitadas.Remove(parte);
+        }
 
         public void Borrar(string parte)
         {
             _quitadas.Add(parte);
             _nuevas.Remove(parte);
+            _binarias.Remove(parte);
         }
 
         /// <summary>Sobre la copia del archivo (en modo Update): cambia lo nuevo y borra lo que se quita.</summary>
@@ -205,6 +275,28 @@ internal static class EscritorLibro
                     var datos = Encoding.UTF8.GetBytes(texto);
                     using var s = e.Open();
                     s.SetLength(0);
+                    s.Write(datos, 0, datos.Length);
+                }
+            }
+
+            // Las partes que no estaban (las de una hoja nueva o copiada).
+            var ya = new HashSet<string>(zip.Entries.Select(e => e.FullName), StringComparer.OrdinalIgnoreCase);
+
+            foreach (var (nombre, texto) in _nuevas)
+            {
+                if (!ya.Contains(nombre) && !_quitadas.Contains(nombre))
+                {
+                    using var s = zip.CreateEntry(nombre, CompressionLevel.Optimal).Open();
+                    var datos = Encoding.UTF8.GetBytes(texto);
+                    s.Write(datos, 0, datos.Length);
+                }
+            }
+
+            foreach (var (nombre, datos) in _binarias)
+            {
+                if (!ya.Contains(nombre) && !_quitadas.Contains(nombre))
+                {
+                    using var s = zip.CreateEntry(nombre, CompressionLevel.Optimal).Open();
                     s.Write(datos, 0, datos.Length);
                 }
             }
@@ -260,7 +352,8 @@ internal static class EscritorLibro
     /// renglones ocultos, anchos y columnas ocultas, celdas combinadas y validaciones.
     /// Una celda que solo cambio de estilo (Celda null) conserva su valor y su formula.
     /// </summary>
-    internal static string ReescribirHoja(string xml, IReadOnlyDictionary<(int Fila, int Columna), Celda> celdas, CambiosDeHoja? formato, ref bool formulasCambiaron)
+    internal static string ReescribirHoja(string xml, IReadOnlyDictionary<(int Fila, int Columna), Celda> celdas, CambiosDeHoja? formato, ref bool formulasCambiaron,
+        EstilosDelLibro? estilos = null)
     {
         var porFila = new SortedDictionary<int, SortedDictionary<int, Celda?>>();
 
@@ -380,7 +473,7 @@ internal static class EscritorLibro
         var antes = vacia ? xml[..i0] + "<sheetData>" : xml[..ini];
         var despues = vacia ? "</sheetData>" + xml[ini..] : xml[fin..];
         var res = antes + sb + despues;
-        return formato is null ? res : FormatoDeHoja(res, formato);
+        return formato is null ? res : FormatoDeHoja(res, formato, estilos);
     }
 
     // ------------------------------------------------------------------ formato de una macro
@@ -425,8 +518,24 @@ internal static class EscritorLibro
         return fin < 0 ? xml : xml[..fin] + nuevo + xml[fin..];
     }
 
-    private static string FormatoDeHoja(string xml, CambiosDeHoja f)
+    private static string FormatoDeHoja(string xml, CambiosDeHoja f, EstilosDelLibro? estilos)
     {
+        // El formato condicional: todos los bloques de la hoja se cambian por los de la macro (las reglas que
+        // traia la hoja van ahi tal cual, FormatoCondicional.cs). Los de Excel 2010 (x14, en extLst) se quedan.
+        if (f.Condicionales is { } reglas && estilos is not null)
+        {
+            var primero = Regex.Match(xml, "<conditionalFormatting\\b");
+            xml = Regex.Replace(xml, "<conditionalFormatting\\b[^>]*?(?:/>|>.*?</conditionalFormatting>)", string.Empty, RegexOptions.Singleline);
+            var nuevo = ReglaCondicional.Xml(reglas, estilos);
+
+            if (nuevo.Length > 0)
+            {
+                xml = primero.Success && primero.Index <= xml.Length
+                    ? xml[..primero.Index] + nuevo + xml[primero.Index..]
+                    : PonerElemento(xml, "conditionalFormatting", nuevo);
+            }
+        }
+
         if (f.Anchos.Count > 0 || f.ColumnasOcultas.Count > 0)
         {
             xml = PonerElemento(xml, "cols", Columnas(xml, f));
@@ -571,6 +680,92 @@ internal static class EscritorLibro
         return abre;
     }
 
+    /// <summary>
+    /// Lo que se recorre en el archivo al insertar o borrar celdas: las formulas de los nombres de workbook.xml
+    /// (las areas de impresion y los titulos de impresion son nombres «_xlnm.») y, si fueron renglones o
+    /// columnas enteros, el lugar de los dibujos de la hoja (xdr:from / xdr:to y el x:Anchor de los botones).
+    /// </summary>
+    private static void CorrimientosEnArchivo(PartesNuevas partes, LibroCalculo libro)
+    {
+        if (partes.Texto("xl/workbook.xml") is { } wb)
+        {
+            var nombresDeHojas = Regex.Matches(wb, "<sheet\\b[^>]*\\bname=\"([^\"]*)\"").Select(m => System.Net.WebUtility.HtmlDecode(m.Groups[1].Value)).ToList();
+            wb = Regex.Replace(wb, "<definedName\\b([^>]*)>(.*?)</definedName>", m =>
+            {
+                var hoja = LibroCalculo.Atributo(m.Groups[1].Value, "localSheetId") is { } ls && int.TryParse(ls, NumberStyles.Integer, Inv, out var i) && i < nombresDeHojas.Count
+                    ? nombresDeHojas[i]
+                    : null;
+                var f = System.Net.WebUtility.HtmlDecode(m.Groups[2].Value);
+
+                foreach (var op in libro.Corrimientos)
+                {
+                    f = LibroCalculo.AjustarReferencias(f, hoja, op);
+                }
+
+                return "<definedName" + m.Groups[1].Value + ">" + Esc(f) + "</definedName>";
+            }, RegexOptions.Singleline);
+            partes.Cambiar("xl/workbook.xml", wb);
+        }
+
+        foreach (var op in libro.Corrimientos.Where(o => o.Entero))
+        {
+            if (libro.Hoja(op.Hoja)?.Parte is not { } parte || partes.Texto(EstructuraDeHojas.RelsDe(parte)) is not { } rels)
+            {
+                continue;
+            }
+
+            foreach (Match rel in Regex.Matches(rels, "<Relationship\\b[^>]*/>"))
+            {
+                var tipo = LibroCalculo.Atributo(rel.Value, "Type") ?? string.Empty;
+
+                if (LibroCalculo.Atributo(rel.Value, "Target") is not { } t || !(tipo.EndsWith("/drawing", StringComparison.Ordinal) || tipo.EndsWith("/vmlDrawing", StringComparison.Ordinal)))
+                {
+                    continue;
+                }
+
+                var dibujo = EstructuraDeHojas.Absoluta(parte, t);
+
+                if (partes.Texto(dibujo) is not { } xml)
+                {
+                    continue;
+                }
+
+                var eje = op.Vertical ? "row" : "col";
+
+                // DrawingML: <xdr:row>N</xdr:row> (desde 0); la forma que estaba en lo borrado se queda en su primer renglon.
+                xml = Regex.Replace(xml, "<xdr:" + eje + ">(\\d+)</xdr:" + eje + ">", m =>
+                {
+                    var x = int.Parse(m.Groups[1].Value, Inv) + 1;
+                    var n = op.Mover(x) ?? op.Desde;
+                    return "<xdr:" + eje + ">" + (n - 1).ToString(Inv) + "</xdr:" + eje + ">";
+                });
+
+                // VML de los botones: <x:Anchor>col, dx, renglon, dy, col, dx, renglon, dy</x:Anchor> (desde 0).
+                xml = Regex.Replace(xml, "<x:Anchor>\\s*([^<]*)</x:Anchor>", m =>
+                {
+                    var v = m.Groups[1].Value.Split(',').Select(p => p.Trim()).ToArray();
+
+                    if (v.Length != 8)
+                    {
+                        return m.Value;
+                    }
+
+                    foreach (var k in op.Vertical ? new[] { 2, 6 } : new[] { 0, 4 })
+                    {
+                        if (int.TryParse(v[k], NumberStyles.Integer, Inv, out var x0))
+                        {
+                            v[k] = ((op.Mover(x0 + 1) ?? op.Desde) - 1).ToString(Inv);
+                        }
+                    }
+
+                    return "<x:Anchor>" + string.Join(", ", v) + "</x:Anchor>";
+                });
+
+                partes.Cambiar(dibujo, xml);
+            }
+        }
+    }
+
     /// <summary>Los nombres que definieron las macros y las hojas que ocultaron o mostraron, en workbook.xml.</summary>
     private static string LibroConCambios(string wb, LibroCalculo libro, CambiosDeFormato? formato)
     {
@@ -599,9 +794,12 @@ internal static class EscritorLibro
 
         foreach (var (nombre, hoja, formula) in libro.NombresDeMacro)
         {
-            var local = hoja is { } ix ? " localSheetId=\"" + ix.ToString(Inv) + "\"" : string.Empty;
+            // El localSheetId es el lugar de la hoja en el archivo, que ya no es su Indice si una macro agrego o
+            // borro hojas (LibroCalculoHojas.cs).
+            int? enArchivo = hoja is { } h0 ? libro.Hojas.Where(x => !x.Externa).ToList().FindIndex(x => x.Indice == h0) : null;
+            var local = enArchivo is { } ix ? " localSheetId=\"" + ix.ToString(Inv) + "\"" : string.Empty;
             var nuevo = "<definedName name=\"" + System.Security.SecurityElement.Escape(nombre) + "\"" + local + ">" + Esc(formula) + "</definedName>";
-            var patron = "<definedName\\b(?=[^>]*\\bname=\"" + Regex.Escape(System.Security.SecurityElement.Escape(nombre)) + "\")" + (hoja is { } j ? "(?=[^>]*\\blocalSheetId=\"" + j.ToString(Inv) + "\")" : "(?![^>]*\\blocalSheetId=)") + "[^>]*>.*?</definedName>";
+            var patron = "<definedName\\b(?=[^>]*\\bname=\"" + Regex.Escape(System.Security.SecurityElement.Escape(nombre)) + "\")" + (enArchivo is { } j ? "(?=[^>]*\\blocalSheetId=\"" + j.ToString(Inv) + "\")" : "(?![^>]*\\blocalSheetId=)") + "[^>]*>.*?</definedName>";
             var m = Regex.Match(wb, patron, RegexOptions.Singleline | RegexOptions.IgnoreCase);
 
             if (m.Success)

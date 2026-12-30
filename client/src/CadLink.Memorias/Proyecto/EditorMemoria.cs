@@ -73,12 +73,12 @@ public static class Campos
     }
 }
 
-public static class EditorMemoria
+public static partial class EditorMemoria
 {
     /// <summary>Una memoria nueva con los capitulos y textos de la memoria modelo de la empresa.</summary>
     public static ProyectoMemoria Nueva(DatosMemoria? datos = null)
     {
-        var p = new ProyectoMemoria { Datos = datos ?? new DatosMemoria() };
+        var p = new ProyectoMemoria { Datos = datos ?? new DatosMemoria(), SeccionesEnOrden = true };
 
         if (string.IsNullOrWhiteSpace(p.Datos.Fecha))
         {
@@ -415,7 +415,10 @@ public static class EditorMemoria
             fin++;
         }
 
-        p.Secciones.Insert(fin, s);
+        // Un libro del catalogo va en el lugar que le toca en su capitulo, antes de la primera seccion de
+        // un libro que el catalogo pone despues (los muros antes que las trabes, como en la memoria
+        // modelo: 4.1 muros, 4.2 trabes); los demas, al final del capitulo.
+        p.Secciones.Insert(LugarEnElCapitulo(p, i + 1, fin, s), s);
     }
 
     /// <summary>
@@ -575,6 +578,10 @@ public static class EditorMemoria
         var n = new int[4];
         var excluidoDesde = int.MaxValue;
 
+        // Las copias de un mismo libro en los capitulos 4 y 5 son una sola seccion: la segunda trabe
+        // lleva el numero de la primera (4.2) y no corre la numeracion.
+        var copias = Copias(p.Secciones.Where(x => x.Incluir).ToList());
+
         foreach (var s in p.Secciones)
         {
             var nivel = Math.Clamp(s.Nivel, 1, 3);
@@ -588,6 +595,12 @@ public static class EditorMemoria
             if (!s.Incluir || nivel > excluidoDesde)
             {
                 excluidoDesde = Math.Min(excluidoDesde, nivel);
+                continue;
+            }
+
+            if (copias.TryGetValue(s, out var copia) && copia.Orden > 0 && r.TryGetValue(copia.Cabeza, out var deLaCabeza))
+            {
+                r[s] = deLaCabeza;
                 continue;
             }
 
@@ -650,7 +663,8 @@ public static class EditorMemoria
             }
         }
 
-        return visibles;
+        // Las copias de un mismo libro, juntas (aunque alguien haya movido una), detras de la primera.
+        return Agrupar(visibles);
     }
 
     /// <summary>Numeracion de lo que sale en el documento.</summary>

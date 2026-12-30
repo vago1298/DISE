@@ -98,6 +98,14 @@ public sealed class ArgsVba
 }
 
 /// <summary>Lo comun de los objetos: errores de VBA y los argumentos convertidos.</summary>
+/// <summary>
+/// Un objeto cuyas propiedades reciben el objeto mismo en una asignacion sin Set (como las de Excel por COM): la
+/// serie de una grafica guarda el rango de «.Values = ws.Range("B2:B9")», no sus valores.
+/// </summary>
+public interface IRecibeObjetos
+{
+}
+
 public abstract class ObjetoVba : IObjetoVba
 {
     public abstract string Tipo { get; }

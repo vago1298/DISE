@@ -13,12 +13,11 @@ namespace CadLink.Pruebas;
 //  Castillos del libro (su código fuente: tools/vba/Castillos.bas; tools/castillos_quitar_blancos.py la pone en el
 //  libro).
 //
-//  La macro borra renglones con Range.Delete, y la Excel de CadLink (ExcelVba) todavía no borra ni inserta celdas:
-//  en la App, CadLink la empieza y, en cuanto llega al primer Delete, la corre Excel escondido (MainWindow.Hojas.cs,
-//  CorrerOExcelAsync). Por eso aquí la corre el intérprete de CadLink, con el código del libro, sobre una hoja de
-//  prueba (HojaFalsa) que hace con las celdas lo que hace Excel al borrar con Shift:=xlUp: las de abajo suben en esas
+//  La macro borra renglones con Range.Delete. Aquí la corre el intérprete de CadLink, con el código del libro, sobre una
+//  hoja de prueba (HojaFalsa) que hace con las celdas lo que hace Excel al borrar con Shift:=xlUp: las de abajo suben en esas
 //  columnas y las fórmulas siguen a sus celdas (el ID de la tabla 2 es «=IF($B15="","",$B15)»: sigue a la suya de la
-//  tabla 1). La hoja de prueba empieza con lo que tiene la hoja del libro (las dos tablas, B:U).
+//  tabla 1). La hoja de prueba empieza con lo que tiene la hoja del libro (las dos tablas, B:U). Al final, la misma macro
+//  en la Excel de CadLink (ExcelVba), que desde la ronda 8 también borra celdas (antes la App la mandaba a Excel).
 // ============================================================================
 
 internal static class PruebaQuitarBlancos
@@ -89,15 +88,21 @@ internal static class PruebaQuitarBlancos
             corrida2 is null && wn == 1 && vacia.Ids(w1, 1).SequenceEqual(new[] { "K-1" }) && vacia.Ids(w2, 1).SequenceEqual(new[] { "K-1" }),
             $"{corrida2} · {wn}: {string.Join(" ", vacia.Ids(w1, wn))}");
 
-        // ---- en CadLink sin Excel: llega al primer Delete y la App la pasa a Excel
+        // ---- en CadLink sin Excel (ronda 8: ningún botón abre Excel): la Excel de CadLink borra las celdas como Excel
+        // (LibroCalculoCeldas.cs, RangoVba.Recorrer.cs) y la macro termina, con lo mismo que la hoja de prueba sobre la
+        // plantilla tal cual (K-7 a K-11 no tienen t ni h; los renglones 30 a 34 no tienen ID).
         var dir = Path.Combine(Path.GetTempPath(), "prueba-macros");
         Directory.CreateDirectory(dir);
         var copia = Path.Combine(dir, "quitar-blancos.xlsm");
         File.Copy(ruta, copia, overwrite: true);
-        var r = MacrosDelLibro.Leer(copia).Correr("QuitarRenglonesEnBlanco", LibroCalculo.Abrir(copia), CadLink.Memorias.Excel.LibroConFormato.Abrir(copia), copia,
+        var calc = LibroCalculo.Abrir(copia);
+        var r = MacrosDelLibro.Leer(copia).Correr("QuitarRenglonesEnBlanco", calc, CadLink.Memorias.Excel.LibroConFormato.Abrir(copia), copia,
             new PruebaMacros.AnfitrionDePrueba(), NombreHoja);
-        check($"en la Excel de CadLink la macro llega a borrar el primero (el renglón {h2 + n} de la tabla 2) y se detiene: CadLink no borra celdas sin Excel ({r.Mensaje}), y la App la corre con Excel",
-            r.Estado == EstadoMacro.NoSoportada && (r.Mensaje ?? string.Empty).Contains("Range.Delete", StringComparison.Ordinal), $"{r.Estado} · {r.Mensaje} · {r.Donde}");
+        var quedan = Enumerable.Range(h1 + 1, 10).Select(f => Convert.ToString(calc.Valor(NombreHoja, f, 2), CultureInfo.InvariantCulture)).ToList();
+        var deLaTabla2 = Enumerable.Range(h1 + 10 + 4, 10).Select(f => Convert.ToString(calc.Valor(NombreHoja, f, 2), CultureInfo.InvariantCulture)).ToList();
+        var esperados = new[] { "K-1", "K-2", "K-3", "K-4", "K-5", "K-6", "CC-1", "CC-2", "CD-1", "CI-1" };
+        check($"en la Excel de CadLink (sin Excel) la macro termina y deja lo mismo que Excel: {string.Join(" ", quedan)} en las dos tablas",
+            r.Estado == EstadoMacro.Terminada && quedan.SequenceEqual(esperados) && deLaTabla2.SequenceEqual(esperados), $"{r.Estado} · {r.Mensaje} · {r.Donde} · {string.Join(" ", deLaTabla2)}");
     }
 
     /// <summary>Corre QuitarRenglonesEnBlanco del módulo con la hoja de prueba; el error, si lo hubo.</summary>

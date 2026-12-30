@@ -81,7 +81,7 @@ public partial interface cPointObj
     int GetRestraint(string Name, ref bool[] Value);
 }
 
-public interface cPropFrame
+public partial interface cPropFrame
 {
     int GetTypeOAPI(string Name, ref eFramePropType PropType);
 
@@ -275,7 +275,7 @@ public partial class wPointObj
     }
 }
 
-public class wPropFrame : cPropFrame
+public partial class wPropFrame : cPropFrame
 {
     private static ModeloSapDeAcero.Seccion? Buscar(string nombre) => ModeloSapDeAcero.Secciones.FirstOrDefault(s => s.Nombre == nombre);
 

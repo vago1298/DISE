@@ -811,6 +811,12 @@ internal static class PruebaRefuerzo
 
             foreach (var h in l.Formato.Hojas.Where(h => !h.Oculta).Take(3))
             {
+                // La hoja TRABE lleva el mismo recuadro con el armado de su trabe: lo prueba la seccion [19].
+                if (Path.GetFileName(ruta) == PruebaTrabe.LibroTrabes && h.Nombre == "TRABE")
+                {
+                    continue;
+                }
+
                 var app = App(l, h.Nombre);
                 var html = Pagina(app);
                 revisadas++;

@@ -9,8 +9,9 @@ namespace CadLink.Memorias.Macros;
 //
 //  Lee las macros del libro una vez (ProyectoVba + Analizador), dice si un boton se puede correr
 //  en CadLink (Revisar: recorre todo lo que llama la macro y busca lo que CadLink todavia no
-//  hace sin Excel: graficas, formas, Word, formato condicional) y lo corre (Correr) en un hilo
-//  con pila grande, sobre el mismo calculo que la app (LibroCalculo), con ETABS por su API.
+//  hace: formas dibujadas, otros programas de Office; dice donde) y lo corre (Correr) en un hilo
+//  con pila grande, sobre el mismo calculo que la app (LibroCalculo), con ETABS por su API. Ningun
+//  boton se manda a Excel: lo que CadLink no hace todavia se le dice al usuario.
 //
 //  El interprete se queda vivo entre un boton y otro, como Excel con el libro abierto: lo que
 //  una macro deja en una variable del modulo (la conexion con ETABS de «Conectar Etabs») lo
@@ -36,7 +37,7 @@ public enum EstadoMacro
     /// <summary>La macro se detuvo con un error que no atendio (como el cuadro de «Depurar» de Excel).</summary>
     ConError,
 
-    /// <summary>Usa algo que CadLink todavia no hace sin Excel: ese boton se corre con Excel.</summary>
+    /// <summary>Usa algo que CadLink todavia no hace: la macro se detiene ahi y CadLink dice que (no se manda a Excel).</summary>
     NoSoportada,
 
     /// <summary>El usuario la detuvo.</summary>
@@ -139,12 +140,18 @@ public sealed class MacrosDelLibro
 
     public IReadOnlyList<ModuloVba> Modulos => _modulos;
 
-    /// <summary>Los modulos que no se entendieron (sus macros se corren con Excel).</summary>
+    /// <summary>Los modulos que no se entendieron (sus macros no se pueden correr; CadLink dice por que).</summary>
     public IReadOnlyList<string> Errores => _errores;
 
     public static MacrosDelLibro Leer(string ruta) => new(ProyectoVba.Leer(ruta));
 
     public static MacrosDelLibro Leer(Stream libro) => new(ProyectoVba.Leer(libro));
+
+    /// <summary>
+    /// Los botones que CadLink hace con su vista y no con la macro: los de dibujar, animar y girar del libro de
+    /// modos (ModDibujo) los mueve la animacion de la hoja MODOS (Salida/ModosHtml), sin Excel.
+    /// </summary>
+    public static bool LaHaceLaVista(string macro) => Salida.ModosHtml.Accion(macro) is not null;
 
     /// <summary>Si el modulo de una hoja tiene ese evento (Worksheet_Change).</summary>
     public bool TieneEvento(string codigoDeHoja, string evento) =>
@@ -155,17 +162,12 @@ public sealed class MacrosDelLibro
     private static readonly Dictionary<string, string> MiembrosDeExcel = new(StringComparer.OrdinalIgnoreCase)
     {
         ["Shapes"] = "formas dibujadas en la hoja (Shapes)",
-        ["ChartObjects"] = "gráficas de Excel (ChartObjects)",
         ["Charts"] = "gráficas de Excel (Charts)",
-        ["SeriesCollection"] = "gráficas de Excel (SeriesCollection)",
         ["ActiveChart"] = "gráficas de Excel (ActiveChart)",
         ["AddChart"] = "gráficas de Excel (AddChart)",
         ["AddChart2"] = "gráficas de Excel (AddChart2)",
-        ["FormatConditions"] = "formato condicional (FormatConditions)",
         ["Pictures"] = "imágenes de la hoja (Pictures)",
         ["OLEObjects"] = "controles de la hoja (OLEObjects)",
-        ["InlineShapes"] = "Word (InlineShapes)",
-        ["CopyPicture"] = "copiar como imagen (CopyPicture)",
     };
 
     /// <summary>
@@ -184,6 +186,7 @@ public sealed class MacrosDelLibro
                 : $"no se encontró la macro «{referencia}» en el libro";
         }
 
+        _dondeRevisado = null;
         var vistos = new HashSet<Procedimiento>();
         var pendientes = new Stack<Procedimiento>();
         pendientes.Push(p);
@@ -201,8 +204,11 @@ public sealed class MacrosDelLibro
             Recorrer(proc.Cuerpo, proc, it, pendientes, ref motivo);
         }
 
-        return motivo;
+        // Donde: el procedimiento y el renglon de la instruccion, como lo dice la corrida (Interprete.Donde).
+        return motivo is null ? null : motivo + (_dondeRevisado is { } d ? $" (en {d.Proc.Modulo.Nombre}.{d.Proc.Nombre}, renglón {d.Renglon})" : string.Empty);
     }
+
+    private (Procedimiento Proc, int Renglon)? _dondeRevisado;
 
     private void Recorrer(List<Instr> bloque, Procedimiento proc, Interprete it, Stack<Procedimiento> pendientes, ref string? motivo)
     {
@@ -212,6 +218,8 @@ public sealed class MacrosDelLibro
             {
                 return;
             }
+
+            _dondeRevisado = (proc, ins.Renglon);
 
             switch (ins)
             {
@@ -376,8 +384,9 @@ public sealed class MacrosDelLibro
         {
             var clase = nombre.Equals("GetObject", StringComparison.OrdinalIgnoreCase) && args.Count > 1 && args[1].Valor is ELiteral { Valor: string c2 } ? c2 : texto;
 
-            if (clase.StartsWith("Word.", StringComparison.OrdinalIgnoreCase) || clase.StartsWith("PowerPoint.", StringComparison.OrdinalIgnoreCase)
-                || clase.StartsWith("Excel.", StringComparison.OrdinalIgnoreCase))
+            // Word.Application lo hace CadLink (WordDeCadLink.cs); los demas programas de Office no.
+            if ((clase.StartsWith("Word.", StringComparison.OrdinalIgnoreCase) && !clase.Equals("Word.Application", StringComparison.OrdinalIgnoreCase))
+                || clase.StartsWith("PowerPoint.", StringComparison.OrdinalIgnoreCase) || clase.StartsWith("Excel.", StringComparison.OrdinalIgnoreCase))
             {
                 motivo = $"abre otro programa de Office ({clase})";
             }

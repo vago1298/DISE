@@ -53,6 +53,14 @@ las grapas con sus ganchos, el aparejo de la mampostería con su dentado, y sus 
 los ganchos y los anclajes son los de las NTC-Mampostería y NTC-Concreto 2023; la malla
 electrosoldada con su aplanado de mortero se dibujó desde cero, porque el original no la tiene.
 
+**El dibujo del armado de las trabes.** En la vista de la hoja TRABE (TRABES DE CONCRETO) y en la
+memoria, el alzado entre paños y los cortes siguen al detallado de vigas de STRUCTURAL DESIGN
+(`DetalladoView.tsx`, `lib/planoVigaElevacion.ts`): la escala vertical del alzado, los muñones de los
+apoyos con su rotura, las corridas en rojo y los bastones en azul con sus cotas desde el paño, los
+estribos en gris con su rótulo en verde, las marcas de los cortes y las secciones con las corridas
+como anillos, los bastones rellenos y sus rótulos «Sup.: / Inf.:». Las longitudes, los estribos y los
+ganchos son los de la hoja y de las NTC-Concreto 2023.
+
 **Las cuentas son las de las normas mexicanas.** Todas las fórmulas, factores, límites y tablas
 salen de las NTC 2023 de la Ciudad de México (NTC-Concreto, NTC-Mampostería, NTC-Sismo y
 NTC-Cimentaciones), con su inciso citado en el código. De las normas peruanas no se conservó

@@ -60,7 +60,7 @@ public static class GeneradorApp
     private static string Id(int f, int c) => "v" + f.ToString(Inv) + "_" + c.ToString(Inv);
 
     /// <summary>La pagina de la app. «hojas»: las hojas del libro que se pueden elegir.</summary>
-    /// <param name="motivoExcel">Por cada macro de un boton: null si la corre CadLink; si no, por que la corre Excel.</param>
+    /// <param name="motivoExcel">Por cada macro de un boton: null si la corre CadLink; si no, lo que CadLink todavia no hace de ella (el boton no se manda a Excel).</param>
     public static string Html(AppDeHoja app, string titulo, IReadOnlyList<string> hojas, bool oscuro, string? aviso = null, Func<string, string?>? motivoExcel = null)
     {
         _oscuroDeLaPagina = oscuro;
@@ -136,6 +136,9 @@ public static class GeneradorApp
         // (ModosHtml): ahi la mueven, sin ir a la ventana ni a Excel. Los demas, como siempre.
         var deLaAnimacion = modos is null ? new List<BotonMacro>() : app.Botones.Where(m => ModosHtml.Accion(m.Macro) is not null).ToList();
 
+        // Las tablas de la pagina, en orden: las listas de un encabezado repetido llevan el numero de su tabla en su id.
+        var tablas = 0;
+
         for (var k = 0; k < app.Bloques.Count; k++)
         {
             var b = app.Bloques[k];
@@ -158,7 +161,7 @@ public static class GeneradorApp
                     var motivo = motivoExcel is null ? "no se revisó" : motivoExcel(m.Macro);
                     var quien = motivo is null
                         ? "la corre CadLink, sin abrir Excel (ETABS y SAP2000 por su API)"
-                        : "la corre Excel porque " + motivo;
+                        : "CadLink todavía no la corre completa: " + motivo + " (no se manda a Excel)";
                     sb.Append("<button class=\"macro\" data-m=\"").Append(H(m.Nombre)).Append("\" title=\"Macro «").Append(H(m.Nombre))
                       .Append("»: ").Append(H(quien)).Append("\">▶ ").Append(H(texto)).Append("</button>");
                 }
@@ -195,7 +198,7 @@ public static class GeneradorApp
                         Renglon(sb, r);
                         break;
                     case TablaApp t:
-                        Tabla(sb, t);
+                        Tabla(sb, t, ++tablas);
                         break;
                     case GraficaApp g:
                         sb.Append("<div class=\"grafica\" id=\"g").Append(g.Indice.ToString(Inv)).Append("\"></div>");
@@ -346,14 +349,21 @@ public static class GeneradorApp
           .Append("</div>");
     }
 
-    private static void Campo(StringBuilder sb, CampoApp c, bool enTabla)
+    /// <param name="espejo">
+    /// En la lista de un encabezado repetido (EJE Y con el de EJE X): lo que se le agrega a su id («_t2»). La
+    /// celda es la misma: manda el mismo {f, c, v} y la pagina la pone al dia junto con la primera (data-espejo).
+    /// </param>
+    private static void Campo(StringBuilder sb, CampoApp c, bool enTabla, string? espejo = null)
     {
+        var id = Id(c.Fila, c.Columna) + espejo;
+        var deEspejo = espejo is null ? string.Empty : "\" data-espejo=\"" + Id(c.Fila, c.Columna);
+
         if (c.EsDato)
         {
             if (c.Opciones is { Count: > 0 } ops)
             {
-                sb.Append("<select class=\"dato").Append(enTabla ? " chico" : string.Empty).Append("\" id=\"").Append(Id(c.Fila, c.Columna))
-                  .Append("\" data-f=\"").Append(c.Fila.ToString(Inv)).Append("\" data-c=\"").Append(c.Columna.ToString(Inv)).Append("\">");
+                sb.Append("<select class=\"dato").Append(enTabla ? " chico" : string.Empty).Append("\" id=\"").Append(id)
+                  .Append("\" data-f=\"").Append(c.Fila.ToString(Inv)).Append("\" data-c=\"").Append(c.Columna.ToString(Inv)).Append(deEspejo).Append("\">");
 
                 // Un valor que no esta en la lista (o vacio) tambien se ve, para no cambiarlo sin querer.
                 foreach (var o in ops.Contains(c.Crudo) ? ops : ops.Prepend(c.Crudo))
@@ -365,21 +375,25 @@ public static class GeneradorApp
                 return;
             }
 
-            sb.Append("<input class=\"dato").Append(enTabla ? " chico" : string.Empty).Append("\" id=\"").Append(Id(c.Fila, c.Columna))
-              .Append("\" data-f=\"").Append(c.Fila.ToString(Inv)).Append("\" data-c=\"").Append(c.Columna.ToString(Inv))
+            sb.Append("<input class=\"dato").Append(enTabla ? " chico" : string.Empty).Append("\" id=\"").Append(id)
+              .Append("\" data-f=\"").Append(c.Fila.ToString(Inv)).Append("\" data-c=\"").Append(c.Columna.ToString(Inv)).Append(deEspejo)
               .Append("\" value=\"").Append(H(c.Crudo)).Append("\" title=\"").Append(H(c.Texto)).Append("\" spellcheck=\"false\">");
             return;
         }
 
         sb.Append("<span class=\"resultado").Append(c.Estado.Length > 0 ? " " + c.Estado : string.Empty).Append("\" id=\"")
-          .Append(Id(c.Fila, c.Columna)).Append("\">").Append(H(c.Texto)).Append("</span>");
+          .Append(id).Append(deEspejo).Append("\">").Append(H(c.Texto)).Append("</span>");
     }
 
-    private static void Tabla(StringBuilder sb, TablaApp t)
+    private static void Tabla(StringBuilder sb, TablaApp t, int numero)
     {
-        sb.Append("<div class=\"tabla\"><table>");
+        sb.Append(t.Niveles is null ? "<div class=\"tabla\"><table>" : "<div class=\"tabla\"><table class=\"niveles\">");
 
-        if (t.Encabezados.Count > 0)
+        if (t.Niveles is { } niveles)
+        {
+            Niveles(sb, t, niveles, numero);
+        }
+        else if (t.Encabezados.Count > 0)
         {
             sb.Append("<thead><tr>");
 
@@ -430,6 +444,171 @@ public static class GeneradorApp
         }
 
         sb.Append("</div>");
+
+        // Las notas de las columnas (de donde sale cada una, el inciso de la norma), abajo de la primera
+        // tabla que trae el encabezado; en el encabezado van en el globo de cada columna.
+        if (t.Niveles is { Ayudas.Count: > 0 } n && !t.EncabezadoRepetido && t.Columnas.Any(n.Ayudas.ContainsKey))
+        {
+            var con = t.Columnas.Where(n.Ayudas.ContainsKey).ToList();
+            sb.Append("<details class=\"ayudas-col\"><summary>Notas de las columnas (").Append(con.Count.ToString(Inv)).Append(")</summary><dl>");
+
+            foreach (var col in con)
+            {
+                var nombre = t.NombreDeColumna(col);
+                sb.Append("<dt>").Append(H(nombre.Length > 0 ? nombre : LibroConFormato.NombreColumna(col))).Append("</dt><dd>").Append(H(n.Ayudas[col])).Append("</dd>");
+            }
+
+            sb.Append("</dl></details>");
+        }
+    }
+
+    /// <summary>
+    /// El encabezado de varios renglones (AppDeHoja: TablaApp.Niveles), como en la hoja: arriba, las listas
+    /// de cada columna (la varilla del refuerzo distribuido de MC-PB, con su unidad), cada una sobre su
+    /// columna; luego los niveles, con cada grupo combinado sobre las columnas que abarca y cada nombre
+    /// sobre su simbolo. Un hueco bajo un nombre de una sola columna lo abarca ese nombre (como su celda
+    /// combinada en la hoja). La nota de cada columna va en el globo de su encabezado (title). El
+    /// encabezado se queda fijo arriba al bajar por la tabla, y la primera columna (el muro) a la
+    /// izquierda al recorrerla de lado.
+    /// </summary>
+    private static void Niveles(StringBuilder sb, TablaApp t, EncabezadoDeTabla n, int numero)
+    {
+        var cols = t.Columnas;
+        var dueno = new CeldaDeEncabezado?[n.Altura, cols.Count];
+
+        foreach (var x in n.Celdas.OrderBy(x => x.Nivel).ThenBy(x => x.Columna1))
+        {
+            for (var i = 0; i < cols.Count; i++)
+            {
+                if (cols[i] < x.Columna1 || cols[i] > x.Columna2)
+                {
+                    continue;
+                }
+
+                for (var k = x.Nivel; k < Math.Min(n.Altura, x.Nivel + x.Alto); k++)
+                {
+                    dueno[k, i] ??= x;
+                }
+            }
+        }
+
+        // Un hueco abajo de un nombre que es solo de su columna: lo abarca el nombre.
+        static bool DeUnaColumna(CeldaDeEncabezado?[,] d, int k, int i, int ancho) =>
+            d[k, i] is { } x && (i == 0 || !ReferenceEquals(d[k, i - 1], x)) && (i == ancho - 1 || !ReferenceEquals(d[k, i + 1], x));
+
+        for (var k = 1; k < n.Altura; k++)
+        {
+            for (var i = 0; i < cols.Count; i++)
+            {
+                if (dueno[k, i] is null && DeUnaColumna(dueno, k - 1, i, cols.Count))
+                {
+                    dueno[k, i] = dueno[k - 1, i];
+                }
+            }
+        }
+
+        sb.Append("<thead>");
+
+        // Las listas de cada columna, arriba del encabezado.
+        if (cols.Any(n.Controles.ContainsKey))
+        {
+            sb.Append("<tr class=\"controles\">");
+
+            for (var i = 0; i < cols.Count; i++)
+            {
+                if (!n.Controles.TryGetValue(cols[i], out var controles))
+                {
+                    sb.Append(i == 0 ? "<th class=\"primera\"></th>" : "<th></th>");
+                    continue;
+                }
+
+                var nombre = t.NombreDeColumna(cols[i]);
+                sb.Append("<th class=\"control").Append(i == 0 ? " primera" : string.Empty).Append("\" title=\"")
+                  .Append(H((nombre.Length > 0 ? nombre + ": " : string.Empty) + "vale para toda la columna"
+                            + (t.EncabezadoRepetido ? " (es la misma de la tabla de arriba)" : string.Empty))).Append("\">");
+
+                foreach (var c in controles)
+                {
+                    Campo(sb, c, enTabla: true, t.EncabezadoRepetido ? "_t" + numero.ToString(Inv) : null);
+                }
+
+                if (n.UnidadDeLista.TryGetValue(cols[i], out var u))
+                {
+                    sb.Append("<span class=\"unidad\">").Append(H(u)).Append("</span>");
+                }
+
+                sb.Append("</th>");
+            }
+
+            sb.Append("</tr>");
+        }
+
+        for (var k = 0; k < n.Altura; k++)
+        {
+            sb.Append("<tr>");
+
+            for (var i = 0; i < cols.Count; i++)
+            {
+                var x = dueno[k, i];
+
+                if (x is null)
+                {
+                    sb.Append(i == 0 ? "<th class=\"primera\"></th>" : "<th></th>");
+                    continue;
+                }
+
+                // Ya la puso la celda de arriba o la de la izquierda.
+                if ((k > 0 && ReferenceEquals(dueno[k - 1, i], x)) || (i > 0 && ReferenceEquals(dueno[k, i - 1], x)))
+                {
+                    continue;
+                }
+
+                var ancho = 1;
+
+                while (i + ancho < cols.Count && ReferenceEquals(dueno[k, i + ancho], x))
+                {
+                    ancho++;
+                }
+
+                var alto = 1;
+
+                while (k + alto < n.Altura && ReferenceEquals(dueno[k + alto, i], x))
+                {
+                    alto++;
+                }
+
+                // La nota de la columna, en el globo del encabezado que llega hasta abajo y es solo suyo.
+                var ayuda = ancho == 1 && k + alto == n.Altura && n.Ayudas.TryGetValue(cols[i], out var a) ? a : null;
+                var clases = (ancho > 1 ? "grupo" : string.Empty) + (i == 0 ? " primera" : string.Empty) + (ayuda is null ? string.Empty : " con-ayuda");
+                sb.Append("<th");
+
+                if (clases.Trim().Length > 0)
+                {
+                    sb.Append(" class=\"").Append(clases.Trim()).Append('"');
+                }
+
+                if (ancho > 1)
+                {
+                    sb.Append(" colspan=\"").Append(ancho.ToString(Inv)).Append('"');
+                }
+
+                if (alto > 1)
+                {
+                    sb.Append(" rowspan=\"").Append(alto.ToString(Inv)).Append('"');
+                }
+
+                if (ayuda is not null)
+                {
+                    sb.Append(" title=\"").Append(H(ayuda)).Append('"');
+                }
+
+                sb.Append('>').Append(H(x.Texto)).Append("</th>");
+            }
+
+            sb.Append("</tr>");
+        }
+
+        sb.Append("</thead>");
     }
 
     /// <summary>
@@ -624,12 +803,21 @@ public static class GeneradorApp
   function enviar(o){ if(window.chrome && chrome.webview) chrome.webview.postMessage(o); }
   document.querySelectorAll('button.hoja').forEach(function(b){ b.onclick=function(){ enviar({hoja:b.dataset.hoja}); }; });
   document.querySelectorAll('button.macro').forEach(function(b){ b.onclick=function(){ enviar({macro:b.dataset.m, texto:b.textContent.replace(/^▶\s*/,'')}); }; });
+  // Lo ultimo que se mando o que llego de CadLink (_antes): solo se manda lo que cambia.
   document.querySelectorAll('.dato').forEach(function(x){
-    var antes=x.value;
-    function mandar(){ if(x.value!==antes){ antes=x.value; x.classList.add('calculando'); enviar({f:+x.dataset.f,c:+x.dataset.c,v:x.value}); } }
+    x._antes=x.value;
+    function mandar(){ if(x.value!==x._antes){ x._antes=x.value; x.classList.add('calculando'); enviar({f:+x.dataset.f,c:+x.dataset.c,v:x.value}); } }
     if(x.tagName==='SELECT'){ x.onchange=mandar; }
-    else { x.onchange=mandar; x.onkeydown=function(e){ if(e.key==='Enter'){ mandar(); e.preventDefault(); } if(e.key==='Escape'){ x.value=antes; x.blur(); } }; }
+    else { x.onchange=mandar; x.onkeydown=function(e){ if(e.key==='Enter'){ mandar(); e.preventDefault(); } if(e.key==='Escape'){ x.value=x._antes; x.blur(); } }; }
   });
+  // Las listas de un encabezado repetido (EJE Y con el de EJE X) son espejo de las de la primera tabla: la misma celda.
+  var ESP={};
+  document.querySelectorAll('[data-espejo]').forEach(function(x){ (ESP[x.dataset.espejo]=ESP[x.dataset.espejo]||[]).push(x); });
+  function alDia(el,n,cambian){
+    if(el.classList.contains('dato')){ el.classList.remove('calculando'); if(document.activeElement!==el){ el.value=n.v; el._antes=n.v; } el.title=n.t; return; }
+    if(el.textContent!==n.t){ el.textContent=n.t; el.classList.add('cambio'); cambian.push(el); }
+    el.classList.remove('cumple','no-cumple'); if(n.e) el.classList.add(n.e);
+  }
   // ---- Las graficas (como las define el libro), en SVG.
   var GR=window.__graficas||{}, OSC=!!window.__oscuro;
   function esc(t){ return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/""/g,'&quot;'); }
@@ -750,9 +938,8 @@ public static class GeneradorApp
       if(id==='f3d'){ f3Nuevo(v[id].h); return; }
       if(GR[id]){ GR[id].s=v[id].s; dibujar(id); return; }
       var el=document.getElementById(id); if(!el) return; var n=v[id];
-      if(el.classList.contains('dato')){ el.classList.remove('calculando'); if(document.activeElement!==el){ el.value=n.v; } el.title=n.t; return; }
-      if(el.textContent!==n.t){ el.textContent=n.t; el.classList.add('cambio'); cambian.push(el); }
-      el.classList.remove('cumple','no-cumple'); if(n.e) el.classList.add(n.e);
+      alDia(el,n,cambian);
+      if(ESP[id]) ESP[id].forEach(function(x){ alDia(x,n,cambian); });
     });
     // Un solo reloj para todas las que cambiaron (no uno por celda).
     if(cambian.length) setTimeout(function(){ cambian.forEach(function(el){ el.classList.remove('cambio'); }); },900);
@@ -913,6 +1100,28 @@ select.dato.chico{{width:auto;}}
 .tabla td{{border-bottom:1px solid {borde};padding:2px 6px;text-align:right;white-space:nowrap;}}
 .tabla td.rotulo{{text-align:left;color:{texto};}}
 .tabla td.largo{{white-space:normal;min-width:12em;}}
+.tabla table.niveles{{border-collapse:separate;border-spacing:0;}}
+.tabla table.niveles thead{{position:sticky;top:0;z-index:3;}}
+.tabla table.niveles thead th{{position:static;white-space:normal;min-width:3.4em;max-width:11em;vertical-align:middle;line-height:1.25;
+  border-bottom:1px solid {bordeFuerte};border-right:1px solid {borde};}}
+.tabla table.niveles thead tr:last-child th{{vertical-align:bottom;}}
+.tabla table.niveles thead th.grupo{{color:{marca};max-width:none;letter-spacing:.02em;}}
+.tabla table.niveles thead th.con-ayuda{{cursor:help;text-decoration:underline dotted {tenue};text-underline-offset:3px;}}
+.tabla table.niveles thead tr.controles th{{background:{tarjeta};border-bottom:1px solid {borde};border-right:0;padding:2px 3px 4px 3px;vertical-align:bottom;font-weight:400;}}
+.tabla table.niveles thead tr.controles th.control{{background:{fondoVerde};border-radius:5px 5px 0 0;}}
+.tabla table.niveles thead tr.controles .unidad{{display:block;font-size:11px;}}
+.tabla table.niveles thead tr.controles .resultado{{display:block;font-size:11.5px;}}
+.tabla table.niveles td{{border-right:1px solid {borde};}}
+.tabla table.niveles .primera,.tabla table.niveles tbody td:first-child{{position:sticky;left:0;z-index:1;}}
+.tabla table.niveles tbody td:first-child{{background:{tarjeta};}}
+.tabla table.niveles tbody tr:nth-child(even) td:first-child{{background:{panel};}}
+.tabla table.niveles thead th.primera{{z-index:4;background:{cromo};}}
+.tabla table.niveles thead tr.controles th.primera{{background:{tarjeta};}}
+.ayudas-col{{margin:0 0 10px 0;font-size:12px;color:{tenue};}}
+.ayudas-col summary{{cursor:pointer;color:{marca};}}
+.ayudas-col dl{{display:grid;grid-template-columns:minmax(9em,max-content) 1fr;gap:3px 12px;margin:6px 0 0 0;}}
+.ayudas-col dt{{color:{texto};font-weight:600;}}
+.ayudas-col dd{{margin:0;}}
 ";
     }
 }

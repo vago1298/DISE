@@ -111,7 +111,7 @@ public interface cAnalysisResultsSetup
     int GetComboSelectedForOutput(string Name, ref bool Selected);
 }
 
-public interface cAnalyze
+public partial interface cAnalyze
 {
     int GetCaseStatus(ref int NumberItems, ref string[] CaseName, ref int[] Status);
 }
@@ -641,7 +641,7 @@ public class wAnalysisResultsSetup : cAnalysisResultsSetup
     }
 }
 
-public class wAnalyze : cAnalyze
+public partial class wAnalyze : cAnalyze
 {
     int cAnalyze.GetCaseStatus(ref int NumberItems, ref string[] CaseName, ref int[] Status)
     {

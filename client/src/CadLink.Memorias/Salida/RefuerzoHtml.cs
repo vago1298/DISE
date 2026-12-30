@@ -91,7 +91,8 @@ internal static class RefuerzoHtml
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or ArithmeticException or IndexOutOfRangeException or NullReferenceException)
         {
             // Un dibujo que no se pudo armar no tumba la pagina: se dice.
-            html = Cabeza(parte) + "<div class=\"rm-aviso\">No se pudo dibujar el refuerzo del muro: " + H(ex.Message) + "</div>";
+            html = Cabeza(parte) + "<div class=\"rm-aviso\">No se pudo dibujar " + (parte.Trabe is null ? "el refuerzo del muro" : "el armado de la trabe") + ": "
+                   + H(ex.Message) + "</div>";
         }
 
         lock (Candado)
@@ -199,6 +200,12 @@ internal static class RefuerzoHtml
             sb.Append("<p class=\"rm-nota rm-lectura\">").Append(H(nota)).Append("</p>");
         }
 
+        if (parte.Trabe is { } trabe)
+        {
+            sb.Append("<p class=\"rm-nota\">").Append(H(NotaDeLaTrabe(trabe))).Append("</p>");
+            return sb.ToString();
+        }
+
         sb.Append("<p class=\"rm-nota\">").Append(H(parte.Mamposteria is { } m
             ? $"Cotas en cm. Muro típico: las medidas por omisión de DATOS (espesor, castillos) y el refuerzo de {(m.HojaDelRefuerzo.Length > 0 ? m.HojaDelRefuerzo : "la hoja CS")} " +
               $"(renglones 7 y 8), que es el de todos los muros del nivel; el largo es el mayor que permite la norma entre castillos. Cambia al escribir un dato; " +
@@ -209,34 +216,59 @@ internal static class RefuerzoHtml
         return sb.ToString();
     }
 
+    /// <summary>Lo que dice el pie del recuadro de la trabe: de donde sale lo dibujado.</summary>
+    private static string NotaDeLaTrabe(TrabeDeConcreto t) =>
+        "Cotas en cm. Con los datos de la hoja: GEOMETRÍA, el estribo, las corridas, los bastones con sus longitudes desde el paño " +
+        "(BASTONES: CORTES Y LONGITUDES), la separación final de los estribos y la piel" + (t.PielPorCara > 0 ? string.Empty : " (no lleva)") +
+        ". Cambia al escribir un dato.";
+
     /// <summary>La leyenda de los colores del dibujo, sobre el mismo papel.</summary>
     private static void Leyenda(StringBuilder sb, RefuerzoMuroApp parte)
     {
         var piezas = new List<(string Color, string Texto, bool Relleno)>();
 
-        if (parte.Mamposteria is not null)
+        if (parte.Trabe is { } trabe)
         {
-            piezas.Add(("#dcdee1", "Concreto (castillos y dalas)", true));
-            piezas.Add(("#f6d3b0", "Mampostería", true));
+            // Los colores del detallado de vigas de STRUCTURAL DESIGN (PaletaDeTrabe).
+            piezas.Add(("#dcdee1", "Concreto", true));
+            piezas.Add(("#a3181f", "Corridas (en los cortes, anillos)", false));
+            piezas.Add(("#1f5fa8", "Bastones (en los cortes, rellenos)", false));
+            piezas.Add(("#9aa2ad", "Estribos en el alzado" + (trabe.PielPorCara > 0 ? " y piel" : string.Empty), false));
+            piezas.Add(("#3d5ba9", "Estribo en los cortes", false));
 
-            if (parte.Opcion != RefuerzoHorizontalDeMuro.VarillasEnJuntas)
+            if (trabe.Ramas > 2)
             {
-                piezas.Add(("#ebebe8", "Aplanado de mortero", true));
+                piezas.Add(("#ce5812", "Grapas", false));
             }
+
+            piezas.Add(("#29a9d6", "Cortes A, B y C", false));
         }
         else
         {
-            piezas.Add(("#dcdee1", "Concreto", true));
-        }
+            if (parte.Mamposteria is not null)
+            {
+                piezas.Add(("#dcdee1", "Concreto (castillos y dalas)", true));
+                piezas.Add(("#f6d3b0", "Mampostería", true));
 
-        piezas.Add(("#a3181f", "Varillas longitudinales (alzado)", false));
-        piezas.Add(("#111111", "Varillas cortadas (sección)", false));
-        piezas.Add(("#3d5ba9", "Estribos", false));
-        piezas.Add(("#4c8630", parte.Mamposteria is not null ? "Refuerzo horizontal: varillas en las juntas o malla" : "Refuerzo horizontal del alma", false));
+                if (parte.Opcion != RefuerzoHorizontalDeMuro.VarillasEnJuntas)
+                {
+                    piezas.Add(("#ebebe8", "Aplanado de mortero", true));
+                }
+            }
+            else
+            {
+                piezas.Add(("#dcdee1", "Concreto", true));
+            }
 
-        if (parte.Concreto is { } c && (c.GrapasEspesor + c.GrapasLargo > 0 || c.GrapasAlma))
-        {
-            piezas.Add(("#ce5812", "Grapas", false));
+            piezas.Add(("#a3181f", "Varillas longitudinales (alzado)", false));
+            piezas.Add(("#111111", "Varillas cortadas (sección)", false));
+            piezas.Add(("#3d5ba9", "Estribos", false));
+            piezas.Add(("#4c8630", parte.Mamposteria is not null ? "Refuerzo horizontal: varillas en las juntas o malla" : "Refuerzo horizontal del alma", false));
+
+            if (parte.Concreto is { } c && (c.GrapasEspesor + c.GrapasLargo > 0 || c.GrapasAlma))
+            {
+                piezas.Add(("#ce5812", "Grapas", false));
+            }
         }
 
         sb.Append("<div class=\"rm-leyenda\">");
