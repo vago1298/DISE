@@ -64,12 +64,16 @@ internal static class PruebaEspectroEnLaMemoria
         return (p, espectro, ArchivoMemoria.Absoluta(carpeta, rel));
     }
 
-    /// <summary>Lo que va en 2.3.2, del titulo al siguiente titulo.</summary>
+    /// <summary>
+    /// Lo que va en 2.3.2, del titulo al siguiente titulo, sin la nota de la a0r de PRODISIS que va al final desde la ronda 11
+    /// (RespuestaEnRocaDeHoja; la revisa la seccion [28]).
+    /// </summary>
     private static List<Bloque> De232(MemoriaArmada doc)
     {
         var i = doc.Cuerpo.FindIndex(b => b is BloqueTitulo { Numero: "2.3.2" });
         var j = i < 0 ? -1 : doc.Cuerpo.FindIndex(i + 1, b => b is BloqueTitulo);
-        return i < 0 ? new List<Bloque>() : doc.Cuerpo.GetRange(i + 1, (j < 0 ? doc.Cuerpo.Count : j) - i - 1);
+        return i < 0 ? new List<Bloque>() : doc.Cuerpo.GetRange(i + 1, (j < 0 ? doc.Cuerpo.Count : j) - i - 1)
+            .Where(b => b is not BloqueParrafo { Texto: var t } || !t.Contains("con PRODISIS (INEEL/CFE)", StringComparison.Ordinal)).ToList();
     }
 
     private static void ElEspectro(string carpetaHojas, string carpeta)

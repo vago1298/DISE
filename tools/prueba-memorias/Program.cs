@@ -58,6 +58,8 @@ internal static class Program
         return d?.FullName ?? throw new DirectoryNotFoundException("No se encontró la raíz del repositorio.");
     }
 
+    private const string Titulo28 = "[28] FRes y FSit como PRODISIS con la respuesta en roca que captura el usuario (el cálculo, la vista de ESPECTRO (ER), el control, la copia y la memoria)";
+
     private const string Titulo26 = "[26] La gráfica del espectro y el mapa sísmico en 2.3.2 (sin Excel, SVG y EMF), y «Usar estos datos en la memoria»";
 
     private static int Main(string[] args)
@@ -261,6 +263,21 @@ internal static class Program
                 args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "prueba-memorias", "apartados-demo"));
         }
 
+
+        if (args.Length >= 1 && args[0] == "fres-demo")
+        {
+            return PruebaFactoresDeSitio.Demo(Path.Combine(plantillas, "Hojas"), args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "prueba-memorias", "fres-demo"));
+        }
+
+        // «dotnet run -- fres»: solo la seccion [28] (FRes y FSit como PRODISIS: el calculo, la vista, el control, la copia y la memoria).
+        if (args.Length >= 1 && args[0] == "fres")
+        {
+            Console.WriteLine(Titulo28);
+            PruebaFactoresDeSitio.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(Path.GetTempPath(), "prueba-memorias-fres"),
+                Path.Combine(raiz, "tools", "prueba-memorias", "js", "prodisis.js"), Check);
+            Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
+            return Fallos.Count == 0 ? 0 : 1;
+        }
 
         // «dotnet run -- espectro»: solo la seccion [26] (la grafica del espectro y el mapa sismico en 2.3.2, y «usar estos datos»).
         // «espectro-demo [CARPETA]» escribe la vista previa y el Word de 2.3.2 con ER y con EPR para verlos.
@@ -629,6 +646,10 @@ internal static class Program
         Console.WriteLine();
         Console.WriteLine(Titulo26);
         PruebaEspectroEnLaMemoria.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "espectro"), Check);
+
+        Console.WriteLine();
+        Console.WriteLine(Titulo28);
+        PruebaFactoresDeSitio.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "fres"), Path.Combine(raiz, "tools", "prueba-memorias", "js", "prodisis.js"), Check);
 
         Console.WriteLine();
         Console.WriteLine(new string('=', 60));

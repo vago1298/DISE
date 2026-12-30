@@ -43,10 +43,11 @@ namespace CadLink.Memorias.Calculo;
 /// <summary>
 /// Un dato o un resultado de la app. «FormulaDelLibro»: en un dato que es una formula del libro que se puede
 /// forzar (CeldasForzables), esa formula («=IF(…)»); «Forzada»: se escribio a mano encima; «Daria»: lo que daria
-/// la formula con los datos de ahora (solo si esta forzada).
+/// la formula con los datos de ahora (solo si esta forzada); «Origen»: quien la puso, si no fue el usuario a mano
+/// («como PRODISIS»: FSit y FRes de ESPECTRO (ER), RespuestaEnRocaDeHoja).
 /// </summary>
 public sealed record CampoApp(int Fila, int Columna, bool EsDato, string Texto, string Crudo, string Estado, IReadOnlyList<string>? Opciones,
-    string? FormulaDelLibro = null, bool Forzada = false, string? Daria = null);
+    string? FormulaDelLibro = null, bool Forzada = false, string? Daria = null, string? Origen = null);
 
 /// <summary>
 /// Un renglon de la app: nombre, sus datos o resultados, unidad y nota. «Entre»: los textos
@@ -353,6 +354,12 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
                 calc.PermitirForzar(hf.Nombre, f, c);
                 delLibro = calc.FormulaDelLibro(hf.Nombre, f, c);
             }
+            else if (calc.Forzada(hf.Nombre, f, c) is { } puesta)
+            {
+                // Una formula del libro con un valor encima que no es de las que el usuario fuerza (FSit y FRes como PRODISIS):
+                // se ve forzada, con lo que daria la formula y ↺ para volver a ella.
+                delLibro = puesta;
+            }
 
             if (delLibro is not null)
             {
@@ -399,7 +406,8 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
 
             var forzada = calc.Forzada(hf.Nombre, f, c) is not null;
             var daria = forzada && vivos is null && calc.ValorDeLaFormulaDelLibro(hf.Nombre, f, c) is { } x ? TextoDe(f, c, x) : null;
-            return new CampoApp(f, c, true, texto, crudo, string.Empty, opciones, delLibro, forzada, daria);
+            return new CampoApp(f, c, true, texto, crudo, string.Empty, opciones, delLibro, forzada, daria,
+                forzada ? RespuestaEnRocaDeHoja.OrigenDe(calc, hf.Nombre, f, c) : null);
         }
 
         // Las hojas de espectro del MDOC (el recuadro del analisis sismico): sus datos se acomodan en apartados

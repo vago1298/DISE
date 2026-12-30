@@ -172,10 +172,15 @@ public partial class MainWindow
             return;
         }
 
-        HojaEstadoText.Text = $"● Calculado en CadLink · {LibroConFormato.NombreColumna(columna)}{fila} = {valor} · se guarda solo en unos segundos";
+        HojaEstadoText.Text = $"● Calculado en CadLink · {DatosDeHoja.NombreDeCelda(fila, columna)} = {valor} · se guarda solo en unos segundos";
 
-        // Como en Excel, la macro de la hoja que se cambio (Worksheet_Change), si la tiene.
-        await EventoDeHojaAsync(ruta, hoja, fila, columna);
+        // Como en Excel, la macro de la hoja que se cambio (Worksheet_Change), si la tiene. Un dato de CadLink sin celda (renglon 0,
+        // LibroCalculo.FilaDeDatos) no es un cambio de la hoja.
+        if (fila != LibroCalculo.FilaDeDatos)
+        {
+            await EventoDeHojaAsync(ruta, hoja, fila, columna);
+        }
+
         _hojasPorGuardar.Add(ruta);
         _timerGuardarHoja?.Stop();
         _timerGuardarHoja?.Start();
@@ -189,7 +194,7 @@ public partial class MainWindow
         // Lo que tardo, para saber que libro o que dato se siente lento (docs/memorias-de-calculo.md).
         if (HojaEstadoText.Text.StartsWith("● Calculado en CadLink", StringComparison.Ordinal))
         {
-            HojaEstadoText.Text = $"● Calculado en CadLink en {(Environment.TickCount64 - desde) / 1000.0:0.00} s · {LibroConFormato.NombreColumna(columna)}{fila} = {valor} · se guarda solo en unos segundos";
+            HojaEstadoText.Text = $"● Calculado en CadLink en {(Environment.TickCount64 - desde) / 1000.0:0.00} s · {DatosDeHoja.NombreDeCelda(fila, columna)} = {valor} · se guarda solo en unos segundos";
         }
     }
 

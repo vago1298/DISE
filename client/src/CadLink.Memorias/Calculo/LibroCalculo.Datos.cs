@@ -1,0 +1,225 @@
+using System.IO.Compression;
+using System.Text;
+using System.Xml;
+
+namespace CadLink.Memorias.Calculo;
+
+// ============================================================================
+//  DATOS QUE GUARDA CADLINK EN EL LIBRO SIN UNA CELDA DE LA HOJA
+//
+//  Lo que el usuario captura en la vista de una hoja y la hoja no tiene donde ponerlo: en ESPECTRO (ER)
+//  MOC 2015, la c, la velocidad y el desplazamiento maximos que da PRODISIS en «Respuesta en roca» (la a0r
+//  y la Tr si tienen celda: V8 y Q11), y si FRes y FSit van «como PRODISIS» o «como la tabla de la hoja»
+//  (RespuestaEnRocaDeHoja). Agregarles una celda cambiaria la plantilla de la empresa, y el usuario pidio
+//  «el excel no lo toques para nada».
+//
+//  Donde se guardan: en el libro mismo (la copia de trabajo del usuario; CadLink nunca escribe la plantilla),
+//  en una parte propia de CadLink (customXml/itemN.xml con su itemPropsN.xml), como las formulas forzadas
+//  (LibroCalculo.Forzar.cs), cada cosa en su parte. Excel conserva esas partes al abrir y guardar y no las
+//  muestra, asi que la copia se puede abrir en Excel, copiar o exportar sin perderlos.
+//
+//  Como se escriben: con el mismo mensaje {f, c, v} de la pagina que una celda, en el renglon 0 (FilaDeDatos:
+//  no existe en Excel); la columna dice que dato es (DatosDeHoja). Asi la ventana no cambia: hace la copia de
+//  trabajo, escribe, guarda y vuelve a pintar como con cualquier dato.
+// ============================================================================
+
+/// <summary>Un dato que CadLink guarda sin celda: la columna con que lo manda la pagina, su nombre en el libro y lo que es.</summary>
+/// <param name="Columna">La «columna» del mensaje {f: 0, c, v}.</param>
+/// <param name="Nombre">Su nombre en la parte de CadLink.</param>
+/// <param name="Que">Para la barra de estado y los avisos: «c de PRODISIS».</param>
+/// <param name="Opciones">Si es una lista: lo que puede valer; null si es un numero positivo (o vacio, que lo quita).</param>
+public sealed record DatoDeHoja(int Columna, string Nombre, string Que, IReadOnlyList<string>? Opciones);
+
+/// <summary>Los datos que CadLink guarda sin celda (hoy, los de la respuesta en roca de PRODISIS de ESPECTRO (ER)).</summary>
+public static class DatosDeHoja
+{
+    public static readonly IReadOnlyList<DatoDeHoja> Todos = new[]
+    {
+        new DatoDeHoja(1, RespuestaEnRocaDeHoja.DatoC, "c de PRODISIS", null),
+        new DatoDeHoja(2, RespuestaEnRocaDeHoja.DatoV, "v máx de PRODISIS", null),
+        new DatoDeHoja(3, RespuestaEnRocaDeHoja.DatoD, "d máx de PRODISIS", null),
+        new DatoDeHoja(4, RespuestaEnRocaDeHoja.DatoModo, "FRes y FSit", new[] { RespuestaEnRocaDeHoja.ModoProdisis, RespuestaEnRocaDeHoja.ModoTabla }),
+    };
+
+    public static DatoDeHoja? DeColumna(int columna) => Todos.FirstOrDefault(d => d.Columna == columna);
+
+    public static DatoDeHoja? DeNombre(string nombre) => Todos.FirstOrDefault(d => d.Nombre == nombre);
+
+    /// <summary>Para la barra de estado: «c de PRODISIS» en el renglon 0, «R16» en una celda.</summary>
+    public static string NombreDeCelda(int fila, int columna) =>
+        fila == LibroCalculo.FilaDeDatos
+            ? DeColumna(columna)?.Que ?? "dato de CadLink"
+            : Excel.LibroConFormato.NombreColumna(columna) + fila.ToString(System.Globalization.CultureInfo.InvariantCulture);
+}
+
+public sealed partial class LibroCalculo
+{
+    /// <summary>El renglon de los mensajes {f, c, v} que no son de una celda sino un dato de CadLink (DatosDeHoja).</summary>
+    public const int FilaDeDatos = 0;
+
+    /// <summary>El espacio de nombres de la parte de CadLink con sus datos (customXml/itemN.xml).</summary>
+    public const string UrnDeDatos = "urn:cadlink:datos-de-hoja:1";
+
+    // Su itemID: uno fijo, distinto del de las formulas forzadas (Excel pide uno por parte).
+    private const string IdDeLaParteDeDatos = "{0F3B7E52-9A1C-4D6E-8B20-CAD1DA705A11}";
+
+    private readonly Dictionary<(string Hoja, string Nombre), string> _datos = new();
+
+    /// <summary>Un dato de CadLink de una hoja, o null si no se ha capturado.</summary>
+    public string? Dato(string hoja, string nombre) => _datos.TryGetValue((hoja, nombre), out var v) ? v : null;
+
+    /// <summary>Un dato numerico de CadLink, o null si no hay o no es numero.</summary>
+    public double? DatoNumero(string hoja, string nombre) =>
+        Dato(hoja, nombre) is { } t && NumeroEscrito(t) is { } n && double.IsFinite(n) ? n : null;
+
+    /// <summary>Todos los datos de CadLink del libro (hoja, nombre, valor), en orden.</summary>
+    public IReadOnlyList<(string Hoja, string Nombre, string Valor)> Datos() =>
+        _datos.OrderBy(kv => kv.Key.Hoja, StringComparer.Ordinal).ThenBy(kv => kv.Key.Nombre, StringComparer.Ordinal)
+            .Select(kv => (kv.Key.Hoja, kv.Key.Nombre, kv.Value)).ToList();
+
+    /// <summary>
+    /// Pone (o con vacio, quita) un dato de CadLink. Cambia la version del calculo (lo que se ve deja de estar al dia) y queda
+    /// por guardar. False si no cambio.
+    /// </summary>
+    internal bool PonerDato(string hoja, string nombre, string? valor)
+    {
+        var t = (valor ?? string.Empty).Trim();
+
+        if (t.Length == 0 ? !_datos.Remove((hoja, nombre)) : _datos.TryGetValue((hoja, nombre), out var ya) && ya == t)
+        {
+            return false;
+        }
+
+        if (t.Length > 0)
+        {
+            _datos[(hoja, nombre)] = t;
+        }
+
+        _version++;
+        _cambiosSinGuardar = true;
+        return true;
+    }
+
+    /// <summary>Lo que manda la pagina en el renglon 0: el dato de esa columna, con su revision.</summary>
+    private bool EscribirDato(string hoja, int columna, string texto, out string? error)
+    {
+        error = null;
+
+        if (Hoja(hoja) is null)
+        {
+            error = $"El libro no tiene la hoja «{hoja}».";
+            return false;
+        }
+
+        if (DatosDeHoja.DeColumna(columna) is not { } d)
+        {
+            error = "Ese dato no lo guarda CadLink.";
+            return false;
+        }
+
+        var t = (texto ?? string.Empty).Trim();
+
+        if (d.Opciones is { } ops)
+        {
+            if (!ops.Contains(t, StringComparer.Ordinal))
+            {
+                error = $"{d.Que}: «{t}» no es una de las opciones ({string.Join(", ", ops)}).";
+                return false;
+            }
+        }
+        else if (t.Length > 0)
+        {
+            if (NumeroEscrito(t) is not { } n || !double.IsFinite(n) || n <= 0)
+            {
+                error = $"{d.Que}: escribe un número mayor que cero (o déjalo vacío para quitarlo).";
+                return false;
+            }
+
+            t = n.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        PonerDato(hoja, d.Nombre, t);
+        return true;
+    }
+
+    // ------------------------------------------------------------------ la parte en el archivo
+
+    /// <summary>Lee la parte de CadLink con sus datos (los de hojas que ya no existen no se toman).</summary>
+    private void LeerDatos(ZipArchive zip)
+    {
+        foreach (var (hoja, nombre, valor) in LeerDatos(zip, UrnDeDatos))
+        {
+            if (Hoja(hoja) is not null && DatosDeHoja.DeNombre(nombre) is not null)
+            {
+                _datos[(hoja, nombre)] = valor;
+            }
+        }
+    }
+
+    /// <summary>Los datos de CadLink de un archivo, sin abrir sus hojas (para la memoria: la c de PRODISIS no esta en ninguna celda).</summary>
+    public static IReadOnlyList<(string Hoja, string Nombre, string Valor)> DatosDelArchivo(string ruta)
+    {
+        try
+        {
+            using var fs = new FileStream(ruta, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var zip = new ZipArchive(fs, ZipArchiveMode.Read);
+            return LeerDatos(zip, UrnDeDatos);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            return Array.Empty<(string, string, string)>();
+        }
+    }
+
+    private static List<(string Hoja, string Nombre, string Valor)> LeerDatos(ZipArchive zip, string urn)
+    {
+        var res = new List<(string, string, string)>();
+
+        foreach (var e in zip.Entries)
+        {
+            if (!EsParteDeDatos(e.FullName) || LeerParte(e) is not { } doc || doc.DocumentElement is not { } raiz || raiz.NamespaceURI != urn)
+            {
+                continue;
+            }
+
+            foreach (XmlElement x in raiz.GetElementsByTagName("dato", urn))
+            {
+                var hoja = x.GetAttribute("hoja");
+                var nombre = x.GetAttribute("nombre");
+                var valor = x.InnerText.Trim();
+
+                if (hoja.Length > 0 && nombre.Length > 0 && valor.Length > 0)
+                {
+                    res.Add((hoja, nombre, valor));
+                }
+            }
+        }
+
+        return res;
+    }
+
+    /// <summary>Al guardar: la parte con los datos de ahora (se agrega, se cambia o, sin datos, se quita con todo lo suyo).</summary>
+    internal static void PonerDatos(EscritorLibro.PartesNuevas partes, LibroCalculo libro)
+    {
+        var datos = libro.Datos();
+        PonerParte(partes, UrnDeDatos, IdDeLaParteDeDatos, datos.Count == 0 ? null : XmlDeDatos(datos));
+    }
+
+    /// <summary>La parte: un elemento por dato, con su hoja, su nombre y su valor.</summary>
+    internal static string XmlDeDatos(IEnumerable<(string Hoja, string Nombre, string Valor)> datos)
+    {
+        var sb = new StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n");
+        sb.Append("<datosDeCadLink xmlns=\"").Append(UrnDeDatos).Append("\">");
+
+        foreach (var (hoja, nombre, valor) in datos)
+        {
+            sb.Append("<dato hoja=\"").Append(Esc(hoja).Replace("\"", "&quot;")).Append("\" nombre=\"").Append(Esc(nombre).Replace("\"", "&quot;"))
+              .Append("\">").Append(Esc(valor)).Append("</dato>");
+        }
+
+        return sb.Append("</datosDeCadLink>").ToString();
+
+        static string Esc(string t) => new string(t.Where(ch => ch >= 0x20 || ch is '\t').ToArray())
+            .Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
+    }
+}

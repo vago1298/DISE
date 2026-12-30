@@ -104,6 +104,11 @@ public sealed partial class LibroCalculo
 
         _porNombre.Remove(h.Nombre);
 
+        foreach (var k in _datos.Keys.Where(k => k.Hoja == h.Nombre).ToList())
+        {
+            _datos.Remove(k);
+        }
+
         if (h.Parte is not null && h.Plantilla is null)
         {
             _hojasBorradas.Add((NombresDeAntes.TryGetValue(h.Parte, out var antes) ? antes : h.Nombre, h.Parte));
@@ -156,6 +161,13 @@ public sealed partial class LibroCalculo
         }
 
         var viejo = h.Nombre;
+
+        // Los datos de CadLink de la hoja (LibroCalculo.Datos.cs) siguen a la hoja.
+        foreach (var k in _datos.Keys.Where(k => k.Hoja == viejo).ToList())
+        {
+            _datos[(nuevo, k.Nombre)] = _datos[k];
+            _datos.Remove(k);
+        }
 
         if (h.Parte is not null && h.Plantilla is null)
         {

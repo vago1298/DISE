@@ -24,6 +24,9 @@ esta en la computadora de un cliente:
 
   5. QUE NO SE REPARTA APUNTANDO A localhost. El localhost del cliente es su maquina: no
      podria activar nunca.
+
+  6. QUE NO SE LLEVE NADA DE PRODISIS. Sus datos de peligro (INEEL/CFE) no se pueden
+     distribuir, ni el modo de leerlos: ni sus mallas ni su lector van en el paquete.
 """
 
 import os
@@ -798,6 +801,161 @@ check("y de que el webhook de pagos todavia no habla con una pasarela real",
 #  Y DE QUE «LIBERAR ESTE EQUIPO» NO LIBERA EL ASIENTO EN EL SERVIDOR.
 check("y de que dar de baja un equipo no libera su asiento",
       "/v1/deactivate" in DOC)
+
+print()
+print("=" * 78)
+print("NI DATOS DE PRODISIS NI CON QUE LEERLOS")
+print("=" * 78)
+
+#  ═══════════════════════════════════════════════════════════════════════════════════
+#  LOS DATOS DE PELIGRO DE PRODISIS (INEEL/CFE) NO SE PUEDEN DISTRIBUIR, NI EL MODO DE
+#  LEERLOS. El repositorio es publico y el instalador va a cualquier cliente: en ellos
+#  solo va el «modo usuario» (el usuario captura la a0r y la c que le da su PRODISIS y
+#  CadLink calcula lo demas con codigo propio, Calculo/FactoresDeSitioMdoc.cs). Lo que
+#  lee las mallas vive en el repositorio privado del usuario.
+#
+#  Se revisa lo que se empaqueta: client/src (todo lo que publica el .bat sale de ahi),
+#  installer/ y las carpetas de fuera que el .csproj de la app copia al paquete
+#  (mdoc-viento). Sin bin/ ni obj/: lo compilado sale de las fuentes, y el runtime de
+#  .NET que va en el paquete autocontenido trae sus propias palabras.
+#
+#  Falla con:
+#    - archivos .bix, .bix.raw o .enc (las mallas de PRODISIS, cifradas o no) o una
+#      carpeta de la ubicacion de PRODISIS, tambien dentro de un .zip, .xlsx, .xlsm o .docx;
+#    - los textos de su lector: la clave con que vienen cifradas (la palabra en ingles
+#      para «contraseña», con mayuscula, como palabra suelta), el proveedor de DES de
+#      .NET y el nombre de la carpeta de sus datos.
+#  La palabra de la clave hoy no aparece en nada de lo que se empaqueta (el unico uso
+#  legitimo en el repositorio es el nombre del control de WPF para contraseñas, en
+#  tools/validar.py, que no se empaqueta; como palabra suelta tampoco lo alcanzaria).
+#
+#  Las palabras se arman aqui por pedazos: este archivo tambien esta en el repositorio
+#  publico y no debe traerlas tal cual.
+#  ═══════════════════════════════════════════════════════════════════════════════════
+import zipfile
+
+CLAVE_DE_PRODISIS = "Pass" + "word"
+PROVEEDOR_DES = "DESCrypto" + "ServiceProvider"
+CARPETA_DE_DATOS = "prodisis" + "_datos"
+CARPETA_DE_UBICACION = "ubicacion" + "_prodisis"
+EXTENSIONES_DE_MALLAS = (".bix", ".bix.raw", ".enc")
+SIN_REVISAR = {"bin", "obj", ".vs", ".git", "node_modules", "__pycache__"}
+
+TEXTOS_PROHIBIDOS = [
+    (re.compile(rb"(?<![A-Za-z0-9_])" + CLAVE_DE_PRODISIS.encode() + rb"(?![A-Za-z0-9_])"), "la clave del lector de PRODISIS"),
+    (re.compile(PROVEEDOR_DES.encode()), "el proveedor de DES del lector de PRODISIS"),
+    (re.compile(CARPETA_DE_DATOS.encode(), re.IGNORECASE), "la carpeta de los datos de PRODISIS"),
+    (re.compile(CARPETA_DE_UBICACION.encode(), re.IGNORECASE), "la carpeta de la ubicacion de PRODISIS"),
+]
+
+
+def carpetas_que_se_empaquetan(raiz=RAIZ):
+    """client/src, installer/ y las carpetas de fuera de client/ que el .csproj de la app incluye («..\\..\\..\\mdoc-viento\\...»)."""
+    carpetas = ["client/src", "installer"]
+    csproj = ""
+    ruta_csproj = os.path.join(raiz, "client", "src", "CadLink.App", "CadLink.App.csproj")
+
+    if os.path.exists(ruta_csproj):
+        with open(ruta_csproj, encoding="utf-8", errors="replace") as f:
+            csproj = f.read()
+
+    for m in re.finditer(r'Include="\.\.\\\.\.\\\.\.\\([^\\"*;]+)\\', csproj):
+        if m.group(1) not in carpetas:
+            carpetas.append(m.group(1))
+
+    return carpetas
+
+
+def es_malla(nombre):
+    n = nombre.lower().replace("\\", "/")
+    return n.endswith(EXTENSIONES_DE_MALLAS) or ("/" + CARPETA_DE_UBICACION + "/") in ("/" + n + "/") or n.split("/")[-1] == CARPETA_DE_UBICACION
+
+
+def textos_en(datos):
+    return [que for rx, que in TEXTOS_PROHIBIDOS if rx.search(datos)]
+
+
+def hallazgos_de_prodisis(raiz=RAIZ):
+    """Lo que no puede ir en el paquete: (ruta relativa, por que)."""
+    res = []
+
+    for carpeta in carpetas_que_se_empaquetan(raiz):
+        base = os.path.join(raiz, carpeta)
+
+        for dirpath, dirnames, filenames in os.walk(base):
+            dirnames[:] = [d for d in dirnames if d not in SIN_REVISAR]
+            rel_dir = os.path.relpath(dirpath, raiz).replace("\\", "/")
+
+            if os.path.basename(dirpath).lower() == CARPETA_DE_UBICACION:
+                res.append((rel_dir, "carpeta de la ubicacion de PRODISIS"))
+
+            for nombre in filenames:
+                ruta = os.path.join(dirpath, nombre)
+                rel = os.path.relpath(ruta, raiz).replace("\\", "/")
+
+                if es_malla(nombre):
+                    res.append((rel, "malla de PRODISIS (.bix, .bix.raw o .enc)"))
+                    continue
+
+                try:
+                    with open(ruta, "rb") as f:
+                        datos = f.read()
+                except OSError:
+                    continue
+
+                for que in textos_en(datos):
+                    res.append((rel, que))
+
+                # Los libros y los .zip: sus partes, una por una (vienen comprimidas).
+                if datos[:2] == b"PK":
+                    try:
+                        with zipfile.ZipFile(ruta) as z:
+                            for e in z.infolist():
+                                if es_malla(e.filename):
+                                    res.append((rel + "!" + e.filename, "malla de PRODISIS dentro del archivo"))
+                                elif e.file_size < 50_000_000:
+                                    for que in textos_en(z.read(e)):
+                                        res.append((rel + "!" + e.filename, que))
+                    except (zipfile.BadZipFile, OSError, RuntimeError, NotImplementedError):
+                        pass
+
+    return res
+
+
+HALLAZGOS_PRODISIS = hallazgos_de_prodisis()
+check("nada de PRODISIS en lo que se empaqueta (client/src, installer, " + ", ".join(carpetas_que_se_empaquetan()[2:]) +
+      "): ni mallas .bix/.bix.raw/.enc ni su carpeta, ni la clave, el proveedor de DES o la carpeta de su lector",
+      not HALLAZGOS_PRODISIS, "; ".join(f"{r}: {q}" for r, q in HALLAZGOS_PRODISIS[:8]))
+
+#  Y LA REVISION SI ENCUENTRA LO QUE BUSCA: una copia de mentira del repositorio con
+#  cada cosa prohibida (en un temporal; el repositorio no se toca).
+import tempfile
+
+with tempfile.TemporaryDirectory() as tmp:
+    os.makedirs(os.path.join(tmp, "client", "src", "CadLink.App"))
+    os.makedirs(os.path.join(tmp, "installer", CARPETA_DE_UBICACION))
+    with open(os.path.join(tmp, "client", "src", "CadLink.App", "CadLink.App.csproj"), "w", encoding="utf-8") as f:
+        f.write('<None Include="..\\..\\..\\mdoc-viento\\**\\*.py" />')
+    os.makedirs(os.path.join(tmp, "mdoc-viento"))
+    with open(os.path.join(tmp, "client", "src", "file000.bix"), "wb") as f:
+        f.write(b"\0")
+    with open(os.path.join(tmp, "client", "src", "Lector.cs"), "w", encoding="utf-8") as f:
+        f.write('var k = "' + CLAVE_DE_PRODISIS + '"; var d = new ' + PROVEEDOR_DES + '();')
+    with open(os.path.join(tmp, "mdoc-viento", "a.py"), "w", encoding="utf-8") as f:
+        f.write("RUTA = '" + CARPETA_DE_DATOS + "'")
+    with zipfile.ZipFile(os.path.join(tmp, "installer", "x.zip"), "w") as z:
+        z.writestr("mallas/file001.bix.raw", b"\0")
+    with open(os.path.join(tmp, "client", "src", "Bien.cs"), "w", encoding="utf-8") as f:
+        f.write("var caja = new " + CLAVE_DE_PRODISIS + "Box(); // " + CLAVE_DE_PRODISIS.lower())
+    de_prueba = {(r, q) for r, q in hallazgos_de_prodisis(tmp)}
+    esperados = {"client/src/file000.bix", "client/src/Lector.cs", "mdoc-viento/a.py", "installer/" + CARPETA_DE_UBICACION,
+                 "installer/x.zip!mallas/file001.bix.raw"}
+
+check("y la revision encuentra cada cosa (en una copia de mentira): la malla, la clave y el proveedor, la carpeta de sus datos en mdoc-viento, "
+      "la de la ubicacion y una malla dentro de un .zip; el control de WPF para contraseñas no",
+      esperados <= {r for r, _ in de_prueba} and not any(r == "client/src/Bien.cs" for r, _ in de_prueba)
+      and sum(1 for r, _ in de_prueba if r == "client/src/Lector.cs") == 2,
+      "; ".join(sorted(f"{r}: {q}" for r, q in de_prueba)))
 
 print()
 print("=" * 78)

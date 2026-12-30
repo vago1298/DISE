@@ -136,6 +136,9 @@ internal static class EscritorLibro
             // Las formulas del libro que se forzaron a mano, en la parte de CadLink (LibroCalculo.Forzar.cs).
             LibroCalculo.PonerForzadas(partes, libro);
 
+            // Los datos que CadLink guarda sin celda (la c de PRODISIS...), en su propia parte (LibroCalculo.Datos.cs).
+            LibroCalculo.PonerDatos(partes, libro);
+
             if (formato is not null && formato.Estilos.Cambiaron && partes.Existe("xl/styles.xml"))
             {
                 partes.Cambiar("xl/styles.xml", formato.Estilos.Xml());

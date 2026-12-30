@@ -100,8 +100,12 @@ public partial class MainWindow
             return;
         }
 
-        // La celda que se toco es la «activa» para las macros que usan ActiveCell.
-        _celdaActivaApp = (fila, columna);
+        // La celda que se toco es la «activa» para las macros que usan ActiveCell. El renglon 0 no es una celda: es un dato
+        // que CadLink guarda sin celda (la c de PRODISIS de ESPECTRO (ER); CadLink.Memorias.Calculo.LibroCalculo.FilaDeDatos).
+        if (fila > 0)
+        {
+            _celdaActivaApp = (fila, columna);
+        }
 
         // La primera vez se hace la copia de trabajo: la hoja de la empresa no se toca. Si la copia es nueva,
         // se queda con lo ya leido y calculado de la hoja que se estaba viendo (MainWindow.Rapidez.cs).
@@ -136,6 +140,14 @@ public partial class MainWindow
     /// <summary>Escribe el dato con Excel (que recalcula) y guarda el libro tras una pausa.</summary>
     private void EscribirConExcel(string ruta, string hoja, int fila, int columna, string valor)
     {
+        // Lo que CadLink guarda sin celda (renglon 0) no lo puede escribir Excel: va en la parte de CadLink del libro.
+        if (fila == CadLink.Memorias.Calculo.LibroCalculo.FilaDeDatos)
+        {
+            HojaEstadoText.Text = $"La {CadLink.Memorias.Calculo.DatosDeHoja.NombreDeCelda(fila, columna)} la guarda CadLink en tu copia del libro: " +
+                                  "cierra el libro en Excel (guárdalo antes si cambiaste algo ahí) y vuelve a escribirla.";
+            return;
+        }
+
         Cursor = System.Windows.Input.Cursors.Wait;
 
         try

@@ -230,6 +230,60 @@ public sealed partial class LibroCalculo
         return a;
     }
 
+    // ------------------------------------------------------------------ lo que pone CadLink mismo (no el usuario)
+
+    /// <summary>
+    /// CadLink pone un numero encima de una formula del libro que no es de las que el usuario fuerza (FSit y FRes de ESPECTRO
+    /// (ER) «como PRODISIS», RespuestaEnRocaDeHoja), con el mismo mecanismo: la formula se guarda para volver a ella. Despues
+    /// la celda no queda como forzable para el usuario (sigue siendo un resultado de la hoja). False si la celda no tiene
+    /// formula del libro (ni guardada).
+    /// </summary>
+    internal bool ForzarDesdeCadLink(string hoja, int fila, int columna, double valor)
+    {
+        if (Hoja(hoja) is not { } h || !h.Celdas.TryGetValue(HojaCalculo.Clave(fila, columna), out var cel)
+            || (cel.DelLibro is null && (!cel.Formula || cel.Matricial || cel.Fija)))
+        {
+            return false;
+        }
+
+        // Ya tiene ese valor: no se escribe (ni se recalcula).
+        if (cel.DelLibro is not null && !cel.Formula && cel.Valor is double ya && ya == valor)
+        {
+            return true;
+        }
+
+        var k = HojaCalculo.Clave(fila, columna);
+        var era = h.Forzables?.Contains(k) == true;
+        (h.Forzables ??= new HashSet<long>()).Add(k);
+
+        try
+        {
+            return EscribirCelda(hoja, fila, columna, valor.ToString("R", CultureInfo.InvariantCulture), out _);
+        }
+        finally
+        {
+            if (!era)
+            {
+                h.Forzables.Remove(k);
+            }
+        }
+    }
+
+    /// <summary>Lo que puso CadLink se quita: vuelve la formula del libro (como ↺ automatico). True si estaba puesto.</summary>
+    internal bool AutomaticoDesdeCadLink(string hoja, int fila, int columna)
+    {
+        if (Hoja(hoja) is not { } h || !h.Celdas.TryGetValue(HojaCalculo.Clave(fila, columna), out var cel) || cel.DelLibro is null)
+        {
+            return false;
+        }
+
+        // Ya no es forzable (las que el libro presenta como dato las vuelve a marcar la app de la hoja, CeldasForzables).
+        var k = HojaCalculo.Clave(fila, columna);
+        Automatico(h, k, cel);
+        h.Forzables?.Remove(k);
+        return true;
+    }
+
     // ------------------------------------------------------------------ la parte de CadLink en el archivo
 
     /// <summary>
@@ -302,18 +356,28 @@ public sealed partial class LibroCalculo
     internal static void PonerForzadas(EscritorLibro.PartesNuevas partes, LibroCalculo libro)
     {
         var forzadas = libro.CeldasForzadas();
+        PonerParte(partes, UrnDeForzadas, IdDeLaParte, forzadas.Count == 0 ? null : XmlDeForzadas(forzadas));
+    }
+
+    /// <summary>
+    /// Una parte de CadLink (customXml/itemN.xml) con su espacio de nombres «urn»: con «xml» se agrega o se cambia (si cambio);
+    /// con null se quita con todo lo suyo (itemProps, relaciones, la del libro y su tipo). Las formulas forzadas y los datos de
+    /// CadLink (LibroCalculo.Datos.cs) van cada uno en la suya.
+    /// </summary>
+    internal static void PonerParte(EscritorLibro.PartesNuevas partes, string urn, string itemId, string? xml)
+    {
         string? actual = null;
 
         foreach (var n in partes.Nombres().Where(EsParteDeDatos).ToList())
         {
-            if (partes.Texto(n) is { } t && t.Contains(UrnDeForzadas, StringComparison.Ordinal))
+            if (partes.Texto(n) is { } t && t.Contains(urn, StringComparison.Ordinal))
             {
                 actual = n;
                 break;
             }
         }
 
-        if (forzadas.Count == 0)
+        if (xml is null)
         {
             if (actual is not null)
             {
@@ -322,8 +386,6 @@ public sealed partial class LibroCalculo
 
             return;
         }
-
-        var xml = XmlDeForzadas(forzadas);
 
         if (actual is not null)
         {
@@ -349,8 +411,8 @@ public sealed partial class LibroCalculo
         var item = "customXml/item" + num + ".xml";
         partes.Cambiar(item, xml);
         partes.Cambiar("customXml/itemProps" + num + ".xml",
-            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\r\n<ds:datastoreItem ds:itemID=\"" + IdDeLaParte +
-            "\" xmlns:ds=\"http://schemas.openxmlformats.org/officeDocument/2006/customXml\"><ds:schemaRefs><ds:schemaRef ds:uri=\"" + UrnDeForzadas +
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\r\n<ds:datastoreItem ds:itemID=\"" + itemId +
+            "\" xmlns:ds=\"http://schemas.openxmlformats.org/officeDocument/2006/customXml\"><ds:schemaRefs><ds:schemaRef ds:uri=\"" + urn +
             "\"/></ds:schemaRefs></ds:datastoreItem>");
         partes.Cambiar("customXml/_rels/item" + num + ".xml.rels",
             "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +

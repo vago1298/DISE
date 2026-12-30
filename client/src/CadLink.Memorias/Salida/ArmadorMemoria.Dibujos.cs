@@ -121,6 +121,40 @@ public sealed partial class ArmadorMemoria
         }
     }
 
+    /// <summary>
+    /// Despues de una hoja de espectro del MDOC (y de su grafica y su mapa): de donde salen la a0r y la c (las captura el usuario
+    /// de su PRODISIS: CadLink no trae sus datos) y, si se usaron, que FRes y FSit son los de PRODISIS (RespuestaEnRocaDeHoja).
+    /// Sale con o sin la casilla de los dibujos: es parte de los datos de la hoja.
+    /// </summary>
+    private void AgregarNotaDePRODISIS(MemoriaArmada doc, string ruta, LibroConFormato libro, HojaConFormato hoja,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>? vivos)
+    {
+        // Sin leer el libro: solo las hojas «ESPECTRO (…» de un libro con CORTANTE BASAL (el de sismo), como el mapa.
+        if (!hoja.Nombre.Trim().StartsWith("ESPECTRO (", StringComparison.OrdinalIgnoreCase)
+            || !libro.Hojas.Any(h => h.Nombre.Trim().StartsWith("CORTANTE BASAL", StringComparison.OrdinalIgnoreCase)))
+        {
+            return;
+        }
+
+        string firma;
+
+        try
+        {
+            var fi = new FileInfo(ruta);
+            firma = fi.LastWriteTimeUtc.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|"
+                    + fi.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|" + Huella(DatosEnVivo(ruta, vivos));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return;
+        }
+
+        if (CalculoConVivos(ruta, vivos, firma, out _) is { } calc && Calculo.RespuestaEnRocaDeHoja.NotaDeLaMemoria(calc, hoja.Nombre) is { } nota)
+        {
+            doc.Cuerpo.Add(new BloqueParrafo(nota, TipoParrafo.Normal));
+        }
+    }
+
     /// <summary>El calculo del libro con los datos que Excel tiene en pantalla (no las formulas), o null con el motivo.</summary>
     private Calculo.LibroCalculo? CalculoConVivos(string ruta,
         IReadOnlyDictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>? vivos, string firma, out string? error)

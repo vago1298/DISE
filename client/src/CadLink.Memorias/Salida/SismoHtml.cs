@@ -96,6 +96,13 @@ public static class SismoHtml
           .Append("<p class=\"sz-fuente\">Estados: Natural Earth (dominio público). Zonas: digitalizadas de la figura 1.2 del MDOC CFE 2015. ")
           .Append("Pulsa una zona para escribirla en la hoja; arrastra para mover, rueda para acercar.</p>")
           .Append("</div><div class=\"sz-ficha\" id=\"sz-ficha\"></div></div>");
+
+        // La respuesta en roca de PRODISIS (lo que captura el usuario) y FRes y FSit como PRODISIS (RespuestaEnRocaDeHoja).
+        if (s.RespuestaEnRoca is not null)
+        {
+            sb.Append("<div class=\"sz-pr\" id=\"sz-prodisis\"></div>");
+        }
+
         sb.Append("<div class=\"sz-grafica\" id=\"sz-grafica\"></div>");
         sb.Append("<div class=\"sz-cortante\" id=\"sz-cortante\"></div>");
         sb.Append("<div class=\"sz-notas\" id=\"sz-notas\"></div>");
@@ -178,8 +185,56 @@ public static class SismoHtml
                 }).ToList(),
             }).ToList(),
             ["no"] = s.Notas,
+            ["pr"] = s.RespuestaEnRoca is { } pr ? EstadoDeRespuestaEnRoca(pr) : null,
         };
         return JsonSerializer.Serialize(e, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+    }
+
+    /// <summary>
+    /// La respuesta en roca para la pagina: lo capturado (con la celda donde se escribe: V8 y Q11 de la hoja; la c, v y d en el
+    /// renglon 0, los datos de CadLink, LibroCalculo.Datos.cs), lo que calcula CadLink como PRODISIS con su «¿de donde sale?», lo que
+    /// tiene la hoja con su celda, y el control.
+    /// </summary>
+    private static Dictionary<string, object?> EstadoDeRespuestaEnRoca(RespuestaEnRocaApp r)
+    {
+        var s = r.Celdas;
+        string Cel((int Fila, int Columna) c) => Excel.LibroConFormato.NombreColumna(c.Columna) + c.Fila.ToString(Inv);
+        object? Num(double? v) => v is { } x ? Redondo(x) : null;
+        Dictionary<string, object?> Dato(string nombre) => new()
+        {
+            ["f"] = LibroCalculo.FilaDeDatos, ["c"] = DatosDeHoja.Todos.First(d => d.Nombre == nombre).Columna,
+        };
+        var f = r.Calculo;
+        Dictionary<string, object?> Fila(string clave, string nombre, object? cadlink, object? hoja, (int Fila, int Columna)? celda, string? dd, int dec) => new()
+        {
+            ["k"] = clave, ["n"] = nombre, ["cl"] = cadlink, ["h"] = hoja, ["c"] = celda is { } c ? Cel(c) : null, ["dd"] = dd, ["d"] = dec,
+        };
+
+        return new Dictionary<string, object?>
+        {
+            ["a0r"] = new Dictionary<string, object?> { ["f"] = s.A0r.Fila, ["c"] = s.A0r.Columna, ["v"] = Num(r.A0r), ["cel"] = Cel(s.A0r) },
+            ["tr"] = s.Tr is { } tr ? new Dictionary<string, object?> { ["f"] = tr.Fila, ["c"] = tr.Columna, ["v"] = Num(r.Tr), ["cel"] = Cel(tr) } : null,
+            ["cc"] = Dato(RespuestaEnRocaDeHoja.DatoC).Concat(new[] { new KeyValuePair<string, object?>("v", Num(r.C)) }).ToDictionary(x => x.Key, x => x.Value),
+            ["vm"] = Dato(RespuestaEnRocaDeHoja.DatoV).Concat(new[] { new KeyValuePair<string, object?>("v", Num(r.V)) }).ToDictionary(x => x.Key, x => x.Value),
+            ["dm"] = Dato(RespuestaEnRocaDeHoja.DatoD).Concat(new[] { new KeyValuePair<string, object?>("v", Num(r.D)) }).ToDictionary(x => x.Key, x => x.Value),
+            ["mo"] = Dato(RespuestaEnRocaDeHoja.DatoModo),
+            ["t"] = r.Terreno,
+            ["fie"] = Num(r.Fie),
+            ["como"] = r.ComoProdisis,
+            ["puestos"] = r.Puestos,
+            ["falta"] = r.Falta,
+            ["zt"] = f?.Zona,
+            ["filas"] = new List<Dictionary<string, object?>>
+            {
+                Fila("zona", "Zona sísmica", f?.Zona, r.ZonaHoja, s.Zona, f is null ? null : FactoresDeSitioMdoc.DeDondeZona(f) +
+                    " La hoja usa la zona de su celda para Ta, Tb, Tc, k y r (tabla 1.12) y, en terreno II y III, para escoger FSit y FRes de su tabla.", 0),
+                Fila("fsit", "FSit, factor de sitio", f is null ? null : Redondo(f.FSit), Num(r.FSitHoja), s.FSit, f is null ? null : FactoresDeSitioMdoc.DeDondeFSit(f), 4),
+                Fila("fres", "FRes, factor de respuesta", f is null ? null : Redondo(f.FRes), Num(r.FResHoja), s.FRes, f is null ? null : FactoresDeSitioMdoc.DeDondeFRes(f), 4),
+                Fila("a0", "a0 de diseño (cm/s²)", f is null ? null : Redondo(f.A0), Num(r.A0Hoja), s.A0, f is null ? null : FactoresDeSitioMdoc.DeDondeA0(f), 2),
+                Fila("c", "c de diseño (cm/s²)", f is null ? null : Redondo(f.CDiseno), Num(r.CHoja), s.C, f is null ? null : FactoresDeSitioMdoc.DeDondeC(f), 2),
+            },
+            ["nota"] = RespuestaEnRocaDeHoja.Nota + ".",
+        };
     }
 
     /// <summary>
@@ -301,6 +356,21 @@ public static class SismoHtml
 .sz-dc-t{font-size:12px;}
 .sz-cl{font-size:11.5px;color:{{tenue}};margin:3px 0 0 0;}
 .sz-notas p{font-size:11.5px;color:{{tenue}};margin:2px 0;}
+.sz-pr{border:1px solid {{borde}};border-radius:6px;background:{{tarjeta}};padding:6px 8px;margin:10px 0 8px 0;font-size:12.5px;}
+.sz-pr h4{margin:0 0 4px 0;font-size:12.5px;color:{{marca}};}
+.sz-pcampos{display:flex;flex-wrap:wrap;gap:6px 16px;margin:4px 0 6px 0;}
+.sz-pc{display:inline-flex;align-items:baseline;gap:5px;}
+.sz-pc .sz-n{color:{{tenue}};}
+.sz-ptab{border-collapse:collapse;width:100%;margin:4px 0;font-variant-numeric:tabular-nums;}
+.sz-ptab th{text-align:left;font-weight:600;color:{{tenue}};border-bottom:1px solid {{borde}};padding:2px 6px;font-size:12px;}
+.sz-ptab td{border-bottom:1px dashed {{borde}};padding:2px 6px;vertical-align:baseline;}
+.sz-ptab td small{color:{{tenue}};}
+.sz-ptab tr.sz-ddt td{color:{{texto}};background:{{panel}};font-size:12px;border-bottom:1px solid {{borde}};}
+.sz-dds{border:1px solid {{borde}};background:transparent;color:{{texto}};border-radius:9px;width:18px;height:18px;line-height:15px;padding:0;font-size:11px;cursor:pointer;}
+.sz-dds:hover{background:{{encima}};}
+.sz-modo{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0 2px 0;}
+.sz-modo .sz-n{color:{{tenue}};}
+.sz-nota{font-size:11.5px;color:{{tenue}};margin:4px 0 0 0;font-style:italic;}
 .sz-v{color:#2e9d4a;}.sz-a{color:#c58a12;}.sz-r{color:#dc2626;}
 
 """;
@@ -322,7 +392,8 @@ public static class SismoHtml
   var espera = null;
   function libre(){ clearTimeout(espera); espera = null; raiz.classList.remove('calculando'); }
   function escribir(f, c, v){
-    if (espera || !f || !c) return false;
+    // f = 0: un dato que CadLink guarda sin celda (la c de PRODISIS...: LibroCalculo.FilaDeDatos).
+    if (espera || f == null || f === '' || +f < 0 || !c) return false;
     enviar({f: +f, c: +c, v: String(v)}); raiz.classList.add('calculando'); espera = setTimeout(libre, 4000); return true;
   }
   var aviso = '';
@@ -515,8 +586,8 @@ public static class SismoHtml
     o += '<div class="sz-p"><span class="sz-n">Zona sísmica</span><b>' + esc(E.z || '—') + '</b>' + (E.z && NOMBRES[E.z] ? ' (' + NOMBRES[E.z] + ')' : '')
       + (E.ze ? '' : ' <button type="button" class="sz-ir" data-h="' + esc(E.zh || '') + '">se escoge en «' + esc(E.zh || '') + '»</button>') + '</div>';
     o += '<div class="sz-p"><span class="sz-n">a0r (PRODISIS)</span>'
-      + (E.af ? '<input class="sz-entrada" id="sz-a0r" value="' + esc(E.a0r == null ? '' : E.a0r) + '" title="' + esc('Se escribe en ' + E.acel + ' (fuera del área de impresión de la hoja)') + '"> cm/s²'
-              : '<b>' + num(E.a0r, 2) + '</b> cm/s²') + '</div>';
+      + (E.af && !E.pr ? '<input class="sz-entrada" id="sz-a0r" value="' + esc(E.a0r == null ? '' : E.a0r) + '" title="' + esc('Se escribe en ' + E.acel + ' (fuera del área de impresión de la hoja)') + '"> cm/s²'
+              : '<b>' + num(E.a0r, 2) + '</b> cm/s²' + (E.pr ? ' <small class="sz-cl">(se captura abajo, en «Respuesta en roca»)</small>' : '')) + '</div>';
     if (!E.ze) o += '<p class="sz-cl">La tabla 1.3 (la zona por la a0r) se revisa en «' + esc(E.zh || '') + '», con la a0r del nivel de referencia ER.</p>';
     if (E.zt){
       o += E.zt === E.z ? '<p class="sz-bien">Con a0r = ' + num(E.a0r, 2) + ' cm/s² la tabla 1.3 da la zona ' + E.zt + ': coincide con la de la hoja.</p>'
@@ -530,14 +601,80 @@ public static class SismoHtml
     // Los demas parametros (a0, c, Q, Ro, ρ, α, los coeficientes) salen abajo, en los apartados de la hoja (FormularioDeEspectro).
     o += '<p class="sz-cl">Los demás datos y parámetros del espectro van abajo, cada uno en su apartado.</p>';
     $('sz-ficha').innerHTML = o;
-    var a = $('sz-a0r');
-    if (a){
-      a._antes = a.value;
-      var mandar = function(){ if (a.value !== a._antes && a.value.trim() !== ''){ a._antes = a.value; escribir(E.af, E.ac, a.value.trim()); } };
-      a.onchange = mandar;
-      a.onkeydown = function(e){ if (e.key === 'Enter'){ mandar(); e.preventDefault(); } if (e.key === 'Escape'){ a.value = a._antes; a.blur(); } };
-    }
+    if (!E.pr) entrada($('sz-a0r'), E.af, E.ac, false);
   }
+  // Una caja que escribe su celda (o su dato de CadLink, f = 0) al cambiar o con Enter; Escape regresa lo que tenia. «vacia»: se puede
+  // dejar vacia (quita el dato).
+  function entrada(a, f, c, vacia){
+    if (!a) return;
+    a._antes = a.value;
+    var mandar = function(){ if (a.value !== a._antes && (vacia || a.value.trim() !== '')){ a._antes = a.value; escribir(f, c, a.value.trim()); } };
+    a.onchange = mandar;
+    a.onkeydown = function(e){ if (e.key === 'Enter'){ mandar(); e.preventDefault(); } if (e.key === 'Escape'){ a.value = a._antes; a.blur(); } };
+  }
+
+  // ---------------------------------------------------------------- la respuesta en roca de PRODISIS (RespuestaEnRocaDeHoja)
+  var abiertas = {};
+  function pintarProdisis(){
+    var caja = $('sz-prodisis'), R = E.pr;
+    if (!caja) return;
+    if (!R){ caja.innerHTML = ''; caja.hidden = true; return; }
+    caja.hidden = false;
+    function campo(id, nombre, d, unidad, donde, vacia){
+      return '<label class="sz-pc"><span class="sz-n">' + nombre + '</span><input class="sz-entrada" id="' + id + '" value="' + esc(d && d.v != null ? d.v : '')
+        + '" title="' + esc(donde) + '"' + (vacia ? ' placeholder="opcional"' : '') + '> ' + unidad + '</label>';
+    }
+    var o = '<h4>Respuesta en roca de PRODISIS 4 (INEEL/CFE)</h4>';
+    o += '<p class="sz-cl">Corre tu PRODISIS con la longitud y la latitud del sitio y captura aquí lo que da en «Respuesta en roca». '
+      + 'CadLink no trae los datos de PRODISIS: con lo que captures calcula FRes y FSit como PRODISIS.</p>';
+    o += '<div class="sz-pcampos">'
+      + campo('sz-a0r', 'a0r', R.a0r, 'cm/s²', 'Se escribe en ' + R.a0r.cel + ' de la hoja (fuera del área de impresión)', false)
+      + campo('sz-pr-c', 'c', R.cc, 'cm/s²', 'La hoja no tiene celda para la c de PRODISIS: CadLink la guarda en tu copia del libro (no en la plantilla)', true)
+      + (R.tr ? campo('sz-pr-tr', 'Tr', R.tr, 'años', 'Se escribe en ' + R.tr.cel + ' de la hoja (la hoja solo la anota)', false) : '')
+      + campo('sz-pr-v', 'v máx', R.vm, 'cm/s', 'Opcional: CadLink la guarda en tu copia del libro y la pone en la memoria', true)
+      + campo('sz-pr-d', 'd máx', R.dm, 'cm', 'Opcional: CadLink la guarda en tu copia del libro y la pone en la memoria', true)
+      + '</div>';
+    if (R.falta) o += '<p class="sz-aviso">' + esc(R.falta) + '</p>';
+    o += '<table class="sz-ptab"><thead><tr><th></th><th>CadLink, como PRODISIS</th><th>La hoja</th><th>La hoja − CadLink</th><th></th></tr></thead><tbody>';
+    (R.filas || []).forEach(function(x){
+      var dif = '';
+      if (x.k === 'zona') dif = x.cl == null || x.h == null ? '' : x.cl === x.h ? '<span class="sz-v">igual</span>' : '<span class="sz-a">distinta</span>'
+        + (E.ze && x.cl ? ' <button type="button" class="sz-chip" data-usar="' + esc(x.cl) + '">Usar ' + esc(x.cl) + '</button>' : '');
+      else if (x.cl != null && x.h != null){
+        var dd = x.h - x.cl, rel = x.cl ? dd / x.cl * 100 : 0;
+        dif = Math.abs(dd) < Math.pow(10, -x.d) / 2 ? '<span class="sz-v">igual</span>'
+          : '<span class="' + (Math.abs(rel) > 5 ? 'sz-r' : 'sz-a') + '">' + (dd > 0 ? '+' : '−') + Math.abs(dd).toFixed(x.d) + ' (' + (rel > 0 ? '+' : '−') + Math.abs(rel).toFixed(1) + ' %)</span>';
+      }
+      o += '<tr data-k="' + x.k + '"><td>' + esc(x.n) + '</td><td><b>' + (x.cl == null ? '—' : typeof x.cl === 'number' ? num(x.cl, x.d) : esc(x.cl)) + '</b></td>'
+        + '<td>' + (x.h == null ? '—' : typeof x.h === 'number' ? num(x.h, x.d) : esc(x.h)) + (x.c ? ' <small>' + esc(x.c) + '</small>' : '') + '</td>'
+        + '<td>' + dif + '</td><td>' + (x.dd ? '<button type="button" class="sz-dds" data-k="' + x.k + '" title="¿De dónde sale?">?</button>' : '') + '</td></tr>';
+      if (x.dd && abiertas[x.k]) o += '<tr class="sz-ddt"><td colspan="5">' + esc(x.dd) + '</td></tr>';
+    });
+    o += '</tbody></table>';
+    var hay = !R.falta;
+    o += '<div class="sz-modo"><span class="sz-n">FRes y FSit del espectro</span><span class="sz-chips">'
+      + '<button type="button" class="sz-chip sz-m" data-m="prodisis" aria-pressed="' + !!R.como + '"' + (hay || R.como ? '' : ' disabled') + '>como PRODISIS</button>'
+      + '<button type="button" class="sz-chip sz-m" data-m="tabla" aria-pressed="' + !R.como + '">como la tabla de la hoja</button></span></div>';
+    if (R.como && R.puestos) o += '<p class="sz-bien">FSit y FRes de PRODISIS están en ' + esc(R.filas[1].c) + ' y ' + esc(R.filas[2].c)
+      + ': el espectro, los cortantes, la memoria y los espectros a ETABS salen con ellos. «como la tabla de la hoja» los quita.</p>';
+    else if (R.como && hay) o += '<p class="sz-aviso">Van «como PRODISIS», pero ' + esc(R.filas[1].c) + ' y ' + esc(R.filas[2].c)
+      + ' no tienen los de ahora (¿se cambió el libro en Excel?): pulsa «como PRODISIS» para volver a ponerlos.</p>';
+    else if (R.como) o += '<p class="sz-aviso">Van «como PRODISIS», pero faltan datos: la hoja usa su tabla.</p>';
+    else if (hay) o += '<p class="sz-cl">Con la c capturada puedes usar FRes y FSit de PRODISIS en el espectro: pulsa «como PRODISIS». La plantilla no cambia: se ponen en tu copia del libro.</p>';
+    o += '<p class="sz-nota">' + esc(R.nota) + '</p>';
+    caja.innerHTML = o;
+    entrada($('sz-a0r'), R.a0r.f, R.a0r.c, false);
+    entrada($('sz-pr-c'), R.cc.f, R.cc.c, true);
+    if (R.tr) entrada($('sz-pr-tr'), R.tr.f, R.tr.c, false);
+    entrada($('sz-pr-v'), R.vm.f, R.vm.c, true);
+    entrada($('sz-pr-d'), R.dm.f, R.dm.c, true);
+  }
+  if ($('sz-prodisis')) $('sz-prodisis').addEventListener('click', function(ev){
+    var t = ev.target && ev.target.closest ? ev.target : null; if (!t || !E.pr) return;
+    var q = t.closest('button.sz-dds'); if (q){ abiertas[q.dataset.k] = !abiertas[q.dataset.k]; pintarProdisis(); return; }
+    var u = t.closest('button[data-usar]'); if (u){ elegirZona(u.dataset.usar); return; }
+    var m = t.closest('button.sz-m'); if (m && !m.disabled){ escribir(E.pr.mo.f, E.pr.mo.c, m.dataset.m); return; }
+  });
   $('sz-ficha').addEventListener('click', function(ev){
     var t = ev.target && ev.target.closest ? ev.target : null; if (!t) return;
     var u = t.closest('#sz-usar'); if (u){ elegirZona(u.dataset.z); return; }
@@ -683,7 +820,7 @@ public static class SismoHtml
   });
   function pintarNotas(){ $('sz-notas').innerHTML = (E.no || []).map(function(t){ return '<p>' + esc(t) + '</p>'; }).join(''); }
 
-  function pintar(){ colorear(); leyenda(); pintarFicha(); pintarGrafica(); pintarCortante(); pintarPasos(); pintarNotas(); marcar(); }
+  function pintar(){ colorear(); leyenda(); pintarFicha(); pintarProdisis(); pintarGrafica(); pintarCortante(); pintarPasos(); pintarNotas(); marcar(); }
   pintar();
   var tr = null; window.addEventListener('resize', function(){ clearTimeout(tr); tr = setTimeout(pintarGrafica, 150); });
 

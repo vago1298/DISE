@@ -2386,7 +2386,7 @@ El mapa dice que **las zonas son aproximadas, de referencia: la zona que vale es
 **La ficha.**
 - **Sitio:**
   - la zona;
-  - la **a0r de PRODISIS**. Se escribe aquí y va a V8 de la hoja. Esa celda está fuera del área de impresión y antes no se veía en la app;
+  - la **a0r de PRODISIS**. Va a V8 de la hoja, que está fuera del área de impresión. En ER se captura abajo, en el recuadro «Respuesta en roca de PRODISIS 4», junto con la c, la Tr, la v y la d (ver «FRes y FSit como PRODISIS»); en EPR se escribe aquí;
   - el tipo de terreno, con botones I, II y III que escriben C6.
 - **La revisión de la tabla 1.3.** Con la a0r, el recuadro dice qué zona le toca: D si a0r ≥ 200, C si es de 100 a 200, B si es de 50 a 100 y A si es menor que 50 (cm/s²).
   - Si coincide con la de la hoja, lo dice en verde.
@@ -2598,6 +2598,8 @@ Los valores son los de la tabla de la hoja. Si el libro está abierto en Excel, 
 
 La zona es la de C5 de ER, también en EPR. El mapa se quita con la casilla «Con sus dibujos de CadLink» de la sección; la gráfica no, porque es de la hoja.
 
+**La nota de PRODISIS.** Al final de 2.3.2 va un párrafo con de dónde salen la a0r y la c: «a0r y c obtenidos con PRODISIS (INEEL/CFE), capturados por el usuario: a0r = 220.59 cm/s², c = 614.91 cm/s², Tr = 345.8 años.», con la v y la d si se capturaron. Si FRes y FSit van «como PRODISIS», agrega que son los de PRODISIS (en terreno I, «FRes = c/a0r = 614.91/220.59 = 2.788; FSit = 1»). Sin la c dice «a0r obtenida con PRODISIS (INEEL/CFE), capturada por el usuario». La nota sale aunque se apague la casilla de los dibujos.
+
 ## «Usar estos datos en la memoria»
 
 Una sección cuyo libro todavía tiene los datos de ejemplo de su plantilla no sale en la memoria (ver «Solo lo del modelo: los libros de ejemplo no salen»). Si esos datos son a propósito los de la obra, marca **«Usar estos datos en la memoria»** en la sección: la sección sale como cualquier otra, sin aviso.
@@ -2606,3 +2608,59 @@ Una sección cuyo libro todavía tiene los datos de ejemplo de su plantilla no s
 - Es de cada sección. En dos trabes del mismo libro, cada una lleva la suya.
 - Se guarda en el archivo de la memoria (`UsarDatosDeEjemplo`). Una memoria hecha antes la abre apagada.
 - Si cambias de libro en la sección, se apaga.
+
+## FRes y FSit como PRODISIS
+
+PRODISIS 4 (INEEL/CFE) da, con la longitud y la latitud de la obra, la **respuesta en roca**: a0r, c, el periodo de retorno, la velocidad máxima y el desplazamiento máximo. CadLink **no trae los datos de PRODISIS** y no los lee: tú corres tu PRODISIS y capturas lo que te da. Con eso CadLink calcula FRes y FSit como los calcula PRODISIS, con las fórmulas del MDOC CFE 2015. El libro de sismo de la empresa no cambia.
+
+### Qué capturas
+
+En la vista de **ESPECTRO (ER) MOC 2015**, debajo del mapa y de la ficha, está el recuadro **«Respuesta en roca de PRODISIS 4 (INEEL/CFE)»**. Ahí escribes lo que da PRODISIS en «Respuesta en roca»:
+
+| Dato | Dónde queda |
+|---|---|
+| a0r (cm/s²) | En V8 de la hoja, como siempre |
+| c (cm/s²) | La hoja no tiene celda para la c: CadLink la guarda en tu copia del libro |
+| Tr (años) | En Q11 de la hoja (la hoja solo la anota) |
+| v máx (cm/s), d máx (cm) | Opcionales. CadLink los guarda en tu copia y los pone en la memoria |
+
+Lo que no tiene celda (c, v y d) se guarda **en tu copia de trabajo del libro**, en una parte propia de CadLink que Excel conserva y no muestra. Nunca se escribe en la plantilla de la empresa. Si abres la copia en Excel, la guardas y la vuelves a abrir en CadLink, los datos siguen ahí. Para escribirlos, el libro no debe estar abierto en Excel.
+
+### Qué calcula CadLink
+
+Con la a0r, la c, el tipo de terreno (C6) y el FIE (C11):
+
+1. a0r y c se limitan a 32–490 y 80–1 225 cm/s² (tabla 1.11).
+2. La zona sale de esa a0r (tabla 1.3): A menor que 50, B de 50 a 100, C de 100 a 200 y D desde 200 cm/s².
+3. **Terreno I (roca): FSit = 1 y FRes = c / a0r**, como PRODISIS. La hoja, en cambio, toma un FRes fijo de su tabla (por ejemplo 2.81 en zona C).
+   Terrenos II y III: las fórmulas de las tablas 1.9 (FSit) y 1.10 (FRes) para la zona.
+4. a0 = FSit · a0r y c = FRes · a0, con los límites del terreno (tabla 1.11), y por FIE.
+
+El recuadro pone en una tabla lo que da CadLink junto a lo que tiene la hoja, con la diferencia (la hoja menos CadLink):
+
+| | CadLink, como PRODISIS | La hoja | La hoja − CadLink |
+|---|---|---|---|
+| Zona sísmica | D | C (C5) | distinta · «Usar D» |
+| FSit | 1.0000 | 1.0000 (R16) | igual |
+| FRes | 2.7876 | 2.8100 (S16) | +0.0224 (+0.8 %) |
+| a0 de diseño | 220.59 | 220.59 (C8) | igual |
+| c de diseño | 614.91 | 619.86 (C9) | +4.95 (+0.8 %) |
+
+El botón **?** de cada renglón dice de dónde sale, con sus números. Por ejemplo: «Terreno tipo I (roca): FRes = c / a0r = 614.91 / 220.59 = 2.788, como PRODISIS».
+
+Abajo va la nota **«a0r y c obtenidos con PRODISIS (INEEL/CFE), capturados por el usuario.»**
+
+### El control: «FRes y FSit del espectro»
+
+- **como la tabla de la hoja** (por omisión): la hoja usa su tabla, como siempre.
+- **como PRODISIS**: CadLink pone en tu copia el FSit y el FRes de PRODISIS en **R16** y **S16**, encima de sus fórmulas. Con eso el espectro, los cortantes basales, la memoria y los espectros que mandas a ETABS o SAP2000 salen con ellos. La fórmula de la hoja se guarda y vuelve cuando escoges «como la tabla de la hoja».
+
+Sin la c capturada no se puede escoger «como PRODISIS». Con la c, el recuadro te lo ofrece, y tú decides.
+
+Mientras va «como PRODISIS», si cambias la a0r, la c o el tipo de terreno, CadLink vuelve a poner FSit y FRes. En la hoja, R16 y S16 dicen «como PRODISIS · automático daría 2.81» y traen «↺ automático». Si escribes a mano en R16 o S16, o pulsas ↺, el control pasa a «como la tabla de la hoja»: tomaste tú la celda.
+
+En ESPECTRO (EPR) no hay recuadro: su terreno y su zona salen de ER, y su a0r (la del periodo de retorno) se sigue escribiendo en su V8.
+
+### En la memoria
+
+Al final de 2.3.2 va la nota: «a0r y c obtenidos con PRODISIS (INEEL/CFE), capturados por el usuario: a0r = 220.59 cm/s², c = 614.91 cm/s², Tr = 345.8 años.». Si FRes y FSit van «como PRODISIS», agrega «FRes y FSit del espectro son los de PRODISIS (terreno tipo I: FRes = c/a0r = 614.91/220.59 = 2.788; FSit = 1).».

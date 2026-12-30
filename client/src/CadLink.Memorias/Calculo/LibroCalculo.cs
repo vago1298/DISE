@@ -385,6 +385,8 @@ public sealed partial class LibroCalculo
 
         // Las formulas del libro que se forzaron a mano (la parte de CadLink, LibroCalculo.Forzar.cs).
         libro.LeerForzadas(zip);
+        // Los datos que CadLink guarda sin celda (la c de PRODISIS...; LibroCalculo.Datos.cs).
+        libro.LeerDatos(zip);
         libro.Formulas = libro._hojas.Sum(h => h.Celdas.Values.Count(c => c.Formula));
         return libro;
     }
@@ -1664,8 +1666,24 @@ public sealed partial class LibroCalculo
     /// borra la celda. No se escribe encima de una formula del libro, salvo en las que el libro presenta
     /// como dato (CeldasForzables): ahi el valor reemplaza la formula, como en Excel, y la formula se guarda
     /// para volver a «automatico» escribiendola otra vez («=» y la formula de antes; LibroCalculo.Forzar.cs).
+    /// El renglon 0 (FilaDeDatos) no es de la hoja: son los datos que guarda CadLink sin celda (LibroCalculo.Datos.cs),
+    /// la columna dice cual. Despues, lo que depende de lo escrito y lo pone CadLink (FSit y FRes como PRODISIS en
+    /// ESPECTRO (ER), RespuestaEnRocaDeHoja) se vuelve a poner.
     /// </summary>
     public bool Escribir(string hoja, int fila, int columna, string texto, out string? error)
+    {
+        var ok = fila == FilaDeDatos ? EscribirDato(hoja, columna, texto, out error) : EscribirCelda(hoja, fila, columna, texto, out error);
+
+        if (ok)
+        {
+            RespuestaEnRocaDeHoja.DespuesDeEscribir(this, hoja, fila, columna);
+        }
+
+        return ok;
+    }
+
+    /// <summary>Escribir en una celda de la hoja (sin lo que CadLink pone despues).</summary>
+    private bool EscribirCelda(string hoja, int fila, int columna, string texto, out string? error)
     {
         error = null;
         var h = Hoja(hoja);

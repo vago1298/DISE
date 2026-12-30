@@ -826,6 +826,12 @@ public sealed partial class ArmadorMemoria
                 AgregarDibujos(doc, ruta, libro, hd, vivos, numero, titulo, siguienteFigura);
             }
 
+            // La nota de la a0r y la c de PRODISIS (capturadas por el usuario), despues de la hoja de espectro, con o sin los dibujos.
+            if (libro.Hoja(hojas[i].Nombre) is { } hn && i == hojas.FindLastIndex(x => ReferenceEquals(libro.Hoja(x.Nombre), hn)))
+            {
+                AgregarNotaDePRODISIS(doc, ruta, libro, hn, vivos);
+            }
+
             // El armado de la trabe de una hoja TRABE (TrabeEnLaMemoria), despues de su ultima entrada.
             TrabeDespues(doc, ruta, libro, hojas, i, f, vivos, numero, titulo, siguienteFigura);
         }

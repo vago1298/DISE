@@ -431,9 +431,11 @@ public static class GeneradorApp
 
     /// <summary>Lo que dice la marca junto a la caja: «automático», o «a mano · automático daría 2».</summary>
     public static string MarcaDeForzable(CampoApp c) =>
-        !c.Forzada ? "automático" : c.Daria is { Length: > 0 } d ? "a mano · automático daría " + d : "a mano";
+        !c.Forzada ? "automático" : (c.Origen ?? "a mano") + (c.Daria is { Length: > 0 } d ? " · automático daría " + d : string.Empty);
 
-    private static string TituloDeForzable(CampoApp c) => c.Forzada
+    private static string TituloDeForzable(CampoApp c) => c.Forzada && c.Origen is { } origen
+        ? "Lo puso CadLink (" + origen + ") encima de la fórmula del libro (" + c.FormulaDelLibro + "). «↺ automático» la vuelve a poner y deja FRes y FSit como la tabla de la hoja."
+        : c.Forzada
         ? "Escrito a mano encima de la fórmula del libro (" + c.FormulaDelLibro + "). «↺ automático» la vuelve a poner. Pulsa para ver de dónde salía."
         : "Lo calcula la fórmula del libro (" + c.FormulaDelLibro + "). Escribe un valor en la caja para forzarlo, como en Excel. Pulsa para ver de dónde sale.";
 

@@ -129,6 +129,12 @@ public sealed class SismoApp
 
     public IReadOnlyList<string> Notas { get; init; } = Array.Empty<string>();
 
+    /// <summary>
+    /// La respuesta en roca de PRODISIS (lo que captura el usuario) con FRes y FSit como PRODISIS junto a lo de la hoja
+    /// (RespuestaEnRocaDeHoja), o null si no es la hoja donde se escoge el sitio (EPR).
+    /// </summary>
+    public RespuestaEnRocaApp? RespuestaEnRoca { get; init; }
+
     /// <summary>Las columnas de la tabla que dibuja el recuadro: la grafica del libro hecha solo con ellas no va en la app.</summary>
     internal HashSet<int> ColumnasDibujadas { get; init; } = new();
 
@@ -421,6 +427,7 @@ public static class SismoDeHoja
             EspectroDelCortante = espectroDelCortante,
             Pasos = ConElCortante(LeerPasos(calc, formato, hoja, vivos), cortantes),
             Notas = notas,
+            RespuestaEnRoca = RespuestaEnRocaDeHoja.Leer(calc, hoja, (f, c) => arriba.TryGetValue((f, c), out var x) ? x : null),
             ColumnasDibujadas = curva.Columnas.Where(kv => kv.Key is "sa (g)" or "sa servicio (g)" or "ax (g)" or "ay (g)").Select(kv => kv.Value).ToHashSet(),
         };
         return app;
