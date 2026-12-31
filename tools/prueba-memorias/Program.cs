@@ -68,6 +68,8 @@ internal static class Program
 
     private const string Titulo30 = "[30] La vista 3D del modelo con el motor de STRUCTURAL DESIGN (three.js): la escena, la página y su script con node";
 
+    private const string Titulo33 = "[33] Ronda 21: los cálculos de Excel nítidos en el Word (EMF revisado, PNG a 400 ppp con sus ppp, sin comprimir) y las hojas de título a media hoja (tabla flotante centrada)";
+
     private const string Titulo32 = "[32] Los modos 1, 2 y 3 deformados en 3D en 2.3.3, debajo de la tabla de modos (figuras numeradas, SVG y EMF)";
 
     private const string Titulo26 = "[26] La gráfica del espectro y el mapa sísmico en 2.3.2 (sin Excel, SVG y EMF), y «Usar estos datos en la memoria»";
@@ -326,6 +328,15 @@ internal static class Program
             Console.WriteLine(Titulo30);
             PruebaVista3D.Todo(args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "prueba-memorias-vista3d"),
                 Path.Combine(raiz, "tools", "prueba-memorias", "js", "vista3d.js"), Check);
+            Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
+            return Fallos.Count == 0 ? 0 : 1;
+        }
+
+        // «dotnet run -- imagenes21»: solo la seccion [33] (imagenes de Excel nitidas en el Word y hojas de titulo a media hoja).
+        if (args.Length >= 1 && args[0] == "imagenes21")
+        {
+            Console.WriteLine(Titulo33);
+            PruebaImagenesNitidas.Todo(Path.Combine(Path.GetTempPath(), "prueba-memorias-imagenes21"), Check);
             Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
             return Fallos.Count == 0 ? 0 : 1;
         }
@@ -741,6 +752,10 @@ internal static class Program
         Console.WriteLine();
         Console.WriteLine(Titulo32);
         PruebaModosEnLaMemoria.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "modos3d"), Check);
+
+        Console.WriteLine();
+        Console.WriteLine(Titulo33);
+        PruebaImagenesNitidas.Todo(Path.Combine(salida, "imagenes21"), Check);
 
         Console.WriteLine();
         Console.WriteLine(new string('=', 60));
@@ -1982,8 +1997,8 @@ internal static class Program
             Check("encabezado del Word: «PROYECTO:» y el nombre del proyecto en negritas dentro de su campo, una sola vez",
                 renglonProyecto.Count >= 1 && renglonProyecto.All(NombreEnCampo), string.Join(" ‖ ", renglonProyecto.Select(x => x.Length.ToString())));
             var d0 = Leer("word/document.xml");
-            Check("las hojas de título van a media hoja en Word (apartado propio con alineación vertical centrada)",
-                System.Text.RegularExpressions.Regex.IsMatch(d0, "<w:vAlign w:val=\"center\"\\s?/><w:docGrid")
+            Check("las hojas de título van a media hoja en Word (apartado propio y su tabla flotante centrada a lo alto y a lo ancho de los márgenes)",
+                d0.Contains("w:vertAnchor=\"margin\" w:horzAnchor=\"margin\" w:tblpXSpec=\"center\" w:tblpYSpec=\"center\"")
                 && !d0.Contains($"w:line=\"{DisenoMemoria.EspacioHojaTitulo}\" w:lineRule=\"exact\""));
         }
 
@@ -2208,7 +2223,9 @@ internal static class Program
 
         Check($"{nombre}: lleva el índice como campo TOC", documento.Contains("TOC \\o \"1-3\""));
         Check($"{nombre}: lleva el marcador NOM del encabezado", documento.Contains("w:name=\"NOM\""));
-        Check($"{nombre}: lleva tablas de Excel", System.Text.RegularExpressions.Regex.Matches(documento, "<w:tbl>").Count == doc.Cuerpo.OfType<BloqueTabla>().Count(t => t.Tabla.Filas.Count > 0));
+        // Las hojas de titulo van en una tabla flotante centrada cada una (ronda 21): esas no son de Excel.
+        Check($"{nombre}: lleva tablas de Excel", System.Text.RegularExpressions.Regex.Matches(documento, "<w:tbl>").Count
+            - System.Text.RegularExpressions.Regex.Matches(documento, "w:tblpYSpec=\"center\"").Count == doc.Cuerpo.OfType<BloqueTabla>().Count(t => t.Tabla.Filas.Count > 0));
         Check($"{nombre}: lleva la figura con SEQ", documento.Contains("SEQ Fig") && partes.Keys.Any(k => k.StartsWith("word/media/clk")));
         Check($"{nombre}: los avisos no salen en el Word", !documento.Contains("no existe.xlsx"));
         Check($"{nombre}: el texto se escapa", documento.Contains("C. PROPIETARIO &amp; ASOCIADOS &lt;S.A.&gt;"));
@@ -2251,7 +2268,7 @@ internal static class Program
         var secciones = d2.Descendants(w + "sectPr").Count();
         // Portada, indice y cuerpo; dentro del cuerpo, cada hoja de titulo es un apartado propio
         // (centrado a media hoja) y lo que le sigue, otro.
-        var centradas = d2.Descendants(w + "sectPr").Count(sp => (string?)sp.Element(w + "vAlign")?.Attribute(w + "val") == "center");
+        var centradas = d2.Descendants(w + "tblpPr").Count(tp => (string?)tp.Attribute(w + "tblpYSpec") == "center");
         Check($"{nombre}: portada, índice y cuerpo en apartados ({secciones}, {centradas} hojas de título)",
             secciones >= 3 && (secciones == 3 || centradas > 0));
 

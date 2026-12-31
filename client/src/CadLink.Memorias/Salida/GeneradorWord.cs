@@ -341,11 +341,10 @@ public static class GeneradorWord
 
         /// <summary>
         /// Un apartado del cuerpo, igual al del formato (encabezado, pie, margenes). Solo el
-        /// primero lleva «empezar en 1»: los demas siguen la numeracion. «centrada»: el texto va
-        /// a media hoja (alineacion vertical centrada), que es como Word centra una hoja de
-        /// titulo sin depender de renglones en blanco.
+        /// primero lleva «empezar en 1»: los demas siguen la numeracion. Siempre alineado arriba (sin
+        /// w:vAlign): las hojas de titulo se centran con su tabla flotante (TablaCentrada).
         /// </summary>
-        private string SeccionCuerpo(bool centrada)
+        private string SeccionCuerpo()
         {
             XNamespace w = W;
             var s = new XElement(Seccion(2));
@@ -356,24 +355,6 @@ public static class GeneradorWord
             }
 
             s.Elements(w + "vAlign").Remove();
-
-            if (centrada)
-            {
-                // Orden del esquema: ... pgNumType, cols, formProt, vAlign, noEndnote, titlePg, ... docGrid.
-                var v = new XElement(w + "vAlign", new XAttribute(w + "val", "center"));
-                var antes = s.Elements().FirstOrDefault(e => e.Name.LocalName is "noEndnote" or "titlePg" or "textDirection"
-                    or "bidi" or "rtlGutter" or "docGrid" or "printerSettings" or "sectPrChange");
-
-                if (antes is null)
-                {
-                    s.Add(v);
-                }
-                else
-                {
-                    antes.AddBeforeSelf(v);
-                }
-            }
-
             _seccionesDelCuerpo++;
             return SeccionXml(s);
         }
@@ -403,7 +384,7 @@ public static class GeneradorWord
                 sb.Append("</w:p>");
             }
 
-            sb.Append("<w:p><w:pPr>").Append(SeccionCuerpo(false)).Append("</w:pPr></w:p>");
+            sb.Append("<w:p><w:pPr>").Append(SeccionCuerpo()).Append("</w:pPr></w:p>");
         }
 
         private static string SeccionXml(XElement s)
@@ -442,7 +423,7 @@ public static class GeneradorWord
                 .Append(" xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\"")
                 .Append(" xmlns:wps=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\"")
                 .Append(" xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\" mc:Ignorable=\"w14\">");
-            documento.Append("<w:body>").Append(cuerpo).Append(SeccionCuerpo(false)).Append("</w:body></w:document>");
+            documento.Append("<w:body>").Append(cuerpo).Append(SeccionCuerpo()).Append("</w:body></w:document>");
 
             // El encabezado y el pie con los datos del ingeniero y la empresa de esta memoria.
             foreach (var nombre in _partes.Keys.Where(k => System.Text.RegularExpressions.Regex.IsMatch(k, @"^word/(header|footer)\d*\.xml$")).ToList())
@@ -828,6 +809,15 @@ public static class GeneradorWord
             var cy = (long)altoEmu;
             var dib = _dibujo++;
 
+            // Sin el dibujo vectorial va el PNG (a unos 400 ppp al ancho de la hoja): con sus ppp los de lo que
+            // mide aqui (pixeles / pulgadas; 914400 EMU = 1 pulgada), para que nadie lo tome por uno de 96 ppp.
+            var parteImagen = "word/" + _imagenes.First(x => x.Id == rid).Destino;
+
+            if (emf is null && parteImagen.EndsWith(".png", StringComparison.OrdinalIgnoreCase) && cx > 0)
+            {
+                _partes[parteImagen] = MedidasImagen.ConResolucion(_partes[parteImagen], px / (cx / 914400.0));
+            }
+
             sb.Append("<w:p><w:pPr><w:spacing w:before=\"60\" w:after=\"60\"/>")
               .Append(parte
                   ? $"<w:ind w:left=\"{Math.Round(ic.Margen * anchoUtilTwips).ToString(Inv)}\"/><w:jc w:val=\"left\"/>"
@@ -954,11 +944,13 @@ public static class GeneradorWord
         {
             var barras = DisenoMemoria.Barras(t.Nivel, padre is not null);
 
-            // La hoja de titulo es un apartado propio con alineacion vertical centrada: asi Word
-            // la pone a media hoja siempre. (Con un renglon alto para bajarla, en Word no siempre
-            // quedaba al centro.) El encabezado, el pie y la numeracion siguen igual.
+            // La hoja de titulo es un apartado propio (el encabezado, el pie y la numeracion siguen igual) y lo
+            // que lleva va en una tabla flotante sin bordes, centrada a lo alto y a lo ancho de los margenes
+            // (TablaCentrada): asi Word la pone a media hoja, como la vista previa, en pantalla, al imprimir y en
+            // el PDF. Antes el apartado llevaba la alineacion vertical centrada (w:vAlign), pero en el Word del
+            // usuario la hoja salia arriba; y con un renglon alto para bajarla no siempre quedaba al centro.
             CerrarApartado(sb);
-            sb.Append("<w:p/>");
+            TablaCentrada(sb);
             sb.Append("<w:p>").Append(BarraRoja(barras[0])).Append("</w:p><w:p/>");
 
             if (padre is not null)
@@ -980,9 +972,47 @@ public static class GeneradorWord
 
             sb.Append("<w:p>").Append(BarraRoja(barras[1])).Append("</w:p><w:p/>");
             Encabezado(sb, t, t.Nivel, "<w:jc w:val=\"center\"/>", t.Nivel >= 3 ? "002060" : null);
-            sb.Append("<w:p><w:pPr>").Append(SeccionCuerpo(true)).Append("</w:pPr>").Append(BarraRoja(barras[2])).Append("</w:p>");
+
+            // La ultima barra va en su propio renglon, debajo del titulo (como en la vista previa), para que el
+            // alto de la tabla, que Word centra, sea el de todo lo que se ve.
+            sb.Append("<w:p>").Append(BarraRoja(barras[2])).Append("</w:p>");
+            sb.Append("</w:tc></w:tr></w:tbl>");
+
+            // El fin del apartado: un renglon minimo (la tabla flotante necesita un parrafo despues, en su hoja).
+            sb.Append("<w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"20\" w:lineRule=\"exact\"/>")
+              .Append("<w:rPr><w:sz w:val=\"2\"/><w:szCs w:val=\"2\"/></w:rPr>")
+              .Append(SeccionCuerpo()).Append("</w:pPr></w:p>");
             _hojaNueva = true;
             _finDeApartado = sb.Length;
+        }
+
+        /// <summary>
+        /// Abre la tabla de una hoja de titulo (hasta dentro de su celda; la cierra quien la llama): una sola celda,
+        /// sin bordes ni margenes de celda, del ancho util, flotante y centrada respecto a los margenes
+        /// (w:tblpPr con tblpXSpec y tblpYSpec «center»). Word calcula su alto con lo que lleva y la pone a media
+        /// hoja; no depende de cuantos renglones tenga el titulo ni del alto del encabezado. Las barras rojas van
+        /// en sus renglones (layoutInCell): se mueven con la tabla. Los titulos dentro de una tabla siguen en el
+        /// indice (TOC \o) y con su marcador.
+        /// </summary>
+        private void TablaCentrada(StringBuilder sb)
+        {
+            var ancho = Math.Round(AnchoUtilTwips()).ToString(Inv);
+            const string sinBorde = "w:val=\"nil\"";
+
+            // El orden de tblPr es el del esquema: tblpPr, tblOverlap, tblW, tblBorders, tblLayout, tblCellMar.
+            sb.Append("<w:tbl><w:tblPr>")
+              .Append("<w:tblpPr w:leftFromText=\"0\" w:rightFromText=\"0\" w:topFromText=\"0\" w:bottomFromText=\"0\" ")
+              .Append("w:vertAnchor=\"margin\" w:horzAnchor=\"margin\" w:tblpXSpec=\"center\" w:tblpYSpec=\"center\"/>")
+              .Append("<w:tblOverlap w:val=\"never\"/>")
+              .Append("<w:tblW w:w=\"").Append(ancho).Append("\" w:type=\"dxa\"/>")
+              .Append("<w:tblBorders>")
+              .Append($"<w:top {sinBorde}/><w:left {sinBorde}/><w:bottom {sinBorde}/><w:right {sinBorde}/><w:insideH {sinBorde}/><w:insideV {sinBorde}/>")
+              .Append("</w:tblBorders>")
+              .Append("<w:tblLayout w:type=\"fixed\"/>")
+              .Append("<w:tblCellMar><w:top w:w=\"0\" w:type=\"dxa\"/><w:left w:w=\"0\" w:type=\"dxa\"/>")
+              .Append("<w:bottom w:w=\"0\" w:type=\"dxa\"/><w:right w:w=\"0\" w:type=\"dxa\"/></w:tblCellMar>")
+              .Append("</w:tblPr><w:tblGrid><w:gridCol w:w=\"").Append(ancho).Append("\"/></w:tblGrid>")
+              .Append("<w:tr><w:trPr><w:cantSplit/></w:trPr><w:tc><w:tcPr><w:tcW w:w=\"").Append(ancho).Append("\" w:type=\"dxa\"/></w:tcPr>");
         }
 
         private static string Sangria(int izquierda, int derecha, int primeraLinea, int colgante)
@@ -1549,6 +1579,9 @@ public static class GeneradorWord
 
             // 4) Que los campos (indice, REF NOM) se actualicen al abrir.
             ActualizarCamposAlAbrir();
+
+            // 5) Que Word no comprima las imagenes (a 220 ppp) al guardar ni al hacer el PDF.
+            NoComprimirImagenes();
             Propiedades(doc);
             TiposDeContenido();
 
@@ -1714,6 +1747,53 @@ public static class GeneradorWord
                 {
                     raiz.Add(nuevo);
                 }
+            }
+
+            _partes["word/settings.xml"] = Bytes(d);
+        }
+
+        /// <summary>
+        /// «No comprimir las imagenes del archivo» (Archivo › Opciones › Avanzadas › Tamaño y calidad de imagen; es lo
+        /// mismo que «Alta fidelidad»): sin esto Word baja las imagenes a su resolucion predeterminada (220 ppp) al
+        /// guardar el documento y al exportarlo a PDF, y el PNG de un calculo a 400 ppp se ve borroso otra vez.
+        /// w:doNotAutoCompressPictures va en CT_Settings despues de doNotIncludeSubdocsInStats y antes de
+        /// forceUpgrade (y de lo que sigue); los w14/w15 del final van despues de todos.
+        /// </summary>
+        private void NoComprimirImagenes()
+        {
+            if (!_partes.TryGetValue("word/settings.xml", out var b))
+            {
+                return;
+            }
+
+            XNamespace w = W;
+            var d = Xml(b);
+            var raiz = d.Root!;
+
+            if (raiz.Element(w + "doNotAutoCompressPictures") is not null)
+            {
+                return;
+            }
+
+            var despues = new[]
+            {
+                "forceUpgrade", "captions", "readModeInkLockDown", "smartTagType", "schemaLibrary", "shapeDefaults",
+                "doNotEmbedSmartTags", "decimalSymbol", "listSeparator",
+            };
+
+            var nuevo = new XElement(w + "doNotAutoCompressPictures");
+            // De otro espacio de nombres solo m:mathPr va antes; sl:schemaLibrary y los w14, w15... van despues.
+            var ancla = raiz.Elements().FirstOrDefault(e => e.Name.Namespace == w
+                ? despues.Contains(e.Name.LocalName)
+                : e.Name.LocalName != "mathPr");
+
+            if (ancla is not null)
+            {
+                ancla.AddBeforeSelf(nuevo);
+            }
+            else
+            {
+                raiz.Add(nuevo);
             }
 
             _partes["word/settings.xml"] = Bytes(d);
@@ -2012,4 +2092,146 @@ public static class MedidasImagen
     }
 
     private static int BigEndian(byte[] b, int i) => (b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3];
+
+    private static bool EsPng(byte[] b) =>
+        b.Length > 33 && b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47 && b[4] == 0x0D && b[5] == 0x0A && b[6] == 0x1A && b[7] == 0x0A;
+
+    /// <summary>
+    /// El PNG con sus «ppp» (el trozo pHYs, en pixeles por metro): los que le tocan por lo que mide en la pagina
+    /// (pixeles / pulgadas en el Word). Word lo dibuja al tamaño de su wp:extent de todos modos, pero con los ppp
+    /// bien puestos «Restablecer tamaño», Propiedades y los programas que leen el PNG suelto lo ven del tamaño
+    /// en que va (y no a 96 ppp, enorme). Si no es un PNG o esta mal formado, se devuelve tal cual.
+    /// </summary>
+    public static byte[] ConResolucion(byte[] png, double ppp)
+    {
+        if (!EsPng(png) || !(ppp > 1 && ppp < 100_000))
+        {
+            return png;
+        }
+
+        var trozos = Trozos(png);
+
+        if (trozos is null || trozos.Count == 0 || trozos[0].Tipo != "IHDR")
+        {
+            return png;
+        }
+
+        var ppm = (uint)Math.Round(ppp / 0.0254);
+        var phys = new byte[9];
+        EscribirBigEndian(phys, 0, ppm);
+        EscribirBigEndian(phys, 4, ppm);
+        phys[8] = 1; // la unidad: el metro
+
+        using var ms = new MemoryStream(png.Length + 21);
+        ms.Write(png, 0, 8);
+
+        foreach (var (tipo, inicio, largo) in trozos)
+        {
+            if (tipo == "pHYs")
+            {
+                continue;
+            }
+
+            ms.Write(png, inicio, largo);
+
+            if (tipo == "IHDR")
+            {
+                EscribirTrozo(ms, "pHYs", phys);
+            }
+        }
+
+        return ms.ToArray();
+    }
+
+    /// <summary>Los ppp que dice el PNG (su pHYs en metros), o null si no los dice.</summary>
+    public static double? Resolucion(byte[] png)
+    {
+        if (!EsPng(png) || Trozos(png) is not { } trozos)
+        {
+            return null;
+        }
+
+        foreach (var (tipo, inicio, largo) in trozos)
+        {
+            if (tipo == "pHYs" && largo == 21 && png[inicio + 16] == 1)
+            {
+                return (uint)BigEndian(png, inicio + 8) * 0.0254;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Los trozos del PNG: su tipo, donde empieza (en su largo) y cuanto mide todo (largo + tipo + datos + CRC). Null si esta mal.</summary>
+    private static List<(string Tipo, int Inicio, int Largo)>? Trozos(byte[] png)
+    {
+        var res = new List<(string, int, int)>();
+        var i = 8;
+
+        while (i + 12 <= png.Length)
+        {
+            var n = BigEndian(png, i);
+
+            if (n < 0 || n > png.Length - i - 12)
+            {
+                return null;
+            }
+
+            var tipo = System.Text.Encoding.ASCII.GetString(png, i + 4, 4);
+            res.Add((tipo, i, n + 12));
+            i += n + 12;
+
+            if (tipo == "IEND")
+            {
+                return res;
+            }
+        }
+
+        return i == png.Length ? res : null;
+    }
+
+    private static void EscribirTrozo(Stream s, string tipo, byte[] datos)
+    {
+        var cabeza = new byte[8];
+        EscribirBigEndian(cabeza, 0, (uint)datos.Length);
+        System.Text.Encoding.ASCII.GetBytes(tipo, 0, 4, cabeza, 4);
+        s.Write(cabeza, 0, 8);
+        s.Write(datos, 0, datos.Length);
+        var crc = 0xFFFFFFFFu;
+        crc = Crc(crc, cabeza, 4, 4);
+        crc = Crc(crc, datos, 0, datos.Length);
+        var fin = new byte[4];
+        EscribirBigEndian(fin, 0, crc ^ 0xFFFFFFFFu);
+        s.Write(fin, 0, 4);
+    }
+
+    private static void EscribirBigEndian(byte[] b, int i, uint v)
+    {
+        b[i] = (byte)(v >> 24);
+        b[i + 1] = (byte)(v >> 16);
+        b[i + 2] = (byte)(v >> 8);
+        b[i + 3] = (byte)v;
+    }
+
+    private static readonly uint[] TablaCrc = Enumerable.Range(0, 256).Select(n =>
+    {
+        var c = (uint)n;
+
+        for (var k = 0; k < 8; k++)
+        {
+            c = (c & 1) != 0 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+        }
+
+        return c;
+    }).ToArray();
+
+    private static uint Crc(uint crc, byte[] b, int desde, int cuantos)
+    {
+        for (var i = desde; i < desde + cuantos; i++)
+        {
+            crc = TablaCrc[(crc ^ b[i]) & 0xFF] ^ (crc >> 8);
+        }
+
+        return crc;
+    }
 }

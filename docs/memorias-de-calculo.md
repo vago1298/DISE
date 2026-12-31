@@ -99,7 +99,7 @@ Las macros se habilitan para los libros que abre CadLink. Las que leen de ETABS 
 
 En la memoria modelo los cálculos están pegados como imagen de Excel. Cada sección con hojas trae «Pegar como imagen de Excel» marcado:
 - la imagen la hace Excel (`Range.CopyPicture`), así que sale igual a la hoja, con el formato condicional;
-- al Word va el dibujo vectorial de Excel (EMF, el mismo de «Pegar como imagen»), así que se ve nítido con cualquier zoom, al imprimir y en el PDF; la vista previa usa un PNG a unos 300 ppp al ancho de la hoja (`ImagenVectorial`, `PortapapelesEmf`);
+- al Word va el dibujo vectorial de Excel (EMF, el mismo de «Pegar como imagen»), así que se ve nítido con cualquier zoom, al imprimir y en el PDF; la vista previa usa un PNG a unos 400 ppp al ancho de la hoja (`ImagenVectorial`, `PortapapelesEmf`; ver «Imágenes de Excel nítidas en el Word»);
 - se rehace sola cuando cambia el libro;
 - sin marcar, o sin Excel en la PC, va como tabla de Word, que se puede corregir en Word.
 
@@ -185,7 +185,26 @@ Para regenerar el formato incrustado desde otra memoria terminada (por ejemplo, 
 
 ## Hojas de título a media hoja en Word
 
-En el Word, cada hoja de título (1.1 INTRODUCCIÓN, 4.3 DISEÑO DE CADENAS Y CASTILLOS...) es un apartado propio con alineación vertical centrada, así que Word la pone a media hoja siempre. Antes se bajaba con un renglón de alto fijo, y en Word no siempre quedaba al centro. Lo que va antes y lo que va después son otros apartados, con el mismo encabezado, el mismo pie y la numeración seguida: solo el primer apartado del cuerpo empieza en 1. El salto de página que había antes de la hoja de título se quita para que no quede una hoja en blanco.
+En el Word, cada hoja de título (1.1 INTRODUCCIÓN, 4.3 DISEÑO DE CADENAS Y CASTILLOS...) es un apartado propio, y lo que lleva (las tres barras rojas, el rótulo del capítulo y el título) va en una tabla de una celda, sin bordes, **flotante y centrada a lo alto y a lo ancho de los márgenes** (Diseño › Propiedades de tabla › Posición: vertical «Centro», relativa a «Margen»). Word mide la tabla con lo que lleva y la pone a media hoja, como la vista previa, en pantalla, al imprimir y en el PDF, sin importar si el título ocupa uno o dos renglones.
+
+Antes (hasta la ronda 20) el apartado llevaba la alineación vertical centrada de Word (`w:vAlign`), pero en Word la hoja seguía saliendo arriba; y antes de eso se bajaba con un renglón de alto fijo, que no siempre quedaba al centro. Ahora ningún apartado lleva `w:vAlign`.
+
+Lo que va antes y lo que va después son otros apartados, con el mismo encabezado, el mismo pie, los márgenes y el tamaño del formato, y la numeración seguida: solo el primer apartado del cuerpo empieza en 1. El salto de página que había antes de la hoja de título se quita para que no quede una hoja en blanco. El apartado de la hoja de título termina con un renglón de 1 pt (la tabla flotante necesita un párrafo después). Los títulos dentro de la tabla siguen en el índice y con su marcador.
+
+Las portadas de capítulo (la barra azul y la lista de sus secciones) no cambian: el título va a unos renglones de arriba, como en la memoria modelo.
+
+## Imágenes de Excel nítidas en el Word
+
+Ronda 21 («que se vea tal y como en el Excel, alta calidad»). Cada cálculo pegado como imagen de Excel llega al Word así:
+
+1. **El dibujo vectorial de Excel (EMF).** CadLink copia el rango con `Range.CopyPicture(xlPrinter, xlPicture)` y toma el EMF del portapapeles (`PortapapelesEmf`). Ahora se revisa que sea un dibujo de verdad (`ImagenVectorial.EsVectorial`: tiene textos, o trazos sin mapas de bits); un EMF que solo trae una foto adentro no es más nítido que el PNG. Si el de impresión no sirve, se pide el de pantalla (`xlScreen`). En el Word, el EMF va al ancho de la hoja, con las letras como texto y las líneas como trazos: nítido con cualquier zoom, al imprimir y en el PDF.
+2. **El PNG de respaldo** (la vista previa, y el Word si Excel no entregó un dibujo): unos 400 ppp al ancho de la hoja (2800 pixeles; antes 300 ppp), hasta 10 veces el tamaño del rango si es angosto y sin pasar de 4000 pt de gráfico temporal (`ImagenVectorial.EscalaDePng`). En el Word lleva sus ppp (el trozo `pHYs`) según lo que mide en la página (`MedidasImagen.ConResolucion`).
+3. **Sin compresión.** El Word lleva «No comprimir las imágenes del archivo» (`w:doNotAutoCompressPictures` en `settings.xml`, lo mismo que «Alta fidelidad»). Sin esto Word baja las imágenes a 220 ppp al guardar y al hacer el PDF. El PDF se hace «para imprimir» (`ExportAsFixedFormat`, OptimizeFor = 0).
+4. **Se rehacen una vez.** Las imágenes de `imagenes\.calculos` se llaman ahora «v3 huella.png» (y «.emf»); las «v2» de antes se rehacen la primera vez y se borran.
+
+El tamaño en la hoja no cambia: al ancho útil de la hoja, como en la memoria modelo (los pedazos ya vienen partidos para que quepan). Si el rango es más angosto que la hoja, sale más grande que en Excel al 100 %.
+
+Lo que no se pudo probar aquí (no hay Excel ni Word): que Excel entregue el EMF en todas las hojas, y cómo lo pinta Word. Las pruebas ([33] en `tools/prueba-memorias`, `dotnet run -- imagenes21`) revisan el Word que arma CadLink: el EMF en lugar del PNG, el PNG cuando el EMF es una foto, los ppp del PNG, `doNotAutoCompressPictures` en su lugar, el nombre «v3» y las hojas de título.
 
 ## Castillos y cadenas sin datos
 

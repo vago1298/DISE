@@ -341,10 +341,35 @@ internal static class ExcelMotor
 
             // xlPrinter (2) + xlPicture (-4147): la imagen vectorial como sale impresa. Ese dibujo
             // (EMF) se guarda tal cual para el Word, que asi se ve nitido con cualquier zoom; el PNG
-            // (para la vista previa) se hace pegandolo en un grafico temporal, a unos 300 ppp.
+            // (para la vista previa, y para el Word si no hay dibujo) se hace pegandolo en un grafico
+            // temporal, a unos 400 ppp al ancho de la hoja.
             Directory.CreateDirectory(Path.GetDirectoryName(destino)!);
             r.CopyPicture(2, -4147);
-            PortapapelesEmf.GuardarJuntoA(destino);
+            var emf = PortapapelesEmf.Leer();
+
+            // Si Excel no dejo el dibujo de impresion (o solo dejo una foto dentro del EMF), se pide el
+            // de pantalla (xlScreen = 1), que Excel hace con otro camino; y para el PNG se vuelve a
+            // copiar el de impresion, para que la vista previa salga como siempre.
+            if (emf is null || !ImagenVectorial.EsVectorial(emf))
+            {
+                try
+                {
+                    r.CopyPicture(1, -4147);
+
+                    if (PortapapelesEmf.Leer() is { } pantalla && ImagenVectorial.EsVectorial(pantalla))
+                    {
+                        emf = pantalla;
+                    }
+                }
+                catch (COMException)
+                {
+                    // Excel escondido a veces no deja copiar «como se ve en pantalla»: se queda el de antes.
+                }
+
+                r.CopyPicture(2, -4147);
+            }
+
+            PortapapelesEmf.GuardarJuntoA(destino, emf is not null && ImagenVectorial.EsVectorial(emf) ? emf : null);
             var escala = EscalaDeImagen(ancho, alto);
             grafico = h.ChartObjects().Add(0, 0, ancho * escala, alto * escala);
             dynamic chart = grafico.Chart;
@@ -420,18 +445,12 @@ internal static class ExcelMotor
     }
 
     /// <summary>
-    /// Cuanto se agranda el dibujo de Excel para su PNG: que salga a unos 300 ppp al ancho de la
-    /// hoja de Word (7 pulgadas: 2100 pixeles), aunque el rango sea angosto y en el Word se estire
-    /// al ancho de la hoja. Antes era 2.5 siempre (unos 240 ppp en un rango del ancho de la hoja,
-    /// y la mitad en uno angosto). Tope de 4000 puntos por lado para el grafico temporal.
+    /// Cuanto se agranda el dibujo de Excel para su PNG: ImagenVectorial.EscalaDePng (unos 400 ppp
+    /// al ancho de la hoja de Word, 2800 pixeles, aunque el rango sea angosto y en el Word se estire
+    /// al ancho de la hoja; antes 300 ppp, y antes de eso 240). Tope de 4000 puntos por lado para el
+    /// grafico temporal.
     /// </summary>
-    private static double EscalaDeImagen(double ancho, double alto)
-    {
-        // Chart.Export saca 96 pixeles por cada 72 puntos del grafico.
-        var porAncho = 2100.0 * 72 / 96 / Math.Max(ancho, 1);
-        var tope = Math.Min(4000 / Math.Max(ancho, 1), 4000 / Math.Max(alto, 1));
-        return Math.Max(1, Math.Min(Math.Clamp(porAncho, 2.5, 8), tope));
-    }
+    private static double EscalaDeImagen(double ancho, double alto) => ImagenVectorial.EscalaDePng(ancho, alto);
 
     /// <summary>
     /// Las formas de una hoja (cuadros de texto con formulas, croquis, imagenes EMF) dibujadas

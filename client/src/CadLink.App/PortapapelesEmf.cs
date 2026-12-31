@@ -97,13 +97,19 @@ internal static class PortapapelesEmf
     /// Guarda el EMF del portapapeles junto a la imagen («huella.png» → «huella.emf»). Si no hay,
     /// borra el que hubiera de antes con ese nombre, para que el Word no use un dibujo viejo.
     /// </summary>
-    public static void GuardarJuntoA(string png)
+    public static void GuardarJuntoA(string png) => GuardarJuntoA(png, Leer());
+
+    /// <summary>
+    /// Guarda ese EMF junto a la imagen («huella.png» → «huella.emf»); con null borra el que hubiera
+    /// de antes con ese nombre.
+    /// </summary>
+    public static void GuardarJuntoA(string png, byte[]? datosEmf)
     {
         var emf = Path.ChangeExtension(png, ".emf");
 
         try
         {
-            if (Leer() is { } datos)
+            if (datosEmf is { } datos)
             {
                 var tmp = emf + ".tmp";
                 File.WriteAllBytes(tmp, datos);

@@ -105,7 +105,10 @@ public static class WordPdf
             // OutputFileName, ExportFormat (17 = PDF), OpenAfterExport, OptimizeFor (0 = para
             // imprimir), Range (0 = todo), From, To, Item (0 = el contenido), IncludeDocProps,
             // KeepIRM, CreateBookmarks (1 = marcadores de los titulos), DocStructureTags,
-            // BitmapMissingFonts, UseISO19005_1.
+            // BitmapMissingFonts, UseISO19005_1. Las imagenes: «para imprimir» no las baja como «para
+            // pantalla», y el Word de CadLink lleva «no comprimir imagenes» (doNotAutoCompressPictures en
+            // settings.xml), asi que Word no las recomprime a 220 ppp; los calculos de Excel que van como
+            // dibujo (EMF) pasan al PDF como texto y trazos.
             doc.ExportAsFixedFormat(pdf, 17, false, 0, 0, 1, 1, 0, true, true, 1, true, true, false);
             return File.Exists(pdf) ? null : "Word no entregó el PDF.";
         }
