@@ -66,6 +66,8 @@ internal static class Program
 
     private const string Titulo30 = "[30] La vista 3D del modelo con el motor de STRUCTURAL DESIGN (three.js): la escena, la página y su script con node";
 
+    private const string Titulo31 = "[31] Los modos 1, 2 y 3 deformados en 3D en 2.3.3, debajo de la tabla de modos (figuras numeradas, SVG y EMF)";
+
     private const string Titulo26 = "[26] La gráfica del espectro y el mapa sísmico en 2.3.2 (sin Excel, SVG y EMF), y «Usar estos datos en la memoria»";
 
     private static int Main(string[] args)
@@ -314,6 +316,21 @@ internal static class Program
                 Path.Combine(raiz, "tools", "prueba-memorias", "js", "vista3d.js"), Check);
             Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
             return Fallos.Count == 0 ? 0 : 1;
+        }
+
+        // «dotnet run -- modos3d»: solo la seccion [31] (los modos 1, 2 y 3 deformados en 2.3.3); «modos3d-demo [CARPETA]» escribe
+        // los SVG y los EMF de cada modo, la vista previa y el Word, de la plantilla y de un edificio de prueba.
+        if (args.Length >= 1 && args[0] == "modos3d")
+        {
+            Console.WriteLine(Titulo31);
+            PruebaModosEnLaMemoria.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(Path.GetTempPath(), "prueba-memorias-modos3d"), Check);
+            Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
+            return Fallos.Count == 0 ? 0 : 1;
+        }
+
+        if (args.Length >= 1 && args[0] == "modos3d-demo")
+        {
+            return PruebaModosEnLaMemoria.Demo(Path.Combine(plantillas, "Hojas"), args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "prueba-memorias", "modos3d-demo"));
         }
 
         if (args.Length >= 1 && args[0] == "prodisis15-demo")
@@ -704,6 +721,10 @@ internal static class Program
         Console.WriteLine();
         Console.WriteLine(Titulo30);
         PruebaVista3D.Todo(Path.Combine(salida, "vista3d"), Path.Combine(raiz, "tools", "prueba-memorias", "js", "vista3d.js"), Check);
+
+        Console.WriteLine();
+        Console.WriteLine(Titulo31);
+        PruebaModosEnLaMemoria.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "modos3d"), Check);
 
         Console.WriteLine();
         Console.WriteLine(new string('=', 60));
@@ -1759,10 +1780,12 @@ internal static class Program
             !doc.Avisos.Any(a => a.Contains("TRABE") && a.Contains("sin resultado")), string.Join(" | ", doc.Avisos));
         Check("los campos se sustituyen en la introducción",
             doc.Cuerpo.OfType<BloqueParrafo>().Any(b => b.Texto.Contains("PROYECTO DE CASA HABITACIÓN DE PRUEBA LOCALIZADO EN OAXACA DE JUÁREZ")));
-        // Ademas de la imagen, la hoja TRABE lleva el armado de su trabe como figura de su capitulo (seccion [20]).
-        Check("la figura se numera 1.1 (y el armado de la trabe, en su capítulo)",
+        // Ademas de la imagen, la hoja TRABE lleva el armado de su trabe como figura de su capitulo (seccion [20]), y la hoja MODOS
+        // los modos 1, 2 y 3 deformados en 3D en 2.3.3 (seccion [31]).
+        Check("la figura se numera 1.1 (y los modos 1, 2 y 3 en el capítulo 2 y el armado de la trabe en el suyo)",
             doc.Figuras.OfType<BloqueImagen>().Count() == 1 && doc.Figuras[0].Numero == "1.1"
-            && doc.Figuras.OfType<BloqueDibujoDeTrabe>().Count() == 1 && doc.Figuras.Count == 2 && doc.Figuras[1].Numero.StartsWith("4.", StringComparison.Ordinal),
+            && doc.Figuras.OfType<BloqueDibujo>().Select(f => f.Numero).SequenceEqual(new[] { "2.1", "2.2", "2.3" })
+            && doc.Figuras.OfType<BloqueDibujoDeTrabe>().Count() == 1 && doc.Figuras.Count == 5 && doc.Figuras[4].Numero.StartsWith("4.", StringComparison.Ordinal),
             string.Join(", ", doc.Figuras.Select(f => f.Numero)));
 
         // Valores en vivo: lo que Excel tiene en pantalla gana sobre lo guardado.
@@ -1843,11 +1866,12 @@ internal static class Program
             var cyCalc = long.Parse(mExt.Groups[2].Value) / 12700.0;
             Check("una imagen de cálculo más alta que la hoja se achica a 590 pt (cabe bajo el título de su sección)",
                 Math.Abs(cyCalc - ArmadorMemoria.AltoUtilPt) < 1, $"{cyCalc:0.#} pt");
-            // Los EMF que lleva son los de los croquis de las hojas (ver [19]) y el del armado de la trabe (seccion [20]),
-            // no los de los calculos.
+            // Los EMF que lleva son los de los croquis de las hojas (ver [19]), el del armado de la trabe (seccion [20]) y los de
+            // los modos en 3D (seccion [31]), no los de los calculos.
             Check("sin su dibujo vectorial (EMF) el Word lleva el PNG, como antes",
                 z.Entries.Any(e => e.FullName.StartsWith("word/media/clk") && e.FullName.EndsWith(".png"))
-                && z.Entries.Count(e => e.FullName.EndsWith(".emf")) == System.Text.RegularExpressions.Regex.Matches(xi, "name=\"croquis.emf\"").Count + docImg.Cuerpo.OfType<BloqueDibujoDeTrabe>().Count());
+                && z.Entries.Count(e => e.FullName.EndsWith(".emf")) == System.Text.RegularExpressions.Regex.Matches(xi, "name=\"croquis.emf\"").Count + docImg.Cuerpo.OfType<BloqueDibujoDeTrabe>().Count()
+                   + docImg.Cuerpo.OfType<BloqueDibujo>().Count());
         }
 
         // Con el dibujo vectorial de Excel junto al PNG («huella.emf»), el Word lleva el EMF: se

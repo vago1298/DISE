@@ -33,8 +33,8 @@ namespace CadLink.Pruebas;
 internal static class PruebaModos
 {
     private const string Libro = "MODOS DE VIBRACION.xlsm";
-    private const string Hoja = "MODOS";
-    private const string HojaDatos = "_DATOS";
+    internal const string Hoja = "MODOS";
+    internal const string HojaDatos = "_DATOS";
 
     // Las columnas de _DATOS (las de los nombres del libro): DAT_NUDOS en C, DAT_CONEX en H, DAT_DESPL
     // en T y los contadores en ES, desde el renglon 3.
@@ -50,16 +50,16 @@ internal static class PruebaModos
 
     private static void Check(string que, bool ok, string detalle = "") => _check(que, ok, detalle);
 
-    private sealed record LibroDePrueba(LibroCalculo Calc, LibroConFormato Formato, Dictionary<string, List<BotonMacro>> Botones);
+    internal sealed record LibroDePrueba(LibroCalculo Calc, LibroConFormato Formato, Dictionary<string, List<BotonMacro>> Botones);
 
-    private static LibroDePrueba Abrir(string ruta) => new(LibroCalculo.Abrir(ruta), LibroConFormato.Abrir(ruta), BotonesMacro.Leer(ruta));
+    internal static LibroDePrueba Abrir(string ruta) => new(LibroCalculo.Abrir(ruta), LibroConFormato.Abrir(ruta), BotonesMacro.Leer(ruta));
 
     private static AppDeHoja App(LibroDePrueba l, string hoja = Hoja) =>
         AppDeHoja.Armar(l.Calc, l.Formato, hoja, Libro, l.Botones.GetValueOrDefault(hoja));
 
     private static string Pagina(AppDeHoja app, bool oscuro = false) => GeneradorApp.Html(app, "MODOS DE VIBRACION", new[] { app.Hoja }, oscuro);
 
-    private static void Escribir(LibroDePrueba l, string hoja, int f, int c, string v)
+    internal static void Escribir(LibroDePrueba l, string hoja, int f, int c, string v)
     {
         if (!l.Calc.Escribir(hoja, f, c, v, out var error))
         {
@@ -833,7 +833,7 @@ internal static class PruebaModos
     private static int Entero(object? v) => v is double d ? (int)Math.Round(d) : 0;
 
     /// <summary>TBL_MODOS para los modos del edificio de prueba: periodo, masas y tipo (lo que escribe ModExtraccion.VolcarModos).</summary>
-    private static void EscribirTabla(LibroDePrueba l, int modos)
+    internal static void EscribirTabla(LibroDePrueba l, int modos)
     {
         var (sx, sy) = (0.0, 0.0);
 
@@ -957,7 +957,7 @@ internal static class PruebaModos
     }
 
     /// <summary>Escribe un modelo en _DATOS con LibroCalculo, como ModModelo.GuardarModelo (los contadores, los nudos, las conexiones y los desplazamientos).</summary>
-    private static void EscribirModelo(LibroDePrueba l, Edificio e)
+    internal static void EscribirModelo(LibroDePrueba l, Edificio e)
     {
         for (var i = 0; i < e.Nudos.Count; i++)
         {

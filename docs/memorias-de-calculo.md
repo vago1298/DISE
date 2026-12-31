@@ -344,7 +344,7 @@ En el libro de sismo:
 
 - **2.3.1 Irregularidades:** de B a G, como en la memoria modelo, sin los «DATOS AUXILIARES» de H e I. La «TRAZABILIDAD DE LOS DATOS» se queda en el libro y no sale en la memoria (`CatalogoMemoria.FinesDeHoja`, por su texto, porque su renglón cambia con el número de niveles). Sale en dos páginas: condiciones 1 a 7, y 8 a 11 con la clasificación.
 - **2.3.2 Espectro:** sale la hoja ER o la EPR, según lo elegido en CORTANTE BASAL X!M8 (`HojaIncluida.SoloSi`). La tabla va hasta Te = 5 s (A1:T519), con el renglón 18 repetido en cada página. Justo debajo de la tabla, en la misma página, solo la primera gráfica: «Gráfico 2» en ER y «Gráfico 1» en EPR, dibujada por CadLink con los valores de la hoja (SVG en la vista previa, EMF en el Word), con Excel y sin Excel. Después, el mapa de las zonas sísmicas como croquis. No van «Gráfico 12» (ER contra EPR) ni la captura azul de PRODISIS de junto.
-- **2.3.3 Modos:** solo la tabla de MODOS (C25:N129), con los renglones 28 y 29 en cada página. `tools/modos_memoria.py ORIGEN.xlsm DESTINO.xlsm` cambia solo el área de impresión y los títulos del libro; las macros quedan igual.
+- **2.3.3 Modos:** solo la tabla de MODOS (C25:N129), con los renglones 28 y 29 en cada página. `tools/modos_memoria.py ORIGEN.xlsm DESTINO.xlsm` cambia solo el área de impresión y los títulos del libro; las macros quedan igual. Debajo de la última parte de la tabla van las figuras de los modos 1, 2 y 3 deformados en 3D (ver «Los modos 1, 2 y 3 en 3D en 2.3.3»).
 - **2.3.4 Cortante basal:** columnas A a I. Una página hasta donde acaba la gráfica (renglón 42) y lo demás en otra, como en la memoria modelo.
 - **2.3.5 Momentos torsionantes:** toda la hoja (A1:L89, con la fórmula de Mo). Sale en dos páginas, cortada antes de «EXCENTRICIDAD ACCIDENTAL NEGATIVA».
 - **2.3.6 y 2.3.7 Desplazamientos:** primero las capturas, cada una con la nota «NOTA: El programa ETABS exagera la imagen…». Después la tabla de derivas hasta «¿CUMPLE?», sin la tabla de distorsiones de M a O, que hacía la imagen el doble de ancha.
@@ -696,7 +696,7 @@ SAP2000 cerrado, o con un caso modal que no existe, se avisa y la hoja no cambia
 
 ## Los modos de vibrar animados en CadLink
 
-En el libro MODOS DE VIBRACION, «Extraer Modos» trae de ETABS (o de SAP2000) la tabla de los modos y guarda en la hoja oculta _DATOS el modelo con sus desplazamientos modales. En Excel, los botones «Dibujar Modelo», «Animar / Pausar», «Reiniciar» y las flechas dibujan la deformada en una gráfica. En CadLink, la hoja como app anima la deformada ella misma, sin Excel, en el apartado de la gráfica («Periodos y masa participativa por modo»), justo debajo de sus botones y antes de la tabla de los 60 modos. En Excel y en la memoria sigue la gráfica del libro.
+En el libro MODOS DE VIBRACION, «Extraer Modos» trae de ETABS (o de SAP2000) la tabla de los modos y guarda en la hoja oculta _DATOS el modelo con sus desplazamientos modales. En Excel, los botones «Dibujar Modelo», «Animar / Pausar», «Reiniciar» y las flechas dibujan la deformada en una gráfica. En CadLink, la hoja como app anima la deformada ella misma, sin Excel, en el apartado de la gráfica («Periodos y masa participativa por modo»), justo debajo de sus botones y antes de la tabla de los 60 modos. En Excel sigue la gráfica del libro. En la memoria, debajo de la tabla de 2.3.3, van los modos 1, 2 y 3 deformados en 3D, dibujados por CadLink con el mismo modelo (ver «Los modos 1, 2 y 3 en 3D en 2.3.3»).
 
 **Qué se ve.** La estructura sin deformar en gris tenue y encima la deformada del modo, oscilando: las barras (columnas, trabes, contravientos) como líneas, los muros y las losas como polígonos rellenos translúcidos, con los colores de STRUCTURAL DESIGN del tema claro u oscuro de la app (`--sb-brand` en las barras, `--sb-wall-conc` en los muros, `--sb-slab` en las losas, `--sb-border-strong` en la estructura sin deformar). En la esquina, los ejes X, Y y Z en rojo, verde y azul, como en la macro. Abajo, el modo con su tipo, periodo y masas («Modo 2 · Traslacional X · T = 0.309 s · UX 77.2 % · UY 3.5 % · RZ 0.3 %»). Al abrir la hoja la animación corre sola con el modo, el factor y la velocidad de la hoja.
 
@@ -2195,6 +2195,8 @@ en el índice de figuras:
 - **el refuerzo del muro**: después de MURO (MUROS DE CONCRETO ARMADO), después de su diagrama de interacción, y después
   de DATOS y de cada hoja CS de Rev. Muros, si las palomeas. Va una figura por lámina (varillas en las juntas, malla
   electrosoldada o muro de concreto armado), con las notas de la norma debajo, en letra chica, con su CUMPLE o NO CUMPLE;
+- **los modos 1, 2 y 3 deformados en 3D**: después de la tabla de MODOS (MODOS DE VIBRACION), en 2.3.3 (ver «Los modos 1, 2
+  y 3 en 3D en 2.3.3»);
 - el diagrama de interacción 3D, como antes.
 
 La casilla «Con sus dibujos de CadLink como figuras (diagrama de interacción 3D, refuerzo del muro)» de la sección
@@ -2596,6 +2598,34 @@ Los valores son los de la tabla de la hoja. Si el libro está abierto en Excel, 
 La zona es la de C5 de ER, también en EPR. El mapa se quita con la casilla «Con sus dibujos de CadLink» de la sección; la gráfica no, porque es de la hoja.
 
 **La nota de PRODISIS.** Al final de 2.3.2 va un párrafo con de dónde salen la a0r y la c. Si las calculó CadLink con «Calcular con PRODISIS»: «a0r, c y Tr calculados con PRODISIS 4 (INEEL/CFE) para lon −96.7242, lat 17.0646: a0r = 220.59 cm/s², c = 614.91 cm/s², Tr = 345.2 años, v máx = 23.0 cm/s, d máx = 44.0 cm.». Si las capturaste: «a0r y c obtenidos con PRODISIS (INEEL/CFE), capturados por el usuario: a0r = 220.59 cm/s², c = 614.91 cm/s², Tr = 345.8 años.», con la v y la d si se capturaron. Con la c, agrega que FRes y FSit son los de PRODISIS (en terreno I, «FRes = c/a0r = 614.91/220.59 = 2.788; FSit = 1»). Sin la c dice «a0r obtenida con PRODISIS (INEEL/CFE), capturada por el usuario». La nota sale aunque se apague la casilla de los dibujos.
+
+## Los modos 1, 2 y 3 en 3D en 2.3.3
+
+En 2.3.3 MODOS DE VIBRAR DE LA ESTRUCTURA, debajo de la última parte de la tabla de modos, van tres figuras numeradas: el modelo 3D deformado según el modo 1, el 2 y el 3. Cada una lleva su pie con el periodo y la dirección del movimiento, por ejemplo:
+
+- «Fig. 2.3 Modo 1: T = 0.310 s, dirección predominante: traslación en Y (UY = 74.7 %)»
+- «Fig. 2.4 Modo 2: T = 0.309 s, dirección predominante: traslación en X (UX = 77.2 %)»
+- «Fig. 2.5 Modo 3: T = 0.260 s, dirección predominante: torsión alrededor de Z (RZ = 75.8 %)»
+
+Van en el índice de figuras y siguen la numeración de las demás figuras del capítulo.
+
+**De dónde salen.** Del modelo que «Extraer Modos» guarda en la hoja oculta _DATOS (nudos, barras, muros, losas y los desplazamientos de cada modo), el mismo que anima la hoja MODOS en CadLink. El periodo y las razones de masa salen de la tabla de la hoja (TBL_MODOS). La dirección es la de la mayor razón de masa: UX es «traslación en X», UY es «traslación en Y» y RZ es «torsión alrededor de Z». Si la tabla no trae las masas, la dirección sale de la forma del modo (la traslación media en X, la de Y o el giro medio alrededor del centro de la planta, la mayor) y el pie dice «(según la forma del modo)».
+
+**Cómo se ve cada figura:**
+
+- la vista 3D de ETABS (planta 225°, elevación 35°), la misma de la animación;
+- la estructura sin deformar en gris claro y delgado;
+- la deformada con el nudo que más se mueve dibujado a 10 % de la altura del modelo. En un edificio bajo y ancho se usa 6 % del lado mayor de la planta, si es más. La figura lo dice. La escala es la misma en las tres figuras;
+- el color según el desplazamiento: azul donde no se mueve, después verde y amarillo, y rojo donde más se mueve, con su escala a la derecha («|u| / |u|máx»);
+- losas y muros translúcidos, del más lejano al más cercano; las barras gruesas encima;
+- la tríada X, Y, Z abajo a la izquierda, en rojo, verde y azul, como en ETABS;
+- arriba, «Modo 1 · T = 0.310 s · Traslación en Y (UY = 74.7 %)».
+
+Las dibuja CadLink, sin Excel y sin ETABS. En la vista previa van como SVG y en el Word como EMF, igual que el refuerzo de los muros: miden el ancho útil de la hoja (504 × 330 pt) y se ven nítidas con cualquier zoom, al imprimir y en el PDF. El EMF no tiene transparencias: el color de cada losa es el que da la pantalla con lo que tiene debajo. El papel de la vista previa es blanco con el tema claro y con el oscuro, así que la figura se ve igual en los dos.
+
+**Cuándo no salen.** Sin modelo guardado en _DATOS (antes de «Extraer Modos») no sale ninguna figura, y un aviso dice que hay que pulsar «Extraer Modos». Un modo sin desplazamientos en _DATOS no se dibuja, y también lo dice un aviso. Con la casilla «Con sus dibujos de CadLink» de la sección apagada, solo sale la tabla.
+
+**Para verlas.** `dotnet run -- modos3d-demo CARPETA` en `tools/prueba-memorias` escribe los SVG y los EMF de cada modo, la vista previa y el Word, con el libro de la plantilla y con un edificio de prueba. `dotnet run -- modos3d` corre sus pruebas (sección [31]).
 
 ## «Usar estos datos en la memoria»
 

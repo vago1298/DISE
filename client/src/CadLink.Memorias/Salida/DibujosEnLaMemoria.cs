@@ -32,7 +32,8 @@ namespace CadLink.Memorias.Salida;
 //  El primero es el refuerzo del muro (RefuerzoEnLaMemoria): una figura por lamina, despues de DATOS,
 //  de cada hoja CS de Rev. Muros y de MURO de MUROS DE CONCRETO ARMADO. El mapa de las zonas sismicas
 //  (MapaSismicoEnLaMemoria) va despues de la hoja de espectro y de su grafica, como croquis sin numero
-//  (FiguraDeCadLink.Croquis).
+//  (FiguraDeCadLink.Croquis). Los modos 1, 2 y 3 deformados en 3D (ModosEnLaMemoria) van debajo de la tabla de modos
+//  de 2.3.3, como figuras numeradas.
 // ============================================================================
 
 /// <summary>Una figura que dibuja CadLink: sus escenas (en el orden en que se acomodan), su pie y lo que la define.</summary>
@@ -107,6 +108,7 @@ public static class DibujosDeLaMemoria
     {
         new RefuerzoEnLaMemoria(),
         new MapaSismicoEnLaMemoria(),
+        new ModosEnLaMemoria(),
     };
 
     /// <summary>Lo que va entre dos escenas, px.</summary>

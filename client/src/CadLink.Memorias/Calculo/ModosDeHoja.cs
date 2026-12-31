@@ -88,6 +88,12 @@ public sealed record ModoAnimado
     /// </summary>
     public IReadOnlyList<int>? Desplazamientos { get; init; }
 
+    /// <summary>
+    /// (ux, uy, uz) de cada nudo de la pagina en milesimas de <see cref="Mayor"/>, quepa o no en la pagina: lo que dibuja la
+    /// memoria (Salida/ModosEnLaMemoria); null solo si el modo no trae desplazamientos. No va en la pagina ni en la huella.
+    /// </summary>
+    internal IReadOnlyList<int>? Forma { get; init; }
+
     /// <summary>Por que no se anima («sin desplazamientos», «no cabe en la página»), o null si se anima.</summary>
     public string? Falta { get; init; }
 
@@ -786,6 +792,7 @@ internal static class ModosDeHoja
                 Tipo = tipo,
                 Mayor = c.Mayor,
                 Desplazamientos = c.Milesimas is not null && enLaPagina.Contains(c.Indice) ? c.Milesimas : null,
+                Forma = c.Milesimas,
                 Falta = c.Milesimas is null ? "sin desplazamientos" : enLaPagina.Contains(c.Indice) ? null : "no cabe en la página",
             });
         }
