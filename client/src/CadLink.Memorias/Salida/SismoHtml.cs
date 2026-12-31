@@ -108,7 +108,10 @@ public static class SismoHtml
           .Append(conProdisis
               ? "La longitud y la latitud del sitio que escribas abajo, en «Respuesta en roca», se marcan en el mapa; pulsar un punto del mapa las toma. La zona se escoge en la leyenda. Arrastra para mover, rueda para acercar.</p>"
               : "Pulsa una zona para escribirla en la hoja (la a0r no cambia: es la de PRODISIS, abajo en «Respuesta en roca»). La longitud y la latitud del sitio que escribas abajo se marcan en el mapa. Arrastra para mover, rueda para acercar.</p>")
-          .Append("</div><div class=\"sz-ficha\" id=\"sz-ficha\"></div></div>");
+          .Append("</div><div class=\"sz-ficha\"><div id=\"sz-ficha\"></div>")
+          // El cuadro «Respuesta en roca» como el de PRODISIS (lo llena el script con E.pr): junto al mapa, con el Tr del EPR.
+          .Append(conProdisis ? "<div class=\"sz-rr\" id=\"sz-rr\"></div>" : string.Empty)
+          .Append("</div></div>");
 
         // La respuesta en roca de PRODISIS (la calcula CadLink con PRODISIS o la captura el usuario) y FRes y FSit como PRODISIS
         // (RespuestaEnRocaDeHoja).
@@ -252,6 +255,12 @@ public static class SismoHtml
             ["lon"] = Dato(RespuestaEnRocaDeHoja.DatoLongitud).Concat(new[] { new KeyValuePair<string, object?>("v", r.Longitud) }).ToDictionary(x => x.Key, x => x.Value),
             ["lat"] = Dato(RespuestaEnRocaDeHoja.DatoLatitud).Concat(new[] { new KeyValuePair<string, object?>("v", r.Latitud) }).ToDictionary(x => x.Key, x => x.Value),
             ["pp"] = r.ConProdisis ? EstadoDeProdisis() : null,
+            // El cuadro «Respuesta en roca» como el de PRODISIS (en ER): lo de la hoja EPR y a donde se manda su Tr.
+            ["rp"] = r.Periodo is { } pe ? new Dictionary<string, object?>
+            {
+                ["h"] = pe.Hoja.Trim(), ["a0r"] = Num(pe.A0r), ["c"] = Num(pe.C), ["tr"] = Num(pe.Tr), ["v"] = Num(pe.V), ["d"] = Num(pe.D), ["dePr"] = pe.DeProdisis,
+                ["f"] = LibroCalculo.FilaDeDatos, ["col"] = DatosDeHoja.Todos.First(d => d.Nombre == RespuestaEnRocaDeHoja.DatoCalcularEpr).Columna,
+            } : null,
         };
     }
 
@@ -388,6 +397,19 @@ public static class SismoHtml
 .sz-ub .sz-ubt{color:{{marca}};font-weight:600;}
 .sz-ub .sz-entrada{width:96px;}
 .sz-ub-ir{font-weight:600;}
+.sz-rr{border:1px solid {{borde}};border-radius:6px;background:{{tarjeta}};padding:6px 10px;margin:0 0 8px 0;font-size:12.5px;}
+.sz-rr h4{margin:0 0 4px 0;font-size:13px;color:{{texto}};letter-spacing:.02em;}
+.sz-rr h5{margin:8px 0 3px 0;font-size:12.5px;color:{{marca}};border-top:1px solid {{borde}};padding-top:5px;}
+.sz-rr .sz-rrs{color:{{tenue}};margin:0 0 2px 0;}
+.sz-rr .sz-rrs b{color:{{texto}};}
+.sz-rr table{border-collapse:collapse;width:100%;}
+.sz-rr td{padding:2px 6px 2px 0;white-space:nowrap;vertical-align:baseline;}
+.sz-rr td.sz-rn{color:{{tenue}};}
+.sz-rr td b{font-variant-numeric:tabular-nums;}
+.sz-rr .sz-rr-tr{width:64px;}
+.sz-rr .sz-rr-ir{font-weight:600;margin-left:6px;}
+.sz-rr .sz-rr-ir[aria-busy="true"]{opacity:.7;cursor:progress;}
+.sz-rr p{margin:4px 0 0 0;}
 .sz-mu{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:0 0 6px 0;padding:4px 8px;border:1px dashed {{borde}};border-radius:6px;background:{{panel}};}
 .sz-mu .sz-ubt{color:{{marca}};font-weight:600;}
 .sz-mu select{font:inherit;font-size:12.5px;padding:1px 4px;border:1px solid {{borde}};border-radius:4px;background:{{tarjeta}};color:{{texto}};max-width:260px;}
@@ -424,7 +446,7 @@ public static class SismoHtml
   function enviar(o){ enviados.push(o); if (window.chrome && chrome.webview) chrome.webview.postMessage(o); }
   // Uno a la vez: mientras CadLink calcula lo que se escribio (o 4 s si no contesta: estaba ocupado).
   var espera = null;
-  function libre(){ clearTimeout(espera); espera = null; raiz.classList.remove('calculando'); if (siEspera){ siEspera = false; pintarProdisis(); } }
+  function libre(){ clearTimeout(espera); espera = null; raiz.classList.remove('calculando'); if (siEspera){ siEspera = false; pintarProdisis(); } if (rrEspera){ rrEspera = false; pintarRR(); } }
   function escribir(f, c, v, ms){
     // f = 0: un dato que CadLink guarda sin celda (la c de PRODISIS...: LibroCalculo.FilaDeDatos).
     // ms: cuanto se espera la respuesta (PRODISIS la primera vez lee sus datos y hace la copia del libro: mas de 4 s).
@@ -433,15 +455,17 @@ public static class SismoHtml
   }
   // Si CadLink no contesto a tiempo a «Calcular con PRODISIS», se dice (antes el boton solo volvia, sin decir nada).
   function sinRespuesta(){
+    if (rrEspera) rrAviso = 'CadLink no contestó al cálculo con PRODISIS. Mira el mensaje de la barra de abajo de CadLink y vuelve a pulsar «Calcular».';
     if (siEspera) siAviso = 'CadLink no contestó al cálculo con PRODISIS. Mira el mensaje de la barra de abajo de CadLink y vuelve a pulsar «Calcular con PRODISIS».';
     libre();
   }
   // CadLink contesta lo que no se pudo escribir (MainWindow.Hojas.cs, AvisarALaPagina): se dice aqui, en el recuadro.
   function respuesta(r){
     if (!r || r.ok) { libre(); return; }
-    var esperaba = siEspera;
+    var esperaba = siEspera, esperabaRR = rrEspera;
     libre();
-    if (esperaba || r.prodisis){ siAviso = String(r.error || 'No se pudo calcular con PRODISIS.'); pintarProdisis(); }
+    if (esperabaRR){ rrAviso = String(r.error || 'No se pudo calcular con PRODISIS.'); pintarRR(); }
+    else if (esperaba || r.prodisis){ siAviso = String(r.error || 'No se pudo calcular con PRODISIS.'); pintarProdisis(); }
     else { aviso = String(r.error || ''); pintarFicha(); }
   }
   var aviso = '';
@@ -675,6 +699,52 @@ public static class SismoHtml
   // siAviso: lo que la pagina misma ve mal antes de mandar nada (vacias, mal escritas, sin signo, fuera de la malla de PRODISIS; CadLink
   // lo vuelve a revisar con los mismos textos: RespuestaEnRocaDeHoja.RevisarSitio). siEspera: se mando «Calcular con PRODISIS».
   var siLon = null, siLat = null, siAviso = '', siEspera = false;
+  // El cuadro «Respuesta en roca» como el de PRODISIS (E.pr.rp: la hoja EPR): rrTr lo escrito en su Tr, rrEspera se mando «Calcular».
+  var rrTr = null, rrAviso = '', rrEspera = false;
+  function pintarRR(){
+    var caja = $('sz-rr'), R = E.pr; if (!caja) return;
+    if (!R || !R.pp){ caja.innerHTML = ''; caja.hidden = true; return; }
+    caja.hidden = false;
+    var RP = R.rp;
+    function v(x, d){ return x == null ? '—' : num(x, d); }
+    function fila(a, b, c){ return '<tr>' + [a, b, c].map(function(x){ return x ? '<td class="sz-rn">' + x[0] + ' =</td><td><b>' + x[1] + '</b> ' + x[2] + '</td>' : '<td></td><td></td>'; }).join('') + '</tr>'; }
+    var lon = R.lon && R.lon.v, lat = R.lat && R.lat.v;
+    var o = '<h4>RESPUESTA EN ROCA</h4>';
+    o += '<p class="sz-rrs">Longitud = <b>' + (lon == null ? '—' : Math.abs(lon).toFixed(4) + ' ' + (lon < 0 ? 'O' : 'E')) + '</b> &nbsp; Latitud = <b>'
+      + (lat == null ? '—' : Math.abs(lat).toFixed(4) + ' ' + (lat < 0 ? 'S' : 'N')) + '</b></p>';
+    o += '<h5>Parámetros de Referencia</h5><table>'
+      + fila(['a<sub>0</sub><sup>r</sup>', v(R.a0r.v, 2), 'cm/s²'], ['v<sup>r</sup><sub>máx</sub>', v(R.vm.v, 0), 'cm/s'], ['d<sup>r</sup><sub>máx</sub>', v(R.dm.v, 0), 'cm'])
+      + fila(['c<sup>r</sup>', v(R.cc.v, 2), 'cm/s²'], ['T<sub>r</sub>', v(R.tr && R.tr.v, 2), 'años'], ['Zona sísmica', esc(R.zs || '—'), ''])
+      + '</table>';
+    if (RP){
+      var trv = rrTr != null ? rrTr : RP.tr == null ? '' : RP.tr;
+      o += '<h5>Espectro de respuesta para Periodo de Retorno</h5><table>'
+        + fila(['a<sup>r</sup><sub>EPR</sub>', v(RP.a0r, 2), 'cm/s²'], ['v<sup>r</sup><sub>EPR</sub>', v(RP.v, 0), 'cm/s'], ['d<sup>r</sup><sub>EPR</sub>', v(RP.d, 0), 'cm'])
+        + '<tr><td class="sz-rn">c<sup>r</sup><sub>EPR</sub> =</td><td><b>' + v(RP.c, 2) + '</b> cm/s²</td>'
+        + '<td class="sz-rn">T<sub>r</sub> =</td><td colspan="3"><input class="sz-entrada sz-rr-tr" id="sz-rr-tr" value="' + esc(trv) + '"> años'
+        + '<button type="button" class="sz-chip sz-rr-ir" id="sz-rr-ir"' + (rrEspera ? ' aria-busy="true">Calculando…' : '>Calcular') + '</button></td></tr></table>';
+      if (rrAviso) o += '<p class="sz-aviso" id="sz-rr-msg">' + esc(rrAviso) + '</p>';
+      else if (RP.dePr) o += '<p class="sz-cl">Escrito en «' + esc(RP.h) + '»: T<sub>r</sub> en su Q11 y a<sub>0</sub><sup>r</sup> en su V8, con PRODISIS 4 para el sitio de arriba.</p>';
+      else o += '<p class="sz-cl">Escribe el T<sub>r</sub> y pulsa «Calcular»: CadLink lo calcula con PRODISIS 4 para este sitio y lo escribe en «' + esc(RP.h) + '».</p>';
+    }
+    caja.innerHTML = o;
+    var t = $('sz-rr-tr');
+    if (t){
+      t.oninput = function(){ rrTr = t.value; if (rrAviso){ rrAviso = ''; var m = $('sz-rr-msg'); if (m && m.parentNode) m.parentNode.removeChild(m); } };
+      t.onkeydown = function(e){ if (e.key === 'Enter'){ calcularEpr(); e.preventDefault(); } if (e.key === 'Escape'){ rrTr = null; pintarRR(); } };
+    }
+  }
+  // «Calcular» del cuadro: con el sitio de ER, CadLink escribe en EPR su Tr y lo de PRODISIS para ese Tr ({f: 0, c: 9, v: Tr}).
+  function calcularEpr(){
+    var R = E.pr, RP = R && R.rp; if (!RP || rrEspera) return;
+    var t = $('sz-rr-tr'); rrTr = t ? t.value : rrTr;
+    var x = numeroDe(rrTr);
+    if (x === null || !(x > 0)){ rrAviso = 'Escribe el periodo de retorno Tr en años, mayor que cero (por ejemplo, 100).'; pintarRR(); return; }
+    if (!R.lon || R.lon.v == null || !R.lat || R.lat.v == null){ rrAviso = 'Primero calcula el sitio con «' + (R.pp ? R.pp.b : 'Calcular con PRODISIS') + '».'; pintarRR(); return; }
+    rrAviso = '';
+    if (!escribir(RP.f, RP.col, String(rrTr).trim(), 90000)){ rrAviso = 'CadLink todavía está calculando lo anterior: vuelve a pulsar en un momento.'; pintarRR(); return; }
+    rrEspera = true; pintarRR();
+  }
   // El sitio por municipio, como en PRODISIS (Sismo/Municipios): primero el estado y luego sus municipios. muE y muM: lo escogido
   // (indices en S.mu.estados); al escoger el municipio se escriben su longitud y su latitud arriba y se marcan en el mapa.
   var MU = S.mu && S.mu.estados ? S.mu.estados : null, muE = -1, muM = -1;
@@ -876,6 +946,9 @@ public static class SismoHtml
     if (!escribir(PP.f, PP.c, siLon.trim() + ';' + siLat.trim(), 90000)){ siAviso = 'CadLink todavía está calculando lo anterior: vuelve a pulsar en un momento.'; pintarProdisis(); return; }
     siEspera = true; pintarProdisis();
   }
+  if ($('sz-rr')) $('sz-rr').addEventListener('click', function(ev){
+    var t = ev.target && ev.target.closest ? ev.target.closest('#sz-rr-ir') : null; if (t) calcularEpr();
+  });
   if ($('sz-prodisis')) $('sz-prodisis').addEventListener('click', function(ev){
     var t = ev.target && ev.target.closest ? ev.target : null; if (!t || !E.pr) return;
     var q = t.closest('button.sz-dds'); if (q){ abiertas[q.dataset.k] = !abiertas[q.dataset.k]; pintarProdisis(); return; }
@@ -1011,7 +1084,7 @@ public static class SismoHtml
   });
   function pintarNotas(){ $('sz-notas').innerHTML = (E.no || []).map(function(t){ return '<p>' + esc(t) + '</p>'; }).join(''); }
 
-  function pintar(){ colorear(); leyenda(); pintarFicha(); pintarProdisis(); pintarGrafica(); pintarPasos(); pintarNotas(); marcar(); }
+  function pintar(){ colorear(); leyenda(); pintarFicha(); pintarRR(); pintarProdisis(); pintarGrafica(); pintarPasos(); pintarNotas(); marcar(); }
   pintar();
   var tr = null; window.addEventListener('resize', function(){ clearTimeout(tr); tr = setTimeout(pintarGrafica, 150); });
 
@@ -1021,7 +1094,7 @@ public static class SismoHtml
     if (previa && previa.__sismo) return;
     var nueva = function(v){
       // La respuesta a «Calcular con PRODISIS»: las cajas del sitio vuelven a lo guardado.
-      if (v && v.sismo){ E = S.e = v.sismo; delete v.sismo; aviso = ''; if (siEspera){ siLon = siLat = null; } libre(); pintar(); }
+      if (v && v.sismo){ E = S.e = v.sismo; delete v.sismo; aviso = ''; if (siEspera){ siLon = siLat = null; } if (rrEspera){ rrTr = null; } libre(); pintar(); }
       else libre();
       return previa ? previa.apply(this, arguments) : undefined;
     };
@@ -1030,7 +1103,7 @@ public static class SismoHtml
   }
   poner();
   window.addEventListener('load', poner);
-  S.api = {escogerMunicipio: escogerMunicipio, respuesta: respuesta, zonaEn: zonaEn, estadoEn: function(lon, lat){ var e = estadoEn(lon, lat); return e ? e.n : null; }, pulsar: pulsar, elegirZona: elegirZona, revisarSitio: revisarSitio, calcularSitio: calcularSitio,
+  S.api = {calcularEpr: calcularEpr, escogerMunicipio: escogerMunicipio, respuesta: respuesta, zonaEn: zonaEn, estadoEn: function(lon, lat){ var e = estadoEn(lon, lat); return e ? e.n : null; }, pulsar: pulsar, elegirZona: elegirZona, revisarSitio: revisarSitio, calcularSitio: calcularSitio,
     cursor: moverCursor, en: en, rango: function(r){ hasta = r; pintarGrafica(); }, vista: function(){ return vb; }, acercar: acercar, describir: describir};
 })();
 </script>

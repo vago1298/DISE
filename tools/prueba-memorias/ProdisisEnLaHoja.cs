@@ -182,6 +182,7 @@ internal static class PruebaProdisisEnLaHoja
             App(calc, formato, Epr).Sismo?.RespuestaEnRoca is { DelPeriodo: true, Calculo: null, Longitud: -96.7242, Latitud: 17.0646, ConProdisis: true, Origen: null }
             && htmlEpr.Contains("\"ep\":true", StringComparison.Ordinal) && htmlEpr.Contains("\"pp\":{\"b\":\"Calcular con PRODISIS\"", StringComparison.Ordinal));
         Epr16(plantilla, salida);
+        CuadroDeEr17(plantilla, salida);
 
         calc.Guardar(copia);
         var reabierto = LibroCalculo.Abrir(copia);
@@ -461,6 +462,41 @@ internal static class PruebaProdisisEnLaHoja
                 && S(a, "mandado") == "[{\"f\":0,\"c\":5,\"v\":\"-96.7242\"},{\"f\":0,\"c\":6,\"v\":\"17.0646\"}]" && S(a, "marca") == "true",
                 S(a, "errores") + " " + S(a, "texto") + " " + S(a, "mandado"));
         }
+    }
+
+    // ---------------------------------------------------------------- ronda 17: el cuadro «Respuesta en roca» de ER, como el de PRODISIS
+    //
+    // «pon el cuadro de prodisis en cadlink en ese espacio en blanco..., donde me permita elegir el TR para el EPR y esa hoja en automatico
+    // se actualice con el valor que le agregue».
+    private static void CuadroDeEr17(string plantilla, string salida)
+    {
+        var ruta = Path.Combine(salida, "cuadro", LibroSismo);
+        Directory.CreateDirectory(Path.GetDirectoryName(ruta)!);
+        File.Copy(plantilla, ruta);
+        var calc = LibroCalculo.Abrir(ruta);
+        var formato = LibroConFormato.Abrir(ruta);
+        var col = DatosDeHoja.DeNombre(RespuestaEnRocaDeHoja.DatoCalcularEpr)!.Columna;
+
+        var sinSitio = !calc.Escribir(Er, 0, col, "100", out var e0);
+        calc.Escribir(Er, 0, ColumnaCalcular, "-96.7242;17.0646", out _);
+        var malTr = !calc.Escribir(Er, 0, col, "cien", out var e1);
+        var bien = calc.Escribir(Er, 0, col, "100", out var e2);
+        double? N(string h, string celda) => Valor(calc, h, celda) as double?;
+        Check("[29] el cuadro de ER: sin sitio o con un Tr que no es número no escribe; con el sitio de Oaxaca y Tr = 100 escribe en EPR Q11 = 100, V8 = 128.58, c = 353.17, v = 14, d = 23 (ER sigue con 220.59)",
+            sinSitio && e0!.Contains("Calcular con PRODISIS", StringComparison.Ordinal) && malTr && e1!.Contains("no es un número", StringComparison.Ordinal)
+            && bien && N(Epr, "Q11") == 100 && N(Epr, "V8") == 128.58 && calc.Dato(Epr, RespuestaEnRocaDeHoja.DatoC) == "353.17"
+            && calc.Dato(Epr, RespuestaEnRocaDeHoja.DatoV) == "14" && calc.Dato(Epr, RespuestaEnRocaDeHoja.DatoD) == "23" && N(Er, "V8") == 220.59
+            && calc.Dato(Er, RespuestaEnRocaDeHoja.DatoCalcularEpr) is null,
+            $"{e0} | {e1} | {e2} | EPR Q11={N(Epr, "Q11")} V8={N(Epr, "V8")}");
+
+        var r = App(calc, formato, Er).Sismo?.RespuestaEnRoca;
+        Check("el cuadro de ER lee la hoja EPR: a0r 128.58, c 353.17, Tr 100, v 14, d 23, de PRODISIS",
+            r?.Periodo is { A0r: 128.58, C: 353.17, Tr: 100, V: 14, D: 23, DeProdisis: true } p && p.Hoja == Epr, r?.Periodo?.ToString() ?? "null");
+        var html = Pagina(calc, formato);
+        Check("la página de ER lleva el cuadro junto al mapa (sz-rr) y su estado (rp) manda el Tr al dato 9",
+            html.Contains("<div class=\"sz-rr\" id=\"sz-rr\"></div>", StringComparison.Ordinal)
+            && html.Contains("\"rp\":{\"h\":\"ESPECTRO (EPR) MOC 2015\",\"a0r\":128.58,\"c\":353.17,\"tr\":100,\"v\":14,\"d\":23,\"dePr\":true,\"f\":0,\"col\":9}", StringComparison.Ordinal));
+        File.WriteAllText(Path.Combine(salida, "cuadro.html"), html);
     }
 
     // ---------------------------------------------------------------- ronda 16: EPR con PRODISIS y su a0 = C7 * R16

@@ -52,6 +52,10 @@ public static class DatosDeHoja
 
         // «Calcular con PRODISIS»: un solo mensaje con la longitud y la latitud; CadLink calcula y escribe todo de una vez.
         new DatoDeHoja(8, RespuestaEnRocaDeHoja.DatoCalcular, "ubicación del sitio para PRODISIS", null, Calcula: true),
+
+        // El cuadro «Respuesta en roca» de ER (como el de PRODISIS): el Tr del espectro para periodo de retorno; CadLink calcula con el sitio
+        // de ER y escribe en la hoja EPR (RespuestaEnRocaDeHoja.CalcularEprDesdeEr).
+        new DatoDeHoja(9, RespuestaEnRocaDeHoja.DatoCalcularEpr, "Tr del espectro para periodo de retorno (EPR)", null, Calcula: true),
     };
 
     public static DatoDeHoja? DeColumna(int columna) => Todos.FirstOrDefault(d => d.Columna == columna);
@@ -136,7 +140,9 @@ public sealed partial class LibroCalculo
         // PRODISIS: RespuestaEnRocaDeHoja.ConProdisis).
         if (d.Calcula)
         {
-            return RespuestaEnRocaDeHoja.CalcularConProdisis(this, hoja, t, out error);
+            return d.Nombre == RespuestaEnRocaDeHoja.DatoCalcularEpr
+                ? RespuestaEnRocaDeHoja.CalcularEprDesdeEr(this, hoja, t, out error)
+                : RespuestaEnRocaDeHoja.CalcularConProdisis(this, hoja, t, out error);
         }
 
         if (d.Opciones is { } ops)

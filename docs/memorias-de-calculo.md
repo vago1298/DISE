@@ -2629,6 +2629,9 @@ También se pueden escoger **por municipio**, como en PRODISIS: en «O por munic
 
 ### En ESPECTRO (EPR): el periodo de retorno
 
+Junto al mapa de ER está el cuadro **«RESPUESTA EN ROCA»**, como el de PRODISIS: la longitud y la latitud, los parámetros de referencia (a0r, v máx, d máx, c, Tr y zona) y el **espectro para periodo de retorno**. Escribes el Tr y pulsas «Calcular»: CadLink calcula con PRODISIS 4 para el sitio de ER y lo escribe en la hoja EPR (el Tr en Q11, la a0r en V8, y la c, la v y la d), sin tener que ir a esa hoja.
+
+
 La vista de **ESPECTRO (EPR) MOC 2015** tiene el mismo recuadro, sin FRes ni FSit (en EPR salen de ER). La longitud y la latitud son las de ER mientras EPR no tenga las suyas. «Calcular con PRODISIS» usa la **Tr que escribes en Q11** y escribe en V8 la a0r de PRODISIS para ese periodo de retorno, más la c, la v y la d. La Tr no la cambia. Si cambias a mano la Tr, la a0r o el sitio, la nota vuelve a «capturada por el usuario». Ejemplo: Oaxaca (−96.7242, 17.0646) con Tr = 100 años da a0r = 128.58 y c = 353.17 cm/s².
 
 La a0 de EPR (C8) es `=C7*R16`, la a0r por FSit. Así la corrigió el usuario en el libro de sismo (antes era `=IF(AK8="A",R16*V8,C7*R16)`, que da lo mismo porque C7 = V8).

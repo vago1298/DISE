@@ -125,7 +125,13 @@ public sealed class RespuestaEnRocaApp
 
     /// <summary>Es la hoja del periodo de retorno (EPR): sin FRes ni FSit (salen de ER); la Tr la escoge el usuario.</summary>
     public bool DelPeriodo { get; init; }
+
+    /// <summary>En ER con PRODISIS: lo que tiene la hoja EPR del mismo libro (el cuadro «Respuesta en roca» como el de PRODISIS), o null.</summary>
+    public PeriodoDeRetornoApp? Periodo { get; init; }
 }
+
+/// <summary>El espectro para periodo de retorno (la hoja EPR) visto desde ER: su a0r (V8), su c, v y d, y su Tr (Q11).</summary>
+public sealed record PeriodoDeRetornoApp(string Hoja, double? A0r, double? C, double? Tr, double? V, double? D, bool DeProdisis);
 
 public static class RespuestaEnRocaDeHoja
 {
@@ -146,6 +152,9 @@ public static class RespuestaEnRocaDeHoja
     public const string DatoLatitud = "sitio.lat";
 
     public const string DatoOrigen = "prodisis.origen";
+
+    /// <summary>Lo que manda «Calcular» del cuadro de ER para el periodo de retorno (el Tr): no se guarda (CalcularEprDesdeEr).</summary>
+    public const string DatoCalcularEpr = "prodisis.calcular-epr";
 
     /// <summary>Lo que manda «Calcular con PRODISIS» («longitud;latitud»): no se guarda (CalcularConProdisis).</summary>
     public const string DatoCalcular = "prodisis.calcular";
@@ -480,6 +489,7 @@ public static class RespuestaEnRocaDeHoja
             NotaDeLaVista = (origen ?? Nota) + DelSitio(origen, lon, lat) + ".",
             ConProdisis = ConProdisis,
             ZonaPorA0r = a0r is > 0 ? FactoresDeSitioMdoc.Zona(a0r.Value) : null,
+            Periodo = ConProdisis ? PeriodoDe(calc, hoja) : null,
         };
     }
 
@@ -509,6 +519,77 @@ public static class RespuestaEnRocaDeHoja
             ConProdisis = true,
             DelPeriodo = true,
         };
+    }
+
+    /// <summary>La hoja EPR del libro (la de espectro del MDOC que no es la del sitio y tiene Tr), o null.</summary>
+    public static CeldasDelSitio? HojaDelPeriodo(LibroCalculo calc, string hojaEr) =>
+        calc.Hojas.Select(h => h.Nombre).Where(n => n != hojaEr).Select(n => Celdas(calc, n)).FirstOrDefault(c => c is { EsDelSitio: false, Tr: not null });
+
+    private static PeriodoDeRetornoApp? PeriodoDe(LibroCalculo calc, string hojaEr)
+    {
+        if (HojaDelPeriodo(calc, hojaEr) is not { } p)
+        {
+            return null;
+        }
+
+        double? Num((int Fila, int Columna)? c) => c is { } x ? Numero(calc.Valor(p.Hoja, x.Fila, x.Columna)) : null;
+        return new PeriodoDeRetornoApp(p.Hoja, Num(p.A0r), calc.DatoNumero(p.Hoja, DatoC), Num(p.Tr), calc.DatoNumero(p.Hoja, DatoV),
+            calc.DatoNumero(p.Hoja, DatoD), EsDeProdisis(calc.Dato(p.Hoja, DatoOrigen)));
+    }
+
+    /// <summary>
+    /// «Calcular» del cuadro «Respuesta en roca» de ER (como el de PRODISIS, «Espectro de respuesta para Periodo de Retorno»): con el sitio
+    /// de ER y el Tr que se escribe, escribe en la hoja EPR su Tr (Q11) y, con PRODISIS para ese Tr, su a0r (V8), c, v y d. False con el error.
+    /// </summary>
+    public static bool CalcularEprDesdeEr(LibroCalculo calc, string hojaEr, string texto, out string? error)
+    {
+        if (!ConProdisis)
+        {
+            error = "Esta versión de CadLink no trae PRODISIS: captura a mano lo que da en «Respuesta en roca».";
+            return false;
+        }
+
+        if (Celdas(calc, hojaEr) is not { EsDelSitio: true })
+        {
+            error = $"«{hojaEr}» no es la hoja donde se escoge el sitio (ESPECTRO (ER)).";
+            return false;
+        }
+
+        if (LibroCalculo.NumeroEscrito((texto ?? string.Empty).Trim().Replace(',', '.')) is not { } tr || !double.IsFinite(tr) || tr <= 0)
+        {
+            error = $"El periodo de retorno «{texto}» no es un número mayor que cero (en años, por ejemplo 100).";
+            return false;
+        }
+
+        var (lon, lat) = SitioDe(calc, hojaEr);
+
+        if (lon is not { } x || lat is not { } y)
+        {
+            error = "Primero calcula el sitio con «Calcular con PRODISIS» (la longitud y la latitud de ER).";
+            return false;
+        }
+
+        if (HojaDelPeriodo(calc, hojaEr) is not { Tr: { } celTr } p)
+        {
+            error = "El libro no tiene la hoja del espectro para periodo de retorno (ESPECTRO (EPR)).";
+            return false;
+        }
+
+        var sitio = x.ToString("R", Inv) + ";" + y.ToString("R", Inv);
+
+        if (RevisarSitio(x.ToString("R", Inv), y.ToString("R", Inv), out _, out _) is { } mal)
+        {
+            error = mal;
+            return false;
+        }
+
+        if (!calc.Escribir(p.Hoja, celTr.Fila, celTr.Columna, Math.Round(tr, 2).ToString("0.##", Inv), out error))
+        {
+            error ??= $"No se pudo escribir el Tr en {p.Hoja}.";
+            return false;
+        }
+
+        return CalcularConProdisis(calc, p.Hoja, sitio, out error);
     }
 
     /// <summary>La nota de EPR cuando la a0r la captura el usuario.</summary>

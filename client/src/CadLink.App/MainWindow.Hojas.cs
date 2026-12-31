@@ -157,10 +157,10 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>¿Es lo que manda «Calcular con PRODISIS» (el dato del renglon 0)?</summary>
+    /// <summary>¿Es lo que manda «Calcular con PRODISIS» o «Calcular» del cuadro de ER para el EPR (un dato del renglon 0 que calcula)?</summary>
     private static bool EsCalcularConProdisis(int fila, int columna) =>
         fila == CadLink.Memorias.Calculo.LibroCalculo.FilaDeDatos
-        && CadLink.Memorias.Calculo.DatosDeHoja.DeNombre(CadLink.Memorias.Calculo.RespuestaEnRocaDeHoja.DatoCalcular)?.Columna == columna;
+        && CadLink.Memorias.Calculo.DatosDeHoja.DeColumna(columna)?.Calcula == true;
 
     /// <summary>
     /// Le dice a la pagina de la hoja que lo que mando no se escribio (con el porque): el recuadro de PRODISIS lo muestra ahi, no solo
