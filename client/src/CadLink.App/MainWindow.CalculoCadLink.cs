@@ -135,11 +135,13 @@ public partial class MainWindow
         var m = await MotorAsync(ruta);
 
         // Un dato de CadLink sin celda (renglon 0: «Calcular con PRODISIS», la c...) solo lo escribe CadLink: con Excel no se puede.
-        if (fila == LibroCalculo.FilaDeDatos && (m is null || !m.Libro.CalculaTodo))
+        // Aunque CadLink no calcule todo el libro se escribe: PRODISIS solo necesita la longitud y la latitud, y las formulas que CadLink
+        // no lee se quedan con el valor que guardo Excel (antes se bloqueaba y el usuario veia «no calcula todo este libro ()»).
+        var soloDato = fila == LibroCalculo.FilaDeDatos && m is not null && !m.Libro.CalculaTodo;
+
+        if (fila == LibroCalculo.FilaDeDatos && m is null)
         {
-            HojaEstadoText.Text = m is null
-                ? "CadLink no pudo leer tu copia del libro (" + Path.GetFileName(ruta) + ") para escribir el dato: ¿está abierta o bloqueada en otro programa?"
-                : "CadLink aún no calcula todo este libro (" + string.Join(", ", m.Libro.NoSoportadas.Take(6)) + "), así que no puede escribir el dato.";
+            HojaEstadoText.Text = "CadLink no pudo leer tu copia del libro (" + Path.GetFileName(ruta) + ") para escribir el dato: ¿está abierta o bloqueada en otro programa?";
             AvisarALaPagina(HojaEstadoText.Text, fila, columna);
             return;
         }
@@ -150,11 +152,11 @@ public partial class MainWindow
             return;
         }
 
-        if (!m.Libro.CalculaTodo)
+        if (!m.Libro.CalculaTodo && !soloDato)
         {
             // Un libro con funciones que CadLink no conoce: lo sigue calculando Excel.
             EscribirConExcel(ruta, hoja, fila, columna, valor);
-            HojaEstadoText.Text += " · CadLink aún no calcula: " + string.Join(", ", m.Libro.NoSoportadas.Take(6)) + ".";
+            HojaEstadoText.Text += " · CadLink aún no calcula: " + LoQueNoCalcula(m.Libro) + ".";
             return;
         }
 
@@ -208,12 +210,21 @@ public partial class MainWindow
             AvisarALaPagina(null, fila, columna);
         }
 
+        if (soloDato)
+        {
+            HojaEstadoText.Text += " · Ojo: estas fórmulas de tu copia CadLink aún no las calcula y se quedan con el valor de Excel: " + LoQueNoCalcula(m.Libro) + ".";
+        }
+
         // Lo que tardo, para saber que libro o que dato se siente lento (docs/memorias-de-calculo.md).
         if (HojaEstadoText.Text.StartsWith("● Calculado en CadLink", StringComparison.Ordinal))
         {
             HojaEstadoText.Text = $"● Calculado en CadLink en {(Environment.TickCount64 - desde) / 1000.0:0.00} s · {DatosDeHoja.NombreDeCelda(fila, columna)} = {valor} · se guarda solo en unos segundos";
         }
     }
+
+    /// <summary>Lo que CadLink no calcula de un libro: las funciones que no conoce y las formulas que no pudo leer (con su celda).</summary>
+    private static string LoQueNoCalcula(LibroCalculo libro) =>
+        string.Join("; ", libro.NoSoportadas.Take(6).Concat(libro.Invalidas.Take(4))) is { Length: > 0 } t ? t : "sin detalle";
 
     /// <summary>Los valores de un rango calculados por CadLink, o null si no hay calculo de ese libro.</summary>
     private async Task<IReadOnlyDictionary<(int Fila, int Columna), object?>?> ValoresDeCadLinkAsync(string ruta, string hoja, RangoCeldas rango)
@@ -557,7 +568,7 @@ public partial class MainWindow
         var hojas = libro.Hojas.Where(h => !h.Oculta || h.Nombre == hoja.Nombre).Select(h => h.Nombre).ToList();
         var aviso = motor.Libro.CalculaTodo
             ? null
-            : "Este libro usa funciones que CadLink todavía no calcula (" + string.Join(", ", motor.Libro.NoSoportadas.Take(5)) + "): sus datos se calculan con Excel.";
+            : "CadLink todavía no calcula todo este libro (" + LoQueNoCalcula(motor.Libro) + "): esas celdas se quedan con el valor de Excel.";
         var destino = Path.Combine(Path.GetDirectoryName(RutaVista())!, "app.html");
 
         // La pagina se escribe fuera del hilo de la ventana; lo de las macros (MotivoSinCadLink usa lo de la
