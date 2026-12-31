@@ -31,7 +31,8 @@ namespace CadLink.Memorias.Calculo;
 /// <param name="Rango">Si es un numero con signo (la longitud y la latitud del sitio): de cuanto a cuanto puede ir; null si es positivo.</param>
 /// <param name="SoloCadLink">Un texto que pone CadLink mismo (de donde salieron los valores), no la pagina: el renglon 0 no lo escribe.</param>
 /// <param name="Calcula">No se guarda: es lo que manda «Calcular con PRODISIS» («longitud;latitud»), y CadLink calcula y escribe con ello
-/// (RespuestaEnRocaDeHoja.CalcularConProdisis).</param>
+/// (RespuestaEnRocaDeHoja.CalcularConProdisis); o el boton del espectro para ETABS y el cortante basal, que escribe su celda
+/// (EspectroDelCortante).</param>
 public sealed record DatoDeHoja(int Columna, string Nombre, string Que, IReadOnlyList<string>? Opciones, (double Min, double Max)? Rango = null,
     bool SoloCadLink = false, bool Calcula = false);
 
@@ -58,6 +59,10 @@ public static class DatosDeHoja
         // El cuadro «Respuesta en roca» de ER (como el de PRODISIS): el Tr del espectro para periodo de retorno; CadLink calcula con el sitio
         // de ER y escribe en la hoja EPR (RespuestaEnRocaDeHoja.CalcularEprDesdeEr).
         new DatoDeHoja(9, RespuestaEnRocaDeHoja.DatoCalcularEpr, "Tr del espectro para periodo de retorno (EPR)", null, Calcula: true),
+
+        // Ronda 19: el boton de arriba de ER (y de EPR) «Espectro para ETABS y para la revisión del cortante basal: ER / EPR». No se guarda:
+        // escribe 'CORTANTE BASAL X'!M8 de la copia, la celda que el libro usa para eso (EspectroDelCortante).
+        new DatoDeHoja(10, EspectroDelCortante.Dato, "espectro para ETABS y el cortante basal", EspectroDelCortante.Opciones, Calcula: true),
     };
 
     public static DatoDeHoja? DeColumna(int columna) => Todos.FirstOrDefault(d => d.Columna == columna);
@@ -142,9 +147,12 @@ public sealed partial class LibroCalculo
         // PRODISIS: RespuestaEnRocaDeHoja.ConProdisis).
         if (d.Calcula)
         {
-            return d.Nombre == RespuestaEnRocaDeHoja.DatoCalcularEpr
-                ? RespuestaEnRocaDeHoja.CalcularEprDesdeEr(this, hoja, t, out error)
-                : RespuestaEnRocaDeHoja.CalcularConProdisis(this, hoja, t, out error);
+            return d.Nombre switch
+            {
+                RespuestaEnRocaDeHoja.DatoCalcularEpr => RespuestaEnRocaDeHoja.CalcularEprDesdeEr(this, hoja, t, out error),
+                EspectroDelCortante.Dato => EspectroDelCortante.Escribir(this, t, out error),
+                _ => RespuestaEnRocaDeHoja.CalcularConProdisis(this, hoja, t, out error),
+            };
         }
 
         if (d.Opciones is { } ops)

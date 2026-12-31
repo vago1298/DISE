@@ -125,6 +125,12 @@ public sealed class SismoApp
     /// <summary>Que espectro usa el cortante basal («ER» o «EPR»: CORTANTE BASAL X, ¿ESPECTRO?).</summary>
     public string? EspectroDelCortante { get; init; }
 
+    /// <summary>
+    /// La celda que escoge el espectro para ETABS y para la revision del cortante basal ('CORTANTE BASAL X'!M8) con lo que tiene: el boton
+    /// de arriba del recuadro (ronda 19, EspectroDelCortante). Null si el libro no la tiene.
+    /// </summary>
+    public EspectroDelCortanteApp? Espectro { get; init; }
+
     public IReadOnlyList<PasoSismo> Pasos { get; init; } = Array.Empty<PasoSismo>();
 
     public IReadOnlyList<string> Notas { get; init; } = Array.Empty<string>();
@@ -441,6 +447,7 @@ public static class SismoDeHoja
             Periodos = periodos.OrderBy(p => p.Direccion, StringComparer.Ordinal).ToList(),
             Cortantes = cortantes.OrderBy(c => c.Direccion, StringComparer.Ordinal).ToList(),
             EspectroDelCortante = espectroDelCortante,
+            Espectro = Calculo.EspectroDelCortante.Leer(calc),
             Pasos = ConElCortante(LeerPasos(calc, formato, hoja, vivos), cortantes),
             Notas = notas,
             RespuestaEnRoca = RespuestaEnRocaDeHoja.Leer(calc, hoja, (f, c) => arriba.TryGetValue((f, c), out var x) ? x : null),
