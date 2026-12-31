@@ -60,7 +60,9 @@ internal static class Program
 
     private const string Titulo28 = "[28] FRes y FSit como PRODISIS con la respuesta en roca que captura el usuario (el cálculo, la vista de ESPECTRO (ER), el control, la copia y la memoria)";
 
-    private const string Titulo29 = "[29] El punto de carga de complementos: la respuesta en roca por ubicación con un complemento del equipo (sin carpeta no hay nada; la contraseña; V8, Q11, c, v y d en la copia; el cierre)";
+    private const string Titulo27 = "[27] La respuesta en roca de PRODISIS 4 incluida en CadLink (a0r, c, Tr óptimo, v y d máximos, zona y el espectro de un periodo de retorno fijo)";
+
+    private const string Titulo29 = "[29] «Calcular con PRODISIS» en la vista de ESPECTRO (ER): el sitio, sus avisos, V8, Q11, c, v y d en la copia, la nota, el mapa, sin cortante basal ni contraseña, y «capturar a mano»";
 
     private const string Titulo26 = "[26] La gráfica del espectro y el mapa sísmico en 2.3.2 (sin Excel, SVG y EMF), y «Usar estos datos en la memoria»";
 
@@ -281,29 +283,29 @@ internal static class Program
             return Fallos.Count == 0 ? 0 : 1;
         }
 
-        // «dotnet run -- complemento»: solo la seccion [29] (el punto de carga de complementos, con el complemento falso);
-        // «complemento-demo [CARPETA]» escribe las paginas de ER con el complemento falso (sin abrir, contraseña mala, calculado) para verlas.
-        if (args.Length >= 1 && args[0] == "complemento")
+        // «dotnet run -- prodisis»: solo la seccion [27] (la respuesta en roca de PRODISIS 4, Sismo/Prodisis.cs).
+        if (args.Length >= 1 && args[0] == "prodisis")
         {
-            Console.WriteLine(Titulo29);
-            PruebaComplemento.Todo(raiz, Path.Combine(plantillas, "Hojas"), Path.Combine(Path.GetTempPath(), "prueba-memorias-complemento"),
-                Path.Combine(raiz, "tools", "prueba-memorias", "js", "complemento.js"), Check);
+            Console.WriteLine(Titulo27);
+            PruebaProdisis.Todo(Check);
             Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
             return Fallos.Count == 0 ? 0 : 1;
         }
 
-        if (args.Length >= 1 && args[0] == "complemento-demo")
+        // «dotnet run -- sitio»: solo la seccion [29] («Calcular con PRODISIS» en la vista de ESPECTRO (ER));
+        // «prodisis15-demo [CARPETA]» escribe las paginas de ER (sin calcular, calculada en los dos temas, a mano) para verlas.
+        if (args.Length >= 1 && args[0] == "sitio")
         {
-            return PruebaComplemento.Demo(raiz, Path.Combine(plantillas, "Hojas"), args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "prueba-memorias", "complemento-demo"));
+            Console.WriteLine(Titulo29);
+            PruebaProdisisEnLaHoja.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(Path.GetTempPath(), "prueba-memorias-sitio"),
+                Path.Combine(raiz, "tools", "prueba-memorias", "js", "sitio.js"), Check);
+            Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
+            return Fallos.Count == 0 ? 0 : 1;
         }
 
-        // «dotnet run -- ubicacion LON LAT [CARPETA]»: de punta a punta con el complemento que haya en CADLINK_ADMIN (el de verdad, en la
-        // PC del usuario, o el de las pruebas del paquete de administrador): la contraseña se lee de la entrada (un renglon), se pulsa
-        // «Calcular con …» sobre una copia del libro de sismo y se dice lo que quedo en V8, Q11, la c, la v y la d. Sale 0 si se pudo.
-        if (args.Length >= 3 && args[0] == "ubicacion")
+        if (args.Length >= 1 && args[0] == "prodisis15-demo")
         {
-            return PruebaComplemento.PuntaAPunta(Path.Combine(plantillas, "Hojas"), args[1], args[2],
-                args.Length > 3 ? args[3] : Path.Combine(Path.GetTempPath(), "prueba-memorias-ubicacion"));
+            return PruebaProdisisEnLaHoja.Demo(Path.Combine(plantillas, "Hojas"), args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "prueba-memorias", "prodisis15-demo"));
         }
 
         // «dotnet run -- espectro»: solo la seccion [26] (la grafica del espectro y el mapa sismico en 2.3.2, y «usar estos datos»).
@@ -675,12 +677,16 @@ internal static class Program
         PruebaEspectroEnLaMemoria.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "espectro"), Check);
 
         Console.WriteLine();
+        Console.WriteLine(Titulo27);
+        PruebaProdisis.Todo(Check);
+
+        Console.WriteLine();
         Console.WriteLine(Titulo28);
         PruebaFactoresDeSitio.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "fres"), Path.Combine(raiz, "tools", "prueba-memorias", "js", "prodisis.js"), Check);
 
         Console.WriteLine();
         Console.WriteLine(Titulo29);
-        PruebaComplemento.Todo(raiz, Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "complemento"), Path.Combine(raiz, "tools", "prueba-memorias", "js", "complemento.js"), Check);
+        PruebaProdisisEnLaHoja.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "sitio"), Path.Combine(raiz, "tools", "prueba-memorias", "js", "sitio.js"), Check);
 
         Console.WriteLine();
         Console.WriteLine(new string('=', 60));

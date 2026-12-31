@@ -536,9 +536,12 @@ internal static class PruebaSismo
         Check("node: con el ratón encima dice el estado y su zona («Guerrero · zona D (Muy alta)», y qué parte del estado es de cada zona)",
             r.GetProperty("globo").GetString()!.StartsWith("Guerrero · zona D (Muy alta)", StringComparison.Ordinal) && r.GetProperty("globo").GetString()!.Contains("D 74 %", StringComparison.Ordinal),
             r.GetProperty("globo").GetString() ?? "");
-        Check("node: pulsar Acapulco en el mapa escribe C5 = D con {f: 5, c: 3, v: \"D\"} una sola vez (otra mientras CadLink calcula no manda nada), y marca el punto",
-            Envios(r.GetProperty("alPulsar")) == "[{\"f\":5,\"c\":3,\"v\":\"D\"}]" && r.GetProperty("calculando").GetBoolean() && r.GetProperty("marca").GetBoolean(),
-            Envios(r.GetProperty("alPulsar")));
+        // Ronda 15: con PRODISIS incluido, pulsar el mapa de ER toma el sitio para «Calcular con PRODISIS» (la zona sale de la a0r, tabla 1.3)
+        // en lugar de escribir en C5 la zona aproximada de la figura; la zona se sigue escribiendo con la leyenda (abajo) y con «Usar …».
+        Check("node: pulsar Acapulco en el mapa de ER toma su longitud y su latitud (−99.880, 16.850) para «Calcular con PRODISIS», sin escribir la zona; otro punto las cambia; el punto queda marcado",
+            Envios(r.GetProperty("alPulsar")) == "[]" && r.GetProperty("alPulsarSitio").GetRawText() == "[\"-99.880\",\"16.850\"]"
+            && r.GetProperty("alPulsarOtro").GetRawText() == "[\"-100.310\",\"25.670\"]" && !r.GetProperty("calculando").GetBoolean() && r.GetProperty("marca").GetBoolean(),
+            Envios(r.GetProperty("alPulsar")) + " " + r.GetProperty("alPulsarSitio").GetRawText() + " " + r.GetProperty("alPulsarOtro").GetRawText());
         Check("node: con el estado que manda CadLink (zona D), la leyenda, el color y el contorno pasan a D, la curva Sa se mueve y el recuadro se libera; la celda de la página también cambia",
             r.GetProperty("trasD").GetProperty("leyenda").GetString() == "D" && r.GetProperty("trasD").GetProperty("colorD").GetString() == SismoHtml.Colores(false)["D"]
             && r.GetProperty("trasD").GetProperty("curvaCambio").GetBoolean() && !r.GetProperty("trasD").GetProperty("calculando").GetBoolean()

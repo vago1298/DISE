@@ -7,7 +7,7 @@
 //  lo que haria el usuario y CadLink:
 //
 //    - el mapa: sus estados, sus zonas y el contorno de la de la hoja; la zona y el estado de un punto; el
-//      globo con el raton encima; pulsar un punto (una vez: otra mientras CadLink calcula no manda nada);
+//      globo con el raton encima; pulsar un punto (en ER toma su longitud y su latitud para «Calcular con PRODISIS»);
 //    - CadLink manda el estado nuevo (zona D) con cadlink({sismo, ...}): la leyenda, los colores y la curva
 //      cambian, y lo demas sigue a la funcion de la pagina (la celda C5 tambien cambia);
 //    - la leyenda, la a0r y el terreno escriben su celda; el cursor de la grafica lee la tabla; el rango;
@@ -91,11 +91,14 @@ if (r.api) {
   const desc = api.describir(-99.88, 16.85);
   r.globo = desc ? desc.texto : null;
 
-  // Pulsar Acapulco: escribe D en C5; otra vez mientras CadLink calcula no manda nada.
+  // Pulsar Acapulco: con PRODISIS incluido (ronda 15) toma su longitud y su latitud para «Calcular con PRODISIS» y no escribe la
+  // zona (sale de la a0r); pulsar otro punto lo cambia. El punto queda marcado.
   enviados.length = 0;
   api.pulsar(-99.88, 16.85);
+  r.alPulsarSitio = [$('sz-si-lon') ? $('sz-si-lon').value : null, $('sz-si-lat') ? $('sz-si-lat').value : null];
   api.pulsar(-100.31, 25.67);
   r.alPulsar = enviados.slice();
+  r.alPulsarOtro = [$('sz-si-lon') ? $('sz-si-lon').value : null, $('sz-si-lat') ? $('sz-si-lat').value : null];
   r.calculando = $('sismo').classList.contains('calculando');
   r.marca = $('sz-marca').querySelectorAll('circle').length === 1;
 

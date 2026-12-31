@@ -25,8 +25,11 @@ esta en la computadora de un cliente:
   5. QUE NO SE REPARTA APUNTANDO A localhost. El localhost del cliente es su maquina: no
      podria activar nunca.
 
-  6. QUE NO SE LLEVE NADA DE PRODISIS. Sus datos de peligro (INEEL/CFE) no se pueden
-     distribuir, ni el modo de leerlos: ni sus mallas ni su lector van en el paquete.
+  6. LO DE PRODISIS. Desde la ronda 15 el usuario pidio a proposito que CadLink traiga
+     los datos de peligro de PRODISIS 4 (INEEL/CFE) para probar: van dentro de
+     CadLink.Memorias (Sismo/prodisis-peligro.bin). Eso no falla, pero se AVISA en grande:
+     ese paquete no es para clientes. Lo que sigue fallando: mallas sueltas (.bix,
+     .bix.raw, .enc), la carpeta de un lector de fuera y los textos de su descifrado.
 """
 
 import os
@@ -804,22 +807,26 @@ check("y de que dar de baja un equipo no libera su asiento",
 
 print()
 print("=" * 78)
-print("NI DATOS DE PRODISIS NI CON QUE LEERLOS")
+print("PRODISIS: LOS DATOS INCLUIDOS (AVISO) Y NADA SUELTO NI CON QUE DESCIFRARLO")
 print("=" * 78)
 
 #  ═══════════════════════════════════════════════════════════════════════════════════
-#  LOS DATOS DE PELIGRO DE PRODISIS (INEEL/CFE) NO SE PUEDEN DISTRIBUIR, NI EL MODO DE
-#  LEERLOS. El repositorio es publico y el instalador va a cualquier cliente: en ellos
-#  solo va el «modo usuario» (el usuario captura la a0r y la c que le da su PRODISIS y
-#  CadLink calcula lo demas con codigo propio, Calculo/FactoresDeSitioMdoc.cs). Lo que
-#  lee las mallas vive en el repositorio privado del usuario.
+#  LOS DATOS DE PELIGRO DE PRODISIS (INEEL/CFE). Hasta la ronda 14 no iban en el paquete
+#  (solo el «modo usuario»: el usuario captura la a0r y la c que le da su PRODISIS). En la
+#  ronda 15 el usuario pidio que CadLink los traiga incluidos para probar («ya lo debe
+#  traer mi programa de una vez incluido»), sabiendo que son de INEEL/CFE y que el
+#  repositorio es publico: van ya descifrados, como recurso de CadLink.Memorias
+#  (Sismo/prodisis-peligro.bin, que lee Sismo/Prodisis.cs). Eso NO falla, pero se avisa
+#  en grande (AVISO_PRODISIS, abajo): un paquete que los lleva NO ES PARA CLIENTES. Para
+#  quitarlos: RespuestaEnRocaDeHoja.ConProdisisIncluido = false y sacar el recurso del
+#  .csproj.
 #
 #  Se revisa lo que se empaqueta: client/src (todo lo que publica el .bat sale de ahi),
 #  installer/ y las carpetas de fuera que el .csproj de la app copia al paquete
 #  (mdoc-viento). Sin bin/ ni obj/: lo compilado sale de las fuentes, y el runtime de
 #  .NET que va en el paquete autocontenido trae sus propias palabras.
 #
-#  Falla con:
+#  Sigue fallando con:
 #    - archivos .bix, .bix.raw o .enc (las mallas de PRODISIS, cifradas o no) o una
 #      carpeta de la ubicacion de PRODISIS, tambien dentro de un .zip, .xlsx, .xlsm o .docx;
 #    - los textos de su lector: la clave con que vienen cifradas (la palabra en ingles
@@ -922,9 +929,36 @@ def hallazgos_de_prodisis(raiz=RAIZ):
     return res
 
 
+#  Los datos incluidos a proposito: el recurso de CadLink.Memorias (y si el .csproj lo mete en el
+#  ensamblado). Se avisa; no falla.
+RECURSO_PRODISIS = "client/src/CadLink.Memorias/Sismo/prodisis-peligro.bin"
+
+
+def lleva_prodisis(raiz=RAIZ):
+    """Si el paquete lleva los datos de PRODISIS incluidos (el recurso existe y el .csproj lo mete)."""
+    csproj = os.path.join(raiz, "client", "src", "CadLink.Memorias", "CadLink.Memorias.csproj")
+
+    if not os.path.exists(os.path.join(raiz, *RECURSO_PRODISIS.split("/"))) or not os.path.exists(csproj):
+        return False
+
+    with open(csproj, encoding="utf-8", errors="replace") as f:
+        return "prodisis-peligro.bin" in f.read()
+
+
+LLEVA_PRODISIS = lleva_prodisis()
+
+if LLEVA_PRODISIS:
+    print("  " + "!" * 76)
+    print("  !! AVISO: ESTE PAQUETE LLEVA LOS DATOS DE PELIGRO DE PRODISIS 4 (INEEL/CFE).")
+    print("  !! Van incluidos a proposito, para probar el calculo de a0r (" + RECURSO_PRODISIS + ").")
+    print("  !! NO ES PARA CLIENTES: no lo repartas fuera de tu equipo. Para quitarlos:")
+    print("  !! RespuestaEnRocaDeHoja.ConProdisisIncluido = false y saca el recurso del .csproj.")
+    print("  " + "!" * 76)
+
 HALLAZGOS_PRODISIS = hallazgos_de_prodisis()
-check("nada de PRODISIS en lo que se empaqueta (client/src, installer, " + ", ".join(carpetas_que_se_empaquetan()[2:]) +
-      "): ni mallas .bix/.bix.raw/.enc ni su carpeta, ni la clave, el proveedor de DES o la carpeta de su lector",
+check("nada de PRODISIS suelto en lo que se empaqueta (client/src, installer, " + ", ".join(carpetas_que_se_empaquetan()[2:]) +
+      "): ni mallas .bix/.bix.raw/.enc ni su carpeta, ni la clave, el proveedor de DES o la carpeta de su lector"
+      + (" (los datos incluidos a proposito, " + RECURSO_PRODISIS + ", se avisan arriba)" if LLEVA_PRODISIS else ""),
       not HALLAZGOS_PRODISIS, "; ".join(f"{r}: {q}" for r, q in HALLAZGOS_PRODISIS[:8]))
 
 #  Y LA REVISION SI ENCUENTRA LO QUE BUSCA: una copia de mentira del repositorio con
@@ -947,6 +981,13 @@ with tempfile.TemporaryDirectory() as tmp:
         z.writestr("mallas/file001.bix.raw", b"\0")
     with open(os.path.join(tmp, "client", "src", "Bien.cs"), "w", encoding="utf-8") as f:
         f.write("var caja = new " + CLAVE_DE_PRODISIS + "Box(); // " + CLAVE_DE_PRODISIS.lower())
+    os.makedirs(os.path.join(tmp, "client", "src", "CadLink.Memorias", "Sismo"))
+    with open(os.path.join(tmp, *RECURSO_PRODISIS.split("/")), "wb") as f:
+        f.write(b"\x1f\x8b")
+    sin_csproj = lleva_prodisis(tmp)
+    with open(os.path.join(tmp, "client", "src", "CadLink.Memorias", "CadLink.Memorias.csproj"), "w", encoding="utf-8") as f:
+        f.write('<EmbeddedResource Include="Sismo\\prodisis-peligro.bin" />')
+    con_csproj = lleva_prodisis(tmp)
     de_prueba = {(r, q) for r, q in hallazgos_de_prodisis(tmp)}
     esperados = {"client/src/file000.bix", "client/src/Lector.cs", "mdoc-viento/a.py", "installer/" + CARPETA_DE_UBICACION,
                  "installer/x.zip!mallas/file001.bix.raw"}
@@ -956,6 +997,8 @@ check("y la revision encuentra cada cosa (en una copia de mentira): la malla, la
       esperados <= {r for r, _ in de_prueba} and not any(r == "client/src/Bien.cs" for r, _ in de_prueba)
       and sum(1 for r, _ in de_prueba if r == "client/src/Lector.cs") == 2,
       "; ".join(sorted(f"{r}: {q}" for r, q in de_prueba)))
+check("y los datos incluidos a proposito (el recurso en el .csproj de CadLink.Memorias) se avisan sin fallar; el recurso solo, sin el .csproj, no",
+      con_csproj and not sin_csproj and not any(r == RECURSO_PRODISIS for r, _ in de_prueba))
 
 print()
 print("=" * 78)
@@ -970,4 +1013,8 @@ if fallos:
     raise SystemExit(1)
 
 print("OK: el instalador se arma solo, no se lleva secretos y no pisa al cliente.")
+
+if LLEVA_PRODISIS:
+    print("AVISO: lleva los datos de PRODISIS 4 (INEEL/CFE) incluidos: este paquete NO ES PARA CLIENTES.")
+
 print("=" * 78)

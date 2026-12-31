@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
-using CadLink.Memorias.Complementos;
 using CadLink.Memorias.Excel;
+using CadLink.Memorias.Sismo;
 
 namespace CadLink.Memorias.Calculo;
 
@@ -37,11 +37,19 @@ namespace CadLink.Memorias.Calculo;
 //  sitio»; en EPR el terreno es una referencia a ER y su FRes de terreno I tambien sale de ER, asi que ahi no se
 //  pone nada (su a0r es la del periodo de retorno y se sigue capturando en su V8).
 //
-//  CON UN COMPLEMENTO DE UBICACION (Complementos/): si el equipo tiene uno, la vista ofrece «Calcular con
-//  <Nombre>» con la longitud y la latitud, y PonerDelComplemento escribe lo que da en los mismos lugares que lo
-//  capturado a mano (V8, Q11, la c, la v y la d), mas el sitio y de donde salio (DatoOrigen: la nota del
-//  complemento, que va en la vista y en la memoria en lugar de «capturados por el usuario»). Escribir despues a
-//  mano la a0r, la Tr, la c, la v o la d quita ese origen: ya no son los del complemento.
+//  CON PRODISIS INCLUIDO (ConProdisisIncluido = true, lo que pidio el usuario en la ronda 15: «ya lo debe traer
+//  mi programa de una vez incluido», «ahorita quiero que sea directamente con PRODISIS para checar errores»): la
+//  vista lleva la longitud y la latitud del sitio y «Calcular con PRODISIS». El boton manda un solo dato de
+//  CadLink (DatoCalcular, «longitud;latitud»); CalcularConProdisis revisa el sitio, calcula con Sismo/Prodisis
+//  (los datos de PRODISIS 4 van dentro de CadLink: sin instalar nada, sin red y sin contraseña) y escribe en los
+//  mismos lugares que lo capturado a mano (V8, Q11, la c, la v y la d), mas el sitio y de donde salio
+//  (DatoOrigen), que va en la vista y en la memoria en lugar de «capturados por el usuario». Escribir despues a
+//  mano la a0r, la Tr, la c, la v, la d, la longitud o la latitud quita ese origen: ya no son los de PRODISIS.
+//
+//  «Ponlo a capturar a mano» (cuando lo diga el usuario): ConProdisisIncluido = false. Entonces la vista no
+//  lleva el boton, el renglon 0 no acepta DatoCalcular y el recuadro queda como en la ronda 11 (se captura lo
+//  que da PRODISIS), con la longitud y la latitud solo para marcar el sitio en el mapa. Los datos de PRODISIS
+//  se pueden quitar ademas del .csproj (Sismo/prodisis-peligro.bin); con false nadie los lee.
 //
 //  Escrito desde cero para CadLink.
 // ============================================================================
@@ -93,16 +101,22 @@ public sealed class RespuestaEnRocaApp
     /// <summary>Lo que falta para calcular como PRODISIS, o null.</summary>
     public string? Falta { get; init; }
 
-    /// <summary>El sitio con que se calculo con el complemento de ubicacion (datos de CadLink), o null.</summary>
+    /// <summary>El sitio (datos de CadLink): con PRODISIS, con el que se calculo; a mano, el que se marca en el mapa. O null.</summary>
     public double? Longitud { get; init; }
 
     public double? Latitud { get; init; }
 
-    /// <summary>La nota del complemento si los valores de ahora salieron de el, o null (los capturo el usuario).</summary>
+    /// <summary>De donde salieron los valores de ahora (OrigenProdisis si los calculo CadLink con PRODISIS), o null (los capturo el usuario).</summary>
     public string? Origen { get; init; }
 
-    /// <summary>El complemento de ubicacion del equipo (para el boton «Calcular con…»), o null si no hay: entonces no se muestra nada.</summary>
-    public UbicacionApp? Ubicacion { get; init; }
+    /// <summary>La nota de la vista: de donde salieron la a0r y la c (con PRODISIS, con el sitio).</summary>
+    public string NotaDeLaVista { get; init; } = RespuestaEnRocaDeHoja.Nota;
+
+    /// <summary>Si CadLink trae PRODISIS (RespuestaEnRocaDeHoja.ConProdisis): la vista lleva «Calcular con PRODISIS».</summary>
+    public bool ConProdisis { get; init; }
+
+    /// <summary>La zona que le toca a la a0r de la hoja por la tabla 1.3 del MDOC (con o sin la c), o null sin a0r.</summary>
+    public string? ZonaPorA0r { get; init; }
 }
 
 public static class RespuestaEnRocaDeHoja
@@ -118,12 +132,33 @@ public static class RespuestaEnRocaDeHoja
 
     public const string DatoModo = "fres-fsit";
 
-    /// <summary>Los del complemento de ubicacion: el sitio (con su signo) y la nota del complemento (de donde salieron los valores).</summary>
+    /// <summary>El sitio (con su signo) y de donde salieron los valores (OrigenProdisis, o nada si los capturo el usuario).</summary>
     public const string DatoLongitud = "sitio.lon";
 
     public const string DatoLatitud = "sitio.lat";
 
     public const string DatoOrigen = "prodisis.origen";
+
+    /// <summary>Lo que manda «Calcular con PRODISIS» («longitud;latitud»): no se guarda (CalcularConProdisis).</summary>
+    public const string DatoCalcular = "prodisis.calcular";
+
+    // ---------------------------------------------------------------- EL INTERRUPTOR
+
+    /// <summary>
+    /// true: CadLink trae PRODISIS 4 (Sismo/Prodisis) y la vista de ESPECTRO (ER) lleva la longitud, la latitud y «Calcular con PRODISIS».
+    /// false («ponlo a capturar a mano»): el recuadro queda solo de captura, como en la ronda 11, y el boton no sale.
+    /// Es lo unico que hay que cambiar (ver el encabezado del archivo).
+    /// </summary>
+    public const bool ConProdisisIncluido = true;
+
+    /// <summary>Lo que usa CadLink: ConProdisisIncluido. Solo las pruebas lo cambian (para revisar tambien el modo de captura).</summary>
+    public static bool ConProdisis { get; set; } = ConProdisisIncluido;
+
+    /// <summary>Lo que se guarda en DatoOrigen cuando los valores los calculo CadLink con PRODISIS.</summary>
+    public const string OrigenProdisis = "a0r, c y Tr calculados con PRODISIS 4 (INEEL/CFE)";
+
+    /// <summary>Lo que dice el boton.</summary>
+    public const string Boton = "Calcular con PRODISIS";
 
     public const string ModoProdisis = "prodisis";
 
@@ -264,11 +299,11 @@ public static class RespuestaEnRocaDeHoja
 
         var aqui = (fila, columna);
 
-        // Lo escrito a mano en la a0r, la Tr, la c, la v o la d ya no es lo del complemento de ubicacion (PonerDelComplemento pone el
-        // origen al final, despues de escribir todo).
+        // Lo escrito a mano en la a0r, la Tr, la c, la v, la d o el sitio ya no es lo que calculo CadLink con PRODISIS (CalcularConProdisis
+        // pone el origen al final, despues de escribir todo).
         var dato = fila == LibroCalculo.FilaDeDatos ? DatosDeHoja.DeColumna(columna)?.Nombre : null;
 
-        if (aqui == s.A0r || aqui == s.Tr || dato is DatoC or DatoV or DatoD)
+        if (aqui == s.A0r || aqui == s.Tr || dato is DatoC or DatoV or DatoD or DatoLongitud or DatoLatitud)
         {
             calc.PonerDato(hoja, DatoOrigen, null);
         }
@@ -381,6 +416,9 @@ public static class RespuestaEnRocaDeHoja
         var como = ComoProdisis(calc, hoja);
         var fsitHoja = Num(s.FSit);
         var fresHoja = Num(s.FRes);
+        var origen = calc.Dato(hoja, DatoOrigen);
+        var lon = calc.Dato(hoja, DatoLongitud) is { } lo ? LibroCalculo.NumeroConSigno(lo) : null;
+        var lat = calc.Dato(hoja, DatoLatitud) is { } la ? LibroCalculo.NumeroConSigno(la) : null;
         var puestos = como && calculo is not null
                       && calc.Forzada(hoja, s.FSit.Fila, s.FSit.Columna) is not null && calc.Forzada(hoja, s.FRes.Fila, s.FRes.Columna) is not null
                       && fsitHoja is { } fh && Math.Abs(fh - calculo.FSit) < 1e-9 && fresHoja is { } rh && Math.Abs(rh - calculo.FRes) < 1e-9;
@@ -404,10 +442,12 @@ public static class RespuestaEnRocaDeHoja
             ComoProdisis = como,
             Puestos = puestos,
             Falta = falta,
-            Longitud = calc.Dato(hoja, DatoLongitud) is { } lo ? LibroCalculo.NumeroConSigno(lo) : null,
-            Latitud = calc.Dato(hoja, DatoLatitud) is { } la ? LibroCalculo.NumeroConSigno(la) : null,
-            Origen = calc.Dato(hoja, DatoOrigen),
-            Ubicacion = SesionDeUbicacion.Estado(hoja),
+            Longitud = lon,
+            Latitud = lat,
+            Origen = origen,
+            NotaDeLaVista = (origen ?? Nota) + DelSitio(origen, lon, lat) + ".",
+            ConProdisis = ConProdisis,
+            ZonaPorA0r = a0r is > 0 ? FactoresDeSitioMdoc.Zona(a0r.Value) : null,
         };
     }
 
@@ -438,12 +478,10 @@ public static class RespuestaEnRocaDeHoja
                 : $"a0r obtenida con PRODISIS (INEEL/CFE) para el periodo de retorno de esta hoja, capturada por el usuario: a0r = {N(a0r, 2)} cm/s²{otros}.";
         }
 
-        // Con el complemento de ubicacion, su nota y el sitio; si no, lo capturo el usuario.
+        // Calculados por CadLink con PRODISIS: de donde y para que sitio; si no, los capturo el usuario.
         var origen = s.EsDelSitio ? calc.Dato(hoja, DatoOrigen) : null;
-        var sitio = origen is not null && calc.Dato(hoja, DatoLongitud) is { } lon && LibroCalculo.NumeroConSigno(lon) is { } x
-                    && calc.Dato(hoja, DatoLatitud) is { } lat && LibroCalculo.NumeroConSigno(lat) is { } y
-            ? $" (longitud {Coordenada(x)}°, latitud {Coordenada(y)}°)"
-            : string.Empty;
+        var sitio = DelSitio(origen, calc.Dato(hoja, DatoLongitud) is { } lon ? LibroCalculo.NumeroConSigno(lon) : null,
+            calc.Dato(hoja, DatoLatitud) is { } lat ? LibroCalculo.NumeroConSigno(lat) : null);
         var texto = $"{origen ?? Nota}{sitio}: a0r = {N(a0r, 2)} cm/s², c = {N(cc, 2)} cm/s²{otros}.";
 
         // FRes y FSit de PRODISIS: solo si se usaron (van «como PRODISIS» y estan puestos en la hoja, al dia).
@@ -461,29 +499,104 @@ public static class RespuestaEnRocaDeHoja
         return texto;
     }
 
-    // ---------------------------------------------------------------- el complemento de ubicacion
+    // ---------------------------------------------------------------- «Calcular con PRODISIS»
+
+    /// <summary>« para lon −96.7242, lat 17.0646» si los valores son de PRODISIS y el sitio esta guardado; si no, nada.</summary>
+    private static string DelSitio(string? origen, double? lon, double? lat) =>
+        origen is not null && lon is { } x && lat is { } y ? $" para lon {Coordenada(x)}, lat {Coordenada(y)}" : string.Empty;
 
     /// <summary>
-    /// Escribe lo que dio el complemento de ubicacion en la hoja del sitio, en los mismos lugares que lo capturado a mano: el sitio, la c, la
-    /// v y la d (datos de CadLink), la Tr (Q11) y la a0r (V8), y al final la nota del complemento como origen. Se escriben como los muestra
-    /// PRODISIS en «Respuesta en roca» (a0r, c y Tr con dos decimales; v y d en enteros), asi que capturar a mano lo que muestra da el mismo
-    /// espectro. Null si se pudo, o el error (y lo escrito antes del error se queda: es lo mismo que escribir dato por dato).
+    /// Revisa la longitud y la latitud como las escribe el usuario: el «−» de imprenta y la coma decimal valen; la longitud va con su signo
+    /// (al oeste, negativa); el sitio tiene que caer en la malla de PRODISIS. Null si estan bien (y las da), o lo que hay que corregir.
     /// </summary>
-    public static string? PonerDelComplemento(LibroCalculo calc, string hoja, double lon, double lat, RespuestaDeUbicacion r, string origen)
+    public static string? RevisarSitio(string? longitud, string? latitud, out double lon, out double lat)
     {
-        if (Celdas(calc, hoja) is not { EsDelSitio: true } s)
+        lon = 0;
+        lat = 0;
+        var tlo = (longitud ?? string.Empty).Trim();
+        var tla = (latitud ?? string.Empty).Trim();
+
+        if (tlo.Length == 0 || tla.Length == 0)
         {
-            return $"«{hoja}» no es la hoja donde se escoge el sitio (ESPECTRO (ER)).";
+            return "Escribe la longitud y la latitud del sitio en grados con decimales (por ejemplo, longitud −96.7242 y latitud 17.0646).";
         }
 
-        string? Columna(string nombre) => DatosDeHoja.DeNombre(nombre) is { } d ? d.Columna.ToString(Inv) : null;
+        if (LibroCalculo.NumeroConSigno(tlo) is not { } x)
+        {
+            return $"La longitud «{tlo}» no es un número: escríbela en grados con decimales, con su signo (por ejemplo, −96.7242).";
+        }
+
+        if (LibroCalculo.NumeroConSigno(tla) is not { } y)
+        {
+            return $"La latitud «{tla}» no es un número: escríbela en grados con decimales (por ejemplo, 17.0646).";
+        }
+
+        if (x < -180 || x > 180 || y < -90 || y > 90)
+        {
+            return "La longitud va de −180 a 180 y la latitud de −90 a 90 grados (en grados con decimales, no en grados y minutos).";
+        }
+
+        // En Mexico la longitud es oeste: negativa. Sin el signo, el sitio cae en Asia.
+        if (x > 0)
+        {
+            return $"La longitud va con su signo: al oeste es negativa (en México, de −118 a −86). ¿Es {Coordenada(-x)}?";
+        }
+
+        var m = Prodisis.Malla;
+
+        if (x < m.LonMin || x >= m.LonMax || y < m.LatMin || y >= m.LatMax)
+        {
+            return $"El sitio (lon {Coordenada(x)}, lat {Coordenada(y)}) queda fuera de la malla de PRODISIS (longitud de {Coordenada(m.LonMin)} a " +
+                   $"{Coordenada(m.LonMax)} y latitud de {Coordenada(m.LatMin)} a {Coordenada(m.LatMax)}): revisa las coordenadas.";
+        }
+
+        lon = x;
+        lat = y;
+        return null;
+    }
+
+    /// <summary>
+    /// «Calcular con PRODISIS» (el renglon 0, DatoCalcular, con «longitud;latitud»): revisa el sitio, calcula la respuesta en roca con
+    /// Sismo/Prodisis y la escribe en la hoja del sitio en los mismos lugares que lo capturado a mano: el sitio, la c, la v y la d (datos de
+    /// CadLink), la Tr (Q11) y la a0r (V8), y al final el origen (OrigenProdisis). Se escriben como los muestra PRODISIS en «Respuesta en
+    /// roca» (a0r, c y Tr con dos decimales; v y d en enteros), asi que capturar a mano lo que muestra PRODISIS da el mismo espectro. False con
+    /// el error (y el libro sin cambiar si el error es del sitio).
+    /// </summary>
+    public static bool CalcularConProdisis(LibroCalculo calc, string hoja, string texto, out string? error)
+    {
+        if (!ConProdisis)
+        {
+            error = "Esta versión de CadLink no trae PRODISIS: captura a mano lo que da en «Respuesta en roca».";
+            return false;
+        }
+
+        if (Celdas(calc, hoja) is not { EsDelSitio: true } s)
+        {
+            error = $"«{hoja}» no es la hoja donde se escoge el sitio (ESPECTRO (ER)).";
+            return false;
+        }
+
+        var partes = (texto ?? string.Empty).Split(';');
+
+        if ((error = RevisarSitio(partes[0], partes.Length > 1 ? partes[1] : null, out var lon, out var lat)) is not null)
+        {
+            return false;
+        }
+
+        if (Prodisis.Referencia(lon, lat) is not { } r)
+        {
+            error = $"PRODISIS no da respuesta en lon {Coordenada(lon)}, lat {Coordenada(lat)} (fuera de su malla): revisa las coordenadas.";
+            return false;
+        }
+
+        int Col(string nombre) => DatosDeHoja.DeNombre(nombre)!.Columna;
         var escrituras = new List<(int Fila, int Columna, string Valor)>
         {
-            (LibroCalculo.FilaDeDatos, int.Parse(Columna(DatoLongitud)!, Inv), lon.ToString("R", Inv)),
-            (LibroCalculo.FilaDeDatos, int.Parse(Columna(DatoLatitud)!, Inv), lat.ToString("R", Inv)),
-            (LibroCalculo.FilaDeDatos, int.Parse(Columna(DatoC)!, Inv), Math.Round(r.C, 2).ToString("0.##", Inv)),
-            (LibroCalculo.FilaDeDatos, int.Parse(Columna(DatoV)!, Inv), Entero(r.V)),
-            (LibroCalculo.FilaDeDatos, int.Parse(Columna(DatoD)!, Inv), Entero(r.D)),
+            (LibroCalculo.FilaDeDatos, Col(DatoLongitud), lon.ToString("R", Inv)),
+            (LibroCalculo.FilaDeDatos, Col(DatoLatitud), lat.ToString("R", Inv)),
+            (LibroCalculo.FilaDeDatos, Col(DatoC), Math.Round(r.C, 2).ToString("0.##", Inv)),
+            (LibroCalculo.FilaDeDatos, Col(DatoV), Entero(r.VelocidadMaxima)),
+            (LibroCalculo.FilaDeDatos, Col(DatoD), Entero(r.DesplazamientoMaximo)),
         };
 
         if (s.Tr is { } tr)
@@ -495,22 +608,21 @@ public static class RespuestaEnRocaDeHoja
 
         foreach (var (f, c, v) in escrituras)
         {
-            if (!calc.Escribir(hoja, f, c, v, out var error))
+            if (!calc.Escribir(hoja, f, c, v, out error))
             {
-                return error ?? $"No se pudo escribir {DatosDeHoja.NombreDeCelda(f, c)}.";
+                error ??= $"No se pudo escribir {DatosDeHoja.NombreDeCelda(f, c)}.";
+                return false;
             }
         }
 
-        calc.PonerDato(hoja, DatoOrigen, string.IsNullOrWhiteSpace(origen) ? "Calculado en este equipo con un complemento de CadLink" : origen.Trim());
-        return null;
+        calc.PonerDato(hoja, DatoOrigen, OrigenProdisis);
+        error = null;
+        return true;
     }
 
     /// <summary>v y d como los muestra PRODISIS (en enteros); menos de 0.5, con dos decimales (si da cero: vacio, que quita el dato).</summary>
     private static string Entero(double v) =>
         Math.Round(v, 0) >= 1 ? Math.Round(v, 0).ToString("0", Inv) : v.ToString("0.##", Inv) is var t && t != "0" && v > 0 ? t : string.Empty;
-
-    /// <summary>Lo que dice el boton del complemento de ubicacion en la vista.</summary>
-    public static string Boton(string nombre) => "Calcular con " + nombre;
 
     /// <summary>Una longitud o latitud con su signo (−96.7242).</summary>
     public static string Coordenada(double v) => (v < 0 ? "−" : string.Empty) + Math.Abs(v).ToString("0.0###", Inv);

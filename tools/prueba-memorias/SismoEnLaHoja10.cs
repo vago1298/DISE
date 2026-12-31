@@ -280,11 +280,12 @@ internal static partial class PruebaSismo10
             faltan.Count == 0, string.Join("; ", faltan.Select(x => x.Hoja + " · " + x.Nombre)));
 
         var er = app(HojaER);
-        Check("ER: de sus 8 imágenes solo sale la captura de PRODISIS (Imagen 10), sola en su figura (sin encimarse con las de la norma)",
-            NombresEnLaApp(er).SequenceEqual(new[] { "Imagen 10" }) && er.Dibujos.Count() == 1, string.Join(", ", NombresEnLaApp(er)));
-        Check("ER: y va en «Sitio y suelo», junto a los datos del sitio que salen de ella; ya no queda la tarjeta del título vacía",
-            er.Bloques.FirstOrDefault(b => b.Partes.OfType<DibujoApp>().Any())?.Titulo == "Sitio y suelo"
-            && er.Bloques.All(b => b.Partes.Count > 0 || b.Botones.Count > 0));
+        // Ronda 15: tampoco la captura de PRODISIS (Imagen 10), que antes salia sola en «Sitio y suelo». El usuario: «lo que no debe
+        // estar es la captura de pantalla de PRODISIS que viene del Excel»; la respuesta en roca la calcula CadLink con PRODISIS.
+        Check("ER: ninguna de sus 8 imágenes sale en la vista, tampoco la captura de PRODISIS del Excel (Imagen 10)",
+            !er.Dibujos.Any(), string.Join(", ", NombresEnLaApp(er)));
+        Check("ER: sin la captura, no queda ninguna tarjeta vacía (ni la del título ni «Sitio y suelo»)",
+            er.Bloques.All(b => b.Partes.Count > 0 || b.Botones.Count > 0) && er.Bloques.Any(b => b.Titulo == "Sitio y suelo"));
         Check("ER: sin la imagen chica del mapa de México (Imagen 3); el mapa interactivo del recuadro sigue", !NombresEnLaApp(er).Contains("Imagen 3") && er.Sismo is not null);
         var epr = app(HojaEPR);
         Check("EPR: ninguna de sus 7 imágenes (textos y tablas de la norma y el mapa chico)", !epr.Dibujos.Any(), string.Join(", ", NombresEnLaApp(epr)));

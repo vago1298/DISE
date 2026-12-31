@@ -7,10 +7,10 @@ namespace CadLink.Memorias.Calculo;
 // ============================================================================
 //  DATOS QUE GUARDA CADLINK EN EL LIBRO SIN UNA CELDA DE LA HOJA
 //
-//  Lo que el usuario captura en la vista de una hoja y la hoja no tiene donde ponerlo: en ESPECTRO (ER)
-//  MOC 2015, la c, la velocidad y el desplazamiento maximos que da PRODISIS en «Respuesta en roca» (la a0r
-//  y la Tr si tienen celda: V8 y Q11), y si FRes y FSit van «como PRODISIS» o «como la tabla de la hoja»
-//  (RespuestaEnRocaDeHoja). Agregarles una celda cambiaria la plantilla de la empresa, y el usuario pidio
+//  Lo que el usuario captura en la vista de una hoja (o lo que calcula CadLink con PRODISIS) y la hoja no tiene
+//  donde ponerlo: en ESPECTRO (ER) MOC 2015, la c, la velocidad y el desplazamiento maximos de «Respuesta en
+//  roca» (la a0r y la Tr si tienen celda: V8 y Q11), la longitud y la latitud del sitio, de donde salieron, y
+//  si FRes y FSit van «como PRODISIS» o «como la tabla de la hoja» (RespuestaEnRocaDeHoja). Agregarles una celda cambiaria la plantilla de la empresa, y el usuario pidio
 //  «el excel no lo toques para nada».
 //
 //  Donde se guardan: en el libro mismo (la copia de trabajo del usuario; CadLink nunca escribe la plantilla),
@@ -30,8 +30,10 @@ namespace CadLink.Memorias.Calculo;
 /// <param name="Opciones">Si es una lista: lo que puede valer; null si es un numero positivo (o vacio, que lo quita).</param>
 /// <param name="Rango">Si es un numero con signo (la longitud y la latitud del sitio): de cuanto a cuanto puede ir; null si es positivo.</param>
 /// <param name="SoloCadLink">Un texto que pone CadLink mismo (de donde salieron los valores), no la pagina: el renglon 0 no lo escribe.</param>
+/// <param name="Calcula">No se guarda: es lo que manda «Calcular con PRODISIS» («longitud;latitud»), y CadLink calcula y escribe con ello
+/// (RespuestaEnRocaDeHoja.CalcularConProdisis).</param>
 public sealed record DatoDeHoja(int Columna, string Nombre, string Que, IReadOnlyList<string>? Opciones, (double Min, double Max)? Rango = null,
-    bool SoloCadLink = false);
+    bool SoloCadLink = false, bool Calcula = false);
 
 /// <summary>Los datos que CadLink guarda sin celda (hoy, los de la respuesta en roca de PRODISIS de ESPECTRO (ER)).</summary>
 public static class DatosDeHoja
@@ -43,10 +45,13 @@ public static class DatosDeHoja
         new DatoDeHoja(3, RespuestaEnRocaDeHoja.DatoD, "d máx de PRODISIS", null),
         new DatoDeHoja(4, RespuestaEnRocaDeHoja.DatoModo, "FRes y FSit", new[] { RespuestaEnRocaDeHoja.ModoProdisis, RespuestaEnRocaDeHoja.ModoTabla }),
 
-        // Los del complemento de ubicacion (Complementos/SesionDeUbicacion): el sitio con que se calculo y de donde salieron los valores.
+        // El sitio (se marca en el mapa; con PRODISIS, con el que se calculo) y de donde salieron los valores (RespuestaEnRocaDeHoja).
         new DatoDeHoja(5, RespuestaEnRocaDeHoja.DatoLongitud, "longitud del sitio", null, (-180, 180)),
         new DatoDeHoja(6, RespuestaEnRocaDeHoja.DatoLatitud, "latitud del sitio", null, (-90, 90)),
         new DatoDeHoja(7, RespuestaEnRocaDeHoja.DatoOrigen, "origen de la respuesta en roca", null, SoloCadLink: true),
+
+        // «Calcular con PRODISIS»: un solo mensaje con la longitud y la latitud; CadLink calcula y escribe todo de una vez.
+        new DatoDeHoja(8, RespuestaEnRocaDeHoja.DatoCalcular, "ubicación del sitio para PRODISIS", null, Calcula: true),
     };
 
     public static DatoDeHoja? DeColumna(int columna) => Todos.FirstOrDefault(d => d.Columna == columna);
@@ -126,6 +131,13 @@ public sealed partial class LibroCalculo
         }
 
         var t = (texto ?? string.Empty).Trim();
+
+        // «Calcular con PRODISIS» no guarda lo que llega: calcula y escribe la a0r, la c, la Tr, la v, la d y el sitio (solo si CadLink trae
+        // PRODISIS: RespuestaEnRocaDeHoja.ConProdisis).
+        if (d.Calcula)
+        {
+            return RespuestaEnRocaDeHoja.CalcularConProdisis(this, hoja, t, out error);
+        }
 
         if (d.Opciones is { } ops)
         {

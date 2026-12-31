@@ -68,6 +68,11 @@
          figura 1.2 del MDOC CFE 2015. Lo arma tools/mapa_sismico/construir_mapa.py (ahi dice de donde sale cada cosa). -->
     <EmbeddedResource Include="Sismo\mapa-zonas-sismicas.json" LogicalName="CadLink.Memorias.Sismo.mapa-zonas-sismicas.json" />
 
+    <!-- Las curvas de peligro sismico de PRODISIS 4 (INEEL/CFE) para Sismo/Prodisis.cs: la respuesta en roca (a0r, c,
+         Tr, v y d) de un sitio por su longitud y su latitud, sin nada instalado y sin red. Las incluyo a proposito el
+         usuario, para probar (DISE es publico): no es para clientes (tools/verificar_instalador.py lo avisa). -->
+    <EmbeddedResource Include="Sismo\prodisis-peligro.bin" LogicalName="CadLink.Memorias.Sismo.prodisis-peligro.bin" />
+
   </ItemGroup>
 
   <PropertyGroup>

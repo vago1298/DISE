@@ -57,7 +57,8 @@ tools/prueba-ifc/salida/
 installer/revit-publicado/
 crear-instalador-revit.log
 
-# PRODISIS (datos y modo administrador de CFE/INEEL): nunca en este repositorio, que es publico.
+# PRODISIS (CFE/INEEL): sus mallas sueltas y lo del modo administrador, nunca. Los datos que lee CadLink
+# van incluidos a proposito (lo pidio el usuario, ronda 15) en client/src/CadLink.Memorias/Sismo/prodisis-peligro.bin.
 CADLINK_ADMIN/
 ubicacion_prodisis/
 *.bix

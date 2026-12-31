@@ -52,7 +52,9 @@ public static class ImagenesDeLaApp
         new ImagenDeLaApp(Sismo, ER, "Imagen 9", "el texto del MDOC sobre los espectros ER y EPR", null, "image8.png"),
         new ImagenDeLaApp(Sismo, ER, "Imagen 11", "la tabla 1.11 del MDOC (restricción de a0r, a0 y c)", null, "image9.png"),
         new ImagenDeLaApp(Sismo, ER, "Imagen 7", "el texto del MDOC sobre el espectro probabilista (ER y EPR)", null, "image10.png"),
-        new ImagenDeLaApp(Sismo, ER, "Imagen 10", "la captura de PRODISIS con los valores del sitio (a0r, c, Tr, zona)", ApartadoDelSitio, "image11.png"),
+        // La captura de PRODISIS tampoco sale (el usuario: «lo que no debe estar es la captura de pantalla de PRODISIS que viene del
+        // Excel»): sus valores se capturan en «Respuesta en roca». En Excel y en la memoria sigue como hoy.
+        new ImagenDeLaApp(Sismo, ER, "Imagen 10", "la captura de PRODISIS con los valores del sitio (a0r, c, Tr, zona)", null, "image11.png"),
 
         // ESPECTRO (EPR) MOC 2015 (el nombre de la hoja lleva un espacio al final: se compara sin el)
         new ImagenDeLaApp(Sismo, EPR, "Imagen 11", "el mapa chico de las zonas sísmicas", null, "image3.png"),

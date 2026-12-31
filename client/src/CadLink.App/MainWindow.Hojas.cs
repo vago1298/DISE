@@ -55,7 +55,6 @@ public partial class MainWindow
         var fila = 0;
         var columna = 0;
         var valor = string.Empty;
-        (string Lon, string Lat, string? Contrasena)? ubicacion = null;
 
         try
         {
@@ -78,19 +77,9 @@ public partial class MainWindow
                 return;
             }
 
-            // «Calcular con …» del complemento de ubicacion (solo lo manda la pagina si el equipo tiene uno: MainWindow.Complementos.cs).
-            // La contraseña solo pasa por aqui: no se escribe en la barra de estado ni en ningun archivo.
-            if (j.RootElement.TryGetProperty("ubicacion", out var ub) && ub.ValueKind == System.Text.Json.JsonValueKind.Object)
-            {
-                ubicacion = (TextoDe(ub, "lon"), TextoDe(ub, "lat"),
-                    ub.TryGetProperty("contrasena", out var pw) && pw.ValueKind == System.Text.Json.JsonValueKind.String ? pw.GetString() : null);
-            }
-            else
-            {
-                fila = j.RootElement.GetProperty("f").GetInt32();
-                columna = j.RootElement.GetProperty("c").GetInt32();
-                valor = j.RootElement.GetProperty("v").GetString() ?? string.Empty;
-            }
+            fila = j.RootElement.GetProperty("f").GetInt32();
+            columna = j.RootElement.GetProperty("c").GetInt32();
+            valor = j.RootElement.GetProperty("v").GetString() ?? string.Empty;
         }
         catch (Exception ex) when (ex is System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException)
         {
@@ -134,12 +123,6 @@ public partial class MainWindow
 
         if (_hojaRuta is null)
         {
-            return;
-        }
-
-        if (ubicacion is { } u)
-        {
-            _ = CalcularConComplementoAsync(_hojaRuta, hoja, u.Lon, u.Lat, u.Contrasena);
             return;
         }
 
@@ -350,9 +333,6 @@ public partial class MainWindow
 
             GuardarHojasEditadas();
             ExcelMotor.Apagar();
-
-            // El complemento de ubicacion (si lo hay) suelta sus datos de la memoria.
-            CerrarComplemento();
         };
 
         RefrescarListaHojas();

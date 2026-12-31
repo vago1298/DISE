@@ -581,9 +581,16 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
     /// Las imagenes que ImagenesDeLaApp manda a otro apartado (la captura de PRODISIS, junto a los datos del sitio
     /// que salen de ella): al principio de ese apartado, donde van a un lado de sus renglones (InteractivaHtml.AlLado).
     /// Si el apartado de donde sale se queda vacio (el del titulo de la hoja, sin nada mas), no queda una tarjeta vacia.
+    /// Tampoco si se queda vacio porque sus imagenes no salen (ER desde la ronda 15: su titulo solo tenia la captura de
+    /// PRODISIS, que ya no sale); solo en las hojas de la lista de ImagenesDeLaApp, las demas no cambian.
     /// </summary>
     private static void PonerEnSuApartado(List<BloqueApp> bloques, string libro, string hoja)
     {
+        if (ImagenesDeLaApp.DeLaHoja(libro, hoja).Any())
+        {
+            bloques.RemoveAll(b => b.Partes.Count == 0 && b.Botones.Count == 0);
+        }
+
         foreach (var origen in bloques.ToList())
         {
             foreach (var d in origen.Partes.OfType<DibujoApp>().ToList())

@@ -2377,16 +2377,18 @@ Cada hoja lleva un punto: verde si sus revisiones cumplen, rojo si alguna no cum
 **El mapa de México con las zonas sísmicas.** Muestra los 32 estados y las zonas A (baja), B (moderada), C (alta) y D (muy alta) de la figura 1.2 del MDOC CFE 2015, con los colores de la figura.
 - La zona de la hoja (C5) va con su color y su contorno. Las demás van tenues.
 - Con el ratón encima, un globo dice el estado, la zona en ese punto y qué parte del estado es de cada zona. Por ejemplo: «Oaxaca · zona D (Muy alta) · El estado: C 45 % · D 55 %».
-- **Pulsar una zona en el mapa la escribe en C5**, igual que escribir la celda, y la hoja se recalcula. El punto pulsado queda marcado.
+- **Pulsar un punto del mapa**: en ER toma su longitud y su latitud para «Calcular con PRODISIS» (abajo, en «Respuesta en roca»); no escribe la zona. Si CadLink está en «capturar a mano», la zona del punto se escribe en C5, igual que escribir la celda, y la hoja se recalcula. El punto pulsado queda marcado.
 - La leyenda de abajo hace lo mismo: un botón por zona, con su rango de a0r de la tabla 1.3. La zona de la hoja va oprimida, y «← a0r» marca la que le toca a la a0r.
 - Para moverse: la rueda acerca hacia el cursor, arrastrar mueve el mapa, + y − acercan y alejan, y «País» o el doble clic vuelven a todo el país.
 
-El mapa dice que **las zonas son aproximadas, de referencia: la zona que vale es la que se escribe en la hoja**, la de la tabla 1.3 del MDOC con la a0r de PRODISIS del sitio. El libro no trae la ubicación de la obra, así que el mapa no pone un punto por su cuenta. Solo marca el que pulses.
+El mapa dice que **las zonas son aproximadas, de referencia: la zona que vale es la que se escribe en la hoja**, la de la tabla 1.3 del MDOC con la a0r de PRODISIS del sitio.
+
+**El sitio en el mapa.** Al escribir la longitud y la latitud del sitio en «Respuesta en roca», el mapa marca el punto y se acerca a él. Abajo del mapa dice «El sitio: Oaxaca, zona D (tabla 1.3 con a0r = 220.59 cm/s² de PRODISIS)». La zona sale de la a0r, no de la figura. Si la hoja tiene otra zona en C5, lo avisa con el botón «Usar D». Al abrir una copia ya calculada, el mapa marca el sitio guardado.
 
 **La ficha.**
 - **Sitio:**
   - la zona;
-  - la **a0r de PRODISIS**. Va a V8 de la hoja, que está fuera del área de impresión. En ER se captura abajo, en el recuadro «Respuesta en roca de PRODISIS 4», junto con la c, la Tr, la v y la d (ver «FRes y FSit como PRODISIS»); en EPR se escribe aquí;
+  - la **a0r de PRODISIS**. Va a V8 de la hoja, que está fuera del área de impresión. En ER sale abajo, en el recuadro «Respuesta en roca de PRODISIS 4», junto con la c, la Tr, la v y la d: la calcula CadLink con «Calcular con PRODISIS» o la capturas a mano (ver «FRes y FSit como PRODISIS»). En EPR se escribe aquí;
   - el tipo de terreno, con botones I, II y III que escriben C6.
 - **La revisión de la tabla 1.3.** Con la a0r, el recuadro dice qué zona le toca: D si a0r ≥ 200, C si es de 100 a 200, B si es de 50 a 100 y A si es menor que 50 (cm/s²).
   - Si coincide con la de la hoja, lo dice en verde.
@@ -2403,12 +2405,7 @@ Con el ratón encima, la gráfica lee el renglón de la tabla: T, Sa, servicio, 
 
 Esta gráfica reemplaza en la app a la del libro que dibujaba esas mismas cuatro series. La de ER contra EPR sigue como estaba.
 
-**El cortante basal de X y de Y.** Para cada dirección:
-- el cortante actuante V0 y el peso WT;
-- los mínimos que calcula la hoja: 0.7·a(Te0)·WT/(Q'·R·ρ), a(0)·WT/(Q'(0)·R(0)·ρ) y el mismo con Acd;
-- la barra D/C, que es el mayor mínimo entre V0. Verde hasta 0.90, ámbar hasta 1.00 y rojo arriba;
-- lo que dice la hoja («CUMPLE» y su conclusión) y el inciso;
-- «ir a la hoja», para abrir la hoja de esa dirección.
+El cortante basal (V0 contra sus mínimos) ya no va en este recuadro: en la hoja del espectro todavía no se necesita. Está en las hojas CORTANTE BASAL X y Y, que no cambian.
 
 ### En ESPECTRO (EPR)
 
@@ -2598,7 +2595,7 @@ Los valores son los de la tabla de la hoja. Si el libro está abierto en Excel, 
 
 La zona es la de C5 de ER, también en EPR. El mapa se quita con la casilla «Con sus dibujos de CadLink» de la sección; la gráfica no, porque es de la hoja.
 
-**La nota de PRODISIS.** Al final de 2.3.2 va un párrafo con de dónde salen la a0r y la c: «a0r y c obtenidos con PRODISIS (INEEL/CFE), capturados por el usuario: a0r = 220.59 cm/s², c = 614.91 cm/s², Tr = 345.8 años.», con la v y la d si se capturaron. Si FRes y FSit van «como PRODISIS», agrega que son los de PRODISIS (en terreno I, «FRes = c/a0r = 614.91/220.59 = 2.788; FSit = 1»). Sin la c dice «a0r obtenida con PRODISIS (INEEL/CFE), capturada por el usuario». La nota sale aunque se apague la casilla de los dibujos.
+**La nota de PRODISIS.** Al final de 2.3.2 va un párrafo con de dónde salen la a0r y la c. Si las calculó CadLink con «Calcular con PRODISIS»: «a0r, c y Tr calculados con PRODISIS 4 (INEEL/CFE) para lon −96.7242, lat 17.0646: a0r = 220.59 cm/s², c = 614.91 cm/s², Tr = 345.2 años, v máx = 23.0 cm/s, d máx = 44.0 cm.». Si las capturaste: «a0r y c obtenidos con PRODISIS (INEEL/CFE), capturados por el usuario: a0r = 220.59 cm/s², c = 614.91 cm/s², Tr = 345.8 años.», con la v y la d si se capturaron. Si FRes y FSit van «como PRODISIS», agrega que son los de PRODISIS (en terreno I, «FRes = c/a0r = 614.91/220.59 = 2.788; FSit = 1»). Sin la c dice «a0r obtenida con PRODISIS (INEEL/CFE), capturada por el usuario». La nota sale aunque se apague la casilla de los dibujos.
 
 ## «Usar estos datos en la memoria»
 
@@ -2611,11 +2608,11 @@ Una sección cuyo libro todavía tiene los datos de ejemplo de su plantilla no s
 
 ## FRes y FSit como PRODISIS
 
-PRODISIS 4 (INEEL/CFE) da, con la longitud y la latitud de la obra, la **respuesta en roca**: a0r, c, el periodo de retorno, la velocidad máxima y el desplazamiento máximo. CadLink **no trae los datos de PRODISIS** y no los lee: tú corres tu PRODISIS y capturas lo que te da. Con eso CadLink calcula FRes y FSit como los calcula PRODISIS, con las fórmulas del MDOC CFE 2015. El libro de sismo de la empresa no cambia.
+PRODISIS 4 (INEEL/CFE) da, con la longitud y la latitud de la obra, la **respuesta en roca**: a0r, c, el periodo de retorno, la velocidad máxima y el desplazamiento máximo. CadLink la calcula con «Calcular con PRODISIS» (ver «PRODISIS incluido en CadLink»), o tú la capturas de tu PRODISIS. Con eso CadLink calcula FRes y FSit como los calcula PRODISIS, con las fórmulas del MDOC CFE 2015. El libro de sismo de la empresa no cambia.
 
-### Qué capturas
+### Qué capturas (o qué escribe «Calcular con PRODISIS»)
 
-En la vista de **ESPECTRO (ER) MOC 2015**, debajo del mapa y de la ficha, está el recuadro **«Respuesta en roca de PRODISIS 4 (INEEL/CFE)»**. Ahí escribes lo que da PRODISIS en «Respuesta en roca»:
+En la vista de **ESPECTRO (ER) MOC 2015**, debajo del mapa y de la ficha, está el recuadro **«Respuesta en roca de PRODISIS 4 (INEEL/CFE)»**. Arriba van la longitud y la latitud del sitio y el botón «Calcular con PRODISIS». Abajo, lo que da PRODISIS en «Respuesta en roca», que el botón llena y que también puedes escribir a mano:
 
 | Dato | Dónde queda |
 |---|---|
@@ -2624,7 +2621,7 @@ En la vista de **ESPECTRO (ER) MOC 2015**, debajo del mapa y de la ficha, está 
 | Tr (años) | En Q11 de la hoja (la hoja solo la anota) |
 | v máx (cm/s), d máx (cm) | Opcionales. CadLink los guarda en tu copia y los pone en la memoria |
 
-Lo que no tiene celda (c, v y d) se guarda **en tu copia de trabajo del libro**, en una parte propia de CadLink que Excel conserva y no muestra. Nunca se escribe en la plantilla de la empresa. Si abres la copia en Excel, la guardas y la vuelves a abrir en CadLink, los datos siguen ahí. Para escribirlos, el libro no debe estar abierto en Excel.
+Lo que no tiene celda (c, v, d, la longitud y la latitud) se guarda **en tu copia de trabajo del libro**, en una parte propia de CadLink que Excel conserva y no muestra. Nunca se escribe en la plantilla de la empresa. Si abres la copia en Excel, la guardas y la vuelves a abrir en CadLink, los datos siguen ahí. Para escribirlos, el libro no debe estar abierto en Excel.
 
 ### Qué calcula CadLink
 
@@ -2648,7 +2645,7 @@ El recuadro pone en una tabla lo que da CadLink junto a lo que tiene la hoja, co
 
 El botón **?** de cada renglón dice de dónde sale, con sus números. Por ejemplo: «Terreno tipo I (roca): FRes = c / a0r = 614.91 / 220.59 = 2.788, como PRODISIS».
 
-Abajo va la nota **«a0r y c obtenidos con PRODISIS (INEEL/CFE), capturados por el usuario.»**
+Abajo va la nota: **«a0r, c y Tr calculados con PRODISIS 4 (INEEL/CFE) para lon −96.7242, lat 17.0646.»** si los calculó CadLink, o **«a0r y c obtenidos con PRODISIS (INEEL/CFE), capturados por el usuario.»** si los escribiste tú.
 
 ### El control: «FRes y FSit del espectro»
 
@@ -2663,29 +2660,4 @@ En ESPECTRO (EPR) no hay recuadro: su terreno y su zona salen de ER, y su a0r (l
 
 ### En la memoria
 
-Al final de 2.3.2 va la nota: «a0r y c obtenidos con PRODISIS (INEEL/CFE), capturados por el usuario: a0r = 220.59 cm/s², c = 614.91 cm/s², Tr = 345.8 años.». Si FRes y FSit van «como PRODISIS», agrega «FRes y FSit del espectro son los de PRODISIS (terreno tipo I: FRes = c/a0r = 614.91/220.59 = 2.788; FSit = 1).».
-
-## Calcular la respuesta en roca con un complemento del equipo
-
-En la vista de **ESPECTRO (ER)**, el recuadro «Respuesta en roca de PRODISIS 4» sirve para capturar a mano lo que da tu PRODISIS (a0r, c, Tr, v máx y d máx). Así funciona CadLink en cualquier computadora.
-
-Si en tu computadora hay un **complemento de ubicación**, el mismo recuadro trae además una franja «Con la ubicación del sitio, en este equipo». El complemento se instala aparte y no viene con CadLink. CadLink lo busca en `%LOCALAPPDATA%\CadLink\Admin`, o en la carpeta que diga la variable de entorno `CADLINK_ADMIN`. La franja tiene:
-
-- **Longitud** y **Latitud** del sitio, en grados con decimales. La longitud va **con su signo**: al oeste es negativa, por ejemplo −96.7242. Si la escribes sin el signo, CadLink te lo dice y no calcula.
-- **Contraseña**: la del complemento. Se pide una sola vez cada que abres CadLink. No se guarda en ningún lado: ni en el libro, ni en la barra de estado, ni en la página.
-- El botón **«Calcular con …»**, con el nombre del complemento.
-
-Al pulsar el botón, CadLink escribe lo que da el complemento en tu copia de trabajo del libro, nunca en la plantilla, en los mismos lugares que lo capturado a mano:
-
-- la a0r en V8 y la Tr en Q11;
-- la c, la v máx y la d máx en la parte de CadLink del libro;
-- la longitud y la latitud.
-
-Después vuelve a calcular la hoja. Los valores se escriben como los muestra PRODISIS (a0r, c y Tr con dos decimales; v y d en enteros), así que capturarlos a mano da el mismo espectro. Abajo sale en verde lo calculado, por ejemplo «Calculado con … : a0r = 220.59 cm/s², c = 614.91 cm/s², Tr = 345.21 años, v máx = 23 cm/s, d máx = 44 cm (zona D por la a0r)».
-
-- **La nota** de la vista y de la memoria (2.3.2) es la del complemento, con las coordenadas del sitio, en lugar de «capturados por el usuario». Si después escribes a mano otra a0r, Tr, c, v o d, la nota vuelve a «capturados por el usuario».
-- **Con la contraseña incorrecta** sale «Contraseña incorrecta» y no cambia nada: puedes volver a intentarlo o capturar los valores a mano.
-- **Con el libro abierto en Excel** no se escribe: la barra de estado pide cerrarlo.
-- **Al cerrar CadLink**, el complemento suelta sus datos.
-
-Sin la carpeta del complemento, CadLink no muestra nada de esto y no pide ninguna contraseña.
+Al final de 2.3.2 va la nota (ver «La gráfica del espectro y el mapa sísmico en 2.3.2»): «a0r, c y Tr calculados con PRODISIS 4 (INEEL/CFE) para lon …, lat …: a0r = …» o «a0r y c obtenidos con PRODISIS (INEEL/CFE), capturados por el usuario: a0r = 220.59 cm/s², c = 614.91 cm/s², Tr = 345.8 años.». Si FRes y FSit van «como PRODISIS», agrega «FRes y FSit del espectro son los de PRODISIS (terreno tipo I: FRes = c/a0r = 614.91/220.59 = 2.788; FSit = 1).».
