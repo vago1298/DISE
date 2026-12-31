@@ -72,6 +72,7 @@
          Tr, v y d) de un sitio por su longitud y su latitud, sin nada instalado y sin red. Las incluyo a proposito el
          usuario, para probar (DISE es publico): no es para clientes (tools/verificar_instalador.py lo avisa). -->
     <EmbeddedResource Include="Sismo\prodisis-peligro.bin" LogicalName="CadLink.Memorias.Sismo.prodisis-peligro.bin" />
+    <EmbeddedResource Include="Sismo\prodisis-municipios.json" LogicalName="CadLink.Memorias.Sismo.prodisis-municipios.json" />
 
   </ItemGroup>
 

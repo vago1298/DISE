@@ -405,6 +405,15 @@ internal static class PruebaProdisisEnLaHoja
             S(r, "aLos5") + " | " + S(r, "liberado") + " | " + S(r, "sinRespuesta"));
         Check("node: si CadLink contesta que no pudo (libro abierto en Excel, error), la página lo dice abajo del botón y lo libera",
             S(r, "conError") == "{\"boton\":\"Calcular con PRODISIS\",\"msg\":\"El libro está abierto en Excel: ciérralo.\"}", S(r, "conError"));
+        Check("node: «O por municipio», como PRODISIS: 32 estados; sin estado no hay municipios; Oaxaca trae los 587 de la lista de PRODISIS; Oaxaca De Juárez pone lon −96.7242, lat 17.0646, lo marca en el mapa y el botón lo manda",
+            r.TryGetProperty("municipio", out var mu) && mu.GetProperty("hay").GetBoolean() && mu.GetProperty("estados").GetInt32() == 32
+            && mu.GetProperty("sinEstado").GetBoolean() && mu.GetProperty("oaxaca").GetInt32() == 587
+            && mu.GetProperty("lon").GetString() == "-96.7242" && mu.GetProperty("lat").GetString() == "17.0646" && mu.GetProperty("marca").GetBoolean()
+            && mu.GetProperty("mandado").GetRawText() == "[{\"f\":0,\"c\":8,\"v\":\"-96.7242;17.0646\"}]", S(r, "municipio"));
+        Check("los municipios de PRODISIS (Sismo/Municipios): 32 estados, 2 463 municipios, todos dentro de la malla; Oaxaca De Juárez en −96.7242, 17.0646",
+            CadLink.Memorias.Sismo.Municipios.Estados.Count == 32 && CadLink.Memorias.Sismo.Municipios.Estados.Sum(e => e.Municipios.Count) == 2463
+            && CadLink.Memorias.Sismo.Municipios.Estados.SelectMany(e => e.Municipios).All(m => RespuestaEnRocaDeHoja.RevisarSitio(m.Lon.ToString("R", Inv), m.Lat.ToString("R", Inv), out _, out _) is null)
+            && CadLink.Memorias.Sismo.Municipios.Coordenadas("Oaxaca", "oaxaca de juárez") == (-96.7242, 17.0646));
         Check("node: pulsar un punto del mapa toma su longitud y su latitud (no escribe la zona de la figura)",
             S(r, "pulsado") == "{\"lon\":\"-97.000\",\"lat\":\"18.000\",\"mandados\":0}", S(r, "pulsado"));
 

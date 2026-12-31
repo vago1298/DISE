@@ -145,6 +145,27 @@ if (modo === 'antes') {
   const p = P.ventana.__sismo.api.pulsar(-97, 18);
   r.pulsado = { lon: $('sz-si-lon') ? $('sz-si-lon').value : null, lat: $('sz-si-lat') ? $('sz-si-lat').value : null, mandados: enviados.length };
   r.pulsadoDa = p;
+
+  // Por municipio, como PRODISIS: el estado llena los municipios; el municipio pone sus coordenadas; el boton las manda.
+  const se = $('sz-mu-e'), sm = $('sz-mu-m');
+  r.municipio = { hay: !!se && !!sm, estados: se ? se.querySelectorAll('option').length - 1 : 0, sinEstado: sm ? sm.disabled : null };
+  if (se && sm) {
+    const oax = se.querySelectorAll('option').find((o) => o.textContent === 'Oaxaca');
+    se.value = oax ? oax.getAttribute('value') : '-1';
+    despachar(se, { type: 'change', bubbles: true });
+    const sm2 = $('sz-mu-m');
+    const ops = sm2.querySelectorAll('option');
+    r.municipio.oaxaca = ops.length - 1;
+    const odj = ops.find((o) => o.textContent === 'Oaxaca De Juárez');
+    sm2.value = odj ? odj.getAttribute('value') : '-1';
+    despachar(sm2, { type: 'change', bubbles: true });
+    r.municipio.lon = $('sz-si-lon').value;
+    r.municipio.lat = $('sz-si-lat').value;
+    r.municipio.marca = P.marcado();
+    enviados.length = 0;
+    clic($('sz-si-ir'));
+    r.municipio.mandado = enviados.slice();
+  }
 } else if (modo === 'despues') {
   const P = cargar(process.argv[3]);
   const { enviados, $ } = P;

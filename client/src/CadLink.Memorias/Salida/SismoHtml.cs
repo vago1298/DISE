@@ -125,7 +125,9 @@ public static class SismoHtml
 
     /// <summary>Los datos de la pagina: window.__sismo = {e: estado, m: mapa, c: colores}.</summary>
     public static string Datos(AppDeHoja app, SismoApp s, bool oscuro) =>
-        "{\"e\":" + Estado(app, s) + ",\"m\":" + Mapa + ",\"c\":" + JsonSerializer.Serialize(Colores(oscuro)) + "}";
+        "{\"e\":" + Estado(app, s) + ",\"m\":" + Mapa + ",\"c\":" + JsonSerializer.Serialize(Colores(oscuro))
+        // Los estados y municipios de PRODISIS (para escoger el sitio por municipio), solo con «Calcular con PRODISIS».
+        + (s.RespuestaEnRoca is { ConProdisis: true } ? ",\"mu\":" + Sismo.Municipios.Json : string.Empty) + "}";
 
     /// <summary>
     /// El estado del recuadro (lo que cambia con los datos), en JSON: la zona, el terreno, la a0r, los
@@ -386,6 +388,9 @@ public static class SismoHtml
 .sz-ub .sz-ubt{color:{{marca}};font-weight:600;}
 .sz-ub .sz-entrada{width:96px;}
 .sz-ub-ir{font-weight:600;}
+.sz-mu{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:0 0 6px 0;padding:4px 8px;border:1px dashed {{borde}};border-radius:6px;background:{{panel}};}
+.sz-mu .sz-ubt{color:{{marca}};font-weight:600;}
+.sz-mu select{font:inherit;font-size:12.5px;padding:1px 4px;border:1px solid {{borde}};border-radius:4px;background:{{tarjeta}};color:{{texto}};max-width:260px;}
 .sz-ub-ir[aria-busy="true"]{opacity:.7;cursor:progress;}
 .sz-sitio{font-size:12px;color:{{texto}};margin:4px 0 0 0;}
 .sz-sitio b{color:{{marca}};}
@@ -557,7 +562,7 @@ public static class SismoHtml
     // Con PRODISIS, el punto pulsado da la longitud y la latitud del sitio (abajo, «Calcular con PRODISIS»); la zona no se escribe:
     // sale de la a0r de PRODISIS (tabla 1.3) y se escoge en la leyenda o con «Usar …».
     if (E.pr && E.pr.pp){
-      siLon = punto.lon.toFixed(3); siLat = punto.lat.toFixed(3); siAviso = ''; sitioVisto = punto.lon + ',' + punto.lat;
+      siLon = punto.lon.toFixed(3); siLat = punto.lat.toFixed(3); siAviso = ''; sitioVisto = punto.lon + ',' + punto.lat; muM = -1;
       pintarProdisis();
       return {zona: z, escrita: false, sitio: true};
     }
@@ -670,6 +675,27 @@ public static class SismoHtml
   // siAviso: lo que la pagina misma ve mal antes de mandar nada (vacias, mal escritas, sin signo, fuera de la malla de PRODISIS; CadLink
   // lo vuelve a revisar con los mismos textos: RespuestaEnRocaDeHoja.RevisarSitio). siEspera: se mando «Calcular con PRODISIS».
   var siLon = null, siLat = null, siAviso = '', siEspera = false;
+  // El sitio por municipio, como en PRODISIS (Sismo/Municipios): primero el estado y luego sus municipios. muE y muM: lo escogido
+  // (indices en S.mu.estados); al escoger el municipio se escriben su longitud y su latitud arriba y se marcan en el mapa.
+  var MU = S.mu && S.mu.estados ? S.mu.estados : null, muE = -1, muM = -1;
+  function opcionesDeMunicipio(e){
+    if (!MU || e < 0 || !MU[e]) return '<option value="-1">— primero el estado —</option>';
+    // PRODISIS repite algunos nombres (con otro punto): esos llevan sus coordenadas para distinguirlos.
+    var veces = {}; MU[e][1].forEach(function(m){ veces[m[0]] = (veces[m[0]] || 0) + 1; });
+    return '<option value="-1">— municipio —</option>' + MU[e][1].map(function(m, i){
+      return '<option value="' + i + '"' + (i === muM ? ' selected' : '') + '>' + esc(m[0]) + (veces[m[0]] > 1 ? ' (' + coord(m[1]) + ', ' + coord(m[2]) + ')' : '') + '</option>'; }).join('');
+  }
+  function escogerMunicipio(e, m){
+    muE = e; muM = m;
+    if (!MU || e < 0 || m < 0 || !MU[e] || !MU[e][1][m]) return;
+    var x = MU[e][1][m];
+    siLon = String(x[1]); siLat = String(x[2]); siAviso = '';
+    var lo = $('sz-si-lon'), la = $('sz-si-lat');
+    if (lo) lo.value = siLon; if (la) la.value = siLat;
+    var mm = $('sz-si-msg'); if (mm && mm.parentNode) mm.parentNode.removeChild(mm);
+    // Con PRODISIS se calcula con el boton (o Enter), como al escribirlas a mano.
+    sitioEnElMapa();
+  }
   // Como LibroCalculo.NumeroConSigno: el «−» de imprenta vale como menos y la coma decimal como punto; nada mas que el numero.
   function numeroDe(t){
     if (t == null) return null;
@@ -761,6 +787,11 @@ public static class SismoHtml
       + ' title="En grados con decimales (norte, positiva). CadLink la guarda en tu copia del libro"> °</label>'
       + (PP ? '<button type="button" class="sz-chip sz-ub-ir" id="sz-si-ir"' + (siEspera ? ' aria-busy="true">Calculando…' : '>' + esc(PP.b)) + '</button>' : '')
       + '</div>';
+    if (MU) o += '<div class="sz-mu" id="sz-mu"><span class="sz-ubt">O por municipio</span>'
+      + '<label class="sz-pc"><span class="sz-n">Estado</span><select id="sz-mu-e"><option value="-1">— estado —</option>'
+      + MU.map(function(e, i){ return '<option value="' + i + '"' + (i === muE ? ' selected' : '') + '>' + esc(e[0]) + '</option>'; }).join('') + '</select></label>'
+      + '<label class="sz-pc"><span class="sz-n">Municipio</span><select id="sz-mu-m"' + (muE < 0 ? ' disabled' : '') + '>' + opcionesDeMunicipio(muE) + '</select></label>'
+      + '<small class="sz-cl">Como en PRODISIS: las coordenadas de su lista de municipios.</small></div>';
     // Abajo del sitio: lo que la pagina ve mal (en ambar) o lo que calculo CadLink con PRODISIS (en verde).
     var msg = siAviso ? ['sz-aviso', siAviso] : PP && R.dePr && R.lon && R.lon.v != null && R.lat && R.lat.v != null ? ['sz-bien', mensajeCalculado(R)] : null;
     if (msg) o += '<p class="' + msg[0] + '" id="sz-si-msg">' + esc(msg[1]) + '</p>';
@@ -813,6 +844,7 @@ public static class SismoHtml
       // Con PRODISIS las dos van juntas en el boton (o con Enter); mientras se escriben, el punto se mueve en el mapa.
       a.oninput = function(){
         if (a === lo) siLon = a.value; else siLat = a.value;
+        muM = -1; var sm2 = $('sz-mu-m'); if (sm2) sm2.value = '-1';
         if (siAviso){ siAviso = ''; var mm = $('sz-si-msg'); if (mm && mm.parentNode) mm.parentNode.removeChild(mm); }
         sitioEnElMapa();
       };
@@ -824,6 +856,12 @@ public static class SismoHtml
       entrada(la, R.lat.f, R.lat.c, true);
       [lo, la].forEach(function(a){ a.addEventListener('input', sitioEnElMapa); });
     }
+    var se = $('sz-mu-e'), sm = $('sz-mu-m');
+    if (se) se.onchange = function(){
+      muE = +se.value; muM = -1;
+      if (sm){ sm.innerHTML = opcionesDeMunicipio(muE); sm.disabled = muE < 0; }
+    };
+    if (sm) sm.onchange = function(){ escogerMunicipio(muE, +sm.value); };
     sitioEnElMapa();
   }
   // «Calcular con PRODISIS»: lo que la pagina ve mal se dice aqui y no se manda; si esta bien, un solo dato de CadLink con
@@ -992,7 +1030,7 @@ public static class SismoHtml
   }
   poner();
   window.addEventListener('load', poner);
-  S.api = {respuesta: respuesta, zonaEn: zonaEn, estadoEn: function(lon, lat){ var e = estadoEn(lon, lat); return e ? e.n : null; }, pulsar: pulsar, elegirZona: elegirZona, revisarSitio: revisarSitio, calcularSitio: calcularSitio,
+  S.api = {escogerMunicipio: escogerMunicipio, respuesta: respuesta, zonaEn: zonaEn, estadoEn: function(lon, lat){ var e = estadoEn(lon, lat); return e ? e.n : null; }, pulsar: pulsar, elegirZona: elegirZona, revisarSitio: revisarSitio, calcularSitio: calcularSitio,
     cursor: moverCursor, en: en, rango: function(r){ hasta = r; pintarGrafica(); }, vista: function(){ return vb; }, acercar: acercar, describir: describir};
 })();
 </script>

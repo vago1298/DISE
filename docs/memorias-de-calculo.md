@@ -2625,6 +2625,8 @@ Lo que no tiene celda (c, v, d, la longitud y la latitud) se guarda **en tu copi
 
 La longitud y la latitud se escriben a mano o se toman pulsando un punto del mapa. La c, la a0r y la Tr van con dos decimales.
 
+También se pueden escoger **por municipio**, como en PRODISIS: en «O por municipio» escoges el estado, la lista de municipios se filtra a los de ese estado y, al escoger uno, sus coordenadas se escriben arriba y se marcan en el mapa. Después se pulsa «Calcular con PRODISIS». La lista es la de PRODISIS 4 tal cual (32 estados y 2 463 municipios, en `client/src/CadLink.Memorias/Sismo/prodisis-municipios.json`); PRODISIS repite algunos nombres con otro punto, y esos salen con sus coordenadas para distinguirlos.
+
 ### En ESPECTRO (EPR): el periodo de retorno
 
 La vista de **ESPECTRO (EPR) MOC 2015** tiene el mismo recuadro, sin FRes ni FSit (en EPR salen de ER). La longitud y la latitud son las de ER mientras EPR no tenga las suyas. «Calcular con PRODISIS» usa la **Tr que escribes en Q11** y escribe en V8 la a0r de PRODISIS para ese periodo de retorno, más la c, la v y la d. La Tr no la cambia. Si cambias a mano la Tr, la a0r o el sitio, la nota vuelve a «capturada por el usuario». Ejemplo: Oaxaca (−96.7242, 17.0646) con Tr = 100 años da a0r = 128.58 y c = 353.17 cm/s².
