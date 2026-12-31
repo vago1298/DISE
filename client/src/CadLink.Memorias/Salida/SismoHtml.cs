@@ -86,7 +86,9 @@ public static class SismoHtml
         var sb = new StringBuilder(4096);
         sb.Append("<div class=\"sismo\" id=\"").Append(Id).Append("\">");
         sb.Append("<div class=\"sz-pasos\" id=\"sz-pasos\"></div>");
-        sb.Append("<div class=\"sz-fila\"><div class=\"sz-mapa-caja\">")
+        // El mapa no se ve en la vista de CadLink (lo pidio el usuario: «quita esa tabla de ahi, no debe aparecer en CadLink»);
+        // se queda en la pagina, escondido, para no cambiar el script, y va en la memoria como croquis (MapaSismicoEnLaMemoria).
+        sb.Append("<div class=\"sz-fila\"><div class=\"sz-mapa-caja\" hidden>")
           .Append("<div class=\"sz-titulo\">Regionalización sísmica de la República Mexicana (MDOC CFE 2015, figura 1.2)</div>")
           .Append("<div class=\"sz-mapa\" id=\"sz-mapa\"><div class=\"sz-lienzo\" id=\"sz-lienzo\"></div>")
           .Append("<div class=\"sz-zoom\"><button type=\"button\" data-zoom=\"mas\" title=\"Acercar (también con la rueda)\">+</button>")
@@ -97,7 +99,7 @@ public static class SismoHtml
           .Append("<p class=\"sz-aviso-mapa\">Zonas aproximadas, de referencia: la zona que vale es la que se escribe en la hoja ")
           .Append("(tabla 1.3 del MDOC con la a0r de PRODISIS del sitio).</p>")
           .Append("<p class=\"sz-fuente\">Estados: Natural Earth (dominio público). Zonas: digitalizadas de la figura 1.2 del MDOC CFE 2015. ")
-          .Append("Pulsa una zona para escribirla en la hoja; arrastra para mover, rueda para acercar.</p>")
+          .Append("Pulsa una zona para escribirla en la hoja (la a0r no cambia: es la de PRODISIS, abajo en «Respuesta en roca»; con «Calcular con …» el punto pulsado da su longitud y su latitud); arrastra para mover, rueda para acercar.</p>")
           .Append("</div><div class=\"sz-ficha\" id=\"sz-ficha\"></div></div>");
 
         // La respuesta en roca de PRODISIS (lo que captura el usuario) y FRes y FSit como PRODISIS (RespuestaEnRocaDeHoja).
@@ -317,6 +319,7 @@ public static class SismoHtml
 .sz-pt{display:inline-block;width:8px;height:8px;border-radius:4px;background:{{tenue}};}
 .sz-pt.si{background:#2e9d4a;}.sz-pt.no{background:#dc2626;}.sz-pt.pend{background:#d99a1e;}
 .sz-fila{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start;}
+.sz-mapa-caja[hidden]{display:none!important;}
 .sz-mapa-caja{flex:1 1 430px;min-width:300px;}
 .sz-ficha{flex:1 1 320px;min-width:280px;}
 .sz-titulo{font-weight:600;color:{{marca}};font-size:12.5px;margin:0 0 4px 0;}
@@ -544,6 +547,14 @@ public static class SismoHtml
     punto = {lon: +lon.toFixed(3), lat: +lat.toFixed(3)};
     try { window.sessionStorage.setItem('cadlink-sismo-punto', JSON.stringify(punto)); } catch (e) {}
     marcar();
+    // Con el complemento de ubicacion del equipo, el punto pulsado llena la longitud y la latitud de «Calcular con …»
+    // (si ya se abrio con la contraseña, calcula de una vez): asi la a0r sale de ese punto y no solo la zona.
+    var U = E.pr && E.pr.ub;
+    if (U){
+      ubLon = punto.lon.toFixed(4); ubLat = punto.lat.toFixed(4);
+      if (typeof pintarProdisis === 'function') pintarProdisis();
+      if (U.ab){ calcularUb(); return {zona: z, escrita: false, ubicacion: true}; }
+    }
     var escrita = false;
     if (!z) aviso = 'En ese punto la figura 1.2 no da zona (islas que no pinta): escoge la zona en la leyenda.';
     else escrita = elegirZona(z);
