@@ -77,6 +77,7 @@ internal static partial class PruebaSismo10
 
         Espectro(App(HojaER), App(HojaEPR));
         Crujias(calc, App);
+        Sobrantes(calc, App);
         Imagenes(ruta, formato, App);
         Irregularidades(calc, formato, App);
         PisosSimulados();
@@ -130,12 +131,13 @@ internal static partial class PruebaSismo10
 
     private static void Espectro(AppDeHoja er, AppDeHoja epr)
     {
-        var apartados = new[] { "Sitio y suelo", "Tipo de estructura y comportamiento", "Factor por redundancia ρ (3.3.1.4)", "Parámetros del espectro", "Coeficientes para el análisis estático" };
+        // Ronda 18: los coeficientes para el analisis estatico primero, justo arriba de la grafica del espectro (que va en su apartado).
+        var apartados = new[] { "Coeficientes para el análisis estático", "Sitio y suelo", "Tipo de estructura y comportamiento", "Factor por redundancia ρ (3.3.1.4)", "Parámetros del espectro" };
         var titulos = er.Bloques.Select(b => b.Titulo ?? string.Empty).ToList();
         var k = er.Bloques.ToList().FindIndex(b => b.Partes.OfType<SismoApp>().Any());
-        Check("ER: después del recuadro sísmico van los cinco apartados de los datos, en el orden en que se usan",
+        Check("ER: después del recuadro sísmico van los cinco apartados de los datos: los coeficientes (con la gráfica) y luego en el orden en que se usan",
             k >= 0 && titulos.Skip(k + 1).Take(5).SequenceEqual(apartados), string.Join(" | ", titulos));
-        Check("ER: el apartado del recuadro («VALORES QUE MODIFICAN EL ESPECTRO») ya no lleva los renglones pegados de antes (solo el recuadro)",
+        Check("ER: el apartado del recuadro (sin su título «VALORES QUE MODIFICAN EL ESPECTRO» desde la ronda 18) ya no lleva los renglones pegados de antes (solo el recuadro)",
             k >= 0 && er.Bloques[k].Partes.All(p => p is SismoApp), string.Join(", ", er.Bloques[Math.Max(0, k)].Partes.Select(p => p.GetType().Name)));
 
         var orden = new List<string>();
@@ -163,8 +165,10 @@ internal static partial class PruebaSismo10
             mal.Count == 0, string.Join("; ", mal));
         var enLaPagina = er.Bloques.SelectMany(b => b.Partes.OfType<RenglonApp>()).SelectMany(r => r.Valores)
             .Select(v => LibroConFormato.NombreColumna(v.Columna) + v.Fila.ToString(Inv)).Where(orden.Contains).ToList();
-        Check("ER: y en el orden de la lista (zona, a0r de PRODISIS, Tr, a0r de la hoja, datos del suelo, tipo de terreno, Ts; tipo de estructura... ρ; a0, c; coeficientes)",
-            enLaPagina.SequenceEqual(EsperadoER.Select(e => e.Celda)), string.Join(",", enLaPagina));
+        // Los coeficientes van primero (ronda 18: justo arriba de la grafica); los demas, en el orden de la lista.
+        var enOrden = EsperadoER.Where(e => e.Apartado == apartados[0]).Concat(EsperadoER.Where(e => e.Apartado != apartados[0])).Select(e => e.Celda);
+        Check("ER: y en el orden de la lista (coeficientes; zona, a0r de PRODISIS, Tr, a0r de la hoja, datos del suelo, tipo de terreno, Ts; tipo de estructura... ρ; a0, c)",
+            enLaPagina.SequenceEqual(enOrden), string.Join(",", enLaPagina));
         Check("ER: cada renglón del formulario lleva su nota (de dónde sale o qué es), salvo Vs, Hs y el periodo del depósito",
             EsperadoER.Where(e => e.Celda is not ("R6" or "S6" or "T6")).All(e => Renglon(er, Ref(e.Celda).Fila, Ref(e.Celda).Columna)?.Renglon.Nota is { Length: > 10 }));
 
@@ -196,6 +200,31 @@ internal static partial class PruebaSismo10
         Check("ER: la página lleva cada dato con su id (V8, V9, V10 y AK12, fuera del área de impresión, también)",
             new[] { "v8_22", "v9_22", "v10_22", "v12_37" }.All(id => html.Contains("id=\"" + id + "\"", StringComparison.Ordinal)),
             string.Join(",", new[] { "v8_22", "v9_22", "v10_22", "v12_37" }.Where(id => !html.Contains("id=\"" + id + "\"", StringComparison.Ordinal))));
+    }
+
+    /// <summary>
+    /// Ronda 18: lo que quedaba de la hoja sin ser nada no sale. El «Tipo de suelo» sin valor (su lista vacia) sale en su renglon del
+    /// formulario, con su lista, y no suelto con sus cajas vacias abajo de la grafica; B17 (la caja vacia bajo Ta en «Parámetros sísmicos
+    /// del MOC 2015», que solo nombra la formula de A20) no sale.
+    /// </summary>
+    private static void Sobrantes(LibroCalculo calc, Func<string, AppDeHoja> app)
+    {
+        static bool Vacia(object? x) => x is null || x is CampoApp { EsDato: true, Texto: "" };
+        var er = app(HojaER);
+        var tabla = er.Bloques.SelectMany(b => b.Partes).OfType<TablaApp>().FirstOrDefault(t => t.Encabezados.Contains("Ta (s):"));
+        Check("«Parámetros sísmicos del MOC 2015»: un solo renglón (Ta, Tb, Tc, k, r, Fsit, Fres), sin la caja vacía de B17 debajo de Ta",
+            tabla is { Filas.Count: 1 } && !er.Celdas.Any(c => c.Fila == 17 && c.Columna == 2) && !tabla.Filas.Any(f => f.All(Vacia)),
+            tabla is null ? "sin la tabla" : tabla.Filas.Count + " renglones");
+
+        calc.Escribir(HojaER, 6, 3, "", out _);
+        var sinSuelo = app(HojaER);
+        var conRotulo = sinSuelo.Bloques.SelectMany(b => b.Partes.OfType<RenglonApp>().Select(r => (b.Titulo, r)))
+            .Where(x => x.r.Etiqueta.Contains("Tipo de suelo", StringComparison.OrdinalIgnoreCase)).ToList();
+        Check("sin tipo de suelo (C6 vacío): un solo renglón «Tipo de suelo», el del formulario (en «Sitio y suelo», con su lista vacía), y ningún renglón de cajas vacías",
+            conRotulo is [{ Titulo: "Sitio y suelo", r: { Fila: 6 } suelo }] && suelo.Valores is [{ Columna: 3, EsDato: true, Opciones.Count: 3 }]
+            && !sinSuelo.Bloques.SelectMany(b => b.Partes.OfType<RenglonApp>()).Any(r => r.Valores.Count > 0 && r.Valores.All(v => Vacia(v)) && r != suelo),
+            string.Join(" | ", conRotulo.Select(x => $"{x.Titulo}: {x.r.Etiqueta} ({x.r.Valores.Count})")));
+        calc.Escribir(HojaER, 6, 3, "I", out _);
     }
 
     private static void Crujias(LibroCalculo calc, Func<string, AppDeHoja> app)

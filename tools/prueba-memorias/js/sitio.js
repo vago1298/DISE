@@ -10,8 +10,9 @@
 //      de los CASOS (para compararla con la de CadLink); pulsar «Calcular con PRODISIS» manda un solo dato
 //      {f: 0, c: 8, v: "lon;lat"} (y no dos veces); Enter tambien; pulsar el mapa toma el punto.
 //    node sitio.js despues ER.html VALORES.json ER_CALCULADA.html
-//      con lo que manda CadLink despues de calcular: el mensaje, las cajas, la nota, «El sitio» abajo del mapa con
-//      «Usar D»; la pagina que se abre ya calculada marca el sitio sin escribir nada.
+//      con lo que manda CadLink despues de calcular: el mensaje, las cajas, la nota, «El sitio» abajo del mapa (con la
+//      zona D ya en la hoja: sin «Usar D», ronda 18) y la ficha que dice que coincide; la pagina que se abre ya calculada
+//      marca el sitio sin escribir nada.
 //    node sitio.js manual ER_MANUAL.html
 //      con ConProdisis = false: sin boton; la longitud y la latitud se guardan cada una en su dato.
 //
@@ -91,6 +92,7 @@ if (modo === 'antes') {
   r.marca = P.marcado();
   r.acercado = !r.acercadoAntes && P.acercado();
   r.sitio = $('sz-sitio-txt') ? $('sz-sitio-txt').textContent : null;
+  r.ficha = $('sz-ficha') ? $('sz-ficha').querySelectorAll('.sz-bien, .sz-aviso').map((x) => x.textContent).join(' | ') : null;
 
   // La revision de la pagina con los casos de la prueba de C#.
   const casos = JSON.parse(fs.readFileSync(process.argv[4], 'utf8'));
@@ -182,6 +184,7 @@ if (modo === 'antes') {
   r.nota = notas.length ? notas[0].textContent : null;
   r.boton = $('sz-si-ir') ? $('sz-si-ir').textContent : null;
   r.sitio = $('sz-sitio-txt') ? $('sz-sitio-txt').textContent : null;
+  r.ficha = $('sz-ficha') ? $('sz-ficha').querySelectorAll('.sz-bien, .sz-aviso').map((x) => x.textContent).join(' | ') : null;
   enviados.length = 0;
   clic($('sz-sitio-txt') ? $('sz-sitio-txt').querySelectorAll('button')[0] : null);
   r.usar = enviados.slice();

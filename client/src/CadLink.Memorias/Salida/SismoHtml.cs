@@ -10,10 +10,9 @@ namespace CadLink.Memorias.Salida;
 // ============================================================================
 //  EL RECUADRO DEL ANALISIS SISMICO EN LA VISTA DE LA HOJA DE ESPECTRO (Calculo/SismoDeHoja)
 //
-//  Va al principio del apartado de la zona sismica y trae, en este orden:
+//  Va al principio del apartado de la zona sismica (sin titulo: el de la hoja, «VALORES QUE MODIFICAN EL ESPECTRO», ya no
+//  sale) y trae, en este orden:
 //
-//    - los pasos del analisis (las hojas del libro en el orden en que se hacen) con cuantas revisiones de
-//      cada una cumplen; pulsar una hoja la abre (el mismo {hoja} de la navegacion);
 //    - el mapa de Mexico con las zonas A, B, C y D (Sismo/mapa-zonas-sismicas.json: los estados de Natural
 //      Earth y las zonas digitalizadas de la figura 1.2 del MDOC CFE 2015), la de la hoja resaltada; con el
 //      raton encima dice el estado y la zona; pulsar una zona (en el mapa o en la leyenda) la escribe en la
@@ -28,9 +27,15 @@ namespace CadLink.Memorias.Salida;
 //      al escribirlas, y debajo del mapa sale «El sitio: <estado>, zona <z>» con la zona de la a0r) y, con PRODISIS
 //      incluido (RespuestaEnRocaDeHoja.ConProdisisIncluido), «Calcular con PRODISIS»: manda un solo dato de CadLink
 //      ({f: 0, c: 8, v: "longitud;latitud"}) y CadLink escribe a0r, c, Tr, v y d. Las cajas de a0r, c, Tr, v y d
-//      tambien se escriben a mano; FRes y FSit como PRODISIS;
+//      tambien se escriben a mano. «Calcular con PRODISIS» escribe tambien la zona de la a0r (tabla 1.3); FRes y FSit van
+//      siempre como PRODISIS (ya no hay control «como PRODISIS / como la tabla de la hoja»);
 //    - la grafica del espectro con los valores de la tabla de la hoja: Sa, servicio, ax y ay contra T, con
-//      Ta, Tb y Tc y los periodos del modelo (Te0X y Te0Y) sobre su curva; el cursor da T y las ordenadas.
+//      Ta, Tb y Tc y los periodos del modelo (Te0X y Te0Y) sobre su curva; el cursor da T y las ordenadas. Desde la ronda 18
+//      va fuera del recuadro (Grafica), justo abajo de los coeficientes para el analisis estatico (FormularioDeEspectro).
+//
+//  Los pasos del analisis (1 Tipo de estructura · 2 Espectro · ... · 7 Segundo orden, con las hojas de cada uno) ya no van
+//  (ronda 18: «todos esos titulos quitalos de las vistas porque en la parte izquierda ya hay un menu en donde uno se puede
+//  desplazar»). SismoApp.Pasos se sigue leyendo; la pagina no los recibe.
 //
 //  El cortante basal (V0 contra sus minimos) ya no va aqui: lo pidio el usuario en la ronda 15 («elimina esa parte
 //  de cortante basal en la pestaña de la creacion del espectro porque ahi aun no se necesita»); esta en las hojas
@@ -90,7 +95,6 @@ public static class SismoHtml
     {
         var sb = new StringBuilder(4096);
         sb.Append("<div class=\"sismo\" id=\"").Append(Id).Append("\">");
-        sb.Append("<div class=\"sz-pasos\" id=\"sz-pasos\"></div>");
         // El mapa se ve (el usuario: «el mapa de México sí debe estar»), y el sitio de «Respuesta en roca» se marca en el.
         var conProdisis = s.RespuestaEnRoca is { ConProdisis: true };
         sb.Append("<div class=\"sz-fila\"><div class=\"sz-mapa-caja\">")
@@ -106,7 +110,7 @@ public static class SismoHtml
           .Append("(tabla 1.3 del MDOC con la a0r de PRODISIS del sitio).</p>")
           .Append("<p class=\"sz-fuente\">Estados: Natural Earth (dominio público). Zonas: digitalizadas de la figura 1.2 del MDOC CFE 2015. ")
           .Append(conProdisis
-              ? "La longitud y la latitud del sitio que escribas abajo, en «Respuesta en roca», se marcan en el mapa; pulsar un punto del mapa las toma. La zona se escoge en la leyenda. Arrastra para mover, rueda para acercar.</p>"
+              ? "La longitud y la latitud del sitio que escribas abajo, en «Respuesta en roca», se marcan en el mapa; pulsar un punto del mapa las toma. Al calcular con PRODISIS la zona se pone sola (tabla 1.3 con su a0r); se puede cambiar en la leyenda. Arrastra para mover, rueda para acercar.</p>"
               : "Pulsa una zona para escribirla en la hoja (la a0r no cambia: es la de PRODISIS, abajo en «Respuesta en roca»). La longitud y la latitud del sitio que escribas abajo se marcan en el mapa. Arrastra para mover, rueda para acercar.</p>")
           .Append("</div><div class=\"sz-ficha\"><div id=\"sz-ficha\"></div>")
           // El cuadro «Respuesta en roca» como el de PRODISIS (lo llena el script con E.pr): junto al mapa, con el Tr del EPR.
@@ -120,11 +124,23 @@ public static class SismoHtml
             sb.Append("<div class=\"sz-pr\" id=\"sz-prodisis\"></div>");
         }
 
-        sb.Append("<div class=\"sz-grafica\" id=\"sz-grafica\"></div>");
-        sb.Append("<div class=\"sz-notas\" id=\"sz-notas\"></div>");
+        if (!s.GraficaAparte)
+        {
+            sb.Append(Grafica(false));
+        }
+
         sb.Append("</div>");
         return sb.ToString();
     }
+
+    /// <summary>
+    /// La grafica del espectro y las notas del recuadro (las llena el mismo script). «aparte»: va fuera del recuadro, abajo de los
+    /// coeficientes para el analisis estatico (GraficaDelSismoApp), con los colores del recuadro.
+    /// </summary>
+    public static string Grafica(bool aparte) =>
+        (aparte ? "<div class=\"sismo sz-aparte\">" : string.Empty)
+        + "<div class=\"sz-grafica\" id=\"sz-grafica\"></div><div class=\"sz-notas\" id=\"sz-notas\"></div>"
+        + (aparte ? "</div>" : string.Empty);
 
     /// <summary>Los datos de la pagina: window.__sismo = {e: estado, m: mapa, c: colores}.</summary>
     public static string Datos(AppDeHoja app, SismoApp s, bool oscuro) =>
@@ -134,7 +150,7 @@ public static class SismoHtml
 
     /// <summary>
     /// El estado del recuadro (lo que cambia con los datos), en JSON: la zona, el terreno, la a0r, los
-    /// parametros, la curva, los periodos, la respuesta en roca, los pasos y las notas.
+    /// parametros, la curva, los periodos, la respuesta en roca y las notas.
     /// </summary>
     public static string Estado(AppDeHoja app, SismoApp s)
     {
@@ -186,14 +202,6 @@ public static class SismoHtml
             {
                 ["n"] = p.Nombre, ["d"] = p.Direccion, ["v"] = Redondo(p.Valor), ["h"] = p.Hoja, ["c"] = Celda(p.Hoja, p.Fila, p.Columna),
             }).ToList(),
-            ["pa"] = s.Pasos.Select(p => new Dictionary<string, object?>
-            {
-                ["n"] = p.Nombre,
-                ["h"] = p.Hojas.Select(x => new Dictionary<string, object?>
-                {
-                    ["h"] = x.Hoja, ["si"] = x.Cumplen, ["no"] = x.NoCumplen, ["pe"] = x.Pendientes, ["er"] = x.Errores, ["aqui"] = x.Hoja == s.Hoja,
-                }).ToList(),
-            }).ToList(),
             ["no"] = s.Notas,
             ["pr"] = s.RespuestaEnRoca is { } pr ? EstadoDeRespuestaEnRoca(pr) : null,
         };
@@ -227,7 +235,6 @@ public static class SismoHtml
             ["cc"] = Dato(RespuestaEnRocaDeHoja.DatoC).Concat(new[] { new KeyValuePair<string, object?>("v", Num(r.C)) }).ToDictionary(x => x.Key, x => x.Value),
             ["vm"] = Dato(RespuestaEnRocaDeHoja.DatoV).Concat(new[] { new KeyValuePair<string, object?>("v", Num(r.V)) }).ToDictionary(x => x.Key, x => x.Value),
             ["dm"] = Dato(RespuestaEnRocaDeHoja.DatoD).Concat(new[] { new KeyValuePair<string, object?>("v", Num(r.D)) }).ToDictionary(x => x.Key, x => x.Value),
-            ["mo"] = Dato(RespuestaEnRocaDeHoja.DatoModo),
             ["t"] = r.Terreno,
             ["fie"] = Num(r.Fie),
             ["como"] = r.ComoProdisis,
@@ -320,15 +327,10 @@ public static class SismoHtml
 
 .sismo{border:1px solid {{borde}};border-radius:8px;padding:10px 12px;margin:4px 0 14px 0;background:{{panel}};color:{{texto}};}
 .sismo.calculando{opacity:.75;}
-.sz-pasos{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px 0;}
-.sz-paso{display:flex;align-items:center;gap:4px;border:1px solid {{borde}};border-radius:6px;padding:3px 6px;background:{{tarjeta}};font-size:12px;}
-.sz-paso .sz-num{display:inline-block;min-width:16px;height:16px;line-height:16px;border-radius:8px;background:{{marca}};color:#fff;text-align:center;font-size:10.5px;}
-.sz-paso .sz-pnom{font-weight:600;}
+.sismo.sz-aparte{border:0;padding:0;margin:8px 0 0 0;background:transparent;}
 .sz-ir{border:1px solid {{borde}};background:transparent;color:{{texto}};border-radius:4px;padding:1px 5px;font-size:11.5px;cursor:pointer;display:inline-flex;align-items:center;gap:4px;}
 .sz-ir:hover{background:{{encima}};}
 .sz-ir.aqui{border-color:{{marca}};cursor:default;font-weight:600;}
-.sz-pt{display:inline-block;width:8px;height:8px;border-radius:4px;background:{{tenue}};}
-.sz-pt.si{background:#2e9d4a;}.sz-pt.no{background:#dc2626;}.sz-pt.pend{background:#d99a1e;}
 .sz-fila{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start;}
 .sz-mapa-caja{flex:1 1 430px;min-width:300px;}
 .sz-ficha{flex:1 1 320px;min-width:280px;}
@@ -424,8 +426,6 @@ public static class SismoHtml
 .sz-ptab tr.sz-ddt td{color:{{texto}};background:{{panel}};font-size:12px;border-bottom:1px solid {{borde}};}
 .sz-dds{border:1px solid {{borde}};background:transparent;color:{{texto}};border-radius:9px;width:18px;height:18px;line-height:15px;padding:0;font-size:11px;cursor:pointer;}
 .sz-dds:hover{background:{{encima}};}
-.sz-modo{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0 2px 0;}
-.sz-modo .sz-n{color:{{tenue}};}
 .sz-nota{font-size:11.5px;color:{{tenue}};margin:4px 0 0 0;font-style:italic;}
 .sz-v{color:#2e9d4a;}.sz-a{color:#c58a12;}.sz-r{color:#dc2626;}
 
@@ -891,16 +891,11 @@ public static class SismoHtml
       if (x.dd && abiertas[x.k]) o += '<tr class="sz-ddt"><td colspan="5">' + esc(x.dd) + '</td></tr>';
     });
     o += '</tbody></table>';
-    var hay = !R.falta;
-    o += '<div class="sz-modo"><span class="sz-n">FRes y FSit del espectro</span><span class="sz-chips">'
-      + '<button type="button" class="sz-chip sz-m" data-m="prodisis" aria-pressed="' + !!R.como + '"' + (hay || R.como ? '' : ' disabled') + '>como PRODISIS</button>'
-      + '<button type="button" class="sz-chip sz-m" data-m="tabla" aria-pressed="' + !R.como + '">como la tabla de la hoja</button></span></div>';
-    if (R.como && R.puestos) o += '<p class="sz-bien">FSit y FRes de PRODISIS están en ' + esc(R.filas[1].c) + ' y ' + esc(R.filas[2].c)
-      + ': el espectro, los cortantes, la memoria y los espectros a ETABS salen con ellos. «como la tabla de la hoja» los quita.</p>';
-    else if (R.como && hay) o += '<p class="sz-aviso">Van «como PRODISIS», pero ' + esc(R.filas[1].c) + ' y ' + esc(R.filas[2].c)
-      + ' no tienen los de ahora (¿se cambió el libro en Excel?): pulsa «como PRODISIS» para volver a ponerlos.</p>';
-    else if (R.como) o += '<p class="sz-aviso">Van «como PRODISIS», pero faltan datos: la hoja usa su tabla.</p>';
-    else if (hay) o += '<p class="sz-cl">Con la c capturada puedes usar FRes y FSit de PRODISIS en el espectro: pulsa «como PRODISIS». La plantilla no cambia: se ponen en tu copia del libro.</p>';
+    // FRes y FSit van siempre como PRODISIS (ronda 18): ya no hay control; se dice donde estan o que falta para ponerlos.
+    if (R.puestos) o += '<p class="sz-bien">FSit y FRes de PRODISIS están en ' + esc(R.filas[1].c) + ' y ' + esc(R.filas[2].c)
+      + ': el espectro, los cortantes, la memoria y los espectros a ETABS salen con ellos (en tu copia del libro; la plantilla no cambia).</p>';
+    else if (!R.falta) o += '<p class="sz-aviso">' + esc(R.filas[1].c) + ' y ' + esc(R.filas[2].c)
+      + ' no tienen los de PRODISIS de ahora (¿se cambió el libro en Excel?): escribe otra vez la a0r o la c para volver a ponerlos.</p>';
     o += '<p class="sz-nota">' + esc(R.nota) + '</p>';
     }
     caja.innerHTML = o;
@@ -953,7 +948,6 @@ public static class SismoHtml
     var t = ev.target && ev.target.closest ? ev.target : null; if (!t || !E.pr) return;
     var q = t.closest('button.sz-dds'); if (q){ abiertas[q.dataset.k] = !abiertas[q.dataset.k]; pintarProdisis(); return; }
     var u = t.closest('button[data-usar]'); if (u){ elegirZona(u.dataset.usar); return; }
-    var m = t.closest('button.sz-m'); if (m && !m.disabled){ escribir(E.pr.mo.f, E.pr.mo.c, m.dataset.m); return; }
     if (t.closest('#sz-si-ir')){ calcularSitio(); return; }
   });
   $('sz-sitio-txt').addEventListener('click', function(ev){
@@ -1064,27 +1058,14 @@ public static class SismoHtml
     var r = t.closest('button.sz-rango'); if (r){ hasta = +r.dataset.r; pintarGrafica(); }
   });
 
-  // ---------------------------------------------------------------- los pasos
-  function pintarPasos(){
-    var o = '';
-    (E.pa || []).forEach(function(p, k){
-      o += '<div class="sz-paso"><span class="sz-num">' + (k + 1) + '</span><span class="sz-pnom">' + esc(p.n) + '</span>';
-      p.h.forEach(function(h){
-        var cl = h.no > 0 ? 'no' : h.pe > 0 ? 'pend' : h.si > 0 ? 'si' : '';
-        var t = [h.si ? h.si + ' cumplen' : '', h.no ? h.no + ' no cumplen' : '', h.pe ? h.pe + ' pendientes' : '', h.er ? h.er + ' con error' : ''].filter(Boolean).join(' · ') || 'sin revisiones';
-        o += '<button type="button" class="sz-ir' + (h.aqui ? ' aqui' : '') + '" data-h="' + esc(h.h) + '" title="' + esc(h.h + ': ' + t + (h.aqui ? ' (esta hoja)' : ' · pulsa para abrirla')) + '"><span class="sz-pt ' + cl + '"></span>' + esc(h.h) + '</button>';
-      });
-      o += '</div>';
-    });
-    $('sz-pasos').innerHTML = o;
-  }
+  // «se escoge en «ESPECTRO (ER)»» (la ficha de EPR): abre esa hoja (el mismo {hoja} de la navegacion).
   raiz.addEventListener('click', function(ev){
     var b = ev.target && ev.target.closest ? ev.target.closest('button.sz-ir') : null;
     if (b && !b.classList.contains('aqui') && b.dataset.h) enviar({hoja: b.dataset.h});
   });
   function pintarNotas(){ $('sz-notas').innerHTML = (E.no || []).map(function(t){ return '<p>' + esc(t) + '</p>'; }).join(''); }
 
-  function pintar(){ colorear(); leyenda(); pintarFicha(); pintarRR(); pintarProdisis(); pintarGrafica(); pintarPasos(); pintarNotas(); marcar(); }
+  function pintar(){ colorear(); leyenda(); pintarFicha(); pintarRR(); pintarProdisis(); pintarGrafica(); pintarNotas(); marcar(); }
   pintar();
   var tr = null; window.addEventListener('resize', function(){ clearTimeout(tr); tr = setTimeout(pintarGrafica, 150); });
 

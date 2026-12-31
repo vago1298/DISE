@@ -71,11 +71,18 @@ internal static class PruebaSismo
         }
 
         var bloque = er.Bloques.FirstOrDefault(b => b.Partes.Contains(s));
-        // Desde la ronda 10 los renglones de la zona y los demas datos van en sus apartados, justo abajo (FormularioDeEspectro, [25]).
-        var siguiente = bloque is null ? null : er.Bloques.SkipWhile(b => !ReferenceEquals(b, bloque)).Skip(1).FirstOrDefault();
-        Check("ER: el recuadro va al principio del apartado de la zona sísmica («VALORES QUE MODIFICAN EL ESPECTRO») y la zona (C5) en el apartado de abajo, «Sitio y suelo»",
-            bloque is not null && bloque.Partes[0] == s && (bloque.Titulo ?? "").Contains("VALORES QUE MODIFICAN", StringComparison.Ordinal)
-            && siguiente is { Titulo: "Sitio y suelo" } && siguiente.Partes.OfType<RenglonApp>().Any(r => r.Fila == 5), bloque?.Titulo ?? "sin apartado");
+        // Desde la ronda 10 los renglones de la zona y los demas datos van en sus apartados, justo abajo (FormularioDeEspectro, [25]); desde
+        // la ronda 18 primero los coeficientes para el analisis estatico, con la grafica del espectro abajo, y el recuadro sin titulo.
+        var despues = bloque is null ? new List<BloqueApp>() : er.Bloques.SkipWhile(b => !ReferenceEquals(b, bloque)).Skip(1).Take(2).ToList();
+        Check("ER: el recuadro va al principio de su apartado, sin el título de la hoja («VALORES QUE MODIFICAN EL ESPECTRO»); abajo los coeficientes para el análisis estático con la gráfica del espectro, y luego «Sitio y suelo» con la zona (C5)",
+            bloque is { Titulo: null } && bloque.Partes[0] == s && s.GraficaAparte
+            && despues is [{ Titulo: "Coeficientes para el análisis estático" } coef, { Titulo: "Sitio y suelo" } sitio]
+            && coef.Partes.Count == 3 && coef.Partes.Take(2).All(p => p is RenglonApp) && coef.Partes[2] is GraficaDelSismoApp
+            && sitio.Partes.OfType<RenglonApp>().Any(r => r.Fila == 5),
+            string.Join(" | ", er.Bloques.Select(b => (b.Titulo ?? "(sin título)") + ": " + string.Join(",", b.Partes.Select(p => p.GetType().Name)))));
+        Check("ER: ningún apartado lleva el título «VALORES QUE MODIFICAN EL ESPECTRO» (ni el índice de la página)",
+            !er.Bloques.Any(b => (b.Titulo ?? "").Contains("VALORES QUE MODIFICAN", StringComparison.Ordinal))
+            && !GeneradorApp.Html(er, "x", new[] { HojaER }, false).Contains("VALORES QUE MODIFICAN", StringComparison.Ordinal));
         var zonaBien = s is { Zona: "C", ZonaEditable: true, Fila: 5, Columna: 3, HojaDeLaZona: null } && string.Join("/", s.OpcionesDeZona) == "A/B/C/D";
         Check("ER: la zona es la de C5 («C»), se escribe aquí (5, 3) con A, B, C y D", zonaBien, s.Zona + " " + string.Join("/", s.OpcionesDeZona));
         var terrenoBien = s is { Terreno: "I", FilaTerreno: 6, ColumnaTerreno: 3, TerrenoEditable: true } && string.Join("/", s.OpcionesDeTerreno) == "I/II/III";
@@ -250,6 +257,20 @@ internal static class PruebaSismo
             Veces(claro, "id=\"sismo\"") == 1 && Veces(claro, "window.__sismo=") == 1 && Veces(claro, "window.__sismo, raiz") == 1
             && claro.Contains("Zonas aproximadas, de referencia: la zona que vale es la que se escribe en la hoja", StringComparison.Ordinal)
             && claro.Contains("Natural Earth (dominio público)", StringComparison.Ordinal) && claro.Contains("figura 1.2 del MDOC CFE 2015", StringComparison.Ordinal));
+        // Ronda 18: en la lista de hojas de la pagina, las del MDOC CFE 2015 y las de las NTC 2023 van separadas, cada grupo con su titulo.
+        var todas = formato.Hojas.Where(h => !h.Oculta).Select(h => h.Nombre).ToList();
+        var conTramos = GeneradorApp.Html(er, "1. ANALISIS SISMICO DINAMICO", todas, false, entrada: CadLink.Memorias.Proyecto.CatalogoMemoria.Buscar("regularidad"));
+        var nav = conTramos[conTramos.IndexOf("<nav>", StringComparison.Ordinal)..conTramos.IndexOf("</nav>", StringComparison.Ordinal)];
+        int En(string que) => nav.IndexOf(que, StringComparison.Ordinal);
+        Check("Página: la lista de hojas separa el MDOC CFE 2015 (IRREGULARIDADES … DESPLAZAMIENTOS HORIZONTALES) de las NTC 2023 (desde ESPECTRO NTC 2023), con sus títulos; sin la entrada, sin títulos",
+            En("<div class=\"tramo\">MOC 2015</div>") is >= 0 and var t1 && t1 < En("data-hoja=\"IRREGULARIDADES\"")
+            && En("<div class=\"tramo\">NTC 2023</div>") is var t2 && t2 > En("data-hoja=\"DESPLAZAMIENTOS HORIZONTALES\"") && t2 < En("data-hoja=\"ESPECTRO NTC 2023\"")
+            && Veces(nav, "class=\"hoja") == todas.Count && !claro.Contains("<div class=\"tramo\">", StringComparison.Ordinal));
+        Check("Página: sin la tira de los pasos del análisis (sz-pasos) y sin su estado («pa»); la gráfica del espectro una vez, fuera del recuadro",
+            !claro.Contains("sz-pasos", StringComparison.Ordinal) && !claro.Contains("\"pa\":[", StringComparison.Ordinal)
+            && Veces(claro, "id=\"sz-grafica\"") == 1 && claro.Contains("<div class=\"sismo sz-aparte\"><div class=\"sz-grafica\"", StringComparison.Ordinal)
+            && claro.IndexOf("id=\"v12_17\"", StringComparison.Ordinal) < claro.IndexOf("id=\"sz-grafica\"", StringComparison.Ordinal)
+            && claro.IndexOf("id=\"sz-prodisis\"", StringComparison.Ordinal) < claro.IndexOf("id=\"v12_17\"", StringComparison.Ordinal));
         var ids = System.Text.RegularExpressions.Regex.Matches(claro, "id=\"([^\"]+)\"").Select(m => m.Groups[1].Value).ToList();
         Check("Página: sin ids repetidos", ids.Count == ids.Distinct().Count(), string.Join(", ", ids.GroupBy(x => x).Where(g => g.Count() > 1).Select(g => g.Key).Take(5)));
         Check("Página: el tema claro y el oscuro llevan sus colores (fondo del recuadro y de las zonas)",
@@ -560,8 +581,8 @@ internal static class PruebaSismo
         // Desde la ronda 10 los parametros salen en la hoja con su nota y su «¿de dónde sale?» (FormularioDeEspectro, [25]): la ficha ya no los repite.
         Check("node: la ficha trae solo el sitio, sin los grupos de parámetros (salen abajo, en la hoja) y lo dice",
             r.GetProperty("dd").GetString() == "sin-grupos" && r.GetProperty("formula").GetBoolean(), r.GetProperty("dd").GetString() ?? "");
-        Check("node: los pasos abren su hoja ({hoja: \"CORTANTE BASAL X\"}); la hoja de ahora no manda nada",
-            Envios(r.GetProperty("paso")) == "[{\"hoja\":\"CORTANTE BASAL X\"}]" && Envios(r.GetProperty("pasoAqui")) == "[]", Envios(r.GetProperty("paso")));
+        Check("node: sin la tira de los pasos (1 Tipo de estructura … 7 Segundo orden: el menú de la izquierda ya lleva las hojas); la gráfica, fuera del recuadro, en el apartado de los coeficientes y dibujada por el mismo script",
+            r.GetProperty("sinPasos").GetBoolean() && r.GetProperty("graficaAparte").GetBoolean());
         Check("node: acercar, alejar y «País» cambian la vista del mapa y la regresan",
             r.GetProperty("zoom").GetString() == "acerca-regresa");
         Check("node: en EPR la página carga, pulsar el mapa no escribe nada (con PRODISIS toma la longitud y la latitud; a mano dice que la zona se escoge en ESPECTRO (ER)); su botón lleva a esa hoja",
@@ -588,7 +609,8 @@ internal static class PruebaSismo
             foreach (var oscuro in new[] { false, true })
             {
                 var nombre = (hoja.Contains("EPR", StringComparison.Ordinal) ? "epr" : "er") + (oscuro ? "-oscuro" : "-claro") + ".html";
-                File.WriteAllText(Path.Combine(carpeta, nombre), GeneradorApp.Html(app, "1. ANALISIS SISMICO DINAMICO", visibles, oscuro), new UTF8Encoding(false));
+                File.WriteAllText(Path.Combine(carpeta, nombre), GeneradorApp.Html(app, "1. ANALISIS SISMICO DINAMICO", visibles, oscuro,
+                    entrada: CadLink.Memorias.Proyecto.CatalogoMemoria.Buscar("regularidad")), new UTF8Encoding(false));
                 Console.WriteLine(Path.Combine(carpeta, nombre));
             }
         }

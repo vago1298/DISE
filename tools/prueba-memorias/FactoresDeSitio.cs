@@ -21,10 +21,11 @@ namespace CadLink.Pruebas;
 //     el recuadro de la respuesta en roca (lo capturado, lo que calcula CadLink, lo que tiene la hoja), la c
 //     que se escribe en el renglon 0 (un dato de CadLink sin celda) y se guarda en la parte de CadLink de la
 //     copia (no en la plantilla, que no cambia byte por byte; las macros tampoco).
-//  3. El control «FRes y FSit: como PRODISIS / como la tabla de la hoja»: R16 y S16 con los de PRODISIS (forzados,
-//     con su formula guardada), C8 y C9 igual que PRODISIS en los tres terrenos y con FIE 1.5; otra a0r, otra c u
-//     otro terreno los vuelven a poner; guardar y abrir; «como la tabla» los quita; escribir a mano en R16 o S16
-//     (o ↺ automático) deja «como la tabla».
+//  3. FRes y FSit siempre como PRODISIS (ronda 18; antes habia un control «como PRODISIS / como la tabla de la hoja»):
+//     con la c, R16 y S16 llevan los de PRODISIS (forzados, con su formula guardada), C8 y C9 igual que PRODISIS en los
+//     tres terrenos y con FIE 1.5; otra a0r, otra c u otro terreno los vuelven a poner; guardar y abrir; escribir en
+//     R16 o S16 los vuelve a poner; una copia de antes «como la tabla» queda como PRODISIS al abrirla; sin la c, la
+//     tabla. En la vista R16 y S16 son resultados con el formato de la hoja.
 //  4. La memoria: la nota en 2.3.2 («a0r y c obtenidos con PRODISIS (INEEL/CFE), capturados por el usuario») y,
 //     si se usaron, que FRes y FSit son los de PRODISIS.
 //  5. El script de la pagina con node (js/prodisis.js).
@@ -237,43 +238,50 @@ internal static class PruebaFactoresDeSitio
         Check("las demás hojas del libro no tienen celdas del sitio",
             calc.Hojas.Where(h => h.Nombre != Er && h.Nombre != Epr).All(h => RespuestaEnRocaDeHoja.Celdas(calc, h.Nombre) is null));
 
-        // La vista sin la c: el recuadro con lo que falta; el control en «como la tabla».
+        // La vista sin la c: el recuadro con lo que falta; FSit y FRes van como PRODISIS (siempre, ronda 18) pero sin la c la hoja usa su tabla.
         var er = App(calc, formato, Er);
         var r0 = er.Sismo?.RespuestaEnRoca;
-        Check("la vista de ER lleva la respuesta en roca: a0r 217.43 (V8), Tr 345.78 (Q11), sin c; «como la tabla»; dice que falta la c",
-            r0 is { C: null, Calculo: null, ComoProdisis: false } && Cerca(r0.A0r, 217.43, 1e-9) && Cerca(r0.Tr, 345.78, 1e-9)
-            && r0.Falta?.Contains("Captura la c de PRODISIS", StringComparison.Ordinal) == true, r0?.Falta ?? "null");
+        Check("la vista de ER lleva la respuesta en roca: a0r 217.43 (V8), Tr 345.78 (Q11), sin c; «como PRODISIS» siempre, sin puestos (falta la c); dice que falta la c",
+            r0 is { C: null, Calculo: null, ComoProdisis: true, Puestos: false } && Cerca(r0.A0r, 217.43, 1e-9) && Cerca(r0.Tr, 345.78, 1e-9)
+            && r0.Falta?.Contains("Captura la c de PRODISIS", StringComparison.Ordinal) == true
+            && calc.EsFormula(Er, 16, 18) && calc.EsFormula(Er, 16, 19), r0?.Falta ?? "null");
         Check("la vista de EPR: con PRODISIS lleva la del periodo de retorno (sin FRes ni FSit); a mano no (su a0r se captura en su V8, en la ficha)",
             RespuestaEnRocaDeHoja.ConProdisis ? App(calc, formato, Epr).Sismo is { RespuestaEnRoca: { DelPeriodo: true, Calculo: null } } : App(calc, formato, Epr).Sismo is { RespuestaEnRoca: null });
         var html0 = GeneradorApp.Html(er, "1. ANALISIS SISMICO DINAMICO", new[] { Er, Epr }, false);
         Check("la página de ER tiene el recuadro «Respuesta en roca» y su estado (pr) con la nota de PRODISIS",
             html0.Contains("id=\"sz-prodisis\"", StringComparison.Ordinal) && html0.Contains("\"pr\":{", StringComparison.Ordinal)
             && html0.Contains(RespuestaEnRocaDeHoja.Nota, StringComparison.Ordinal));
+        Check("sin el control de antes: la página no manda «como PRODISIS / como la tabla de la hoja» (el estado no trae «mo»)",
+            !html0.Contains("\"mo\":", StringComparison.Ordinal) && !html0.Contains("sz-m\"", StringComparison.Ordinal));
 
         // La c, la v y la d: datos de CadLink (renglon 0), con su revision.
         var v0 = calc.Version;
         Check("la c de PRODISIS se escribe en el renglón 0, columna 1 (un dato de CadLink): queda en el cálculo, cambia la versión y hay cambios por guardar",
             Dato(calc, 1, "614.91", out _) && calc.Dato(Er, RespuestaEnRocaDeHoja.DatoC) == "614.91" && calc.Version != v0 && calc.HayCambios);
+        Check("con la c (y la a0r y el terreno de la hoja), R16 y S16 ya son los de PRODISIS, sin escoger nada: FSit 1 y FRes = 614.91/217.43",
+            !calc.EsFormula(Er, 16, 18) && !calc.EsFormula(Er, 16, 19) && Num(calc, Er, "R16") == 1.0 && Num(calc, Er, "S16") == 614.91 / 217.43,
+            $"{Num(calc, Er, "R16")} {Num(calc, Er, "S16")}");
         Check("la v y la d (opcionales) también; con coma decimal; vacío las quita",
             Dato(calc, 2, "23", out _) && Dato(calc, 3, "43,87", out _) && calc.DatoNumero(Er, RespuestaEnRocaDeHoja.DatoD) == 43.87
             && Dato(calc, 3, "", out _) && calc.Dato(Er, RespuestaEnRocaDeHoja.DatoD) is null && Dato(calc, 3, "44", out _));
-        Check("lo que no es número positivo se rechaza con su mensaje (y no cambia nada); una columna que no es dato tampoco; el control solo «prodisis» o «tabla»",
+        Check("lo que no es número positivo se rechaza con su mensaje (y no cambia nada); una columna que no es dato tampoco; el control de antes (columna 4) ya no se escribe",
             !Dato(calc, 1, "-3", out var e1) && e1?.Contains("mayor que cero", StringComparison.Ordinal) == true && !Dato(calc, 1, "abc", out _)
-            && calc.Dato(Er, RespuestaEnRocaDeHoja.DatoC) == "614.91" && !Dato(calc, 9, "1", out _) && !Dato(calc, 4, "otro", out _), e1 ?? string.Empty);
+            && calc.Dato(Er, RespuestaEnRocaDeHoja.DatoC) == "614.91" && !Dato(calc, 9, "1", out _) && !Dato(calc, 4, "otro", out _)
+            && !Dato(calc, 4, RespuestaEnRocaDeHoja.ModoTabla, out _) && calc.Dato(Er, RespuestaEnRocaDeHoja.DatoModo) is null && !calc.EsFormula(Er, 16, 19), e1 ?? string.Empty);
         Check("la barra de estado nombra el dato: «c de PRODISIS» (renglón 0) y «R16» (una celda)",
             DatosDeHoja.NombreDeCelda(0, 1) == "c de PRODISIS" && DatosDeHoja.NombreDeCelda(16, 18) == "R16");
 
         // La a0r de Oaxaca.
         Escribir(calc, Er, "V8", "220.59");
         var r1 = App(calc, formato, Er).Sismo?.RespuestaEnRoca;
-        var fsitTabla = Num(calc, Er, "R16");
-        var fresTabla = Num(calc, Er, "S16");
-        Check("con la c, CadLink calcula como PRODISIS (terreno I, zona D: FSit 1, FRes 2.788, a0 220.59, c 614.91) junto a lo de la hoja (FRes de su tabla, 2.81 con zona C)",
+        Check("con la c, CadLink calcula como PRODISIS (terreno I, zona D: FSit 1, FRes 2.788, a0 220.59, c 614.91) y la hoja ya los tiene (R16, S16, C8 y C9 iguales)",
             r1?.Calculo is { Zona: "D", FSit: 1.0 } f && Cerca(f.FRes, 2.7876, 0.0001) && Cerca(f.A0, 220.59, 1e-9) && Cerca(f.CDiseno, 614.91, 1e-9)
-            && r1.ZonaHoja == "C" && Cerca(r1.FResHoja, 2.81, 1e-9) && Cerca(r1.FSitHoja, 1, 1e-9) && Cerca(r1.A0Hoja, 220.59, 1e-6)
-            && Cerca(r1.CHoja, 2.81 * 220.59, 1e-6) && r1.Falta is null && !r1.ComoProdisis,
+            && r1.ZonaHoja == "C" && Cerca(r1.FResHoja, f.FRes, 1e-12) && Cerca(r1.FSitHoja, 1, 1e-9) && Cerca(r1.A0Hoja, 220.59, 1e-6)
+            && Cerca(r1.CHoja, 614.91, 1e-6) && r1.Falta is null && r1 is { ComoProdisis: true, Puestos: true },
             r1?.Calculo is { } g ? $"{g.Zona} {g.FSit} {g.FRes} {r1.FResHoja} {r1.CHoja}" : "sin cálculo");
-        Check("«como la tabla» (por omisión): R16 y S16 siguen siendo las fórmulas de la hoja", calc.EsFormula(Er, 16, 18) && calc.EsFormula(Er, 16, 19));
+        Check("R16 y S16 se ponen encima de sus fórmulas, que se guardan en la parte de CadLink (la plantilla no cambia)",
+            calc.Forzada(Er, 16, 18)?.StartsWith("=VLOOKUP(AK46", StringComparison.Ordinal) == true && calc.Forzada(Er, 16, 19) is not null
+            && Num(calc, Er, "S16") == 614.91 / 220.59);
 
         // Guardar en la copia: la parte de CadLink con los datos; la plantilla no cambia.
         calc.Guardar(copia);
@@ -292,25 +300,25 @@ internal static class PruebaFactoresDeSitio
                 && rels.Contains("Target=\"../customXml/item" + num + ".xml\"", StringComparison.Ordinal)
                 && tipos.Contains("/customXml/itemProps" + num + ".xml", StringComparison.Ordinal) && partes.Contains("customXml/item1.xml"),
                 texto.Length > 200 ? texto[..200] : texto);
-            Check("ninguna celda de la hoja tiene la c (la plantilla no tiene donde ponerla y no se le agrega)",
-                !new StreamReader(z.GetEntry(Parte(z, Er))!.Open()).ReadToEnd().Contains("614.91", StringComparison.Ordinal));
+            // C9 y la meseta del espectro (M) dan 614.91 por sus fórmulas (FSit y FRes de PRODISIS): eso sí; una celda escrita con la c, no.
+            Check("ninguna celda escrita de la hoja tiene la c (la plantilla no tiene donde ponerla y no se le agrega; C9 y la meseta la dan con sus fórmulas)",
+                !System.Text.RegularExpressions.Regex.IsMatch(new StreamReader(z.GetEntry(Parte(z, Er))!.Open()).ReadToEnd(), "<c r=\"[A-Z]+\\d+\"[^>]*>(<v>|<is><t>)614\\.91<"));
         }
 
         Check("las macros de la copia son las de la plantilla (vbaProject.bin igual)", HashParte(copia, "xl/vbaProject.bin") == vbaAntes);
         var reabierto = LibroCalculo.Abrir(copia);
-        Check("al volver a abrir la copia, la c, la v y la d siguen", reabierto.Dato(Er, RespuestaEnRocaDeHoja.DatoC) == "614.91"
-            && reabierto.DatoNumero(Er, RespuestaEnRocaDeHoja.DatoV) == 23 && reabierto.DatoNumero(Er, RespuestaEnRocaDeHoja.DatoD) == 44);
+        Check("al volver a abrir la copia, la c, la v y la d siguen; R16 y S16 siguen puestos y no queda nada por guardar",
+            reabierto.Dato(Er, RespuestaEnRocaDeHoja.DatoC) == "614.91"
+            && reabierto.DatoNumero(Er, RespuestaEnRocaDeHoja.DatoV) == 23 && reabierto.DatoNumero(Er, RespuestaEnRocaDeHoja.DatoD) == 44
+            && reabierto.Forzada(Er, 16, 19) is not null && Num(reabierto, Er, "S16") == 614.91 / 220.59 && !reabierto.HayCambios);
         Check("la plantilla no trae ningún dato de CadLink (se lee igual que antes)", LibroCalculo.DatosDelArchivo(plantilla).Count == 0
             && LibroCalculo.DatosDelArchivo(copia).Count == 3);
 
-        // «como PRODISIS»: R16 y S16 con los de PRODISIS, forzados, y C8, C9 iguales a PRODISIS.
+        // R16 y S16 como PRODISIS: C8, C9 iguales a PRODISIS en los tres terrenos, con FIE, con otra c y otra a0r.
         calc = reabierto;
-        var cex0 = Num(calc, Er, "Q12");
-        Check("«como PRODISIS» (renglón 0, columna 4): R16 = 1 y S16 = 2.788 (los de PRODISIS) encima de sus fórmulas, que se guardan",
-            Dato(calc, 4, RespuestaEnRocaDeHoja.ModoProdisis, out _) && !calc.EsFormula(Er, 16, 18) && !calc.EsFormula(Er, 16, 19)
-            && Num(calc, Er, "R16") == 1.0 && Num(calc, Er, "S16") == 614.91 / 220.59
-            && calc.Forzada(Er, 16, 18)?.StartsWith("=VLOOKUP(AK46", StringComparison.Ordinal) == true && calc.Forzada(Er, 16, 19) is not null,
-            $"{Num(calc, Er, "R16")} {Num(calc, Er, "S16")} {calc.Forzada(Er, 16, 19)}");
+        var tabla = LibroCalculo.Abrir(copia);
+        Dato(tabla, 1, "", out _);
+        var cexTabla = Num(tabla, Er, "Q12");
         var conTerreno = new List<string>();
         var bienTerrenos = true;
 
@@ -343,70 +351,95 @@ internal static class PruebaFactoresDeSitio
         Check("otra a0r (150): S16 = 700/150 = 4.667 y C8 = 150", Cerca(Num(calc, Er, "S16"), 700 / 150.0, 1e-12) && Cerca(Num(calc, Er, "C8"), 150, 1e-9));
         Escribir(calc, Er, "V8", "220.59");
         Dato(calc, 1, "614.91", out _);
-        Check("los coeficientes para el análisis estático (Q12) cambian con FRes de PRODISIS (la tabla de la hoja sigue a S16)",
-            Num(calc, Er, "Q12") is { } q && cex0 is { } q0 && Math.Abs(q - q0) > 1e-6, $"{cex0} → {Num(calc, Er, "Q12")}");
+        Check("los coeficientes para el análisis estático (Q12) son los de FRes de PRODISIS, no los de la tabla de la hoja (la tabla del espectro sigue a S16)",
+            Num(calc, Er, "Q12") is { } q && cexTabla is { } q0 && Math.Abs(q - q0) > 1e-6, $"{cexTabla} (tabla) → {Num(calc, Er, "Q12")}");
 
-        // La vista con «como PRODISIS».
+        // La vista: R16 y S16 como resultados (sin caja, sin «automático daría», sin ↺), con el formato de la hoja.
         var er2 = App(calc, formato, Er);
         var r2 = er2.Sismo?.RespuestaEnRoca;
         var campoS16 = er2.Celdas.FirstOrDefault(c => c.Fila == 16 && c.Columna == 19);
-        Check("la vista dice «como PRODISIS» y que están puestos; S16 se ve forzada con «como PRODISIS · automático daría 2.81» y ↺",
-            r2 is { ComoProdisis: true, Puestos: true } && campoS16 is { Forzada: true, EsDato: true, Origen: RespuestaEnRocaDeHoja.Origen }
-            && GeneradorApp.MarcaDeForzable(campoS16) == "como PRODISIS · automático daría 2.81",
-            campoS16 is null ? "sin S16" : GeneradorApp.MarcaDeForzable(campoS16));
+        var campoR16 = er2.Celdas.FirstOrDefault(c => c.Fila == 16 && c.Columna == 18);
+        Check("la vista dice que están puestos; S16 y R16 se ven como resultados con dos decimales (2.79 y 1.00), no como cajas forzadas con «automático»",
+            r2 is { ComoProdisis: true, Puestos: true } && campoS16 is { EsDato: false, Forzada: false, FormulaDelLibro: null, Texto: "2.79", Origen: RespuestaEnRocaDeHoja.Origen }
+            && campoR16 is { EsDato: false, Texto: "1.00" },
+            campoS16 is null ? "sin S16" : $"{campoS16.Texto} {campoS16.EsDato} {campoS16.Forzada}");
         var html2 = System.Net.WebUtility.HtmlDecode(GeneradorApp.Html(er2, "1. ANALISIS SISMICO DINAMICO", new[] { Er, Epr }, false));
-        Check("la página lleva S16 con su marca y ↺ automático (la fórmula del libro guardada)",
-            html2.Contains("como PRODISIS · automático daría 2.81", StringComparison.Ordinal) && html2.Contains("fz-volver", StringComparison.Ordinal));
+        Check("la página lleva S16 como resultado con su origen (para «¿de dónde sale?»), sin la marca «automático daría» ni ↺ automático",
+            html2.Contains("id=\"v16_19\" data-origen=\"como PRODISIS\">2.79</span>", StringComparison.Ordinal)
+            && !html2.Contains("automático daría", StringComparison.Ordinal) && !html2.Contains("id=\"zv16_19\"", StringComparison.Ordinal)
+            && !html2.Contains("como la tabla de la hoja", StringComparison.Ordinal));
         var valores = GeneradorApp.Valores(er2);
 
-        // Guardar y volver a abrir: siguen forzadas, con su formula; el control sigue.
+        // Guardar y volver a abrir: siguen forzadas, con su formula.
         calc.Guardar(copia);
         var otra = LibroCalculo.Abrir(copia);
-        Check("guardado y vuelto a abrir: «como PRODISIS» sigue, R16 y S16 con sus valores sin fórmula en el XML y la fórmula guardada en la parte de las forzadas",
+        Check("guardado y vuelto a abrir: R16 y S16 con sus valores sin fórmula en el XML y la fórmula guardada en la parte de las forzadas; sin el control de antes",
             RespuestaEnRocaDeHoja.ComoProdisis(otra, Er) && otra.Forzada(Er, 16, 19) is not null && otra.Valor(Er, 16, 19) is double v19 && v19 == 614.91 / 220.59
-            && LibroCalculo.DatosDelArchivo(copia).Any(x => x.Nombre == RespuestaEnRocaDeHoja.DatoModo && x.Valor == RespuestaEnRocaDeHoja.ModoProdisis));
+            && !LibroCalculo.DatosDelArchivo(copia).Any(x => x.Nombre == RespuestaEnRocaDeHoja.DatoModo));
         Check("y C9 da lo mismo (614.91) recalculado desde cero", Cerca(Num(otra, Er, "C9"), 614.91, 1e-9));
         Check("la nota de la memoria dice que FRes y FSit son los de PRODISIS (terreno I: FRes = c/a0r)",
             RespuestaEnRocaDeHoja.NotaDeLaMemoria(otra, Er) is { } nm && nm.StartsWith(RespuestaEnRocaDeHoja.Nota + ": a0r = 220.59 cm/s², c = 614.91 cm/s², Tr = 345.78 años, v máx = 23.0 cm/s, d máx = 44.0 cm.", StringComparison.Ordinal)
             && nm.Contains("FRes y FSit del espectro son los de PRODISIS (terreno tipo I: FRes = c/a0r = 614.91/220.59 = 2.788; FSit = 1).", StringComparison.Ordinal),
             RespuestaEnRocaDeHoja.NotaDeLaMemoria(otra, Er) ?? "null");
 
-        // Escribir a mano en S16: lo del usuario se queda; el control pasa a «como la tabla» y R16 vuelve a su formula.
+        // Escribir en S16 (una macro, o la pagina de antes): vuelven los de PRODISIS.
         var mano = LibroCalculo.Abrir(copia);
         Escribir(mano, Er, "S16", "3");
-        Check("escribir a mano S16 = 3: se queda, el control pasa a «como la tabla» y R16 vuelve a su fórmula",
-            Num(mano, Er, "S16") == 3 && !RespuestaEnRocaDeHoja.ComoProdisis(mano, Er) && mano.EsFormula(Er, 16, 18) && mano.Forzada(Er, 16, 18) is null);
+        Check("escribir S16 = 3: vuelve a quedar el de PRODISIS (2.788) y R16 sigue puesto",
+            Num(mano, Er, "S16") == 614.91 / 220.59 && RespuestaEnRocaDeHoja.ComoProdisis(mano, Er) && mano.Forzada(Er, 16, 18) is not null && mano.Forzada(Er, 16, 19) is not null,
+            $"{Num(mano, Er, "S16")}");
 
-        // ↺ automático en R16 (su formula escrita otra vez): igual, y S16 vuelve a la tabla.
+        // ↺ automático en R16 (su formula escrita otra vez): igual, vuelven los de PRODISIS.
         var vuelta = LibroCalculo.Abrir(copia);
         Escribir(vuelta, Er, "R16", vuelta.Forzada(Er, 16, 18)!);
-        Check("↺ automático en R16: vuelve su fórmula, el control pasa a «como la tabla» y S16 también vuelve (2.81)",
-            vuelta.EsFormula(Er, 16, 18) && vuelta.EsFormula(Er, 16, 19) && !RespuestaEnRocaDeHoja.ComoProdisis(vuelta, Er) && Cerca(Num(vuelta, Er, "S16"), 2.81, 1e-12));
+        Check("escribir otra vez la fórmula de R16 (↺ automático): vuelven los de PRODISIS en R16 y S16",
+            !vuelta.EsFormula(Er, 16, 18) && !vuelta.EsFormula(Er, 16, 19) && Num(vuelta, Er, "R16") == 1.0 && Num(vuelta, Er, "S16") == 614.91 / 220.59);
 
-        // «como la tabla»: se quitan, la hoja da lo de su tabla; al guardar la parte de las forzadas se va.
-        Dato(otra, 4, RespuestaEnRocaDeHoja.ModoTabla, out _);
-        Check("«como la tabla de la hoja»: R16 y S16 vuelven a sus fórmulas (1 y 2.81), C9 = 2.81·220.59 y ya no son forzables por el usuario",
-            otra.EsFormula(Er, 16, 18) && otra.EsFormula(Er, 16, 19) && Cerca(Num(otra, Er, "S16"), fresTabla ?? -1, 1e-12) && Cerca(Num(otra, Er, "R16"), fsitTabla ?? -1, 1e-12)
-            && Cerca(Num(otra, Er, "C9"), 2.81 * 220.59, 1e-9) && otra.FormulaDelLibro(Er, 16, 19) is null && !Escribir(otra, Er, "S16", "4") && !RespuestaEnRocaDeHoja.ComoProdisis(otra, Er));
-        Check("la nota de la memoria ya no dice que FRes y FSit son de PRODISIS (solo de dónde salen a0r y c)",
-            RespuestaEnRocaDeHoja.NotaDeLaMemoria(otra, Er) is { } nt && nt.StartsWith(RespuestaEnRocaDeHoja.Nota, StringComparison.Ordinal) && !nt.Contains("FRes y FSit", StringComparison.Ordinal));
-        otra.Guardar(copia);
-        using (var z = ZipFile.OpenRead(copia))
+        // Una copia de antes (ronda 17) que iba «como la tabla de la hoja»: R16 y S16 con sus formulas, la c y el control «tabla».
+        var vieja = Path.Combine(Path.GetDirectoryName(copia)!, "copia de antes como la tabla.xlsm");
+        var sinLaC = LibroCalculo.Abrir(copia);
+        Dato(sinLaC, 1, "", out _);
+        File.Copy(copia, vieja, true);
+        sinLaC.Guardar(vieja);
+
+        // La parte de los datos de CadLink, con la c y el control «tabla» que escribia la ronda 17.
+        string parteDatos, textoDatos;
+
+        using (var z = ZipFile.OpenRead(vieja))
         {
-            var textos = z.Entries.Where(x => x.FullName.StartsWith("customXml/item", StringComparison.Ordinal)).Select(x => new StreamReader(x.Open()).ReadToEnd()).ToList();
-            Check("guardado «como la tabla»: la parte de las fórmulas forzadas se quita; la de los datos sigue (con «tabla»)",
-                !textos.Any(t => t.Contains(LibroCalculo.UrnDeForzadas, StringComparison.Ordinal))
-                && textos.Any(t => t.Contains(LibroCalculo.UrnDeDatos, StringComparison.Ordinal) && t.Contains(">tabla<", StringComparison.Ordinal)));
+            var item = z.Entries.First(x => x.FullName.StartsWith("customXml/item", StringComparison.Ordinal) && !x.FullName.Contains("Props", StringComparison.Ordinal)
+                                            && new StreamReader(x.Open()).ReadToEnd().Contains(LibroCalculo.UrnDeDatos, StringComparison.Ordinal));
+            parteDatos = item.FullName;
+            using var r = new StreamReader(item.Open());
+            textoDatos = r.ReadToEnd().Replace("</datosDeCadLink>", "<dato hoja=\"" + Er + "\" nombre=\"prodisis.c\">614.91</dato><dato hoja=\"" + Er + "\" nombre=\""
+                                                       + RespuestaEnRocaDeHoja.DatoModo + "\">" + RespuestaEnRocaDeHoja.ModoTabla + "</dato></datosDeCadLink>", StringComparison.Ordinal);
         }
 
-        // Sin la c (se quita): con «como PRODISIS» no hay que poner y la hoja usa su tabla.
-        var sinC = LibroCalculo.Abrir(copia);
-        Dato(sinC, 4, RespuestaEnRocaDeHoja.ModoProdisis, out _);
-        var conC = !sinC.EsFormula(Er, 16, 19);
-        Dato(sinC, 1, "", out _);
-        Check("si se quita la c con «como PRODISIS», R16 y S16 vuelven a la tabla (no hay FRes de PRODISIS) y la vista dice que falta la c",
-            conC && sinC.EsFormula(Er, 16, 18) && sinC.EsFormula(Er, 16, 19)
-            && App(sinC, LibroConFormato.Abrir(copia), Er).Sismo?.RespuestaEnRoca is { Calculo: null, ComoProdisis: true, Puestos: false } rs && rs.Falta is not null);
+        using (var z = ZipFile.Open(vieja, ZipArchiveMode.Update))
+        {
+            z.GetEntry(parteDatos)!.Delete();
+            using var w = new StreamWriter(z.CreateEntry(parteDatos).Open(), new UTF8Encoding(false));
+            w.Write(textoDatos);
+        }
+
+        Check("la copia de antes trae la c y «como la tabla», con R16 y S16 como fórmulas de la tabla",
+            LibroCalculo.DatosDelArchivo(vieja).Any(x => x.Nombre == RespuestaEnRocaDeHoja.DatoModo && x.Valor == RespuestaEnRocaDeHoja.ModoTabla)
+            && LibroCalculo.DatosDelArchivo(vieja).Any(x => x.Nombre == RespuestaEnRocaDeHoja.DatoC));
+        var deAntes = LibroCalculo.Abrir(vieja);
+        Check("al abrirla, CadLink pone FSit y FRes de PRODISIS (S16 = 2.788, C9 = 614.91), quita el control de antes y queda por guardar",
+            deAntes.Forzada(Er, 16, 19) is not null && Num(deAntes, Er, "S16") == 614.91 / 220.59 && Cerca(Num(deAntes, Er, "C9"), 614.91, 1e-9)
+            && deAntes.Dato(Er, RespuestaEnRocaDeHoja.DatoModo) is null && deAntes.HayCambios, $"{Num(deAntes, Er, "S16")} {deAntes.HayCambios}");
+        deAntes.Guardar(vieja);
+        Check("guardada otra vez: ya sin el control de antes y con la parte de las fórmulas forzadas",
+            !LibroCalculo.DatosDelArchivo(vieja).Any(x => x.Nombre == RespuestaEnRocaDeHoja.DatoModo)
+            && LibroCalculo.Abrir(vieja) is { HayCambios: false } yaBien && yaBien.Forzada(Er, 16, 19) is not null);
+
+        // Sin la c (se quita): no hay FRes de PRODISIS y la hoja usa su tabla.
+        Check("si se quita la c, R16 y S16 vuelven a la tabla (no hay FRes de PRODISIS: 1 y 2.81) y la vista dice que falta la c",
+            sinLaC.EsFormula(Er, 16, 18) && sinLaC.EsFormula(Er, 16, 19) && Cerca(Num(sinLaC, Er, "S16"), 2.81, 1e-12)
+            && App(sinLaC, LibroConFormato.Abrir(copia), Er).Sismo?.RespuestaEnRoca is { Calculo: null, ComoProdisis: true, Puestos: false } rs && rs.Falta is not null);
+        Check("la nota de la memoria sin la c ya no dice que FRes y FSit son de PRODISIS (solo de dónde sale la a0r)",
+            RespuestaEnRocaDeHoja.NotaDeLaMemoria(sinLaC, Er) is { } nt && !nt.Contains("FRes y FSit", StringComparison.Ordinal));
 
         Check("las macros de la copia siguen siendo las de la plantilla después de guardar con R16 y S16 puestos y quitados", HashParte(copia, "xl/vbaProject.bin") == vbaAntes);
 
@@ -435,11 +468,10 @@ internal static class PruebaFactoresDeSitio
         var libro = LibroConFormato.Abrir(ruta);
         EditorMemoria.AgregarHoja(p, entrada, rel, CatalogoMemoria.HojasPropuestas(entrada, libro.Hojas.Select(h => (h.Nombre, h.Oculta)).ToList()), entrada.Titulo, entrada.Capitulo);
 
-        // Los datos del sitio: a0r de Oaxaca, la c y «como PRODISIS», guardados en el libro de la memoria (una copia).
+        // Los datos del sitio: a0r de Oaxaca y la c (FRes y FSit van solos como PRODISIS), guardados en el libro de la memoria (una copia).
         var calc = LibroCalculo.Abrir(ruta);
         Escribir(calc, Er, "V8", "220.59");
         Dato(calc, 1, "614.91", out _);
-        Dato(calc, 4, RespuestaEnRocaDeHoja.ModoProdisis, out _);
         calc.Guardar(ruta);
 
         var armador = new ArmadorMemoria(carpeta);
@@ -470,12 +502,12 @@ internal static class PruebaFactoresDeSitio
             De232(armador.Armar(p)).OfType<BloqueParrafo>().Any(x => x.Texto.StartsWith(RespuestaEnRocaDeHoja.Nota, StringComparison.Ordinal)));
         sec.Fuente.Diagramas = true;
 
-        // «como la tabla»: la nota sin FRes y FSit de PRODISIS.
+        // El control de antes ya no existe: «tabla» no se puede escribir y la nota sigue diciendo que FRes y FSit son los de PRODISIS.
         calc = LibroCalculo.Abrir(ruta);
-        Dato(calc, 4, RespuestaEnRocaDeHoja.ModoTabla, out _);
+        Check("el control de antes («como la tabla de la hoja») ya no se escribe", !Dato(calc, 4, RespuestaEnRocaDeHoja.ModoTabla, out _));
         calc.Guardar(ruta);
-        var tabla = De232(armador.Armar(p)).OfType<BloqueParrafo>().FirstOrDefault(x => x.Texto.StartsWith(RespuestaEnRocaDeHoja.Nota, StringComparison.Ordinal));
-        Check("con «como la tabla de la hoja» la nota solo dice de dónde salen a0r y c", tabla is not null && !tabla.Texto.Contains("FRes y FSit", StringComparison.Ordinal), tabla?.Texto ?? "null");
+        var siempre = De232(armador.Armar(p)).OfType<BloqueParrafo>().FirstOrDefault(x => x.Texto.StartsWith(RespuestaEnRocaDeHoja.Nota, StringComparison.Ordinal));
+        Check("la nota de 2.3.2 dice siempre que FRes y FSit son los de PRODISIS (con la c)", siempre is not null && siempre.Texto.Contains("FRes y FSit del espectro son los de PRODISIS", StringComparison.Ordinal), siempre?.Texto ?? "null");
 
         // Sin la c: la a0r sola.
         calc = LibroCalculo.Abrir(ruta);
@@ -558,26 +590,25 @@ internal static class PruebaFactoresDeSitio
         Check("node: la página carga sin errores y trae el recuadro «Respuesta en roca de PRODISIS 4 (INEEL/CFE)» con las cajas a0r, c, Tr, v y d",
             r.GetProperty("errores").GetArrayLength() == 0 && r.GetProperty("caja").GetBoolean() && S("titulo") == "Respuesta en roca de PRODISIS 4 (INEEL/CFE)"
             && S("cajas") == "[\"sz-a0r\",\"sz-pr-c\",\"sz-pr-tr\",\"sz-pr-v\",\"sz-pr-d\"]", S("errores") + " " + S("titulo") + " " + S("cajas"));
-        Check("node: la tabla compara zona, FSit, FRes, a0 y c; sin la c, «como PRODISIS» no se puede escoger, «como la tabla» va oprimido y dice que falta la c; la nota",
-            S("filas") == "[\"zona\",\"fsit\",\"fres\",\"a0\",\"c\"]" && r.GetProperty("prodisisDeshabilitado").GetBoolean() && S("tablaOprimida") == "true"
+        Check("node: la tabla compara zona, FSit, FRes, a0 y c; sin el control «como PRODISIS / como la tabla»; sin la c dice que falta la c; la nota",
+            S("filas") == "[\"zona\",\"fsit\",\"fres\",\"a0\",\"c\"]" && r.GetProperty("botonesDelControl").GetInt32() == 0
             && S("falta").Contains("Captura la c de PRODISIS", StringComparison.Ordinal) && S("nota") == RespuestaEnRocaDeHoja.Nota + "."
             && r.GetProperty("fichaA0r").GetInt32() == 0, S("filas") + " " + S("falta") + " " + S("fichaA0r"));
         Check("node: escribir la c manda {f: 0, c: 1, v: \"614.91\"} (un dato de CadLink) y la a0r manda V8 {f: 8, c: 22}",
             S("alEscribirC") == "[{\"f\":0,\"c\":1,\"v\":\"614.91\"}]" && S("alEscribirA0r") == "[{\"f\":8,\"c\":22,\"v\":\"220.59\"}]",
             S("alEscribirC") + " " + S("alEscribirA0r"));
         var tras = r.GetProperty("trasCadLink");
-        Check("node: con el estado que manda CadLink (c capturada, «como PRODISIS»), el control queda en «como PRODISIS», dice que están puestos y la tabla trae FRes 2.7876 de CadLink y de la hoja (cuatro decimales)",
-            tras.GetProperty("prodisis").GetString() == "true" && tras.GetProperty("bien").GetString()!.Contains("FSit y FRes de PRODISIS están en R16 y S16", StringComparison.Ordinal)
+        Check("node: con el estado que manda CadLink (c capturada), dice que FSit y FRes de PRODISIS están puestos y la tabla trae FRes 2.7876 de CadLink y de la hoja (cuatro decimales)",
+            tras.GetProperty("botones").GetInt32() == 0 && tras.GetProperty("bien").GetString()!.Contains("FSit y FRes de PRODISIS están en R16 y S16", StringComparison.Ordinal)
             && tras.GetProperty("c").GetString() == "614.91" && tras.GetProperty("celdas").EnumerateArray().Count(x => x.GetString()!.StartsWith("2.7876", StringComparison.Ordinal)) >= 2,
             tras.ToString());
         Check("node: el «?» de FRes abre su «¿de dónde sale?» (c / a0r) y lo cierra",
             S("abierto").Contains("FRes = c / a0r = 614.91 / 220.59 = 2.788", StringComparison.Ordinal) && r.GetProperty("cerrado").GetInt32() == 0, S("abierto"));
-        Check("node: «como la tabla de la hoja» manda {f: 0, c: 4, v: \"tabla\"}", S("alTabla") == "[{\"f\":0,\"c\":4,\"v\":\"tabla\"}]", S("alTabla"));
     }
 
     /// <summary>
-    /// «dotnet run -- fres-demo [CARPETA]»: las paginas de ER para verlas (sin la c; con la c y «como la tabla»; con «como PRODISIS» en
-    /// terreno II), en los dos temas, sobre una copia de la plantilla en la carpeta.
+    /// «dotnet run -- fres-demo [CARPETA]»: las paginas de ER para verlas (sin la c; con la c, FRes y FSit de PRODISIS; en terreno II), en
+    /// los dos temas, sobre una copia de la plantilla en la carpeta.
     /// </summary>
     public static int Demo(string hojas, string carpeta)
     {
@@ -606,9 +637,8 @@ internal static class PruebaFactoresDeSitio
         Dato(calc, 1, "614.91", out _);
         Dato(calc, 2, "23", out _);
         Dato(calc, 3, "44", out _);
-        Pagina("con-c-tabla");
+        Pagina("con-c");
         Escribir(calc, Er, "C6", "II");
-        Dato(calc, 4, RespuestaEnRocaDeHoja.ModoProdisis, out _);
         Pagina("prodisis-terreno-ii");
         return 0;
     }

@@ -5,12 +5,11 @@
 //  js/sismo.js, y hace lo que haria el usuario:
 //
 //    - el recuadro «Respuesta en roca de PRODISIS 4» con sus cajas (a0r, c, Tr, v, d), la tabla CadLink / la hoja /
-//      diferencia y el control «FRes y FSit: como PRODISIS / como la tabla de la hoja»;
+//      diferencia, sin el control de antes «como PRODISIS / como la tabla de la hoja» (ronda 18: FRes y FSit van siempre
+//      como PRODISIS);
 //    - escribir la c manda {f: 0, c: 1, v} (un dato de CadLink, sin celda); la a0r manda V8 ({f: 8, c: 22});
 //    - el «?» de FRes abre su «¿de dónde sale?» y lo cierra;
-//    - con el estado que manda CadLink (con la c capturada y «como PRODISIS»), el control queda en «como PRODISIS» y
-//      el aviso dice que FSit y FRes estan puestos;
-//    - «como la tabla de la hoja» manda {f: 0, c: 4, v: "tabla"}.
+//    - con el estado que manda CadLink (con la c capturada), el aviso dice que FSit y FRes estan puestos.
 //
 //      node prodisis.js ER.html VALORES_CON_PRODISIS.json
 //
@@ -73,9 +72,7 @@ if (caja) {
   r.titulo = (caja.querySelectorAll('h4')[0] || { textContent: '' }).textContent;
   r.cajas = ['sz-a0r', 'sz-pr-c', 'sz-pr-tr', 'sz-pr-v', 'sz-pr-d'].filter((id) => !!$(id));
   r.filas = caja.querySelectorAll('tr').filter((x) => x.getAttribute('data-k')).map((x) => x.getAttribute('data-k'));
-  const boton = (m) => caja.querySelectorAll('button.sz-m').find((x) => x.getAttribute('data-m') === m);
-  r.prodisisDeshabilitado = boton('prodisis') ? boton('prodisis').hasAttribute('disabled') : null;
-  r.tablaOprimida = boton('tabla') ? boton('tabla').getAttribute('aria-pressed') : null;
+  r.botonesDelControl = caja.querySelectorAll('button.sz-m').length;
   r.falta = caja.querySelectorAll('.sz-aviso').map((x) => x.textContent).join(' ');
   r.nota = (caja.querySelectorAll('.sz-nota')[0] || { textContent: '' }).textContent;
   r.fichaA0r = $('sz-ficha') ? $('sz-ficha').querySelectorAll('input').length : -1;
@@ -94,13 +91,12 @@ if (caja) {
   r.alEscribirA0r = enviados.slice();
   P.correrHasta(5000);
 
-  // CadLink contesta: la c capturada y «como PRODISIS».
+  // CadLink contesta: la c capturada (FSit y FRes de PRODISIS puestos).
   const valores = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
   try { w.cadlink(valores); } catch (e) { r.errores.push('cadlink: ' + e.message); }
   const caja2 = $('sz-prodisis');
-  const boton2 = (m) => caja2.querySelectorAll('button.sz-m').find((x) => x.getAttribute('data-m') === m);
   r.trasCadLink = {
-    prodisis: boton2('prodisis') ? boton2('prodisis').getAttribute('aria-pressed') : null,
+    botones: caja2.querySelectorAll('button.sz-m').length,
     bien: caja2.querySelectorAll('.sz-bien').map((x) => x.textContent).join(' '),
     c: $('sz-pr-c') ? $('sz-pr-c').value : null,
     celdas: caja2.querySelectorAll('td').map((x) => x.textContent),
@@ -111,11 +107,6 @@ if (caja) {
   r.abierto = $('sz-prodisis').querySelectorAll('tr.sz-ddt').map((x) => x.textContent).join(' ');
   clic($('sz-prodisis').querySelectorAll('button.sz-dds').find((x) => x.getAttribute('data-k') === 'fres'));
   r.cerrado = $('sz-prodisis').querySelectorAll('tr.sz-ddt').length;
-
-  // «como la tabla de la hoja».
-  enviados.length = 0;
-  clic($('sz-prodisis').querySelectorAll('button.sz-m').find((x) => x.getAttribute('data-m') === 'tabla'));
-  r.alTabla = enviados.slice();
 }
 
 process.stdout.write(JSON.stringify(r));

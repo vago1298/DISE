@@ -576,7 +576,8 @@ public partial class MainWindow
         var oscuro = Tema.Oscuro;
         var motivos = app.Botones.Select(b => b.Macro).Distinct(StringComparer.OrdinalIgnoreCase)
             .ToDictionary(x => x, x => MotivoSinCadLink(ruta, x), StringComparer.OrdinalIgnoreCase);
-        var html = await Task.Run(() => GeneradorApp.Html(app, titulo, hojas, oscuro, aviso, x => motivos.TryGetValue(x, out var mo) ? mo : "no se revisó"));
+        var entrada = _hojaEntrada;
+        var html = await Task.Run(() => GeneradorApp.Html(app, titulo, hojas, oscuro, aviso, x => motivos.TryGetValue(x, out var mo) ? mo : "no se revisó", entrada));
         await File.WriteAllTextAsync(destino, html, new System.Text.UTF8Encoding(false));
         core.Navigate(new Uri(destino).AbsoluteUri + "?v=" + (++_vueltaVista).ToString(System.Globalization.CultureInfo.InvariantCulture));
         HojaEstadoText.Text = vivos is not null

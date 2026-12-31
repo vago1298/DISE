@@ -164,12 +164,17 @@ internal static class PruebaProdisisEnLaHoja
 
         var r1 = App(calc, formato, Er).Sismo?.RespuestaEnRoca;
         var nota = "a0r, c y Tr calculados con PRODISIS 4 (INEEL/CFE) para lon −96.7242, lat 17.0646";
-        Check("la vista: zona D por la a0r (tabla 1.3; la hoja tiene C), FRes 2.788 de CadLink, el sitio y la nota «" + nota + ".»",
-            r1 is { ZonaPorA0r: "D", ZonaHoja: "C", Longitud: -96.7242, Latitud: 17.0646, Origen: RespuestaEnRocaDeHoja.OrigenProdisis, ConProdisis: true, Calculo.Zona: "D" }
+        Check("«Calcular con PRODISIS» escribe también la zona: C5 = D, la de la a0r por la tabla 1.3 (la plantilla trae C); la de EPR la sigue",
+            Valor(calc, Er, "C5") is "D" && Valor(calc, Epr, "C5") is "D", $"{Valor(calc, Er, "C5")} {Valor(calc, Epr, "C5")}");
+        Check("y FSit y FRes son los de PRODISIS sin escoger nada: R16 = 1 y S16 = c/a0r = 614.91/220.59 (encima de sus fórmulas)",
+            N("R16") == 1.0 && N("S16") == 614.91 / 220.59 && calc.Forzada(Er, 16, 19) is not null, $"{N("R16")} {N("S16")}");
+        Check("la vista: zona D por la a0r (tabla 1.3) y la de la hoja también (ya no hay que «Usar D»), FRes 2.788 de CadLink, el sitio y la nota «" + nota + ".»",
+            r1 is { ZonaPorA0r: "D", ZonaHoja: "D", Puestos: true, Longitud: -96.7242, Latitud: 17.0646, Origen: RespuestaEnRocaDeHoja.OrigenProdisis, ConProdisis: true, Calculo.Zona: "D" }
             && Math.Abs(r1.Calculo.FRes - 2.7876) < 1e-4 && r1.NotaDeLaVista == nota + ".", r1?.NotaDeLaVista ?? "null");
         var memoria = RespuestaEnRocaDeHoja.NotaDeLaMemoria(calc, Er);
-        Check("la nota de la memoria (2.3.2): «" + nota + ": a0r = 220.59 cm/s², c = 614.91 cm/s², Tr = 345.21 años, v máx = 23.0 cm/s, d máx = 44.0 cm.»",
-            memoria == nota + ": a0r = 220.59 cm/s², c = 614.91 cm/s², Tr = 345.21 años, v máx = 23.0 cm/s, d máx = 44.0 cm.", memoria ?? "null");
+        Check("la nota de la memoria (2.3.2): «" + nota + ": a0r = 220.59 cm/s², c = 614.91 cm/s², Tr = 345.21 años, v máx = 23.0 cm/s, d máx = 44.0 cm.» y que FRes y FSit son los de PRODISIS",
+            memoria == nota + ": a0r = 220.59 cm/s², c = 614.91 cm/s², Tr = 345.21 años, v máx = 23.0 cm/s, d máx = 44.0 cm."
+            + " FRes y FSit del espectro son los de PRODISIS (terreno tipo I: FRes = c/a0r = 614.91/220.59 = 2.788; FSit = 1).", memoria ?? "null");
 
         // ---------------------------------------------------------------- 3. la pagina
         var htmlEpr = GeneradorApp.Html(App(calc, formato, Epr), Titulo, new[] { Er, Epr }, false);
@@ -213,24 +218,32 @@ internal static class PruebaProdisisEnLaHoja
         var escrito = Escribir(aMano, Er, "V8", "220.59") && Escribir(aMano, Er, "Q11", "345.21")
                       && aMano.Escribir(Er, 0, 1, "614.91", out _) && aMano.Escribir(Er, 0, 2, "23", out _) && aMano.Escribir(Er, 0, 3, "44", out _);
         var otro = LibroCalculo.Abrir(Path.Combine(salida, "copia", LibroSismo));
+        var soloLaZona = !Iguales(otro, aMano, out var dif0) && dif0.Contains("!C5: D / C", StringComparison.Ordinal);
+        var conZona = Escribir(aMano, Er, "C5", "D");
         var iguales1 = Iguales(otro, aMano, out var dif1);
-        Check("capturar a mano lo que muestra PRODISIS (220.59, 614.91, 345.21, 23, 44) da las mismas celdas en ER y EPR que «Calcular con PRODISIS», «como la tabla»",
-            escrito && iguales1, escrito ? dif1 : "no se escribió");
-        otro.Escribir(Er, 0, 4, RespuestaEnRocaDeHoja.ModoProdisis, out _);
-        aMano.Escribir(Er, 0, 4, RespuestaEnRocaDeHoja.ModoProdisis, out _);
-        Check("y «como PRODISIS» (FSit 1, FRes 2.788 en R16 y S16): las mismas celdas, el mismo espectro",
-            Iguales(otro, aMano, out var dif2) && Valor(otro, Er, "S16") is double s16 && Math.Abs(s16 - 2.7876) < 1e-4, dif2);
+        Check("capturar a mano lo que muestra PRODISIS (220.59, 614.91, 345.21, 23, 44) y escoger la zona D en la leyenda da las mismas celdas en ER y EPR que «Calcular con PRODISIS» (que pone la zona solo); sin la zona, C5 es lo distinto",
+            escrito && soloLaZona && conZona && iguales1, escrito ? dif0 + " · " + dif1 : "no se escribió");
+        Check("y FSit y FRes son los de PRODISIS en las dos (FSit 1, FRes 2.788 en R16 y S16): el mismo espectro",
+            Valor(otro, Er, "S16") is double s16 && Math.Abs(s16 - 2.7876) < 1e-4 && Valor(aMano, Er, "S16") is double s16m && s16m == s16);
 
-        // Con «como PRODISIS» escogido antes: calcular con PRODISIS vuelve a poner FSit y FRes con la c y la a0r nuevas.
+        // Con otra c capturada antes: calcular con PRODISIS vuelve a poner FSit y FRes con la c y la a0r nuevas.
         var antesDe = Path.Combine(salida, "como", LibroSismo);
         Directory.CreateDirectory(Path.GetDirectoryName(antesDe)!);
         File.Copy(plantilla, antesDe);
         var como = LibroCalculo.Abrir(antesDe);
         como.Escribir(Er, 0, 1, "500", out _);
-        como.Escribir(Er, 0, 4, RespuestaEnRocaDeHoja.ModoProdisis, out _);
+        var conLaDeAntes = Valor(como, Er, "S16") is double s16a && Math.Abs(s16a - 500 / 217.43) < 1e-9;
         como.Escribir(Er, 0, ColumnaCalcular, "-96.7242;17.0646", out _);
-        Check("con «como PRODISIS» ya escogido, «Calcular con PRODISIS» vuelve a poner FRes con la c y la a0r de PRODISIS (S16 = 614.91/220.59 = 2.7876)",
-            Valor(como, Er, "S16") is double s16b && Math.Abs(s16b - (614.91 / 220.59)) < 1e-9, Valor(como, Er, "S16")?.ToString() ?? "null");
+        Check("con otra c capturada antes (S16 = 500/217.43), «Calcular con PRODISIS» vuelve a poner FRes con la c y la a0r de PRODISIS (S16 = 614.91/220.59 = 2.7876)",
+            conLaDeAntes && Valor(como, Er, "S16") is double s16b && Math.Abs(s16b - (614.91 / 220.59)) < 1e-9, Valor(como, Er, "S16")?.ToString() ?? "null");
+
+        // La zona que puso «Calcular con PRODISIS» se puede cambiar a mano (la leyenda); calcular otra vez la vuelve a poner.
+        Escribir(como, Er, "C5", "C");
+        var aMano2 = Valor(como, Er, "C5") is "C" && como.Dato(Er, RespuestaEnRocaDeHoja.DatoOrigen) == RespuestaEnRocaDeHoja.OrigenProdisis;
+        como.Escribir(Er, 0, ColumnaCalcular, "-99.1332;19.4326", out _);
+        var cdmx = Valor(como, Er, "V8") is double a0cdmx ? FactoresDeSitioMdoc.Zona(a0cdmx) : "?";
+        Check("la zona se cambia a mano después (C5 = C, sin quitar el origen de PRODISIS) y otro «Calcular con PRODISIS» (Ciudad de México) escribe la de su a0r",
+            aMano2 && Valor(como, Er, "C5") is string z5 && z5 == cdmx, $"{Valor(como, Er, "C5")} / {cdmx}");
 
         // ---------------------------------------------------------------- 3b. «ponlo a capturar a mano»
         RespuestaEnRocaDeHoja.ConProdisis = false;
@@ -448,9 +461,9 @@ internal static class PruebaProdisisEnLaHoja
             S(d, "errores") == "[]" && S(d, "bien") == Calculado && S(d, "cajas") == "[\"-96.7242\",\"17.0646\",\"220.59\",\"614.91\",\"345.21\",\"23\",\"44\"]"
             && S(d, "nota") == "a0r, c y Tr calculados con PRODISIS 4 (INEEL/CFE) para lon −96.7242, lat 17.0646.",
             S(d, "errores") + " " + S(d, "bien") + " " + S(d, "cajas") + " " + S(d, "nota"));
-        Check("node: abajo del mapa «El sitio: Oaxaca, zona D (tabla 1.3 con a0r = 220.59 cm/s² de PRODISIS)» y el aviso de que la hoja tiene C con «Usar D», que escribe D en C5",
-            S(d, "sitio").StartsWith("El sitio: Oaxaca, zona D (tabla 1.3 con a0r = 220.59 cm/s² de PRODISIS)La hoja tiene la zona C.", StringComparison.Ordinal)
-            && S(d, "usar") == "[{\"f\":5,\"c\":3,\"v\":\"D\"}]", S(d, "sitio") + " " + S(d, "usar"));
+        Check("node: abajo del mapa «El sitio: Oaxaca, zona D (tabla 1.3 con a0r = 220.59 cm/s² de PRODISIS)», sin aviso ni «Usar D» (CadLink ya escribió D en C5), y la ficha dice que coincide",
+            S(d, "sitio") == "El sitio: Oaxaca, zona D (tabla 1.3 con a0r = 220.59 cm/s² de PRODISIS)" && S(d, "usar") == "[]"
+            && S(d, "ficha") == "Con a0r = 220.59 cm/s² la tabla 1.3 da la zona D: coincide con la de la hoja.", S(d, "sitio") + " " + S(d, "usar") + " " + S(d, "ficha"));
         Check("node: la página que se abre de nuevo (ya calculada) marca el sitio guardado en el mapa y lo acerca, sin escribir nada",
             S(d, "reabierta") == "{\"marca\":true,\"acercado\":true,\"lon\":\"-96.7242\",\"mandados\":0}", S(d, "reabierta"));
 

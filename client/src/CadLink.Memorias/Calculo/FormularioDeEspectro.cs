@@ -24,6 +24,10 @@ namespace CadLink.Memorias.Calculo;
 //  su rotulo en la hoja (no por su celda), asi una columna movida no lo rompe, y lo que no se encuentra no
 //  sale (en EPR no hay crujias: su ρ sale de ER).
 //
+//  Ronda 18: el apartado de los coeficientes para el analisis estatico va primero, justo arriba de la grafica del espectro
+//  (que sale del recuadro y va con el: GraficaDelSismoApp); el titulo de la hoja que encabezaba el recuadro («VALORES QUE
+//  MODIFICAN EL ESPECTRO») no sale, y lo que queda de la hoja sin ser nada (renglones de cajas vacias) tampoco.
+//
 //  Solo cambia la vista como app: la hoja, sus formulas, Excel y la memoria quedan igual. Se aplica en las
 //  hojas que SismoDeHoja reconoce como de espectro del MDOC (por su contenido, no por su nombre).
 //
@@ -113,7 +117,7 @@ internal static class FormularioDeEspectro
             new DatoDeEspectro("acd", LugarDelValor.Derecha, "¿Se aplica el factor Acd?", null,
                 "Con «Si», Sa se multiplica por Acd(Te) = máx(1, 0.8 + 1/(2 + 5·|2·Te/Ts − 1|⁵)), la columna Acd de la tabla."),
         }),
-        new ApartadoDeEspectro("Coeficientes para el análisis estático", new[]
+        new ApartadoDeEspectro(ApartadoDeCoeficientes, new[]
         {
             new DatoDeEspectro("coeficiente para analisis estatico (x)", LugarDelValor.Derecha, null, null, "El mayor ax (g) de la tabla del espectro."),
             new DatoDeEspectro("coeficiente para analisis estatico (y)", LugarDelValor.Derecha, null, null, "El mayor ay (g) de la tabla del espectro."),
@@ -186,8 +190,62 @@ internal static class FormularioDeEspectro
             }
         }
 
+        QuitarSobrantes(bloques);
+
+        // «Pon los coeficientes para el analisis estatico arriba, de hecho ponlos justo arriba de la grafica del espectro» (ronda 18):
+        // su apartado va justo despues del recuadro del analisis sismico y la grafica del espectro (la del recuadro) sale de el y va
+        // abajo de los coeficientes (GraficaDelSismoApp), antes del sitio y el suelo.
+        if (nuevos.FirstOrDefault(b => b.Titulo == ApartadoDeCoeficientes) is { } coeficientes)
+        {
+            nuevos.Remove(coeficientes);
+            nuevos.Insert(0, coeficientes);
+            coeficientes.Partes.Add(new GraficaDelSismoApp(sismo));
+            sismo.GraficaAparte = true;
+        }
+
         var k = bloques.FindIndex(b => b.Partes.Contains(sismo));
+
+        // El titulo del apartado del recuadro («VALORES QUE MODIFICAN EL ESPECTRO», M3 de la hoja) no sale (ronda 18: «todos esos
+        // titulos quitalos de las vistas porque en la parte izquierda ya hay un menu»): el recuadro va solo, sin encabezado.
+        if (k >= 0 && bloques[k].Titulo is not null)
+        {
+            var sinTitulo = new BloqueApp { Fila = bloques[k].Fila, Panel = bloques[k].Panel };
+            sinTitulo.Partes.AddRange(bloques[k].Partes);
+            sinTitulo.Botones.AddRange(bloques[k].Botones);
+            bloques[k] = sinTitulo;
+        }
+
         bloques.InsertRange(k < 0 ? Math.Min(1, bloques.Count) : k + 1, nuevos);
+    }
+
+    /// <summary>El titulo del apartado de los coeficientes para el analisis estatico (va justo arriba de la grafica del espectro).</summary>
+    public const string ApartadoDeCoeficientes = "Coeficientes para el análisis estático";
+
+    /// <summary>
+    /// Lo que queda de la hoja y no es nada (ronda 18): un renglon cuyos valores son todos cajas vacias de datos (el «Tipo de suelo» con
+    /// dos cajas vacias que quedaba abajo de la grafica cuando su lista no tenia valor) y, en las tablas, los renglones que solo tienen
+    /// cajas vacias (B17, bajo Ta en «Parámetros sísmicos del MOC 2015»: una celda vacia que solo nombra la formula de A20, que pone «Ta»
+    /// en una columna que no se ve). En Excel siguen igual.
+    /// </summary>
+    private static void QuitarSobrantes(List<BloqueApp> bloques)
+    {
+        static bool Vacio(object? x) => x is null || x is CampoApp { EsDato: true } c && c.Texto.Trim().Length == 0 && c.Crudo.Trim().Length == 0
+                                        || x is string t && t.Trim().Length == 0;
+
+        foreach (var b in bloques)
+        {
+            for (var i = b.Partes.Count - 1; i >= 0; i--)
+            {
+                if (b.Partes[i] is RenglonApp r && r.Valores.Count > 0 && r.Valores.All(v => Vacio(v)))
+                {
+                    b.Partes.RemoveAt(i);
+                }
+                else if (b.Partes[i] is TablaApp t && t.Filas.Any(f => f.All(Vacio)) && t.Filas.Any(f => !f.All(Vacio)))
+                {
+                    b.Partes[i] = t with { Filas = t.Filas.Where(f => !f.All(Vacio)).ToList() };
+                }
+            }
+        }
     }
 
     /// <summary>El renglon de un dato del formulario, o null si su rotulo no esta en la hoja (o ya se uso su valor).</summary>
@@ -217,13 +275,27 @@ internal static class FormularioDeEspectro
                         break;
                     }
                 }
+
+                // Un dato que todavia no tiene valor (el tipo de suelo de una lista vacia): su caja, junto al rotulo. Antes no se
+                // encontraba y su renglon quedaba suelto abajo de la grafica, con el rotulo y sus cajas vacias.
+                if (lugar is null && celda(rc.Fila, desde) is CampoApp { EsDato: true } vacio && !usadas.Contains((vacio.Fila, vacio.Columna)))
+                {
+                    lugar = (rc.Fila, desde);
+                }
             }
             else
             {
                 lugar = (rc.Fila + (d.Lugar == LugarDelValor.Abajo ? 1 : 2), rc.Columna);
             }
 
-            if (lugar is not { } l || usadas.Contains(l) || !valores.TryGetValue(l, out var valor) || valor is null)
+            if (lugar is not { } l || usadas.Contains(l))
+            {
+                continue;
+            }
+
+            valores.TryGetValue(l, out var valor);
+
+            if (valor is null && celda(l.Fila, l.Columna) is not CampoApp { EsDato: true })
             {
                 continue;
             }
@@ -241,6 +313,7 @@ internal static class FormularioDeEspectro
                 string t when d.EsDato => new CampoApp(l.Fila, l.Columna, true, t, valor switch
                 {
                     double x => ConvExcel.NumeroATexto(x),
+                    null => string.Empty,
                     _ => ConvExcel.Texto(valor),
                 }, string.Empty, calc.Opciones(hoja, l.Fila, l.Columna)),
                 _ => null,

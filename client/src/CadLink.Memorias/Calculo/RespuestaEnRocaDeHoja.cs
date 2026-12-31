@@ -19,23 +19,30 @@ namespace CadLink.Memorias.Calculo;
 //  Lo que calcula CadLink (FactoresDeSitioMdoc): la zona, FSit, FRes, a0 y c como PRODISIS. La vista los
 //  pone junto a lo que tiene la hoja (C5, R16, S16, C8, C9) con la diferencia.
 //
-//  «FRes y FSit: como PRODISIS / como la tabla de la hoja». La hoja toma FSit (R16) y FRes (S16) de su tabla
-//  (AK46:AO58) por zona y terreno; en terreno I su FRes es un numero fijo. C8 y C9 hacen con ellos lo mismo
-//  que PRODISIS (a0r limitada · FSit con los limites del terreno, por FRes con los suyos, por FIE), asi que
-//  basta poner en R16 y S16 los de PRODISIS para que el espectro, los cortantes, la memoria y los espectros
-//  que van a ETABS salgan con ellos. Se ponen con el mecanismo de las formulas forzadas (el valor encima de la
-//  formula, la formula guardada en la parte de CadLink: LibroCalculo.Forzar.cs) y «como la tabla» los quita
-//  (vuelve la formula). Mientras va «como PRODISIS», escribir otra a0r, otra c o cambiar el terreno los vuelve
-//  a poner; escribir a mano en R16 o S16 (o «↺ automático») deja «como la tabla».
+//  FRES Y FSIT SIEMPRE COMO PRODISIS (ronda 18: «el fsit y fres en cadlink siempre lo obtenga como prodisis, en excel
+//  dejalo como esta»). La hoja toma FSit (R16) y FRes (S16) de su tabla (AK46:AO58) por zona y terreno; en terreno I su
+//  FRes es un numero fijo. C8 y C9 hacen con ellos lo mismo que PRODISIS (a0r limitada · FSit con los limites del
+//  terreno, por FRes con los suyos, por FIE), asi que basta poner en R16 y S16 los de PRODISIS para que el espectro, los
+//  cortantes, la memoria y los espectros que van a ETABS salgan con ellos. Se ponen con el mecanismo de las formulas
+//  forzadas (el valor encima de la formula, la formula guardada en la parte de CadLink: LibroCalculo.Forzar.cs) en la
+//  copia de trabajo: la plantilla y sus formulas no cambian, y en Excel la copia muestra los mismos valores.
 //
-//  Por omision va «como la tabla de la hoja»: es lo que hace el libro de la empresa, y sin la c de PRODISIS no
-//  hay FRes de PRODISIS. Con la c capturada la vista ofrece «como PRODISIS»; lo escoge el usuario.
+//  Ya no hay control «como PRODISIS / como la tabla de la hoja» (era DatoModo, que se lee y se ignora en las copias
+//  viejas): siempre que haya a0r, c y terreno van los de PRODISIS; sin la c (o sin a0r, o con otro terreno) la hoja usa
+//  su tabla. Escribir otra a0r, otra c o cambiar el terreno los vuelve a poner; al abrir una copia con la c ya
+//  capturada se ponen (AlLeer), y lo que se escriba en R16 o S16 se reemplaza por los de PRODISIS. En la vista R16 y S16
+//  son resultados (no cajas para escribir), con el formato de la hoja.
 //
 //  Las celdas se reconocen por sus rotulos («Zona Sísmica:», «Tipo de suelo:», «a0r:» con un numero escrito a
 //  su derecha, «Fsit:» y «Fres:» con su formula abajo, «a0:», «C:», «FIE:», «Tr:»), no por su direccion: una
 //  copia del libro o una columna movida sale igual. Solo la hoja donde se escoge el terreno (ER) es «del
 //  sitio»; en EPR el terreno es una referencia a ER y su FRes de terreno I tambien sale de ER, asi que ahi no se
-//  pone nada (su a0r es la del periodo de retorno y se sigue capturando en su V8).
+//  pone nada (su a0r es la del periodo de retorno y se sigue capturando en su V8). Ojo: R16 y S16 de EPR no son los de
+//  ER; son su propia tabla, con la zona y el terreno de ER y su a0r (y en terreno I, los numeros fijos de la tabla de ER).
+//
+//  LA ZONA (ronda 18: «debe ser automatico cuando se ingrese el lugar o coordenadas»): «Calcular con PRODISIS» en ER
+//  escribe tambien en la celda de la zona (C5) la que le toca a la a0r por la tabla 1.3 del MDOC. Se puede cambiar a
+//  mano despues (la leyenda del mapa); se vuelve a escribir al calcular otra vez.
 //
 //  CON PRODISIS INCLUIDO (ConProdisisIncluido = true, lo que pidio el usuario en la ronda 15: «ya lo debe traer
 //  mi programa de una vez incluido», «ahorita quiero que sea directamente con PRODISIS para checar errores»): la
@@ -97,7 +104,7 @@ public sealed class RespuestaEnRocaApp
 
     public double? CHoja { get; init; }
 
-    /// <summary>«como PRODISIS» escogido (DatoModo).</summary>
+    /// <summary>FSit y FRes van como PRODISIS: siempre en la hoja del sitio (ER); en EPR no (salen de su tabla).</summary>
     public bool ComoProdisis { get; init; }
 
     /// <summary>R16 y S16 tienen ahora los de PRODISIS (puestos por CadLink y al dia).</summary>
@@ -144,6 +151,10 @@ public static class RespuestaEnRocaDeHoja
 
     public const string DatoD = "prodisis.d";
 
+    /// <summary>
+    /// El control de antes («como PRODISIS / como la tabla de la hoja», hasta la ronda 17). Ya no se escribe: si una copia vieja lo
+    /// trae, se lee y no cuenta (FSit y FRes van siempre como PRODISIS); al ponerlos se quita.
+    /// </summary>
     public const string DatoModo = "fres-fsit";
 
     /// <summary>El sitio (con su signo) y de donde salieron los valores (OrigenProdisis, o nada si los capturo el usuario).</summary>
@@ -306,12 +317,12 @@ public static class RespuestaEnRocaDeHoja
 
     // ---------------------------------------------------------------- lo que pone CadLink en la hoja
 
-    /// <summary>¿Va «como PRODISIS»?</summary>
-    public static bool ComoProdisis(LibroCalculo calc, string hoja) => calc.Dato(hoja, DatoModo) == ModoProdisis;
+    /// <summary>¿Van FSit y FRes «como PRODISIS»? Siempre en la hoja del sitio (ER); en las demas no se ponen.</summary>
+    public static bool ComoProdisis(LibroCalculo calc, string hoja) => Celdas(calc, hoja) is { EsDelSitio: true };
 
     /// <summary>
-    /// Despues de escribir (LibroCalculo.Escribir): si se cambio lo que mueve FSit y FRes (la a0r, el terreno, la c o el
-    /// control) se vuelven a poner o se quitan; si se escribio a mano en R16 o S16, el control pasa a «como la tabla».
+    /// Despues de escribir (LibroCalculo.Escribir): si se cambio lo que mueve FSit y FRes (la a0r, el terreno o la c) se vuelven a
+    /// poner (o, si ya falta algo, vuelve la tabla); lo escrito a mano en R16 o S16 se reemplaza por los de PRODISIS.
     /// </summary>
     internal static void DespuesDeEscribir(LibroCalculo calc, string hoja, int fila, int columna)
     {
@@ -322,19 +333,6 @@ public static class RespuestaEnRocaDeHoja
 
         var aqui = (fila, columna);
 
-        if (!s.EsDelSitio)
-        {
-            // EPR: lo escrito a mano en la a0r, la Tr, la c, la v, la d o el sitio ya no es lo que calculo CadLink con PRODISIS.
-            var d = fila == LibroCalculo.FilaDeDatos ? DatosDeHoja.DeColumna(columna)?.Nombre : null;
-
-            if (aqui == s.A0r || aqui == s.Tr || d is DatoC or DatoV or DatoD or DatoLongitud or DatoLatitud)
-            {
-                calc.PonerDato(hoja, DatoOrigen, null);
-            }
-
-            return;
-        }
-
         // Lo escrito a mano en la a0r, la Tr, la c, la v, la d o el sitio ya no es lo que calculo CadLink con PRODISIS (CalcularConProdisis
         // pone el origen al final, despues de escribir todo).
         var dato = fila == LibroCalculo.FilaDeDatos ? DatosDeHoja.DeColumna(columna)?.Nombre : null;
@@ -344,49 +342,45 @@ public static class RespuestaEnRocaDeHoja
             calc.PonerDato(hoja, DatoOrigen, null);
         }
 
-        if (fila == LibroCalculo.FilaDeDatos)
-        {
-
-            if (dato == DatoModo)
-            {
-                if (ComoProdisis(calc, hoja))
-                {
-                    Poner(calc, s);
-                }
-                else
-                {
-                    Quitar(calc, s);
-                }
-            }
-            else if (dato == DatoC && ComoProdisis(calc, hoja))
-            {
-                Poner(calc, s);
-            }
-
-            return;
-        }
-
-        if (!ComoProdisis(calc, hoja))
+        // EPR: FSit y FRes salen de su tabla (con la zona y el terreno de ER).
+        if (!s.EsDelSitio)
         {
             return;
         }
 
-        if (aqui == s.A0r || aqui == s.Terreno)
+        if (dato == DatoC || aqui == s.A0r || aqui == s.Terreno || aqui == s.FSit || aqui == s.FRes)
         {
             Poner(calc, s);
         }
-        else if (aqui == s.FSit || aqui == s.FRes)
+    }
+
+    /// <summary>
+    /// Al leer una copia (LibroCalculo.Leer): en la hoja del sitio con la c ya capturada, FSit y FRes como PRODISIS. Una copia de antes
+    /// de la ronda 18 que iba «como la tabla de la hoja» queda asi como PRODISIS; una que ya los tiene no cambia (ni queda por guardar).
+    /// Solo se buscan las celdas del sitio en las hojas que tienen la c: los demas libros no pagan nada.
+    /// </summary>
+    internal static void AlLeer(LibroCalculo calc)
+    {
+        foreach (var hoja in calc.Datos().Where(d => d.Nombre == DatoC).Select(d => d.Hoja).Distinct().ToList())
         {
-            // El usuario tomo la celda: lo suyo se queda y la otra vuelve a la tabla.
-            calc.PonerDato(hoja, DatoModo, ModoTabla);
-            var otra = aqui == s.FSit ? s.FRes : s.FSit;
-            calc.AutomaticoDesdeCadLink(hoja, otra.Fila, otra.Columna);
+            if (Celdas(calc, hoja) is { EsDelSitio: true } s)
+            {
+                Poner(calc, s);
+            }
         }
     }
 
-    /// <summary>FSit y FRes de PRODISIS en sus celdas, o (si falta la c, la a0r o el terreno) la tabla de la hoja.</summary>
+    /// <summary>
+    /// FSit y FRes de PRODISIS en sus celdas, o (si falta la c, la a0r o el terreno) la tabla de la hoja. El control de antes (DatoModo),
+    /// si la copia lo trae, se quita: ya no dice nada.
+    /// </summary>
     private static void Poner(LibroCalculo calc, CeldasDelSitio s)
     {
+        if (calc.Dato(s.Hoja, DatoModo) is not null)
+        {
+            calc.PonerDato(s.Hoja, DatoModo, null);
+        }
+
         if (Calcular(calc, s) is not { } f)
         {
             Quitar(calc, s);
@@ -411,12 +405,12 @@ public static class RespuestaEnRocaDeHoja
             : null;
 
     /// <summary>
-    /// «como PRODISIS» para la marca de la vista: la celda es FSit o FRes de la hoja del sitio, va como PRODISIS y CadLink la
-    /// puso. Null en las demas.
+    /// «como PRODISIS» si la celda es FSit o FRes de la hoja del sitio y CadLink la puso (la vista la muestra como resultado, no como
+    /// caja para escribir: AppDeHoja). Null en las demas.
     /// </summary>
     public static string? OrigenDe(LibroCalculo calc, string hoja, int fila, int columna)
     {
-        if (calc.Forzada(hoja, fila, columna) is null || !ComoProdisis(calc, hoja) || Celdas(calc, hoja) is not { EsDelSitio: true } s)
+        if (calc.Forzada(hoja, fila, columna) is null || Celdas(calc, hoja) is not { EsDelSitio: true } s)
         {
             return null;
         }
@@ -726,7 +720,8 @@ public static class RespuestaEnRocaDeHoja
     /// <summary>
     /// «Calcular con PRODISIS» (el renglon 0, DatoCalcular, con «longitud;latitud»): revisa el sitio, calcula la respuesta en roca con
     /// Sismo/Prodisis y la escribe en la hoja del sitio en los mismos lugares que lo capturado a mano: el sitio, la c, la v y la d (datos de
-    /// CadLink), la Tr (Q11) y la a0r (V8), y al final el origen (OrigenProdisis). Se escriben como los muestra PRODISIS en «Respuesta en
+    /// CadLink), la Tr (Q11) y la a0r (V8), en ER tambien la zona (C5) que le toca a esa a0r por la tabla 1.3, y al final el origen
+    /// (OrigenProdisis). Se escriben como los muestra PRODISIS en «Respuesta en
     /// roca» (a0r, c y Tr con dos decimales; v y d en enteros), asi que capturar a mano lo que muestra PRODISIS da el mismo espectro. False con
     /// el error (y el libro sin cambiar si el error es del sitio).
     /// </summary>
@@ -786,7 +781,15 @@ public static class RespuestaEnRocaDeHoja
             escrituras.Add((tr.Fila, tr.Columna, Math.Round(r.Tr, 2).ToString("0.##", Inv)));
         }
 
-        escrituras.Add((s.A0r.Fila, s.A0r.Columna, Math.Round(r.A0r, 2).ToString("0.##", Inv)));
+        var a0r = Math.Round(r.A0r, 2);
+        escrituras.Add((s.A0r.Fila, s.A0r.Columna, a0r.ToString("0.##", Inv)));
+
+        // En ER, la zona sale sola de la a0r (tabla 1.3 del MDOC): ya no hay que escogerla ni pulsar «Usar …». Se escribe como en la
+        // leyenda del mapa (la celda es un dato con su lista); a mano se puede cambiar despues. En EPR la zona es la de ER.
+        if (s.EsDelSitio && !calc.EsFormula(hoja, s.Zona.Fila, s.Zona.Columna))
+        {
+            escrituras.Add((s.Zona.Fila, s.Zona.Columna, FactoresDeSitioMdoc.Zona(a0r)));
+        }
 
         foreach (var (f, c, v) in escrituras)
         {

@@ -728,12 +728,20 @@ orden.
 
 | Apartado | Cálculos | Pendientes (falta su libro) |
 |---|---|---|
-| ANÁLISIS DE LA ESTRUCTURA | Análisis de cargas, Viento (MDOC Viento, lleva a su pestaña), Sismo dinámico (MDOC CFE 2015), Modos de vibrar | — |
+| ANÁLISIS DE LA ESTRUCTURA | Análisis de cargas, Viento (MDOC Viento, lleva a su pestaña), Sismo dinámico (MDOC CFE 2015), Sismo dinámico (NTC 2023), Modos de vibrar | — |
 | SISTEMA DE PISO | Losa maciza (de la empresa), Losa maciza en una dirección, Losa maciza en dos direcciones, Losa aligerada (nervada en dos direcciones), Losa de escalera | Vigueta y bovedilla, Losacero |
 | MUROS ESTRUCTURALES | Muros de carga (Rev. Muros: mampostería y muros de concreto de ductilidad baja), Muros de concreto armado, Cadenas y castillos | — |
 | CONCRETO | Trabes de concreto, Trabes dúctiles (Q = 3 y 4), Columnas de concreto | Muros de contención, Ménsulas de trabes |
 | ACERO | Vigas de acero, Vigas de acero HSS (OR), Placa base, Contraventeos, Conexiones ► (subpágina) | Columnas de acero |
 | CIMENTACIÓN | Zapata corrida, Zapata aislada, Zapata combinada, Cimiento de piedra, Losa de cimentación | Pilas y pilotes |
+
+**El sismo del MDOC CFE 2015 y el de las NTC 2023 van separados.** El libro «1. ANALISIS SISMICO DINAMICO.xlsm» trae los
+dos análisis. En el panel son dos cálculos del mismo libro (la misma copia de trabajo y el mismo capítulo de la memoria):
+«Sismo dinámico (MDOC CFE 2015)» lleva las hojas de IRREGULARIDADES a DESPLAZAMIENTOS HORIZONTALES, y «Sismo dinámico
+(NTC 2023)» las de ESPECTRO NTC 2023 a TIPOS DE ESTRUCTURA (las de la NTC empiezan en ESPECTRO NTC 2023). Al elegir el de
+las NTC se abre en ESPECTRO NTC 2023. En la lista de hojas de la página (a la izquierda de la vista) van igual, con los
+títulos «MOC 2015» y «NTC 2023». El corte está en el catálogo (`HojaCatalogo.Tramos`, `CatalogoMemoria.HojasPorTramo`); el
+libro no cambia.
 
 Las contratrabes no están: se diseñan en su propio módulo. Un apartado más, «OTROS LIBROS», sale solo si subes un libro
 cuyo nombre no dice a qué apartado va (ver abajo).
@@ -2357,33 +2365,24 @@ CadLink: ahí Excel pierde la fórmula, como siempre.
 
 ## El análisis sísmico en la vista de la hoja de espectro
 
-En la pestaña Hojas de cálculo, vista como app, las hojas ESPECTRO (ER) MOC 2015 y ESPECTRO (EPR) MOC 2015 de «1. ANALISIS SISMICO DINAMICO.xlsm» llevan un recuadro arriba, en el apartado «VALORES QUE MODIFICAN EL ESPECTRO». El libro no cambia: ni sus celdas ni sus macros. En Excel y en la memoria todo sigue igual.
+En la pestaña Hojas de cálculo, vista como app, las hojas ESPECTRO (ER) MOC 2015 y ESPECTRO (EPR) MOC 2015 de «1. ANALISIS SISMICO DINAMICO.xlsm» llevan un recuadro arriba (sin el título de la hoja «VALORES QUE MODIFICAN EL ESPECTRO»: desde la ronda 18 no sale). El libro no cambia: ni sus celdas ni sus macros. En Excel y en la memoria todo sigue igual.
 
 Todo lo que muestra el recuadro sale de la hoja. CadLink no calcula el MDOC por su cuenta: lee lo que calcula el libro, con su motor de fórmulas, o lo de Excel si el libro está abierto ahí.
 
 ### Lo que se ve
 
-**Los pasos del análisis.** Arriba van las hojas del libro en el orden en que se trabajan:
-1. Tipo de estructura
-2. Espectro (ER y EPR)
-3. Irregularidades
-4. Cortante basal (X y Y)
-5. Torsión
-6. Desplazamientos
-7. Segundo orden
-
-Cada hoja lleva un punto: verde si sus revisiones cumplen, rojo si alguna no cumple, ámbar si hay pendientes. Con el ratón encima dice cuántas. Al pulsarla se abre esa hoja.
+**Sin los pasos del análisis.** Hasta la ronda 17 arriba iban las hojas del libro en el orden en que se trabajan (1 Tipo de estructura · 2 Espectro · 3 Irregularidades · 4 Cortante basal · 5 Torsión · 6 Desplazamientos · 7 Segundo orden). Ya no van: el menú de la izquierda ya lleva las hojas («todos esos títulos quítalos de las vistas»).
 
 **El mapa de México con las zonas sísmicas.** Muestra los 32 estados y las zonas A (baja), B (moderada), C (alta) y D (muy alta) de la figura 1.2 del MDOC CFE 2015, con los colores de la figura.
 - La zona de la hoja (C5) va con su color y su contorno. Las demás van tenues.
 - Con el ratón encima, un globo dice el estado, la zona en ese punto y qué parte del estado es de cada zona. Por ejemplo: «Oaxaca · zona D (Muy alta) · El estado: C 45 % · D 55 %».
-- **Pulsar un punto del mapa**: en ER toma su longitud y su latitud para «Calcular con PRODISIS» (abajo, en «Respuesta en roca»); no escribe la zona. Si CadLink está en «capturar a mano», la zona del punto se escribe en C5, igual que escribir la celda, y la hoja se recalcula. El punto pulsado queda marcado.
+- **Pulsar un punto del mapa**: en ER toma su longitud y su latitud para «Calcular con PRODISIS» (abajo, en «Respuesta en roca»); la zona la escribe «Calcular con PRODISIS». Si CadLink está en «capturar a mano», la zona del punto se escribe en C5, igual que escribir la celda, y la hoja se recalcula. El punto pulsado queda marcado.
 - La leyenda de abajo hace lo mismo: un botón por zona, con su rango de a0r de la tabla 1.3. La zona de la hoja va oprimida, y «← a0r» marca la que le toca a la a0r.
 - Para moverse: la rueda acerca hacia el cursor, arrastrar mueve el mapa, + y − acercan y alejan, y «País» o el doble clic vuelven a todo el país.
 
 El mapa dice que **las zonas son aproximadas, de referencia: la zona que vale es la que se escribe en la hoja**, la de la tabla 1.3 del MDOC con la a0r de PRODISIS del sitio.
 
-**El sitio en el mapa.** Al escribir la longitud y la latitud del sitio en «Respuesta en roca», el mapa marca el punto y se acerca a él. Abajo del mapa dice «El sitio: Oaxaca, zona D (tabla 1.3 con a0r = 220.59 cm/s² de PRODISIS)». La zona sale de la a0r, no de la figura. Si la hoja tiene otra zona en C5, lo avisa con el botón «Usar D». Al abrir una copia ya calculada, el mapa marca el sitio guardado.
+**El sitio en el mapa.** Al escribir la longitud y la latitud del sitio en «Respuesta en roca», el mapa marca el punto y se acerca a él. Abajo del mapa dice «El sitio: Oaxaca, zona D (tabla 1.3 con a0r = 220.59 cm/s² de PRODISIS)». La zona sale de la a0r, no de la figura. **«Calcular con PRODISIS» escribe esa zona en C5** (tabla 1.3), así que ya no hay que pulsar «Usar D». Se puede cambiar a mano después, en la leyenda; si la hoja tiene otra zona (la escogiste a mano o capturaste la a0r), lo avisa con el botón «Usar D». Al abrir una copia ya calculada, el mapa marca el sitio guardado.
 
 **La ficha.**
 - **Sitio:**
@@ -2392,11 +2391,11 @@ El mapa dice que **las zonas son aproximadas, de referencia: la zona que vale es
   - el tipo de terreno, con botones I, II y III que escriben C6.
 - **La revisión de la tabla 1.3.** Con la a0r, el recuadro dice qué zona le toca: D si a0r ≥ 200, C si es de 100 a 200, B si es de 50 a 100 y A si es menor que 50 (cm/s²).
   - Si coincide con la de la hoja, lo dice en verde.
-  - Si no coincide, lo avisa. Por ejemplo, con la plantilla: «Con a0r = 217.43 cm/s² la tabla 1.3 da la zona D; la hoja tiene C». El botón «Usar D» la escribe.
+  - Si no coincide, lo avisa. Por ejemplo, con la plantilla: «Con a0r = 217.43 cm/s² la tabla 1.3 da la zona D; la hoja tiene C». El botón «Usar D» la escribe. Después de «Calcular con PRODISIS» siempre coincide: CadLink escribió la zona.
 
 Los demás datos y parámetros de la hoja (Q, Ro, ρ, α, ζe, a0, c, los coeficientes para el análisis estático…) ya no se repiten en la ficha: van abajo, en la hoja, cada uno en su renglón y en su apartado (ver «Los datos del espectro en sus apartados»). Ta, Tb, Tc, k, r, Fsit y Fres siguen en la tabla de la hoja, en «Parámetros sísmicos del MOC 2015».
 
-**La gráfica del espectro.** Dibuja los valores de la tabla de la hoja (renglón 19 en adelante, de 0 a 10 s):
+**La gráfica del espectro.** Desde la ronda 18 va fuera del recuadro, justo abajo de los coeficientes para el análisis estático (ver «Los datos del espectro en sus apartados»). Dibuja los valores de la tabla de la hoja (renglón 19 en adelante, de 0 a 10 s):
 - las curvas: Sa regional elástico, servicio, diseño X (ax) y diseño Y (ay);
 - Ta, Tb y Tc, marcados con líneas punteadas;
 - los periodos del modelo, Te0X y Te0Y de CORTANTE BASAL X y Y, con su punto sobre la curva de su dirección y su ordenada.
@@ -2476,13 +2475,14 @@ ventana).
 
 ## Los datos del espectro en sus apartados
 
-En la vista como app de ESPECTRO (ER) MOC 2015 y ESPECTRO (EPR) MOC 2015, abajo del recuadro sísmico, cada dato de la hoja sale en su propio renglón: con el rótulo de la hoja completo y lo que es («Factor de comportamiento sísmico en X, QX»), su unidad y una nota de dónde sale. Van en cinco apartados, en el orden en que se usan:
+En la vista como app de ESPECTRO (ER) MOC 2015 y ESPECTRO (EPR) MOC 2015, abajo del recuadro sísmico, cada dato de la hoja sale en su propio renglón: con el rótulo de la hoja completo y lo que es («Factor de comportamiento sísmico en X, QX»), su unidad y una nota de dónde sale. Van en cinco apartados. Primero, justo abajo del recuadro, los **coeficientes para el análisis estático** (el de X y el de Y: el mayor ax y el mayor ay de la tabla), y **justo abajo de ellos la gráfica del espectro** del recuadro («ponlos justo arriba de la gráfica del espectro», ronda 18). Después, en el orden en que se usan:
 
 1. **Sitio y suelo.** La zona sísmica; la a0r de PRODISIS (V8) y su periodo de retorno Tr (Q11), que se escriben aquí; la a0r que usa la hoja (C7, en ER limitada a 32–490 cm/s² por la tabla 1.11); los datos del suelo (Sí/No, Vs, Hs, el periodo del depósito 4·Hs/Vs y el tipo de terreno que le toca); el tipo de terreno (C6) y el periodo dominante del terreno Ts (C10). La captura de PRODISIS va a un lado de estos renglones.
 2. **Tipo de estructura y comportamiento.** El tipo de estructura, FIE, el amortiguamiento ζe, QX, QY, Ro y el factor correctivo por irregularidad α.
 3. **Factor por redundancia ρ (3.3.1.4).** Las crujías en X y en Y (U9:V10 de la hoja, fuera del área de impresión), el ρ máximo que deja IRREGULARIDADES (AK12), ρx y ρy. Al escribir las crujías, ρ se recalcula: 1 crujía da 0.8, 2 dan 1.0 y 3 o más 1.25, sin pasar del máximo.
 4. **Parámetros del espectro.** a0, c y ACD (si se aplica el factor Acd).
-5. **Coeficientes para el análisis estático.** El de X y el de Y (el mayor ax y el mayor ay de la tabla).
+
+Lo que queda de la hoja sin ser nada no sale: un renglón de cajas vacías (el «Tipo de suelo» con dos cajas vacías que quedaba abajo de la gráfica cuando su lista no tenía valor; ahora sale en su renglón de «Sitio y suelo», con su lista) y, en «Parámetros sísmicos del MOC 2015», la caja vacía de B17 debajo de Ta (una celda que solo nombra la fórmula de A20). En «Parámetros sísmicos del MOC 2015», Fsit y Fres (R16 y S16) son resultados con dos decimales, como en la hoja.
 
 En EPR casi todo sale de ER: esos renglones lo dicen («Sale de «ESPECTRO (ER) MOC 2015» (se cambia ahí)»). EPR no tiene crujías: su ρ es el de ER.
 
@@ -2595,7 +2595,7 @@ Los valores son los de la tabla de la hoja. Si el libro está abierto en Excel, 
 
 La zona es la de C5 de ER, también en EPR. El mapa se quita con la casilla «Con sus dibujos de CadLink» de la sección; la gráfica no, porque es de la hoja.
 
-**La nota de PRODISIS.** Al final de 2.3.2 va un párrafo con de dónde salen la a0r y la c. Si las calculó CadLink con «Calcular con PRODISIS»: «a0r, c y Tr calculados con PRODISIS 4 (INEEL/CFE) para lon −96.7242, lat 17.0646: a0r = 220.59 cm/s², c = 614.91 cm/s², Tr = 345.2 años, v máx = 23.0 cm/s, d máx = 44.0 cm.». Si las capturaste: «a0r y c obtenidos con PRODISIS (INEEL/CFE), capturados por el usuario: a0r = 220.59 cm/s², c = 614.91 cm/s², Tr = 345.8 años.», con la v y la d si se capturaron. Si FRes y FSit van «como PRODISIS», agrega que son los de PRODISIS (en terreno I, «FRes = c/a0r = 614.91/220.59 = 2.788; FSit = 1»). Sin la c dice «a0r obtenida con PRODISIS (INEEL/CFE), capturada por el usuario». La nota sale aunque se apague la casilla de los dibujos.
+**La nota de PRODISIS.** Al final de 2.3.2 va un párrafo con de dónde salen la a0r y la c. Si las calculó CadLink con «Calcular con PRODISIS»: «a0r, c y Tr calculados con PRODISIS 4 (INEEL/CFE) para lon −96.7242, lat 17.0646: a0r = 220.59 cm/s², c = 614.91 cm/s², Tr = 345.2 años, v máx = 23.0 cm/s, d máx = 44.0 cm.». Si las capturaste: «a0r y c obtenidos con PRODISIS (INEEL/CFE), capturados por el usuario: a0r = 220.59 cm/s², c = 614.91 cm/s², Tr = 345.8 años.», con la v y la d si se capturaron. Con la c, agrega que FRes y FSit son los de PRODISIS (en terreno I, «FRes = c/a0r = 614.91/220.59 = 2.788; FSit = 1»). Sin la c dice «a0r obtenida con PRODISIS (INEEL/CFE), capturada por el usuario». La nota sale aunque se apague la casilla de los dibujos.
 
 ## «Usar estos datos en la memoria»
 
@@ -2608,7 +2608,7 @@ Una sección cuyo libro todavía tiene los datos de ejemplo de su plantilla no s
 
 ## FRes y FSit como PRODISIS
 
-PRODISIS 4 (INEEL/CFE) da, con la longitud y la latitud de la obra, la **respuesta en roca**: a0r, c, el periodo de retorno, la velocidad máxima y el desplazamiento máximo. CadLink la calcula con «Calcular con PRODISIS» (ver «PRODISIS incluido en CadLink»), o tú la capturas de tu PRODISIS. Con eso CadLink calcula FRes y FSit como los calcula PRODISIS, con las fórmulas del MDOC CFE 2015. El libro de sismo de la empresa no cambia.
+PRODISIS 4 (INEEL/CFE) da, con la longitud y la latitud de la obra, la **respuesta en roca**: a0r, c, el periodo de retorno, la velocidad máxima y el desplazamiento máximo. CadLink la calcula con «Calcular con PRODISIS» (ver «PRODISIS incluido en CadLink»), o tú la capturas de tu PRODISIS. Con eso CadLink calcula FRes y FSit como los calcula PRODISIS, con las fórmulas del MDOC CFE 2015, y **siempre** los usa en ESPECTRO (ER) (ronda 18: «el fsit y fres en cadlink siempre lo obtenga como prodisis, en excel déjalo como está»). El libro de sismo de la empresa no cambia.
 
 ### Qué capturas (o qué escribe «Calcular con PRODISIS»)
 
@@ -2623,7 +2623,7 @@ En la vista de **ESPECTRO (ER) MOC 2015**, debajo del mapa y de la ficha, está 
 
 Lo que no tiene celda (c, v, d, la longitud y la latitud) se guarda **en tu copia de trabajo del libro**, en una parte propia de CadLink que Excel conserva y no muestra. Nunca se escribe en la plantilla de la empresa. Si abres la copia en Excel, la guardas y la vuelves a abrir en CadLink, los datos siguen ahí. Para escribirlos, el libro no debe estar abierto en Excel.
 
-La longitud y la latitud se escriben a mano o se toman pulsando un punto del mapa. La c, la a0r y la Tr van con dos decimales.
+La longitud y la latitud se escriben a mano o se toman pulsando un punto del mapa. La c, la a0r y la Tr van con dos decimales. En ER, «Calcular con PRODISIS» escribe además la **zona sísmica (C5)** que le toca a la a0r por la tabla 1.3 (con el municipio, con el punto del mapa o con las coordenadas escritas); se puede cambiar a mano después, en la leyenda del mapa.
 
 También se pueden escoger **por municipio**, como en PRODISIS: en «O por municipio» escoges el estado, la lista de municipios se filtra a los de ese estado y, al escoger uno, sus coordenadas se escriben arriba y se marcan en el mapa. Después se pulsa «Calcular con PRODISIS». La lista es la de PRODISIS 4 tal cual (32 estados y 2 463 municipios, en `client/src/CadLink.Memorias/Sismo/prodisis-municipios.json`); PRODISIS repite algunos nombres con otro punto, y esos salen con sus coordenadas para distinguirlos.
 
@@ -2650,27 +2650,30 @@ El recuadro pone en una tabla lo que da CadLink junto a lo que tiene la hoja, co
 
 | | CadLink, como PRODISIS | La hoja | La hoja − CadLink |
 |---|---|---|---|
-| Zona sísmica | D | C (C5) | distinta · «Usar D» |
+| Zona sísmica | D | D (C5) | igual |
 | FSit | 1.0000 | 1.0000 (R16) | igual |
-| FRes | 2.7876 | 2.8100 (S16) | +0.0224 (+0.8 %) |
+| FRes | 2.7876 | 2.7876 (S16) | igual |
 | a0 de diseño | 220.59 | 220.59 (C8) | igual |
-| c de diseño | 614.91 | 619.86 (C9) | +4.95 (+0.8 %) |
+| c de diseño | 614.91 | 614.91 (C9) | igual |
+
+(Con la tabla de la hoja, sin la c, FRes sería 2.81 en zona C y c 619.86.)
 
 El botón **?** de cada renglón dice de dónde sale, con sus números. Por ejemplo: «Terreno tipo I (roca): FRes = c / a0r = 614.91 / 220.59 = 2.788, como PRODISIS».
 
 Abajo va la nota: **«a0r, c y Tr calculados con PRODISIS 4 (INEEL/CFE) para lon −96.7242, lat 17.0646.»** si los calculó CadLink, o **«a0r y c obtenidos con PRODISIS (INEEL/CFE), capturados por el usuario.»** si los escribiste tú.
 
-### El control: «FRes y FSit del espectro»
+### FRes y FSit, siempre como PRODISIS
 
-- **como la tabla de la hoja** (por omisión): la hoja usa su tabla, como siempre.
-- **como PRODISIS**: CadLink pone en tu copia el FSit y el FRes de PRODISIS en **R16** y **S16**, encima de sus fórmulas. Con eso el espectro, los cortantes basales, la memoria y los espectros que mandas a ETABS o SAP2000 salen con ellos. La fórmula de la hoja se guarda y vuelve cuando escoges «como la tabla de la hoja».
+Hasta la ronda 17 había un control «FRes y FSit del espectro: como PRODISIS / como la tabla de la hoja» (por omisión, la tabla). Ya no está: **con la a0r, la c y el tipo de terreno, CadLink pone siempre en tu copia el FSit y el FRes de PRODISIS en R16 y S16**, encima de sus fórmulas. Con eso el espectro, los cortantes basales, los coeficientes para el análisis estático, la memoria y los espectros que mandas a ETABS o SAP2000 salen con ellos. La plantilla y sus fórmulas no cambian (la fórmula de la hoja se guarda en la parte de CadLink de la copia); si abres la copia en Excel, ves los mismos valores.
 
-Sin la c capturada no se puede escoger «como PRODISIS». Con la c, el recuadro te lo ofrece, y tú decides.
+- Si cambias la a0r, la c o el tipo de terreno, CadLink vuelve a poner FSit y FRes.
+- Sin la c (o sin a0r, o con un terreno que no es I, II ni III) no hay FRes de PRODISIS: la hoja usa su tabla y el recuadro dice qué falta.
+- En la vista, R16 y S16 son **resultados** con el formato de la hoja (1.00 y 2.79), no cajas para escribir: ya no llevan «como PRODISIS · automático daría 2.81» ni «↺ automático». Su «¿de dónde sale?» dice que los pone CadLink como PRODISIS; el detalle está en el «?» de la tabla del recuadro.
+- Si algo escribe en R16 o S16 (una macro), CadLink vuelve a poner los de PRODISIS.
+- Una copia de antes que iba «como la tabla de la hoja» queda como PRODISIS al abrirla en CadLink (y se guarda así); el dato del control viejo se quita.
 
-Mientras va «como PRODISIS», si cambias la a0r, la c o el tipo de terreno, CadLink vuelve a poner FSit y FRes. En la hoja, R16 y S16 dicen «como PRODISIS · automático daría 2.81» y traen «↺ automático». Si escribes a mano en R16 o S16, o pulsas ↺, el control pasa a «como la tabla de la hoja»: tomaste tú la celda.
-
-En ESPECTRO (EPR) no hay recuadro: su terreno y su zona salen de ER, y su a0r (la del periodo de retorno) se sigue escribiendo en su V8.
+En ESPECTRO (EPR) no se ponen: su terreno y su zona salen de ER, y su a0r (la del periodo de retorno) se escribe en su V8. Ojo: R16 y S16 de EPR no son los de ER; son su propia tabla, con la zona y el terreno de ER y su a0r (en terreno I, los números fijos de la tabla de ER).
 
 ### En la memoria
 
-Al final de 2.3.2 va la nota (ver «La gráfica del espectro y el mapa sísmico en 2.3.2»): «a0r, c y Tr calculados con PRODISIS 4 (INEEL/CFE) para lon …, lat …: a0r = …» o «a0r y c obtenidos con PRODISIS (INEEL/CFE), capturados por el usuario: a0r = 220.59 cm/s², c = 614.91 cm/s², Tr = 345.8 años.». Si FRes y FSit van «como PRODISIS», agrega «FRes y FSit del espectro son los de PRODISIS (terreno tipo I: FRes = c/a0r = 614.91/220.59 = 2.788; FSit = 1).».
+Al final de 2.3.2 va la nota (ver «La gráfica del espectro y el mapa sísmico en 2.3.2»): «a0r, c y Tr calculados con PRODISIS 4 (INEEL/CFE) para lon …, lat …: a0r = …» o «a0r y c obtenidos con PRODISIS (INEEL/CFE), capturados por el usuario: a0r = 220.59 cm/s², c = 614.91 cm/s², Tr = 345.8 años.». Con la c (FRes y FSit van siempre como PRODISIS), agrega «FRes y FSit del espectro son los de PRODISIS (terreno tipo I: FRes = c/a0r = 614.91/220.59 = 2.788; FSit = 1).».
