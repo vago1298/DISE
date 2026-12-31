@@ -31,6 +31,9 @@ public static class EtabsReader
     /// <summary>Tolerancia para decidir si un frame es vertical u horizontal, en metros.</summary>
     private const double Tol = 0.001;
 
+    /// <summary>Las últimas líneas de la bitácora de las llamadas a la API (qué miembro y por qué vía falló), para los avisos.</summary>
+    public static IReadOnlyList<string> UltimasLlamadas(int cuantas) => Com.Bitacora.TakeLast(cuantas).ToList();
+
     public static ModeloEtabs Leer(EtabsConnection cx)
     {
         var m = new ModeloEtabs
@@ -1618,6 +1621,7 @@ public static class EtabsReader
     private static bool EsFalloCom(Exception ex) =>
         ex is COMException
             or MissingMemberException
+            or System.Reflection.TargetException
             or System.Reflection.TargetInvocationException
             or InvalidCastException
             or NullReferenceException

@@ -915,6 +915,7 @@ public static class FuerzasEtabs
     private static bool EsFallo(Exception ex) =>
         ex is System.Runtime.InteropServices.COMException
             or MissingMemberException
+            or System.Reflection.TargetException
             or System.Reflection.TargetInvocationException
             or InvalidCastException
             or ArgumentException

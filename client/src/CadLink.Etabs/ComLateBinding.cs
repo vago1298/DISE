@@ -428,15 +428,29 @@ internal static class Com
             modificadores = new[] { m };
         }
 
-        return objetivo.GetType().InvokeMember(
-            metodo,
-            BindingFlags.InvokeMethod,
-            binder: null,
-            target: objetivo,
-            args: args,
-            modifiers: modificadores,
-            culture: null,
-            namedParameters: null);
+        try
+        {
+            return objetivo.GetType().InvokeMember(
+                metodo,
+                BindingFlags.InvokeMethod,
+                binder: null,
+                target: objetivo,
+                args: args,
+                modifiers: modificadores,
+                culture: null,
+                namedParameters: null);
+        }
+        catch (Exception ex) when (ex is TargetException or NotSupportedException or InvalidOperationException or InvalidCastException)
+        {
+            // Los objetos de ETABS y SAP2000 no traen IDispatch: .NET lanza TargetException («COM target does not implement
+            // IDispatch»), que ningun lector esperaba, y salia como «Ocurrió un error inesperado» cortando toda la lectura. Se
+            // vuelve el fallo de siempre de un miembro (MissingMethodException, que atrapan todos), con por que fallo la interfaz.
+            Anota($"{metodo} por IDispatch: {Detalle(ex)}");
+            var porInterfaz = Bitacora.Where(l => l.StartsWith(metodo + " por '", StringComparison.Ordinal)).TakeLast(2).ToList();
+            throw new MissingMethodException(
+                $"{metodo}: la librería de la API no lo pudo llamar y el objeto no admite enlace tardío (IDispatch)." +
+                (porInterfaz.Count > 0 ? " " + string.Join(" · ", porInterfaz) : " No se encontró en las interfaces de la librería cargada."));
+        }
     }
 
     /// <summary>Igual que <see cref="Call"/> pero devolviendo el código de retorno como entero.</summary>

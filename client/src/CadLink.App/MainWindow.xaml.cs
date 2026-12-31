@@ -1126,6 +1126,10 @@ public partial class MainWindow : Window
         {
             EtabsStatusText.Text = "No se pudo leer el modelo.\n\n" + ex.Message;
         }
+        catch (Exception ex) when (EsFalloDeCsi(ex))
+        {
+            EtabsStatusText.Text = "No se pudo leer el modelo.\n\n" + DetalleDeFalloCsi(ex);
+        }
         finally
         {
             Cursor = Cursors.Arrow;
@@ -3123,10 +3127,39 @@ public partial class MainWindow : Window
             PlantasResumenText.Text = "No se pudieron leer las plantas.";
             PlanoHintText.Text = ex.Message;
         }
+        catch (Exception ex) when (EsFalloDeCsi(ex))
+        {
+            PlantasResumenText.Text = "No se pudieron leer las plantas.";
+            PlanoHintText.Text = DetalleDeFalloCsi(ex);
+        }
         finally
         {
             Cursor = Cursors.Arrow;
         }
+    }
+
+    /// <summary>
+    /// Un fallo al hablarle a ETABS o SAP2000 por COM (no un error de CadLink): «COM target does not implement IDispatch» y sus
+    /// parientes. Antes salía como «Ocurrió un error inesperado» sin decir qué miembro ni por qué.
+    /// </summary>
+    private static bool EsFalloDeCsi(Exception ex) =>
+        ex is System.Runtime.InteropServices.COMException or System.Reflection.TargetException or System.Reflection.TargetInvocationException
+            or MissingMemberException or InvalidCastException or NotSupportedException or InvalidOperationException;
+
+    /// <summary>El fallo con lo último de las bitácoras de la conexión (qué vía y qué miembro fallaron), para mandar en una captura.</summary>
+    private static string DetalleDeFalloCsi(Exception ex)
+    {
+        var e = ex;
+
+        while (e is System.Reflection.TargetInvocationException && e.InnerException is not null)
+        {
+            e = e.InnerException;
+        }
+
+        var lineas = CadLink.Etabs.EtabsAssembly.Bitacora.TakeLast(4).Concat(CadLink.Etabs.EtabsReader.UltimasLlamadas(6)).ToList();
+        return $"{e.GetType().Name}: {e.Message}\n\nLibrería: {CadLink.Etabs.EtabsAssembly.RutaCargada}" +
+               (lineas.Count > 0 ? "\n\nDetalle:\n  " + string.Join("\n  ", lineas) : string.Empty) +
+               "\n\nPrueba el otro modo de conexión (botón «ETABS 21» / «ETABS 22+» de arriba) y vuelve a leer.";
     }
 
     /// <summary>Redibuja la planta con los filtros de su propia pestaña.</summary>
