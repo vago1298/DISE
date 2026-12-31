@@ -2631,10 +2631,21 @@ Las dibuja CadLink, sin Excel y sin ETABS. En la vista previa van como SVG y en 
 
 Una sección cuyo libro todavía tiene los datos de ejemplo de su plantilla no sale en la memoria (ver «Solo lo del modelo: los libros de ejemplo no salen»). Si esos datos son a propósito los de la obra, marca **«Usar estos datos en la memoria»** en la sección: la sección sale como cualquier otra, sin aviso.
 
-- La casilla está debajo del nombre del libro, en «3. Hoja de cálculo», y solo aparece cuando el libro tiene los datos de ejemplo. Con ella marcada, ese renglón dice «van en la memoria porque marcaste…».
+- La casilla está debajo del nombre del libro, en la ventanita «Hojas y datos del libro…» de la sección (ver «El editor de la sección: tres pasos», abajo), y solo aparece cuando el libro tiene los datos de ejemplo. Con ella marcada, ese renglón dice «van en la memoria porque marcaste…». Mientras no está marcada, el botón dice «Hojas y datos del libro… · datos de ejemplo: no sale».
 - Es de cada sección. En dos trabes del mismo libro, cada una lleva la suya.
 - Se guarda en el archivo de la memoria (`UsarDatosDeEjemplo`). Una memoria hecha antes la abre apagada.
 - Si cambias de libro en la sección, se apaga.
+
+### El editor de la sección: tres pasos (ronda 21)
+
+«Elimina el punto 3. de la tabla izquierda de la memoria de cálculo, y el punto 4 conviértelo en el punto 3.» El panel de la sección elegida (pestaña Memoria) quedó con **1. Nombre y lugar**, **2. Texto (opcional)** y **3. Figuras**. Lo que estaba en el paso «3. Hoja de cálculo» no se perdió: está en el botón **«Hojas y datos del libro…»**, debajo del título de la sección (solo en las secciones con libro), que abre una ventanita con lo mismo de antes:
+
+- el nombre del libro y si tiene los datos de ejemplo de su plantilla, con «Usar estos datos en la memoria»;
+- «Editar en CadLink», «Abrir en Excel» y «Cambiar libro...» (los botones cierran la ventanita);
+- «Hojas que salen en la memoria», con su rango;
+- «Con sus dibujos de CadLink como figuras» y «Cómo se pega» (como imagen de Excel, cada hoja en página nueva).
+
+Se cierra al pulsar fuera de ella. Editar el libro también se puede desde la pestaña Hojas de cálculo (su panel de la izquierda pinta de verde las hojas que están en la memoria, pero no las pone ni las quita); escoger las hojas, sus rangos, los datos de ejemplo y cambiar el libro solo están en esa ventanita.
 
 ## FRes y FSit como PRODISIS
 
