@@ -160,7 +160,13 @@ public partial class MainWindow
     /// <summary>¿Es lo que manda «Calcular con PRODISIS» o «Calcular» del cuadro de ER para el EPR (un dato del renglon 0 que calcula)?</summary>
     private static bool EsCalcularConProdisis(int fila, int columna) =>
         fila == CadLink.Memorias.Calculo.LibroCalculo.FilaDeDatos
-        && CadLink.Memorias.Calculo.DatosDeHoja.DeColumna(columna)?.Calcula == true;
+        && CadLink.Memorias.Calculo.DatosDeHoja.DeColumna(columna)?.Nombre is CadLink.Memorias.Calculo.RespuestaEnRocaDeHoja.DatoCalcular
+            or CadLink.Memorias.Calculo.RespuestaEnRocaDeHoja.DatoCalcularEpr;
+
+    /// <summary>¿Es lo que manda el boton «Espectro para ETABS y para la revisión del cortante basal» (ER o EPR; EspectroDelCortante)?</summary>
+    private static bool EsEspectroDelCortante(int fila, int columna) =>
+        fila == CadLink.Memorias.Calculo.LibroCalculo.FilaDeDatos
+        && CadLink.Memorias.Calculo.DatosDeHoja.DeColumna(columna)?.Nombre == CadLink.Memorias.Calculo.EspectroDelCortante.Dato;
 
     /// <summary>
     /// Le dice a la pagina de la hoja que lo que mando no se escribio (con el porque): el recuadro de PRODISIS lo muestra ahi, no solo
@@ -173,7 +179,7 @@ public partial class MainWindow
             return;
         }
 
-        var json = System.Text.Json.JsonSerializer.Serialize(new { ok = error is null, error, prodisis = EsCalcularConProdisis(fila, columna) });
+        var json = System.Text.Json.JsonSerializer.Serialize(new { ok = error is null, error, prodisis = EsCalcularConProdisis(fila, columna), ec = EsEspectroDelCortante(fila, columna) });
 
         try
         {
@@ -188,6 +194,53 @@ public partial class MainWindow
     /// <summary>Escribe el dato con Excel (que recalcula) y guarda el libro tras una pausa.</summary>
     private void EscribirConExcel(string ruta, string hoja, int fila, int columna, string valor)
     {
+        // Lo que sabe el calculo de CadLink de la copia (con su turno, como GuardarCalculoAhora): la celda del boton del espectro para ETABS y
+        // el cortante basal, el terreno como lo pide la hoja y FSit y FRes de PRODISIS (ronda 19).
+        var tambien = new List<(int Fila, int Columna, string Valor)>();
+        string? malTerreno = null;
+
+        if (_motores.TryGetValue(ruta, out var motor))
+        {
+            motor.Turno.Wait();
+
+            try
+            {
+                // El boton del espectro (renglon 0): con el libro en Excel se escribe su celda ahi ('CORTANTE BASAL X'!M8).
+                if (EsEspectroDelCortante(fila, columna)
+                    && CadLink.Memorias.Calculo.EspectroDelCortante.Celda(motor.Libro) is { } celdaEc
+                    && CadLink.Memorias.Calculo.EspectroDelCortante.Opcion(valor) is { } ec)
+                {
+                    (hoja, fila, columna, valor) = (celdaEc.Hoja, celdaEc.Fila, celdaEc.Columna, ec);
+                }
+
+                // El tipo de terreno de ESPECTRO (ER) como lo pide la hoja («2» → «II»), y FSit y FRes de PRODISIS (R16 y S16) con el terreno
+                // o la a0r nuevos: en la copia son numeros que puso CadLink, y Excel se quedaria con los del terreno de antes.
+                if (fila != CadLink.Memorias.Calculo.LibroCalculo.FilaDeDatos)
+                {
+                    if (CadLink.Memorias.Calculo.RespuestaEnRocaDeHoja.TerrenoComoLaHoja(motor.Libro, hoja, fila, columna, valor, out malTerreno) is { } comoLaHoja)
+                    {
+                        valor = comoLaHoja;
+                        tambien.AddRange(CadLink.Memorias.Calculo.RespuestaEnRocaDeHoja.TambienEnExcel(motor.Libro, hoja, fila, columna, valor));
+                    }
+                    else
+                    {
+                        malTerreno ??= "No se pudo escribir el tipo de terreno.";
+                    }
+                }
+            }
+            finally
+            {
+                motor.Turno.Release();
+            }
+        }
+
+        if (malTerreno is not null)
+        {
+            HojaEstadoText.Text = malTerreno;
+            AvisarALaPagina(HojaEstadoText.Text, fila, columna);
+            return;
+        }
+
         // Lo que CadLink guarda sin celda (renglon 0) no lo puede escribir Excel: va en la parte de CadLink del libro.
         if (fila == CadLink.Memorias.Calculo.LibroCalculo.FilaDeDatos)
         {
@@ -208,6 +261,11 @@ public partial class MainWindow
             {
                 HojaEstadoText.Text = ExcelMotor.Error ?? "No se pudo escribir en Excel.";
                 return;
+            }
+
+            foreach (var (f2, c2, v2) in tambien)
+            {
+                ExcelMotor.Escribir(ruta, hoja, f2, c2, v2);
             }
         }
         finally
@@ -564,7 +622,11 @@ public partial class MainWindow
                 informe.Add(EspectrosA(destino, espectros, carpeta, destinos.Length == 1, ref algunaCargada));
             }
 
-            var texto = string.Join("\n\n", informe) +
+            // Cual espectro se mando: el que dice 'CORTANTE BASAL X'!M8 (el boton de arriba de ESPECTRO (ER); EspectroDelCortante).
+            var cual = CadLink.Memorias.Calculo.EspectroDelCortante.EnElLibro(libro) is { } ec
+                ? $"Espectro: {ec} ({(ec == "EPR" ? "espectro para periodo de retorno" : "espectro regional")}), el que escogiste arriba de ESPECTRO (ER) MOC 2015 (CORTANTE BASAL X, ¿ESPECTRO?).\n\n"
+                : string.Empty;
+            var texto = cual + string.Join("\n\n", informe) +
                         $"\n\nArchivos de texto: {string.Join(", ", archivos.Select(Path.GetFileName))} en {carpeta}." +
                         "\nLas ordenadas van en g: en el caso de espectro el factor de escala es g (9.81 m/s²)." +
                         (algunaCargada ? "\nGuarda el modelo para conservar las funciones." : string.Empty);

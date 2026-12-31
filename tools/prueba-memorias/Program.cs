@@ -64,6 +64,8 @@ internal static class Program
 
     private const string Titulo29 = "[29] «Calcular con PRODISIS» en la vista de ESPECTRO (ER): el sitio, sus avisos, V8, Q11, c, v y d en la copia, la nota, el mapa, sin cortante basal ni contraseña, y «capturar a mano»";
 
+    private const string Titulo31 = "[31] Ronda 19 del sismo: FSit y FRes de EPR con su tabla, el tipo de terreno de ER (botones, lista, «2» → «II», con Excel) y el botón «Espectro para ETABS y para la revisión del cortante basal: ER / EPR»";
+
     private const string Titulo30 = "[30] La vista 3D del modelo con el motor de STRUCTURAL DESIGN (three.js): la escena, la página y su script con node";
 
     private const string Titulo26 = "[26] La gráfica del espectro y el mapa sísmico en 2.3.2 (sin Excel, SVG y EMF), y «Usar estos datos en la memoria»";
@@ -301,6 +303,16 @@ internal static class Program
             Console.WriteLine(Titulo29);
             PruebaProdisisEnLaHoja.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(Path.GetTempPath(), "prueba-memorias-sitio"),
                 Path.Combine(raiz, "tools", "prueba-memorias", "js", "sitio.js"), Check);
+            Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
+            return Fallos.Count == 0 ? 0 : 1;
+        }
+
+        // «dotnet run -- sismo19»: solo la seccion [31] (ronda 19 del sismo: EPR, el terreno y el espectro para ETABS y el cortante basal).
+        if (args.Length >= 1 && args[0] == "sismo19")
+        {
+            Console.WriteLine(Titulo31);
+            PruebaSismoRonda19.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(Path.GetTempPath(), "prueba-memorias-sismo19"),
+                Path.Combine(raiz, "tools", "prueba-memorias", "js", "sismo19.js"), Check);
             Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
             return Fallos.Count == 0 ? 0 : 1;
         }
@@ -704,6 +716,10 @@ internal static class Program
         Console.WriteLine();
         Console.WriteLine(Titulo30);
         PruebaVista3D.Todo(Path.Combine(salida, "vista3d"), Path.Combine(raiz, "tools", "prueba-memorias", "js", "vista3d.js"), Check);
+
+        Console.WriteLine();
+        Console.WriteLine(Titulo31);
+        PruebaSismoRonda19.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "sismo19"), Path.Combine(raiz, "tools", "prueba-memorias", "js", "sismo19.js"), Check);
 
         Console.WriteLine();
         Console.WriteLine(new string('=', 60));

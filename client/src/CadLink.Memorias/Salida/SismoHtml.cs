@@ -95,6 +95,13 @@ public static class SismoHtml
     {
         var sb = new StringBuilder(4096);
         sb.Append("<div class=\"sismo\" id=\"").Append(Id).Append("\">");
+        // Ronda 19: hasta arriba, el espectro que va a ETABS y a la revision del cortante basal (ER o EPR: 'CORTANTE BASAL X'!M8). Lo
+        // pinta el script con E.ec (EspectroDelCortante).
+        if (s.Espectro is not null)
+        {
+            sb.Append("<div class=\"sz-espectro\" id=\"sz-espectro\"></div>");
+        }
+
         // El mapa se ve (el usuario: «el mapa de México sí debe estar»), y el sitio de «Respuesta en roca» se marca en el.
         var conProdisis = s.RespuestaEnRoca is { ConProdisis: true };
         sb.Append("<div class=\"sz-fila\"><div class=\"sz-mapa-caja\">")
@@ -204,6 +211,12 @@ public static class SismoHtml
             }).ToList(),
             ["no"] = s.Notas,
             ["pr"] = s.RespuestaEnRoca is { } pr ? EstadoDeRespuestaEnRoca(pr) : null,
+            // El boton de arriba: lo que tiene la celda, la celda y el dato del renglon 0 que la escribe (EspectroDelCortante).
+            ["ec"] = s.Espectro is { } ec ? new Dictionary<string, object?>
+            {
+                ["v"] = ec.Actual, ["cel"] = ec.Nombre, ["f"] = LibroCalculo.FilaDeDatos,
+                ["c"] = DatosDeHoja.Todos.First(d => d.Nombre == EspectroDelCortante.Dato).Columna, ["o"] = EspectroDelCortante.Opciones,
+            } : null,
         };
         return JsonSerializer.Serialize(e, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
     }
@@ -365,6 +378,15 @@ public static class SismoHtml
 .sz-chip{border:1px solid {{borde}};background:{{tarjeta}};color:{{texto}};border-radius:4px;padding:1px 7px;font-size:12px;cursor:pointer;}
 .sz-chip[aria-pressed="true"]{background:{{marca}};border-color:{{marca}};color:#fff;}
 .sz-chip[disabled]{cursor:default;opacity:.7;}
+.sz-espectro{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:0 0 10px 0;padding:8px 10px;border:1px solid {{marca}};border-radius:6px;background:{{tarjeta}};}
+.sz-ec-t{font-weight:600;font-size:13px;}
+.sz-ec-b{display:inline-flex;border:1px solid {{marca}};border-radius:5px;overflow:hidden;}
+.sz-ec{border:0;background:{{tarjeta}};color:{{texto}};padding:3px 14px;font-size:13px;font-weight:600;cursor:pointer;}
+.sz-ec+.sz-ec{border-left:1px solid {{marca}};}
+.sz-ec:hover{background:{{encima}};}
+.sz-ec[aria-pressed="true"]{background:{{marca}};color:#fff;cursor:default;}
+.sz-ec-n{font-size:12px;color:{{tenue}};flex:1 1 320px;}
+.sz-espectro .sz-aviso{flex-basis:100%;margin:2px 0 0 0;}
 .sz-entrada{width:86px;font:inherit;font-size:12.5px;padding:1px 4px;border:1px solid {{borde}};border-radius:4px;background:{{tarjeta}};color:{{texto}};}
 .sz-aviso{background:{{ambar}};border:1px solid {{ambarBorde}};border-radius:5px;padding:4px 7px;font-size:12px;margin:4px 0;}
 .sz-aviso button{margin-left:6px;}
@@ -446,7 +468,10 @@ public static class SismoHtml
   function enviar(o){ enviados.push(o); if (window.chrome && chrome.webview) chrome.webview.postMessage(o); }
   // Uno a la vez: mientras CadLink calcula lo que se escribio (o 4 s si no contesta: estaba ocupado).
   var espera = null;
-  function libre(){ clearTimeout(espera); espera = null; raiz.classList.remove('calculando'); if (siEspera){ siEspera = false; pintarProdisis(); } if (rrEspera){ rrEspera = false; pintarRR(); } }
+  // Lo que se pulso y CadLink aun no contesta (ronda 19): el boton queda pulsado al momento, no hasta la respuesta. t: el terreno; ec: el
+  // espectro para ETABS y el cortante basal.
+  var pendiente = {};
+  function libre(){ clearTimeout(espera); espera = null; raiz.classList.remove('calculando'); if (pendiente.t != null || pendiente.ec != null){ pendiente = {}; pintarFicha(); pintarEspectro(); } if (siEspera){ siEspera = false; pintarProdisis(); } if (rrEspera){ rrEspera = false; pintarRR(); } }
   function escribir(f, c, v, ms){
     // f = 0: un dato que CadLink guarda sin celda (la c de PRODISIS...: LibroCalculo.FilaDeDatos).
     // ms: cuanto se espera la respuesta (PRODISIS la primera vez lee sus datos y hace la copia del libro: mas de 4 s).
@@ -466,6 +491,7 @@ public static class SismoHtml
     libre();
     if (esperabaRR){ rrAviso = String(r.error || 'No se pudo calcular con PRODISIS.'); pintarRR(); }
     else if (esperaba || r.prodisis){ siAviso = String(r.error || 'No se pudo calcular con PRODISIS.'); pintarProdisis(); }
+    else if (E.ec && r.ec){ ecAviso = String(r.error || ''); pintarEspectro(); }
     else { aviso = String(r.error || ''); pintarFicha(); }
   }
   var aviso = '';
@@ -675,7 +701,7 @@ public static class SismoHtml
           + (E.ze ? '<button type="button" class="sz-chip" id="sz-usar" data-z="' + E.zt + '">Usar ' + E.zt + '</button>' : '') + '</p>';
     }
     o += '<div class="sz-p"><span class="sz-n">Tipo de terreno</span><span class="sz-chips">' + (E.to || []).map(function(t){
-      return '<button type="button" class="sz-chip sz-terreno" data-v="' + esc(t) + '" aria-pressed="' + (t === E.t) + '"' + (E.te ? '' : ' disabled') + '>' + esc(t) + '</button>'; }).join('') + '</span></div>';
+      return '<button type="button" class="sz-chip sz-terreno" data-v="' + esc(t) + '" aria-pressed="' + (t === (pendiente.t != null ? pendiente.t : E.t)) + '"' + (E.te ? '' : ' disabled') + '>' + esc(t) + '</button>'; }).join('') + '</span></div>';
     if (aviso) o += '<p class="sz-aviso">' + esc(aviso) + '</p>';
     o += '</div>';
     // Los demas parametros (a0, c, Q, Ro, ρ, α, los coeficientes) salen abajo, en los apartados de la hoja (FormularioDeEspectro).
@@ -956,7 +982,40 @@ public static class SismoHtml
   $('sz-ficha').addEventListener('click', function(ev){
     var t = ev.target && ev.target.closest ? ev.target : null; if (!t) return;
     var u = t.closest('#sz-usar'); if (u){ elegirZona(u.dataset.z); return; }
-    var tr = t.closest('button.sz-terreno'); if (tr && !tr.disabled && tr.dataset.v !== E.t){ escribir(E.tf, E.tc, tr.dataset.v); return; }
+    var tr = t.closest('button.sz-terreno'); if (tr && !tr.disabled && tr.dataset.v !== E.t){ elegirTerreno(tr.dataset.v); return; }
+  });
+
+  // El terreno (los botones I, II, III de la ficha; ronda 19): se manda {f, c, v} de su celda y el boton queda pulsado al momento. Si CadLink
+  // sigue con lo anterior se dice (antes no pasaba nada y parecia que no se podia escoger).
+  function elegirTerreno(v){
+    if (!escribir(E.tf, E.tc, v)){ aviso = 'CadLink todavía está calculando lo anterior: vuelve a pulsar «' + v + '» en un momento.'; pintarFicha(); return false; }
+    aviso = ''; pendiente.t = v; pintarFicha(); return true;
+  }
+
+  // ---------------------------------------------------------------- el espectro para ETABS y el cortante basal (ronda 19)
+  // Hasta arriba del recuadro: ER o EPR, el que esta en la celda del libro ('CORTANTE BASAL X'!M8). Pulsar el otro manda el dato de CadLink
+  // del renglon 0 (EspectroDelCortante) y CadLink escribe esa celda: la siguen el cortante basal X y Y, los espectros de DATOS que van a
+  // ETABS y SAP2000 y la memoria.
+  var ecAviso = '';
+  var NOMBRE_EC = {ER: 'Espectro regional (ESPECTRO (ER) MOC 2015)', EPR: 'Espectro para periodo de retorno (ESPECTRO (EPR) MOC 2015)'};
+  function pintarEspectro(){
+    var el = $('sz-espectro'), C = E.ec; if (!el) return;
+    if (!C){ el.innerHTML = ''; return; }
+    var v = pendiente.ec != null ? pendiente.ec : C.v;
+    var o = '<span class="sz-ec-t">Espectro para ETABS y para la revisión del cortante basal:</span><span class="sz-ec-b" role="group" aria-label="Espectro para ETABS y para la revisión del cortante basal">'
+      + (C.o || ['ER', 'EPR']).map(function(x){ return '<button type="button" class="sz-ec" data-v="' + esc(x) + '" aria-pressed="' + (x === v) + '" title="' + esc(NOMBRE_EC[x] || x) + '">' + esc(x) + '</button>'; }).join('')
+      + '</span><span class="sz-ec-n">' + (v ? esc(NOMBRE_EC[v] || v) + '. ' : 'La celda no dice ER ni EPR. ')
+      + 'Se escribe en ' + esc(C.cel) + ' de tu copia: lo usan CORTANTE BASAL X y Y, los espectros SX, SY y SERVICIO que se mandan a ETABS y SAP2000, y la memoria.</span>'
+      + (ecAviso ? '<p class="sz-aviso">' + esc(ecAviso) + '</p>' : '');
+    el.innerHTML = o;
+  }
+  function elegirEspectro(v){
+    var C = E.ec; if (!C || v === C.v) return false;
+    if (!escribir(C.f, C.c, v)){ ecAviso = 'CadLink todavía está calculando lo anterior: vuelve a pulsar «' + v + '» en un momento.'; pintarEspectro(); return false; }
+    ecAviso = ''; pendiente.ec = v; pintarEspectro(); return true;
+  }
+  if ($('sz-espectro')) $('sz-espectro').addEventListener('click', function(ev){
+    var b = ev.target && ev.target.closest ? ev.target.closest('button.sz-ec') : null; if (b) elegirEspectro(b.dataset.v);
   });
 
   // ---------------------------------------------------------------- la grafica del espectro
@@ -1065,7 +1124,7 @@ public static class SismoHtml
   });
   function pintarNotas(){ $('sz-notas').innerHTML = (E.no || []).map(function(t){ return '<p>' + esc(t) + '</p>'; }).join(''); }
 
-  function pintar(){ colorear(); leyenda(); pintarFicha(); pintarRR(); pintarProdisis(); pintarGrafica(); pintarNotas(); marcar(); }
+  function pintar(){ pintarEspectro(); colorear(); leyenda(); pintarFicha(); pintarRR(); pintarProdisis(); pintarGrafica(); pintarNotas(); marcar(); }
   pintar();
   var tr = null; window.addEventListener('resize', function(){ clearTimeout(tr); tr = setTimeout(pintarGrafica, 150); });
 
@@ -1075,7 +1134,7 @@ public static class SismoHtml
     if (previa && previa.__sismo) return;
     var nueva = function(v){
       // La respuesta a «Calcular con PRODISIS»: las cajas del sitio vuelven a lo guardado.
-      if (v && v.sismo){ E = S.e = v.sismo; delete v.sismo; aviso = ''; if (siEspera){ siLon = siLat = null; } if (rrEspera){ rrTr = null; } libre(); pintar(); }
+      if (v && v.sismo){ E = S.e = v.sismo; delete v.sismo; aviso = ''; ecAviso = ''; if (siEspera){ siLon = siLat = null; } if (rrEspera){ rrTr = null; } libre(); pintar(); }
       else libre();
       return previa ? previa.apply(this, arguments) : undefined;
     };
@@ -1084,7 +1143,7 @@ public static class SismoHtml
   }
   poner();
   window.addEventListener('load', poner);
-  S.api = {calcularEpr: calcularEpr, escogerMunicipio: escogerMunicipio, respuesta: respuesta, zonaEn: zonaEn, estadoEn: function(lon, lat){ var e = estadoEn(lon, lat); return e ? e.n : null; }, pulsar: pulsar, elegirZona: elegirZona, revisarSitio: revisarSitio, calcularSitio: calcularSitio,
+  S.api = {elegirTerreno: elegirTerreno, elegirEspectro: elegirEspectro, calcularEpr: calcularEpr, escogerMunicipio: escogerMunicipio, respuesta: respuesta, zonaEn: zonaEn, estadoEn: function(lon, lat){ var e = estadoEn(lon, lat); return e ? e.n : null; }, pulsar: pulsar, elegirZona: elegirZona, revisarSitio: revisarSitio, calcularSitio: calcularSitio,
     cursor: moverCursor, en: en, rango: function(r){ hasta = r; pintarGrafica(); }, vista: function(){ return vb; }, acercar: acercar, describir: describir};
 })();
 </script>

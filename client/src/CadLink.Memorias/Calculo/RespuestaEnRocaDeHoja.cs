@@ -397,6 +397,70 @@ public static class RespuestaEnRocaDeHoja
         calc.AutomaticoDesdeCadLink(s.Hoja, s.FRes.Fila, s.FRes.Columna);
     }
 
+    // ---------------------------------------------------------------- el tipo de terreno como lo pide la hoja (ronda 19)
+
+    /// <summary>
+    /// Lo que se escribe en la celda del terreno de la hoja del sitio (ER, C6), como lo pide la hoja: «I», «II» o «III» (la opcion de su
+    /// lista). Ronda 19 («le pongo 2 y no se mueve»): la hoja compara el texto tal cual (C6="II", CONCAT(C5,C6) para la tabla de Ta, Tb, FSit
+    /// y FRes), asi que «2» (que se guardaba como numero), «Tipo II» o «II » la dejaban en #N/A o con los limites de otro terreno, mientras
+    /// CadLink leia el terreno con FactoresDeSitioMdoc.Terreno (que si entiende «2» y «Tipo II»). Ahora se escribe la opcion de la lista; lo
+    /// que no es I, II ni III no se escribe (como la validacion de datos de Excel). Las demas celdas: el texto sin cambiar (null en error).
+    /// </summary>
+    public static string? TerrenoComoLaHoja(LibroCalculo calc, string hoja, int fila, int columna, string texto, out string? error)
+    {
+        error = null;
+
+        if (fila == LibroCalculo.FilaDeDatos || Celdas(calc, hoja) is not { EsDelSitio: true } s || (fila, columna) != s.Terreno)
+        {
+            return texto;
+        }
+
+        var t = (texto ?? string.Empty).Trim();
+
+        if (t.Length == 0 || t.StartsWith('='))
+        {
+            return texto;
+        }
+
+        if (FactoresDeSitioMdoc.Terreno(t) is not { } n)
+        {
+            error = $"El tipo de terreno es I, II o III (tabla 1.9 del MDOC); «{t}» no es uno de ellos.";
+            return null;
+        }
+
+        // La opcion de la lista de la celda que es ese terreno (asi la escribe Excel); si la lista no lo trae, el romano.
+        return calc.Opciones(hoja, fila, columna)?.Select(o => o.Trim()).FirstOrDefault(o => FactoresDeSitioMdoc.Terreno(o) == n)
+               ?? FactoresDeSitioMdoc.Romano(n);
+    }
+
+    /// <summary>
+    /// Con el libro abierto en Excel (lo escribe Excel, no CadLink: MainWindow.EscribirConExcel): si lo que se escribe es el terreno o la
+    /// a0r de la hoja del sitio y FSit y FRes van como PRODISIS (forzados en R16 y S16), lo que hay que escribir ademas en esas dos celdas
+    /// para que Excel no se quede con los del terreno de antes (en la copia son numeros, no formulas). Vacio si no hace falta.
+    /// </summary>
+    public static IReadOnlyList<(int Fila, int Columna, string Valor)> TambienEnExcel(LibroCalculo calc, string hoja, int fila, int columna, string texto)
+    {
+        if (fila == LibroCalculo.FilaDeDatos || Celdas(calc, hoja) is not { EsDelSitio: true } s
+            || ((fila, columna) != s.Terreno && (fila, columna) != s.A0r))
+        {
+            return Array.Empty<(int, int, string)>();
+        }
+
+        var a0r = (fila, columna) == s.A0r ? Numero(texto) : Numero(Escrito(calc, hoja, s.A0r));
+        var terreno = (fila, columna) == s.Terreno ? FactoresDeSitioMdoc.Terreno(texto) : FactoresDeSitioMdoc.Terreno(Escrito(calc, hoja, s.Terreno) as string);
+
+        if (a0r is not { } a || calc.DatoNumero(hoja, DatoC) is not { } c || terreno is not { } t || FactoresDeSitioMdoc.Calcular(a, c, t) is not { } f)
+        {
+            return Array.Empty<(int, int, string)>();
+        }
+
+        return new[]
+        {
+            (s.FSit.Fila, s.FSit.Columna, f.FSit.ToString("R", Inv)),
+            (s.FRes.Fila, s.FRes.Columna, f.FRes.ToString("R", Inv)),
+        };
+    }
+
     /// <summary>El calculo como PRODISIS con lo escrito en la hoja (a0r, terreno, FIE) y la c capturada, o null si falta algo.</summary>
     public static FactoresDeSitio? Calcular(LibroCalculo calc, CeldasDelSitio s) =>
         Numero(Escrito(calc, s.Hoja, s.A0r)) is { } a0r && calc.DatoNumero(s.Hoja, DatoC) is { } c

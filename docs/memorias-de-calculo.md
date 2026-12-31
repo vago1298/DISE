@@ -2674,6 +2674,28 @@ Hasta la ronda 17 había un control «FRes y FSit del espectro: como PRODISIS / 
 
 En ESPECTRO (EPR) no se ponen: su terreno y su zona salen de ER, y su a0r (la del periodo de retorno) se escribe en su V8. Ojo: R16 y S16 de EPR no son los de ER; son su propia tabla, con la zona y el terreno de ER y su a0r (en terreno I, los números fijos de la tabla de ER).
 
+### El tipo de terreno (ronda 19)
+
+«Corrige bien que me deje elegir el tipo de suelo porque viene por default tipo 1 y le pongo 2 y no se mueve.» El terreno de ESPECTRO (ER) (C6) se escoge con los botones I, II y III de la ficha «Sitio» o con la lista de «Sitio y suelo»; los dos mandan lo mismo (C6 = «II») y con eso cambian R16 y S16 (los de PRODISIS para ese terreno), a0 (C8), c (C9), la tabla del espectro, la gráfica, los cortantes y EPR (que toma el terreno de ER). Lo que se corrigió:
+
+- **«2» no es «II» para la hoja.** La hoja compara el texto tal cual (C6 = "II" y la tabla de Ta, Tb, FSit y FRes por zona y terreno). Escribir «2» (en la vista como hoja la celda es una caja de texto) lo guardaba como número y dejaba la hoja en #N/A; «Tipo II» dejaba el espectro en #N/A. Ahora «2», «Tipo II», « ii » o «terreno tipo I» se escriben como los pide la hoja («II», «I»…, el texto de su lista), y lo que no es I, II ni III (por ejemplo «IV») no se escribe y se dice por qué, como la validación de datos de Excel.
+- **Con el libro abierto en Excel** (o en la vista de Excel de CadLink), lo escribe Excel: R16 y S16 de la copia son números que puso CadLink, así que Excel se quedaba con los del terreno de antes. Ahora, al cambiar el terreno o la a0r desde la vista de CadLink, también se escriben en Excel los de PRODISIS. Si cambias C6 directamente en Excel, FSit y FRes se corrigen al volver a abrir la copia en CadLink.
+- **El botón queda pulsado al momento.** Antes esperaba la respuesta de CadLink y, si CadLink seguía calculando lo anterior, el clic se perdía sin decir nada; ahora lo dice («CadLink todavía está calculando lo anterior: vuelve a pulsar»).
+
+### FSit y FRes de ESPECTRO (EPR) (ronda 19)
+
+«FSit y FRes deben ser diferentes en EPR, así como viene en mi Excel está bien.» No cambió nada: en EPR R16 y S16 siguen con las fórmulas de su tabla (con la zona y el terreno de ER y la a0r de EPR); CadLink no los pone. Con Oaxaca, terreno II: ER 2.0645 y 3.3645 (PRODISIS con a0r = 220.59), EPR 2.1168 y 3.4168 (su tabla con a0r = 190.25).
+
+## El espectro para ETABS y para la revisión del cortante basal: ER o EPR
+
+Hasta arriba de ESPECTRO (ER) MOC 2015 (y también en EPR) va «Espectro para ETABS y para la revisión del cortante basal: [ER] [EPR]», con el que se usa ahora pulsado. Pulsar el otro escribe en tu copia la celda con la que el libro decide eso: **'CORTANTE BASAL X'!M8** («¿ESPECTRO?»). La siguen solas:
+
+- CORTANTE BASAL X (ax) y CORTANTE BASAL Y (ay, con la M8 de la X): la revisión del cortante basal;
+- la hoja DATOS (Sa de servicio, ax y ay): los nombres SISMOX, SISMOY y ESPECTROSERVICIO, que son los que mandan a ETABS y SAP2000 tanto el botón de CadLink como la macro «Mandar_Espectros_ETABS_SAP» del libro. Las funciones se llaman igual con los dos espectros (MDOC2015 SX, MDOC2015 SY, MDOC2015 SERVICIO); el cuadro de CadLink al mandarlos dice cuál se mandó;
+- la memoria (2.3.2 lleva el ER o el EPR según esa celda).
+
+La plantilla y las macros no cambian. La hoja DATOS tiene otra lista ER/EPR (K4), vacía y sin fórmulas que la lean: no se toca. Si el libro está abierto en Excel, el botón escribe M8 en Excel.
+
 ### En la memoria
 
 Al final de 2.3.2 va la nota (ver «La gráfica del espectro y el mapa sísmico en 2.3.2»): «a0r, c y Tr calculados con PRODISIS 4 (INEEL/CFE) para lon …, lat …: a0r = …» o «a0r y c obtenidos con PRODISIS (INEEL/CFE), capturados por el usuario: a0r = 220.59 cm/s², c = 614.91 cm/s², Tr = 345.8 años.». Con la c (FRes y FSit van siempre como PRODISIS), agrega «FRes y FSit del espectro son los de PRODISIS (terreno tipo I: FRes = c/a0r = 614.91/220.59 = 2.788; FSit = 1).».

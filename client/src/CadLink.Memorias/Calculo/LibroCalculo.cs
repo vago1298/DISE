@@ -1674,6 +1674,17 @@ public sealed partial class LibroCalculo
     /// </summary>
     public bool Escribir(string hoja, int fila, int columna, string texto, out string? error)
     {
+        // El tipo de terreno de ESPECTRO (ER) va como lo pide la hoja («2» o «Tipo II» se escriben «II»; RespuestaEnRocaDeHoja).
+        if (fila != FilaDeDatos)
+        {
+            if (RespuestaEnRocaDeHoja.TerrenoComoLaHoja(this, hoja, fila, columna, texto, out error) is not { } escrito)
+            {
+                return false;
+            }
+
+            texto = escrito;
+        }
+
         var ok = fila == FilaDeDatos ? EscribirDato(hoja, columna, texto, out error) : EscribirCelda(hoja, fila, columna, texto, out error);
 
         if (ok)
