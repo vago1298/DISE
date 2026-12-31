@@ -567,12 +567,36 @@ en la misma fila:
 | **Muros de Contención** | Pendiente de portar |
 | **Placa Base** | Placa, anclas, cartabones y soldadura, con vista previa. Dos tipos: **placa base** —se apoya en un dado— y **placa a muro** —en una cadena o una trabe—; el apoyo se toma de *Secciones Concreto* por su ID, y avisa de los libramientos J, K y L al capturar |
 | **Conexiones** | Pendiente de portar |
-| **ETABS** | Conexión por la CSI OAPI, lectura del modelo y de los piers, visor 3D y extruido |
+| **ETABS** | Conexión por la CSI OAPI, lectura del modelo y de los piers, y su vista 3D |
 | **Dibujar planos estructurales** | La planta por nivel, y el botón *Dibujar en AutoCAD* |
 | **Licencia** | Tipo, vigencia, módulos habilitados, huella del equipo, revalidar |
 
 Las columnas calculadas son de solo lectura y se actualizan al instante, igual
 que una fórmula de Excel.
+
+### La vista 3D del modelo
+
+La **Vista 3D** del visor del modelo (en *Dibujar planos estructurales*, junto a la planta) usa el
+motor gráfico de **STRUCTURAL DESIGN**: three.js dentro de un WebView2, con cámara ortográfica,
+luz, aristas, suelo grillado y un cubo de vistas. Abre como el *Set 3D View* de ETABS (planta 225°,
+elevación 35°) y cada pieza sale con **su sección real** extruida (rectangular, circular, tubo, I,
+C, T, L, cajón), girada como en el modelo y con su punto de inserción (las trabes cuelgan de la
+losa). Los muros y las losas llevan su espesor (15 cm y 10 cm si el modelo no lo da).
+
+- **Ratón:** el botón izquierdo gira, el derecho (o el central) mueve y la rueda acerca hacia el
+  cursor. Pulsar una pieza enseña su nombre, nivel, sección y largo.
+- **Cubo de vistas** (arriba a la derecha): sus caras, aristas y esquinas llevan a esa vista; se
+  arrastra para girar; la casita vuelve a la isométrica y encuadra.
+- **Los botones de siempre** —*Isométrica, Frente (XZ), Lado (YZ), Planta (XY), Encuadrar*—, las
+  casillas de *Mostrar* y la lista del **corte por un eje** (y su lado) mandan sobre la vista.
+  Con un corte se mira de frente al eje, desde el lado vacío, y se marca el plano cortado.
+- Sigue el tema claro u oscuro de la ventana.
+
+Como la vista nueva ya es extruida, la pestaña **Vista extruida** se esconde. Si el equipo no tiene
+el *Microsoft Edge WebView2 Runtime* o WebGL, vuelven las dos vistas de antes (la de alambre y la
+extruida, pintadas por CadLink). La página la escribe `CadLink.Memorias/Vista3D` (la escena sale de
+`EscenaVista3D`, que se prueba en `tools/prueba-memorias`, sección [30]); three.js va dentro, no
+hace falta red. Créditos en [AGRADECIMIENTOS.md](AGRADECIMIENTOS.md).
 
 ### La columna circular
 

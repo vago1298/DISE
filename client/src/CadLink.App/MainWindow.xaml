@@ -4727,7 +4727,7 @@
                                 <ComboBox x:Name="CorteEjeCombo" Width="150"
                                 VerticalAlignment="Center"
                                 SelectionChanged="OnCorteEjeCambiado" />
-                                <TextBlock Text="Cada elemento con su seccion real y sombreado. Arrastra con el boton izquierdo para girar, con el derecho para mover, y la rueda hace zoom."
+                                <TextBlock Text="Cada elemento con su seccion real y sombreado. Arrastra con el boton izquierdo para girar, con el derecho para mover, y la rueda hace zoom. Pulsa una pieza para ver sus datos."
                                 FontSize="10.5" Foreground="{DynamicResource MutedTextBrush}"
                                 VerticalAlignment="Center" Margin="14,0,0,0"
                                 TextWrapping="Wrap" MaxWidth="320" />
@@ -4740,9 +4740,14 @@
 
                                 <!-- Dentro de cada pestaña solo va SU LIENZO: los botones
                                      son los mismos para las dos y viven arriba. -->
+                                <!-- LA VISTA 3D CON EL MOTOR DE STRUCTURAL DESIGN (three.js en un WebView2,
+                                     MainWindow.Vista3D.cs): cada pieza con su seccion real, luz, aristas,
+                                     suelo grillado y cubo de vistas. Si el WebView2 o WebGL no estan, queda
+                                     el lienzo de siempre (Vista3DCanvas) y vuelve la pestaña extruida. -->
                                 <TabItem Header="Vista 3D">
                                     <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
                                     CornerRadius="3" Background="{DynamicResource SurfaceBrush}">
+                                    <Grid>
                                     <!-- El Background es imprescindible: sin el, el Canvas no
                                     recibe los eventos del mouse. -->
                                     <Canvas x:Name="Vista3DCanvas" Height="430" ClipToBounds="True"
@@ -4754,10 +4759,12 @@
                                     MouseRightButtonUp="OnVistaMouseUp"
                                     MouseLeave="OnVistaMouseUp"
                                     MouseWheel="OnVistaWheel" />
+                                    <Border x:Name="Vista3DWebHost" Height="430" Visibility="Collapsed" />
+                                    </Grid>
                                     </Border>
                                 </TabItem>
 
-                                <TabItem Header="Vista extruida">
+                                <TabItem x:Name="ExtruidaTab" Header="Vista extruida">
                                     <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
                                     CornerRadius="3" Background="{DynamicResource SurfaceBrush}">
                                     <Canvas x:Name="ExtruidaCanvas" Height="430" ClipToBounds="True"

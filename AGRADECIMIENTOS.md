@@ -66,6 +66,14 @@ salen de las NTC 2023 de la Ciudad de México (NTC-Concreto, NTC-Mampostería, N
 NTC-Cimentaciones), con su inciso citado en el código. De las normas peruanas no se conservó
 ninguna constante, y los errores encontrados en la revisión del programa original no se portaron.
 
+**La vista 3D del modelo.** La vista 3D del visor del modelo de ETABS
+(`client/src/CadLink.Memorias/Vista3D/Motor/vista3d.js`, que abre CadLink en un WebView2) adapta el motor
+gráfico 3D de STRUCTURAL DESIGN (`desktop_app/src/lib/escena3d.ts`, `components/views/Vista3D.tsx` y
+`components/views/ViewCube.tsx`): la cámara ortográfica con la vista inicial de ETABS, el encuadre, el
+suelo grillado, las paletas clara y oscura, la luz, las piezas extruidas con sus aristas, el dibujo bajo
+demanda y el cubo de vistas con su brújula. La geometría de cada pieza (su sección, su giro y su punto de
+inserción) es la de CadLink.
+
 Cada archivo que adapta código del programa original lo dice en su encabezado:
 
 ```
@@ -116,3 +124,37 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## three.js
+
+La vista 3D del modelo dibuja con **three.js** r169 y sus `OrbitControls`
+(<https://threejs.org>, <https://github.com/mrdoob/three.js>), los mismos que usa STRUCTURAL DESIGN.
+Van sin cambios dentro de `CadLink.Memorias` (`client/src/CadLink.Memorias/Vista3D/Motor`) y dentro de
+la página de la vista, que lleva también su licencia como comentario. three.js se publica con la
+licencia MIT; su texto, sin cambios, está en `client/src/CadLink.Memorias/Vista3D/Motor/LICENCIA-THREEJS.txt`:
+
+```
+The MIT License
+
+Copyright © 2010-2024 three.js authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
+Gracias a sus autores.

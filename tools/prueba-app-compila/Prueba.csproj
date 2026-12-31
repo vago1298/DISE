@@ -41,10 +41,15 @@
   <ItemGroup>
     <ProjectReference Include="..\..\client\src\CadLink.Diseno\CadLink.Diseno.csproj" />
     <ProjectReference Include="..\..\client\src\CadLink.Etabs\CadLink.Etabs.csproj" />
+    <!-- Los de EscenaDelModelo.cs (la escena del visor 3D): SeccionEnPlanta y CadLink.Memorias.Vista3D. -->
+    <ProjectReference Include="..\..\client\src\CadLink.Cad\CadLink.Cad.csproj" />
+    <ProjectReference Include="..\..\client\src\CadLink.Memorias\CadLink.Memorias.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <Compile Include="..\..\client\src\CadLink.App\VentanaDiagramaInteraccion.cs" Link="App\VentanaDiagramaInteraccion.cs" />
+    <!-- Del modelo de ETABS a la escena del visor 3D: sin WPF, se compila entero. -->
+    <Compile Include="..\..\client\src\CadLink.App\EscenaDelModelo.cs" Link="App\EscenaDelModelo.cs" />
   </ItemGroup>
 
 </Project>

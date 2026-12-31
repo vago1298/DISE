@@ -64,6 +64,8 @@ internal static class Program
 
     private const string Titulo29 = "[29] «Calcular con PRODISIS» en la vista de ESPECTRO (ER): el sitio, sus avisos, V8, Q11, c, v y d en la copia, la nota, el mapa, sin cortante basal ni contraseña, y «capturar a mano»";
 
+    private const string Titulo30 = "[30] La vista 3D del modelo con el motor de STRUCTURAL DESIGN (three.js): la escena, la página y su script con node";
+
     private const string Titulo26 = "[26] La gráfica del espectro y el mapa sísmico en 2.3.2 (sin Excel, SVG y EMF), y «Usar estos datos en la memoria»";
 
     private static int Main(string[] args)
@@ -299,6 +301,17 @@ internal static class Program
             Console.WriteLine(Titulo29);
             PruebaProdisisEnLaHoja.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(Path.GetTempPath(), "prueba-memorias-sitio"),
                 Path.Combine(raiz, "tools", "prueba-memorias", "js", "sitio.js"), Check);
+            Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
+            return Fallos.Count == 0 ? 0 : 1;
+        }
+
+        // «dotnet run -- vista3d [CARPETA]»: solo la seccion [30] (la vista 3D del modelo); deja las paginas
+        // vista3d-claro.html y vista3d-oscuro.html en CARPETA para abrirlas en un navegador.
+        if (args.Length >= 1 && args[0] == "vista3d")
+        {
+            Console.WriteLine(Titulo30);
+            PruebaVista3D.Todo(args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "prueba-memorias-vista3d"),
+                Path.Combine(raiz, "tools", "prueba-memorias", "js", "vista3d.js"), Check);
             Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
             return Fallos.Count == 0 ? 0 : 1;
         }
@@ -687,6 +700,10 @@ internal static class Program
         Console.WriteLine();
         Console.WriteLine(Titulo29);
         PruebaProdisisEnLaHoja.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "sitio"), Path.Combine(raiz, "tools", "prueba-memorias", "js", "sitio.js"), Check);
+
+        Console.WriteLine();
+        Console.WriteLine(Titulo30);
+        PruebaVista3D.Todo(Path.Combine(salida, "vista3d"), Path.Combine(raiz, "tools", "prueba-memorias", "js", "vista3d.js"), Check);
 
         Console.WriteLine();
         Console.WriteLine(new string('=', 60));

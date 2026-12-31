@@ -2223,8 +2223,15 @@ public partial class MainWindow : Window
         _vista.VerMuros = VerMurosChk.IsChecked == true;
         _vista.VerLosas = VerLosasChk.IsChecked == true;
 
-        _vista.Dibujar3D(Vista3DCanvas);
-        _vista.DibujarExtruido(ExtruidaCanvas);
+        // La vista 3D con el motor de STRUCTURAL DESIGN (MainWindow.Vista3D.cs) y, si no hay motor,
+        // los dos lienzos pintados en WPF de siempre.
+        _ = ActualizarVista3DAsync();
+
+        if (!Vista3DConMotor)
+        {
+            _vista.Dibujar3D(Vista3DCanvas);
+            _vista.DibujarExtruido(ExtruidaCanvas);
+        }
 
         // La planta va aparte: vive en el modulo de planos y usa sus propias
         // casillas, asi que se dibuja con DibujarPlanta y no aqui.
@@ -4204,6 +4211,9 @@ public partial class MainWindow : Window
         _vista.PanX = 0;
         _vista.PanY = 0;
         RedibujarVistas();
+
+        // Y en la vista con el motor, el mismo botón: ahí la cámara es de la página.
+        _ = PresetVista3DAsync(b.Tag?.ToString());
     }
 
     private void OnVistaMouseDown(object sender, MouseButtonEventArgs e)
