@@ -564,9 +564,10 @@ internal static class PruebaSismo
             Envios(r.GetProperty("paso")) == "[{\"hoja\":\"CORTANTE BASAL X\"}]" && Envios(r.GetProperty("pasoAqui")) == "[]", Envios(r.GetProperty("paso")));
         Check("node: acercar, alejar y «País» cambian la vista del mapa y la regresan",
             r.GetProperty("zoom").GetString() == "acerca-regresa");
-        Check("node: en EPR la página carga, pulsar el mapa no escribe nada y dice que la zona se escoge en ESPECTRO (ER); su botón lleva a esa hoja",
+        Check("node: en EPR la página carga, pulsar el mapa no escribe nada (con PRODISIS toma la longitud y la latitud; a mano dice que la zona se escoge en ESPECTRO (ER)); su botón lleva a esa hoja",
             r.GetProperty("epr").GetProperty("errores").GetArrayLength() == 0 && Envios(r.GetProperty("epr").GetProperty("alPulsar")) == "[]"
-            && r.GetProperty("epr").GetProperty("aviso").GetString()!.Contains(HojaER, StringComparison.Ordinal)
+            && (RespuestaEnRocaDeHoja.ConProdisis ? r.GetProperty("epr").GetProperty("sitio").GetString() == "-99.880;16.850"
+                : r.GetProperty("epr").GetProperty("aviso").GetString()!.Contains(HojaER, StringComparison.Ordinal))
             && Envios(r.GetProperty("epr").GetProperty("ir")) == "[{\"hoja\":\"" + HojaER + "\"}]", r.GetProperty("epr").GetRawText());
     }
 

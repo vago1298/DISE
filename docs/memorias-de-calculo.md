@@ -2623,6 +2623,14 @@ En la vista de **ESPECTRO (ER) MOC 2015**, debajo del mapa y de la ficha, está 
 
 Lo que no tiene celda (c, v, d, la longitud y la latitud) se guarda **en tu copia de trabajo del libro**, en una parte propia de CadLink que Excel conserva y no muestra. Nunca se escribe en la plantilla de la empresa. Si abres la copia en Excel, la guardas y la vuelves a abrir en CadLink, los datos siguen ahí. Para escribirlos, el libro no debe estar abierto en Excel.
 
+La longitud y la latitud se escriben a mano o se toman pulsando un punto del mapa. La c, la a0r y la Tr van con dos decimales.
+
+### En ESPECTRO (EPR): el periodo de retorno
+
+La vista de **ESPECTRO (EPR) MOC 2015** tiene el mismo recuadro, sin FRes ni FSit (en EPR salen de ER). La longitud y la latitud son las de ER mientras EPR no tenga las suyas. «Calcular con PRODISIS» usa la **Tr que escribes en Q11** y escribe en V8 la a0r de PRODISIS para ese periodo de retorno, más la c, la v y la d. La Tr no la cambia. Si cambias a mano la Tr, la a0r o el sitio, la nota vuelve a «capturada por el usuario». Ejemplo: Oaxaca (−96.7242, 17.0646) con Tr = 100 años da a0r = 128.58 y c = 353.17 cm/s².
+
+La a0 de EPR (C8) es `=C7*R16`, la a0r por FSit. Así la corrigió el usuario en el libro de sismo (antes era `=IF(AK8="A",R16*V8,C7*R16)`, que da lo mismo porque C7 = V8).
+
 ### Qué calcula CadLink
 
 Con la a0r, la c, el tipo de terreno (C6) y el FIE (C11):

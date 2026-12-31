@@ -180,7 +180,7 @@ public static class MapaSismico
         });
         y += 24;
 
-        foreach (var z in Zonas.Reverse())
+        foreach (var z in Enumerable.Reverse(Zonas))
         {
             var esta = hay && z == zona;
             var cuadro = new[] { new Punto2D(XLeyenda, y), new Punto2D(XLeyenda + 22, y), new Punto2D(XLeyenda + 22, y + 16), new Punto2D(XLeyenda, y + 16) };

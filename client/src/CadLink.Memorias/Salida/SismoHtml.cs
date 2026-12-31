@@ -241,7 +241,9 @@ public static class SismoHtml
             ["nota"] = r.NotaDeLaVista,
             ["origen"] = r.Origen,
             // Los valores de ahora los calculo CadLink con PRODISIS (para el mensaje en verde y «El sitio» del mapa).
-            ["dePr"] = r.Origen == RespuestaEnRocaDeHoja.OrigenProdisis,
+            ["dePr"] = RespuestaEnRocaDeHoja.EsDeProdisis(r.Origen),
+            // EPR: la respuesta en roca del periodo de retorno de la hoja (sin FRes ni FSit: salen de ER).
+            ["ep"] = r.DelPeriodo,
             ["zs"] = r.ZonaPorA0r,
             // La longitud y la latitud del sitio (datos de CadLink de la copia, columnas del renglon 0): la pagina las marca en el mapa. A
             // mano se escriben cada una en su dato; con PRODISIS van juntas en «Calcular con PRODISIS».
@@ -704,11 +706,15 @@ public static class SismoHtml
       if (E.z && R.zs !== E.z) o += '<br><span class="sz-aviso">La hoja tiene la zona <b>' + esc(E.z) + '</b>.'
         + (E.ze ? ' <button type="button" class="sz-chip" data-usar="' + esc(R.zs) + '">Usar ' + esc(R.zs) + '</button>' : ' Se escoge en «' + esc(E.zh || '') + '».') + '</span>';
     }
-    else if (R.pp) o += ' · pulsa «' + esc(R.pp.b) + '» para su a0r y su zona';
+    else if (R.pp && !(guardado && R.dePr)) o += ' · pulsa «' + esc(R.pp.b) + '» para su a0r' + (R.ep ? ' del periodo de retorno' : ' y su zona');
+    else if (d && d.zona) o += ', zona ' + d.zona + ' en la figura 1.2';
     else if (d && d.zona) o += ', zona ' + d.zona + ' en la figura 1.2';
     return o;
   }
   function mensajeCalculado(R){
+    if (R.ep) return 'Calculado con PRODISIS 4 en lon ' + coord(R.lon.v) + ', lat ' + coord(R.lat.v) + ' para Tr = ' + num(R.tr && R.tr.v, 2) + ' años: a0r = '
+      + num(R.a0r.v, 2) + ' cm/s², c = ' + num(R.cc.v, 2) + ' cm/s²' + (R.vm.v != null ? ', v máx = ' + num(R.vm.v, 0) + ' cm/s' : '')
+      + (R.dm.v != null ? ', d máx = ' + num(R.dm.v, 0) + ' cm' : '') + '.';
     return 'Calculado con PRODISIS 4 en lon ' + coord(R.lon.v) + ', lat ' + coord(R.lat.v) + ': a0r = ' + num(R.a0r.v, 2) + ' cm/s², c = ' + num(R.cc.v, 2)
       + ' cm/s²' + (R.tr && R.tr.v != null ? ', Tr = ' + num(R.tr.v, 2) + ' años' : '') + (R.vm.v != null ? ', v máx = ' + num(R.vm.v, 0) + ' cm/s' : '')
       + (R.dm.v != null ? ', d máx = ' + num(R.dm.v, 0) + ' cm' : '') + (R.zs ? ' (zona ' + R.zs + ' por la a0r)' : '') + '.';
@@ -723,8 +729,12 @@ public static class SismoHtml
       return '<label class="sz-pc"><span class="sz-n">' + nombre + '</span><input class="sz-entrada" id="' + id + '" value="' + esc(d && d.v != null ? d.v : '')
         + '" title="' + esc(donde) + '"' + (vacia ? ' placeholder="opcional"' : '') + '> ' + unidad + '</label>';
     }
-    var o = '<h4>Respuesta en roca de PRODISIS 4 (INEEL/CFE)</h4>';
-    o += PP
+    var o = '<h4>Respuesta en roca de PRODISIS 4 (INEEL/CFE)' + (R.ep ? ' para el periodo de retorno de esta hoja' : '') + '</h4>';
+    o += R.ep
+      ? '<p class="sz-cl">Escribe (o pulsa en el mapa) la longitud y la latitud del sitio (si esta hoja no tiene las suyas salen las de ESPECTRO (ER)), '
+        + 'revisa la Tr y pulsa «' + esc(PP.b) + '» (o Enter): CadLink calcula con PRODISIS 4 la respuesta en roca para esa Tr y escribe aquí la a0r, la c, la v y la d. '
+        + 'FRes y FSit de esta hoja salen de ESPECTRO (ER).</p>'
+      : PP
       ? '<p class="sz-cl">Escribe la longitud y la latitud del sitio y pulsa «' + esc(PP.b) + '» (o Enter): CadLink trae PRODISIS 4 y escribe aquí la a0r, la c, '
         + 'la Tr, la v y la d de su «Respuesta en roca» (y si escribes uno a mano, la nota vuelve a «capturados por el usuario»).</p>'
       : '<p class="sz-cl">Corre tu PRODISIS con la longitud y la latitud del sitio y captura aquí lo que da en «Respuesta en roca». '
@@ -748,6 +758,8 @@ public static class SismoHtml
       + campo('sz-pr-d', 'd máx', R.dm, 'cm', 'Opcional: CadLink la guarda en tu copia del libro y la pone en la memoria', true)
       + '</div>';
     if (R.falta) o += '<p class="sz-aviso">' + esc(R.falta) + '</p>';
+    if (R.ep){ o += '<p class="sz-nota">' + esc(R.nota) + '</p>'; }
+    else {
     o += '<table class="sz-ptab"><thead><tr><th></th><th>CadLink, como PRODISIS</th><th>La hoja</th><th>La hoja − CadLink</th><th></th></tr></thead><tbody>';
     (R.filas || []).forEach(function(x){
       var dif = '';
@@ -775,6 +787,7 @@ public static class SismoHtml
     else if (R.como) o += '<p class="sz-aviso">Van «como PRODISIS», pero faltan datos: la hoja usa su tabla.</p>';
     else if (hay) o += '<p class="sz-cl">Con la c capturada puedes usar FRes y FSit de PRODISIS en el espectro: pulsa «como PRODISIS». La plantilla no cambia: se ponen en tu copia del libro.</p>';
     o += '<p class="sz-nota">' + esc(R.nota) + '</p>';
+    }
     caja.innerHTML = o;
     entrada($('sz-a0r'), R.a0r.f, R.a0r.c, false);
     entrada($('sz-pr-c'), R.cc.f, R.cc.c, true);

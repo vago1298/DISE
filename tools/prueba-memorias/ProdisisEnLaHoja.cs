@@ -144,12 +144,11 @@ internal static class PruebaProdisisEnLaHoja
         var sinSigno = !calc.Escribir(Er, 0, ColumnaCalcular, "96.7242;17.0646", out var eSigno);
         var fuera = !calc.Escribir(Er, 0, ColumnaCalcular, "-60;17", out var eFuera);
         var vacio = !calc.Escribir(Er, 0, ColumnaCalcular, "", out var eVacio);
-        var enEpr = !calc.Escribir(Epr, 0, ColumnaCalcular, "-96.7242;17.0646", out var eEpr);
-        Check("con un sitio malo (sin signo, fuera de la malla, vacío) o en EPR no se escribe nada: el libro no cambia y el error dice qué corregir",
-            sinSigno && fuera && vacio && enEpr && calc.Version == v0 && Valor(calc, Er, "V8") is 217.43 && calc.Datos().Count == 0
+        Check("con un sitio malo (sin signo, fuera de la malla, vacío) no se escribe nada: el libro no cambia y el error dice qué corregir",
+            sinSigno && fuera && vacio && calc.Version == v0 && Valor(calc, Er, "V8") is 217.43 && calc.Datos().Count == 0
             && eSigno!.Contains("¿Es −96.7242?", StringComparison.Ordinal) && eFuera!.Contains("fuera de la malla", StringComparison.Ordinal)
-            && eVacio!.Contains("Escribe la longitud", StringComparison.Ordinal) && eEpr!.Contains("no es la hoja donde se escoge el sitio", StringComparison.Ordinal),
-            $"{eSigno} | {eFuera} | {eVacio} | {eEpr}");
+            && eVacio!.Contains("Escribe la longitud", StringComparison.Ordinal),
+            $"{eSigno} | {eFuera} | {eVacio}");
 
         var reloj = Stopwatch.StartNew();
         var bien = calc.Escribir(Er, 0, ColumnaCalcular, "−96.7242;17,0646", out var eBien);
@@ -169,8 +168,8 @@ internal static class PruebaProdisisEnLaHoja
             r1 is { ZonaPorA0r: "D", ZonaHoja: "C", Longitud: -96.7242, Latitud: 17.0646, Origen: RespuestaEnRocaDeHoja.OrigenProdisis, ConProdisis: true, Calculo.Zona: "D" }
             && Math.Abs(r1.Calculo.FRes - 2.7876) < 1e-4 && r1.NotaDeLaVista == nota + ".", r1?.NotaDeLaVista ?? "null");
         var memoria = RespuestaEnRocaDeHoja.NotaDeLaMemoria(calc, Er);
-        Check("la nota de la memoria (2.3.2): «" + nota + ": a0r = 220.59 cm/s², c = 614.91 cm/s², Tr = 345.2 años, v máx = 23.0 cm/s, d máx = 44.0 cm.»",
-            memoria == nota + ": a0r = 220.59 cm/s², c = 614.91 cm/s², Tr = 345.2 años, v máx = 23.0 cm/s, d máx = 44.0 cm.", memoria ?? "null");
+        Check("la nota de la memoria (2.3.2): «" + nota + ": a0r = 220.59 cm/s², c = 614.91 cm/s², Tr = 345.21 años, v máx = 23.0 cm/s, d máx = 44.0 cm.»",
+            memoria == nota + ": a0r = 220.59 cm/s², c = 614.91 cm/s², Tr = 345.21 años, v máx = 23.0 cm/s, d máx = 44.0 cm.", memoria ?? "null");
 
         // ---------------------------------------------------------------- 3. la pagina
         var htmlEpr = GeneradorApp.Html(App(calc, formato, Epr), Titulo, new[] { Er, Epr }, false);
@@ -179,7 +178,10 @@ internal static class PruebaProdisisEnLaHoja
             html0.Contains("<div class=\"sz-mapa-caja\">", StringComparison.Ordinal) && html0.Contains("\"pp\":{\"b\":\"Calcular con PRODISIS\",\"f\":0,\"c\":8,\"malla\":[-118,-85.75,14,36.25]}", StringComparison.Ordinal)
             && Sin(html0, "sz-cortante", "sz-cort", "pintarCortante", "V0 actuante", "\"co\":[", "password", "contraseña", "contrasena", "complemento", "\"ub\"", "ubicacion:")
             && Sin(htmlEpr, "sz-cortante", "V0 actuante", "password", "contraseña"));
-        Check("EPR no lleva la respuesta en roca (es la del periodo de retorno; su a0r se sigue escribiendo en su V8)", App(calc, formato, Epr).Sismo is { RespuestaEnRoca: null });
+        Check("EPR lleva la respuesta en roca del periodo de retorno (sin FRes ni FSit), con el sitio de ER y «Calcular con PRODISIS»",
+            App(calc, formato, Epr).Sismo?.RespuestaEnRoca is { DelPeriodo: true, Calculo: null, Longitud: -96.7242, Latitud: 17.0646, ConProdisis: true, Origen: null }
+            && htmlEpr.Contains("\"ep\":true", StringComparison.Ordinal) && htmlEpr.Contains("\"pp\":{\"b\":\"Calcular con PRODISIS\"", StringComparison.Ordinal));
+        Epr16(plantilla, salida);
 
         calc.Guardar(copia);
         var reabierto = LibroCalculo.Abrir(copia);
@@ -445,5 +447,59 @@ internal static class PruebaProdisisEnLaHoja
                 && S(a, "mandado") == "[{\"f\":0,\"c\":5,\"v\":\"-96.7242\"},{\"f\":0,\"c\":6,\"v\":\"17.0646\"}]" && S(a, "marca") == "true",
                 S(a, "errores") + " " + S(a, "texto") + " " + S(a, "mandado"));
         }
+    }
+
+    // ---------------------------------------------------------------- ronda 16: EPR con PRODISIS y su a0 = C7 * R16
+    //
+    // «si tambien lo debe calcular epr, que sean con 2 decimales», y «el excel de analisis dinamico en el EPR esta mal una formula»
+    // (la a0 de EPR, C8, es =C7*R16: la a0r por FSit).
+    private static void Epr16(string plantilla, string salida)
+    {
+        using (var zip = System.IO.Compression.ZipFile.OpenRead(plantilla))
+        {
+            var hoja6 = new StreamReader(zip.GetEntry("xl/worksheets/sheet6.xml")!.Open()).ReadToEnd();
+            Check("[29] el libro de sismo: la a0 de EPR (C8) es =C7*R16 (la a0r por FSit), como la corrigió el usuario",
+                hoja6.Contains("<c r=\"C8\" s=\"44\"><f>C7*R16</f>", StringComparison.Ordinal) && !hoja6.Contains("IF(AK8=&quot;A&quot;,R16*V8", StringComparison.Ordinal)
+                && !hoja6.Contains("IF(AK8=\"A\",R16*V8", StringComparison.Ordinal));
+        }
+
+        var ruta = Path.Combine(salida, "epr", LibroSismo);
+        Directory.CreateDirectory(Path.GetDirectoryName(ruta)!);
+        File.Copy(plantilla, ruta);
+        var calc = LibroCalculo.Abrir(ruta);
+        var formato = LibroConFormato.Abrir(ruta);
+        double? N(string celda) => Valor(calc, Epr, celda) as double?;
+
+        // Sin Tr no calcula; con un sitio malo tampoco.
+        var conTr = Valor(calc, Epr, "Q11");
+        Escribir(calc, Epr, "Q11", "");
+        var sinTr = !calc.Escribir(Epr, 0, ColumnaCalcular, "-96.7242;17.0646", out var eSinTr);
+        Escribir(calc, Epr, "Q11", "100");
+        var malo = !calc.Escribir(Epr, 0, ColumnaCalcular, "96.7242;17.0646", out var eMalo);
+        Check("EPR: sin la Tr de la hoja (Q11) o con un sitio malo no calcula y dice qué falta",
+            sinTr && eSinTr!.Contains("periodo de retorno Tr", StringComparison.Ordinal) && malo && eMalo!.Contains("¿Es −96.7242?", StringComparison.Ordinal)
+            && calc.Dato(Epr, RespuestaEnRocaDeHoja.DatoOrigen) is null, $"{conTr} | {eSinTr} | {eMalo}");
+
+        var bien = calc.Escribir(Epr, 0, ColumnaCalcular, "-96.7242;17.0646", out var e);
+        Check("EPR: «Calcular con PRODISIS» con Tr = 100 años en Oaxaca escribe V8 = 128.58 (a0r) y c = 353.17, v = 14, d = 23; la Tr (Q11) se queda en 100",
+            bien && N("V8") == 128.58 && N("Q11") == 100 && calc.Dato(Epr, RespuestaEnRocaDeHoja.DatoC) == "353.17"
+            && calc.Dato(Epr, RespuestaEnRocaDeHoja.DatoV) == "14" && calc.Dato(Epr, RespuestaEnRocaDeHoja.DatoD) == "23"
+            && calc.Dato(Epr, RespuestaEnRocaDeHoja.DatoOrigen) == RespuestaEnRocaDeHoja.OrigenProdisisPeriodo && Valor(calc, Er, "V8") is 217.43,
+            e + " " + string.Join(", ", calc.Datos().Select(d => d.Hoja + ":" + d.Nombre + "=" + d.Valor)) + $" V8={N("V8")} Q11={N("Q11")}");
+        Check("EPR: la a0 de la hoja (C8) es C7 × R16 con la a0r nueva", N("C8") is { } c8 && N("C7") is { } c7 && N("R16") is { } r16
+            && Math.Abs(c8 - (c7 * r16)) < 1e-9 && c7 == 128.58, $"C7={N("C7")} R16={N("R16")} C8={N("C8")}");
+
+        var nota = RespuestaEnRocaDeHoja.OrigenProdisisPeriodo + " para lon −96.7242, lat 17.0646";
+        var memoria = RespuestaEnRocaDeHoja.NotaDeLaMemoria(calc, Epr);
+        var vista = App(calc, formato, Epr).Sismo?.RespuestaEnRoca;
+        Check("EPR: la nota de la memoria y la de la vista dicen que salen de PRODISIS para el Tr de la hoja (c y Tr con dos decimales)",
+            memoria == nota + ": a0r = 128.58 cm/s², c = 353.17 cm/s², Tr = 100.00 años, v máx = 14.0 cm/s, d máx = 23.0 cm."
+            && vista is { DelPeriodo: true, NotaDeLaVista: var nv } && nv == nota + ".", memoria + " | " + vista?.NotaDeLaVista);
+
+        Escribir(calc, Epr, "Q11", "150");
+        Check("EPR: cambiar a mano la Tr quita el origen (la a0r ya no es la de esa Tr) y la nota vuelve a «capturada por el usuario»",
+            calc.Dato(Epr, RespuestaEnRocaDeHoja.DatoOrigen) is null
+            && RespuestaEnRocaDeHoja.NotaDeLaMemoria(calc, Epr)?.StartsWith(RespuestaEnRocaDeHoja.NotaPeriodo + ": a0r = 128.58", StringComparison.Ordinal) == true,
+            RespuestaEnRocaDeHoja.NotaDeLaMemoria(calc, Epr) ?? "null");
     }
 }

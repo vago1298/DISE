@@ -2429,8 +2429,8 @@ internal static class Program
         }
 
         var ihdr = new byte[13];
-        BitConverter.GetBytes(ancho).Reverse().ToArray().CopyTo(ihdr, 0);
-        BitConverter.GetBytes(alto).Reverse().ToArray().CopyTo(ihdr, 4);
+        Enumerable.Reverse(BitConverter.GetBytes(ancho)).ToArray().CopyTo(ihdr, 0);
+        Enumerable.Reverse(BitConverter.GetBytes(alto)).ToArray().CopyTo(ihdr, 4);
         ihdr[8] = 8;
         ihdr[9] = 2;
         Trozo("IHDR", ihdr);

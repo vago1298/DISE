@@ -166,6 +166,9 @@ if (E.ventana.__sismo && E.ventana.__sismo.api) {
   r.epr.alPulsar = E.enviados.slice();
   const av = E.documento.getElementById('sz-ficha').querySelectorAll('.sz-aviso');
   r.epr.aviso = av.map((x) => x.textContent).join(' ');
+  // Con PRODISIS el punto pulsado da la longitud y la latitud de EPR (la zona sigue saliendo de ER).
+  const lo = E.documento.getElementById('sz-si-lon'), la = E.documento.getElementById('sz-si-lat');
+  r.epr.sitio = lo && la ? lo.value + ';' + la.value : '';
   E.enviados.length = 0;
   clic(E.documento.getElementById('sz-ficha').querySelector('button.sz-ir'));
   r.epr.ir = E.enviados.slice();

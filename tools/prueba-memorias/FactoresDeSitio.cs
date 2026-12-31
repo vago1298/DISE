@@ -243,7 +243,8 @@ internal static class PruebaFactoresDeSitio
         Check("la vista de ER lleva la respuesta en roca: a0r 217.43 (V8), Tr 345.78 (Q11), sin c; «como la tabla»; dice que falta la c",
             r0 is { C: null, Calculo: null, ComoProdisis: false } && Cerca(r0.A0r, 217.43, 1e-9) && Cerca(r0.Tr, 345.78, 1e-9)
             && r0.Falta?.Contains("Captura la c de PRODISIS", StringComparison.Ordinal) == true, r0?.Falta ?? "null");
-        Check("la vista de EPR no la lleva (en EPR se sigue capturando su a0r en su V8, en la ficha)", App(calc, formato, Epr).Sismo is { RespuestaEnRoca: null });
+        Check("la vista de EPR: con PRODISIS lleva la del periodo de retorno (sin FRes ni FSit); a mano no (su a0r se captura en su V8, en la ficha)",
+            RespuestaEnRocaDeHoja.ConProdisis ? App(calc, formato, Epr).Sismo is { RespuestaEnRoca: { DelPeriodo: true, Calculo: null } } : App(calc, formato, Epr).Sismo is { RespuestaEnRoca: null });
         var html0 = GeneradorApp.Html(er, "1. ANALISIS SISMICO DINAMICO", new[] { Er, Epr }, false);
         Check("la página de ER tiene el recuadro «Respuesta en roca» y su estado (pr) con la nota de PRODISIS",
             html0.Contains("id=\"sz-prodisis\"", StringComparison.Ordinal) && html0.Contains("\"pr\":{", StringComparison.Ordinal)
@@ -366,7 +367,7 @@ internal static class PruebaFactoresDeSitio
             && LibroCalculo.DatosDelArchivo(copia).Any(x => x.Nombre == RespuestaEnRocaDeHoja.DatoModo && x.Valor == RespuestaEnRocaDeHoja.ModoProdisis));
         Check("y C9 da lo mismo (614.91) recalculado desde cero", Cerca(Num(otra, Er, "C9"), 614.91, 1e-9));
         Check("la nota de la memoria dice que FRes y FSit son los de PRODISIS (terreno I: FRes = c/a0r)",
-            RespuestaEnRocaDeHoja.NotaDeLaMemoria(otra, Er) is { } nm && nm.StartsWith(RespuestaEnRocaDeHoja.Nota + ": a0r = 220.59 cm/s², c = 614.91 cm/s², Tr = 345.8 años, v máx = 23.0 cm/s, d máx = 44.0 cm.", StringComparison.Ordinal)
+            RespuestaEnRocaDeHoja.NotaDeLaMemoria(otra, Er) is { } nm && nm.StartsWith(RespuestaEnRocaDeHoja.Nota + ": a0r = 220.59 cm/s², c = 614.91 cm/s², Tr = 345.78 años, v máx = 23.0 cm/s, d máx = 44.0 cm.", StringComparison.Ordinal)
             && nm.Contains("FRes y FSit del espectro son los de PRODISIS (terreno tipo I: FRes = c/a0r = 614.91/220.59 = 2.788; FSit = 1).", StringComparison.Ordinal),
             RespuestaEnRocaDeHoja.NotaDeLaMemoria(otra, Er) ?? "null");
 
@@ -481,8 +482,8 @@ internal static class PruebaFactoresDeSitio
         Dato(calc, 1, "", out _);
         calc.Guardar(ruta);
         var sola = De232(armador.Armar(p)).OfType<BloqueParrafo>().FirstOrDefault(x => x.Texto.StartsWith("a0r obtenida con PRODISIS", StringComparison.Ordinal));
-        Check("sin la c: «a0r obtenida con PRODISIS (INEEL/CFE), capturada por el usuario: a0r = 220.59 cm/s², Tr = 345.8 años.»",
-            sola?.Texto == "a0r obtenida con PRODISIS (INEEL/CFE), capturada por el usuario: a0r = 220.59 cm/s², Tr = 345.8 años.", sola?.Texto ?? "null");
+        Check("sin la c: «a0r obtenida con PRODISIS (INEEL/CFE), capturada por el usuario: a0r = 220.59 cm/s², Tr = 345.78 años.»",
+            sola?.Texto == "a0r obtenida con PRODISIS (INEEL/CFE), capturada por el usuario: a0r = 220.59 cm/s², Tr = 345.78 años.", sola?.Texto ?? "null");
     }
 
     private static List<Bloque> De232(MemoriaArmada doc)

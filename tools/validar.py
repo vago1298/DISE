@@ -13451,6 +13451,12 @@ def v21_separacion_y_acero() -> None:
           and "<Using\\s+Include=\"([^\"]+)\"" in ambig)
     check("y sabe que en WPF System.IO NO es implicito",
           "es_wpf" in ambig and "IMPLICITOS_BIBLIOTECA" in ambig)
+
+    # Con .NET 10 `arreglo.Reverse()` es el de Span (void): CS1579 en la PC del usuario (MapaSismicoEnLaMemoria.cs, ronda 16).
+    import subprocess as _sp
+    _rev = _sp.run([sys.executable, ruta("tools/verificar_reverse_de_arreglos.py")], capture_output=True, text=True)
+    check("ningun arreglo.Reverse() como valor (con .NET 10 regresa void): Enumerable.Reverse(arreglo)",
+          _rev.returncode == 0, _rev.stdout[-600:])
     check("no confunde un comentario con un uso",
           "def sin_comentarios_ni_textos(" in ambig
           and "def sin_directivas_using(" in ambig)

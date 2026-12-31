@@ -46,6 +46,11 @@ namespace CadLink.Memorias.Calculo;
 //  (DatoOrigen), que va en la vista y en la memoria en lugar de «capturados por el usuario». Escribir despues a
 //  mano la a0r, la Tr, la c, la v, la d, la longitud o la latitud quita ese origen: ya no son los de PRODISIS.
 //
+//  EN EPR (ronda 16: «si tambien lo debe calcular epr»): la misma caja, sin FRes ni FSit (en EPR salen de ER). Con la
+//  longitud y la latitud (las de ER si EPR no tiene las suyas) y la Tr de su Q11, «Calcular con PRODISIS» da la respuesta en roca
+//  para ese periodo de retorno (Prodisis.PeriodoDeRetornoFijo) y escribe su a0r en V8 y la c, la v y la d en los datos de CadLink.
+//  La Tr no se toca: es la que escoge el usuario. Cambiar a mano la Tr, la a0r o el sitio quita el origen.
+//
 //  «Ponlo a capturar a mano» (cuando lo diga el usuario): ConProdisisIncluido = false. Entonces la vista no
 //  lleva el boton, el renglon 0 no acepta DatoCalcular y el recuadro queda como en la ronda 11 (se captura lo
 //  que da PRODISIS), con la longitud y la latitud solo para marcar el sitio en el mapa. Los datos de PRODISIS
@@ -117,6 +122,9 @@ public sealed class RespuestaEnRocaApp
 
     /// <summary>La zona que le toca a la a0r de la hoja por la tabla 1.3 del MDOC (con o sin la c), o null sin a0r.</summary>
     public string? ZonaPorA0r { get; init; }
+
+    /// <summary>Es la hoja del periodo de retorno (EPR): sin FRes ni FSit (salen de ER); la Tr la escoge el usuario.</summary>
+    public bool DelPeriodo { get; init; }
 }
 
 public static class RespuestaEnRocaDeHoja
@@ -156,6 +164,12 @@ public static class RespuestaEnRocaDeHoja
 
     /// <summary>Lo que se guarda en DatoOrigen cuando los valores los calculo CadLink con PRODISIS.</summary>
     public const string OrigenProdisis = "a0r, c y Tr calculados con PRODISIS 4 (INEEL/CFE)";
+
+    /// <summary>Lo mismo en EPR: la Tr no la calcula PRODISIS, es la de la hoja.</summary>
+    public const string OrigenProdisisPeriodo = "a0r y c calculados con PRODISIS 4 (INEEL/CFE) para el periodo de retorno de esta hoja";
+
+    /// <summary>¿Los valores de la hoja los calculo CadLink con PRODISIS (en ER o en EPR)?</summary>
+    public static bool EsDeProdisis(string? origen) => origen is OrigenProdisis or OrigenProdisisPeriodo;
 
     /// <summary>Lo que dice el boton.</summary>
     public const string Boton = "Calcular con PRODISIS";
@@ -292,12 +306,25 @@ public static class RespuestaEnRocaDeHoja
     /// </summary>
     internal static void DespuesDeEscribir(LibroCalculo calc, string hoja, int fila, int columna)
     {
-        if (Celdas(calc, hoja) is not { EsDelSitio: true } s)
+        if (Celdas(calc, hoja) is not { } s)
         {
             return;
         }
 
         var aqui = (fila, columna);
+
+        if (!s.EsDelSitio)
+        {
+            // EPR: lo escrito a mano en la a0r, la Tr, la c, la v, la d o el sitio ya no es lo que calculo CadLink con PRODISIS.
+            var d = fila == LibroCalculo.FilaDeDatos ? DatosDeHoja.DeColumna(columna)?.Nombre : null;
+
+            if (aqui == s.A0r || aqui == s.Tr || d is DatoC or DatoV or DatoD or DatoLongitud or DatoLatitud)
+            {
+                calc.PonerDato(hoja, DatoOrigen, null);
+            }
+
+            return;
+        }
 
         // Lo escrito a mano en la a0r, la Tr, la c, la v, la d o el sitio ya no es lo que calculo CadLink con PRODISIS (CalcularConProdisis
         // pone el origen al final, despues de escribir todo).
@@ -396,9 +423,14 @@ public static class RespuestaEnRocaDeHoja
     /// </summary>
     public static RespuestaEnRocaApp? Leer(LibroCalculo calc, string hoja, Func<int, int, object?> valor)
     {
-        if (Celdas(calc, hoja) is not { EsDelSitio: true } s)
+        if (Celdas(calc, hoja) is not { } s)
         {
             return null;
+        }
+
+        if (!s.EsDelSitio)
+        {
+            return ConProdisis ? LeerDelPeriodo(calc, hoja, s, valor) : null;
         }
 
         double? Num((int Fila, int Columna)? c) => c is { } x ? Numero(valor(x.Fila, x.Columna)) : null;
@@ -451,6 +483,61 @@ public static class RespuestaEnRocaDeHoja
         };
     }
 
+    /// <summary>EPR con PRODISIS: la a0r, la Tr, la c, la v y la d, y el sitio (el suyo, o el de ER si no tiene).</summary>
+    private static RespuestaEnRocaApp LeerDelPeriodo(LibroCalculo calc, string hoja, CeldasDelSitio s, Func<int, int, object?> valor)
+    {
+        double? Num((int Fila, int Columna)? c) => c is { } x ? Numero(valor(x.Fila, x.Columna)) : null;
+        var (lon, lat) = SitioDe(calc, hoja);
+        var origen = calc.Dato(hoja, DatoOrigen);
+
+        return new RespuestaEnRocaApp
+        {
+            Celdas = s,
+            A0r = Num(s.A0r),
+            C = calc.DatoNumero(hoja, DatoC),
+            Tr = Num(s.Tr),
+            V = calc.DatoNumero(hoja, DatoV),
+            D = calc.DatoNumero(hoja, DatoD),
+            ZonaHoja = valor(s.Zona.Fila, s.Zona.Columna) is { } z ? Convert.ToString(z, Inv)?.Trim() : null,
+            A0Hoja = Num(s.A0),
+            CHoja = Num(s.C),
+            Falta = s.Tr is null || Num(s.Tr) is not > 0 ? "Falta el periodo de retorno Tr de la hoja." : null,
+            Longitud = lon,
+            Latitud = lat,
+            Origen = origen,
+            NotaDeLaVista = (origen ?? NotaPeriodo) + DelSitio(origen, lon, lat) + ".",
+            ConProdisis = true,
+            DelPeriodo = true,
+        };
+    }
+
+    /// <summary>La nota de EPR cuando la a0r la captura el usuario.</summary>
+    public const string NotaPeriodo = "a0r obtenida con PRODISIS (INEEL/CFE) para el periodo de retorno de esta hoja, capturada por el usuario";
+
+    /// <summary>
+    /// El sitio de una hoja: el suyo (datos de CadLink) o, si no tiene (EPR), el de la hoja donde se escoge el sitio (ER) del mismo libro.
+    /// </summary>
+    public static (double? Lon, double? Lat) SitioDe(LibroCalculo calc, string hoja)
+    {
+        static double? Leer(LibroCalculo c, string h, string dato) => c.Dato(h, dato) is { } t ? LibroCalculo.NumeroConSigno(t) : null;
+
+        if (Leer(calc, hoja, DatoLongitud) is { } lon && Leer(calc, hoja, DatoLatitud) is { } lat)
+        {
+            return (lon, lat);
+        }
+
+        foreach (var h in calc.Hojas)
+        {
+            if (h.Nombre != hoja && Celdas(calc, h.Nombre) is { EsDelSitio: true }
+                && Leer(calc, h.Nombre, DatoLongitud) is { } x && Leer(calc, h.Nombre, DatoLatitud) is { } y)
+            {
+                return (x, y);
+            }
+        }
+
+        return (Leer(calc, hoja, DatoLongitud), Leer(calc, hoja, DatoLatitud));
+    }
+
     // ---------------------------------------------------------------- la memoria
 
     /// <summary>
@@ -465,10 +552,10 @@ public static class RespuestaEnRocaDeHoja
         }
 
         var tr = s.Tr is { } ctr ? Numero(Escrito(calc, hoja, ctr)) : null;
-        var c = s.EsDelSitio ? calc.DatoNumero(hoja, DatoC) : null;
-        var v = s.EsDelSitio ? calc.DatoNumero(hoja, DatoV) : null;
-        var d = s.EsDelSitio ? calc.DatoNumero(hoja, DatoD) : null;
-        var otros = (tr is { } t ? $", Tr = {N(t, 1)} años" : string.Empty) + (v is { } vv ? $", v máx = {N(vv, 1)} cm/s" : string.Empty)
+        var c = calc.DatoNumero(hoja, DatoC);
+        var v = calc.DatoNumero(hoja, DatoV);
+        var d = calc.DatoNumero(hoja, DatoD);
+        var otros = (tr is { } t ? $", Tr = {N(t, 2)} años" : string.Empty) + (v is { } vv ? $", v máx = {N(vv, 1)} cm/s" : string.Empty)
                     + (d is { } dd ? $", d máx = {N(dd, 1)} cm" : string.Empty);
 
         if (c is not { } cc)
@@ -479,13 +566,13 @@ public static class RespuestaEnRocaDeHoja
         }
 
         // Calculados por CadLink con PRODISIS: de donde y para que sitio; si no, los capturo el usuario.
-        var origen = s.EsDelSitio ? calc.Dato(hoja, DatoOrigen) : null;
+        var origen = calc.Dato(hoja, DatoOrigen);
         var sitio = DelSitio(origen, calc.Dato(hoja, DatoLongitud) is { } lon ? LibroCalculo.NumeroConSigno(lon) : null,
             calc.Dato(hoja, DatoLatitud) is { } lat ? LibroCalculo.NumeroConSigno(lat) : null);
-        var texto = $"{origen ?? Nota}{sitio}: a0r = {N(a0r, 2)} cm/s², c = {N(cc, 2)} cm/s²{otros}.";
+        var texto = $"{origen ?? (s.EsDelSitio ? Nota : NotaPeriodo)}{sitio}: a0r = {N(a0r, 2)} cm/s², c = {N(cc, 2)} cm/s²{otros}.";
 
         // FRes y FSit de PRODISIS: solo si se usaron (van «como PRODISIS» y estan puestos en la hoja, al dia).
-        if (ComoProdisis(calc, hoja) && Calcular(calc, s) is { } f
+        if (s.EsDelSitio && ComoProdisis(calc, hoja) && Calcular(calc, s) is { } f
             && calc.Forzada(hoja, s.FSit.Fila, s.FSit.Columna) is not null && calc.Forzada(hoja, s.FRes.Fila, s.FRes.Columna) is not null
             && Numero(Escrito(calc, hoja, s.FSit)) is { } fs && Math.Abs(fs - f.FSit) < 1e-9
             && Numero(Escrito(calc, hoja, s.FRes)) is { } fr && Math.Abs(fr - f.FRes) < 1e-9)
@@ -570,9 +657,9 @@ public static class RespuestaEnRocaDeHoja
             return false;
         }
 
-        if (Celdas(calc, hoja) is not { EsDelSitio: true } s)
+        if (Celdas(calc, hoja) is not { } s)
         {
-            error = $"«{hoja}» no es la hoja donde se escoge el sitio (ESPECTRO (ER)).";
+            error = $"«{hoja}» no es una hoja de espectro del MDOC (ESPECTRO (ER) o (EPR)).";
             return false;
         }
 
@@ -583,7 +670,21 @@ public static class RespuestaEnRocaDeHoja
             return false;
         }
 
-        if (Prodisis.Referencia(lon, lat) is not { } r)
+        double? trHoja = null;
+
+        if (!s.EsDelSitio)
+        {
+            // EPR: con la Tr que escogio el usuario en la hoja.
+            trHoja = s.Tr is { } ctr ? Numero(Escrito(calc, hoja, ctr)) : null;
+
+            if (trHoja is not > 0)
+            {
+                error = "Escribe primero el periodo de retorno Tr de la hoja" + (s.Tr is { } c0 ? $" (celda {Nombre(c0)})" : string.Empty) + ".";
+                return false;
+            }
+        }
+
+        if ((trHoja is { } trh ? Prodisis.PeriodoDeRetornoFijo(lon, lat, trh) : Prodisis.Referencia(lon, lat)) is not { } r)
         {
             error = $"PRODISIS no da respuesta en lon {Coordenada(lon)}, lat {Coordenada(lat)} (fuera de su malla): revisa las coordenadas.";
             return false;
@@ -599,7 +700,7 @@ public static class RespuestaEnRocaDeHoja
             (LibroCalculo.FilaDeDatos, Col(DatoD), Entero(r.DesplazamientoMaximo)),
         };
 
-        if (s.Tr is { } tr)
+        if (s.EsDelSitio && s.Tr is { } tr)
         {
             escrituras.Add((tr.Fila, tr.Columna, Math.Round(r.Tr, 2).ToString("0.##", Inv)));
         }
@@ -615,7 +716,7 @@ public static class RespuestaEnRocaDeHoja
             }
         }
 
-        calc.PonerDato(hoja, DatoOrigen, OrigenProdisis);
+        calc.PonerDato(hoja, DatoOrigen, s.EsDelSitio ? OrigenProdisis : OrigenProdisisPeriodo);
         error = null;
         return true;
     }
