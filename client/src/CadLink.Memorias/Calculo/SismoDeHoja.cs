@@ -139,7 +139,19 @@ public sealed class SismoApp
     internal HashSet<int> ColumnasDibujadas { get; init; } = new();
 
     public double? Parametro(string clave) => Parametros.FirstOrDefault(p => p.Clave == clave)?.Valor;
+
+    /// <summary>
+    /// La grafica del espectro va fuera del recuadro, abajo de los coeficientes para el analisis estatico (GraficaDelSismoApp; la pone
+    /// FormularioDeEspectro). False: dentro del recuadro, al final, como antes.
+    /// </summary>
+    public bool GraficaAparte { get; internal set; }
 }
+
+/// <summary>
+/// El lugar de la grafica del espectro del recuadro sismico cuando va aparte (ronda 18: justo abajo de los coeficientes para el analisis
+/// estatico). La dibuja el script del recuadro (SismoHtml) con el mismo estado.
+/// </summary>
+public sealed record GraficaDelSismoApp(SismoApp Sismo);
 
 public static class SismoDeHoja
 {

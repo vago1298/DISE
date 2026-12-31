@@ -190,7 +190,7 @@ public sealed class BloqueApp
     /// <summary>0, o 1 en el panel derecho de las hojas con dos columnas de calculo.</summary>
     public int Panel { get; init; }
 
-    /// <summary>En orden: RenglonApp, TablaApp, GraficaApp, DibujoApp, FiguraInteraccionApp, ModosApp, RefuerzoMuroApp, SismoApp o string (una nota).</summary>
+    /// <summary>En orden: RenglonApp, TablaApp, GraficaApp, DibujoApp, FiguraInteraccionApp, ModosApp, RefuerzoMuroApp, SismoApp, GraficaDelSismoApp o string (una nota).</summary>
     public List<object> Partes { get; } = new();
 
     /// <summary>Los botones de macro que estan en este apartado de la hoja (los corre Excel, como siempre).</summary>
@@ -349,6 +349,15 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
             // su valor calculado y la marca «automático»; al escribir, el valor reemplaza la formula (forzada).
             string? delLibro = null;
 
+            if (RespuestaEnRocaDeHoja.OrigenDe(calc, hf.Nombre, f, c) is not null)
+            {
+                // FSit y FRes de ESPECTRO (ER), siempre como PRODISIS (ronda 18): los pone CadLink, no se escriben; se ven como
+                // resultado con el formato de la hoja («2.79», no la caja con 2.78827… y «↺ automático»).
+                var puesto = v is null ? string.Empty : TextoDe(f, c, v);
+                return puesto.Length == 0 ? null : new CampoApp(f, c, false, puesto, v is double pd ? ConvExcel.NumeroATexto(pd) : puesto, string.Empty, null,
+                    Origen: RespuestaEnRocaDeHoja.Origen);
+            }
+
             if (CeldasForzables.Es(calc, formato, hf, colorParaForzar, f, c))
             {
                 calc.PermitirForzar(hf.Nombre, f, c);
@@ -356,8 +365,8 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
             }
             else if (calc.Forzada(hf.Nombre, f, c) is { } puesta)
             {
-                // Una formula del libro con un valor encima que no es de las que el usuario fuerza (FSit y FRes como PRODISIS):
-                // se ve forzada, con lo que daria la formula y ↺ para volver a ella.
+                // Una formula del libro con un valor encima que no es de las que el usuario fuerza (y no es FSit ni FRes de ER, que
+                // van arriba como resultado): se ve forzada, con lo que daria la formula y ↺ para volver a ella.
                 delLibro = puesta;
             }
 

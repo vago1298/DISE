@@ -35,7 +35,17 @@ public sealed record HojaCatalogo(
     string Descripcion,
     IReadOnlyList<string>? HojasPorOmision,
     string Texto,
-    IReadOnlyList<(string Lugar, string Hoja)>? Adicionales = null);
+    IReadOnlyList<(string Lugar, string Hoja)>? Adicionales = null,
+    IReadOnlyList<TramoDeHojas>? Tramos = null);
+
+/// <summary>
+/// Un tramo de las hojas de un libro, en su orden: desde la hoja «Desde» (null: desde la primera) hasta antes del tramo que
+/// sigue. El libro de sismo trae dos analisis en el mismo archivo: el del MDOC CFE 2015 y, desde ESPECTRO NTC 2023, el de las
+/// NTC 2023 (ronda 18: «separa el analisis sismico del MOC 2015 con el de la NTC 2023 ... las de la NTC empiezan desde
+/// ESPECTRO 2023»). En la pestaña «Hojas de cálculo» cada tramo es su propio elemento, y en la lista de hojas de la pagina
+/// cada uno lleva su titulo. Es la misma plantilla: el libro no cambia, ni la memoria.
+/// </summary>
+public sealed record TramoDeHojas(string Titulo, string? Desde);
 
 public static class CatalogoMemoria
 {
@@ -92,7 +102,10 @@ public static class CatalogoMemoria
                 // ancha y la letra de la mitad.
                 ("desplazamientos-els", "DESPLAZAMIENTOS HORIZONTALES|B1:J35"),
                 ("desplazamientos-colapso", "DESPLAZAMIENTOS HORIZONTALES|B36:K69"),
-            }),
+            },
+            // Las hojas del MDOC CFE 2015 (de IRREGULARIDADES a DESPLAZAMIENTOS HORIZONTALES) y las de las NTC 2023 (de ESPECTRO
+            // NTC 2023 a TIPOS DE ESTRUCTURA).
+            new[] { new TramoDeHojas(TramoMoc2015, null), new TramoDeHojas(TramoNtc2023, HojaNtc2023) }),
         new HojaCatalogo("modos", "MODOS DE VIBRACION.xlsm", "analisis", "MODOS DE VIBRAR DE LA ESTRUCTURA",
             "Periodos, participación de masa y modos de ETABS", null,
             "Se revisaron los modos de vibrar de la estructura y la participación de masa modal acumulada en cada dirección."),
@@ -243,6 +256,49 @@ public static class CatalogoMemoria
     }
 
     public static HojaCatalogo? Buscar(string? clave) => Hojas.FirstOrDefault(h => h.Clave == clave);
+
+    /// <summary>Los tramos del libro de sismo: el analisis del MDOC CFE 2015 y, desde su hoja ESPECTRO NTC 2023, el de las NTC 2023.</summary>
+    public const string TramoMoc2015 = "MOC 2015";
+
+    public const string TramoNtc2023 = "NTC 2023";
+
+    public const string HojaNtc2023 = "ESPECTRO NTC 2023";
+
+    /// <summary>
+    /// Las hojas de un libro (sus nombres, en el orden del libro) partidas en los tramos de su entrada (TramoDeHojas): cada tramo empieza
+    /// en su hoja «Desde» y las de antes del primer corte van en el primero. Un tramo cuya hoja no esta en el libro sale vacio. Sin tramos,
+    /// un solo grupo sin titulo con todas.
+    /// </summary>
+    public static IReadOnlyList<(TramoDeHojas? Tramo, IReadOnlyList<string> Hojas)> HojasPorTramo(HojaCatalogo? entrada, IReadOnlyList<string> hojas)
+    {
+        if (entrada?.Tramos is not { Count: > 0 } tramos)
+        {
+            return new[] { ((TramoDeHojas?)null, hojas) };
+        }
+
+        var lista = hojas.ToList();
+        var inicios = tramos.Select(t => t.Desde is null ? 0 : lista.FindIndex(h => string.Equals(h.Trim(), t.Desde.Trim(), StringComparison.OrdinalIgnoreCase))).ToList();
+        var res = new List<(TramoDeHojas?, IReadOnlyList<string>)>();
+
+        for (var i = 0; i < tramos.Count; i++)
+        {
+            if (inicios[i] < 0)
+            {
+                res.Add((tramos[i], Array.Empty<string>()));
+                continue;
+            }
+
+            // Hasta el siguiente tramo que si esta en el libro.
+            var fin = inicios.Skip(i + 1).Where(x => x > inicios[i]).DefaultIfEmpty(lista.Count).First();
+            res.Add((tramos[i], lista.Skip(inicios[i]).Take(fin - inicios[i]).ToList()));
+        }
+
+        return res;
+    }
+
+    /// <summary>El tramo donde esta una hoja del libro (por su nombre), o null si la entrada no tiene tramos o la hoja no esta.</summary>
+    public static TramoDeHojas? TramoDe(HojaCatalogo? entrada, IReadOnlyList<string> hojasDelLibro, string hoja) =>
+        HojasPorTramo(entrada, hojasDelLibro).FirstOrDefault(g => g.Hojas.Any(h => string.Equals(h.Trim(), hoja.Trim(), StringComparison.OrdinalIgnoreCase))).Tramo;
 
     public static CapituloCatalogo? CapituloDe(string? clave) => Capitulos.FirstOrDefault(c => c.Clave == clave);
 

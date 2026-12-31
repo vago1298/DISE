@@ -11,7 +11,7 @@
 //    - CadLink manda el estado nuevo (zona D) con cadlink({sismo, ...}): la leyenda, los colores y la curva
 //      cambian, y lo demas sigue a la funcion de la pagina (la celda C5 tambien cambia);
 //    - la leyenda, la a0r y el terreno escriben su celda; el cursor de la grafica lee la tabla; el rango;
-//      el «¿de donde sale?»; los pasos abren su hoja; acercar y regresar;
+//      el «¿de donde sale?»; sin los pasos (ronda 18) y con la grafica abajo de los coeficientes; acercar y regresar;
 //    - en EPR la zona no se escribe (se escoge en ER).
 //
 //      node sismo.js ER.html VALORES_CON_D.json EPR.html
@@ -141,13 +141,12 @@ if (r.api) {
   r.dd = $('sz-ficha').querySelectorAll('button.sz-q').length === 0 && /van abajo, cada uno en su apartado/.test($('sz-ficha').textContent) ? 'sin-grupos' : 'no';
   r.formula = true;
 
-  // Los pasos.
-  enviados.length = 0;
-  clic($('sz-pasos').querySelectorAll('button.sz-ir').find((x) => x.getAttribute('data-h') === 'CORTANTE BASAL X'));
-  r.paso = enviados.slice();
-  enviados.length = 0;
-  clic($('sz-pasos').querySelectorAll('button.sz-ir').find((x) => x.classList.contains('aqui')));
-  r.pasoAqui = enviados.slice();
+  // Los pasos ya no van (ronda 18: el menu de la izquierda ya lleva las hojas); la grafica va fuera del recuadro, abajo de los
+  // coeficientes para el analisis estatico, y la pinta el mismo script.
+  r.sinPasos = !$('sz-pasos') && !d.querySelectorAll('.sz-paso').length;
+  const gr = $('sz-grafica');
+  r.graficaAparte = !!gr && !!gr.closest('.sz-aparte') && !gr.closest('#sismo') && !!gr.closest('section')
+    && gr.closest('section').querySelectorAll('.renglon').length >= 2 && gr.querySelectorAll('svg').length === 1;
 
   // Acercar, alejar y regresar.
   const v0 = api.vista().w;

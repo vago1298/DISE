@@ -64,8 +64,8 @@ internal static class PruebaApartados
             panel.LibrosNuevos.Count == 0, string.Join(", ", panel.LibrosNuevos.Select(l => l.Archivo)));
 
         string Claves(string apartado) => string.Join(" ", panel.Apartados.First(a => a.Clave == apartado).Elementos.Select(e => e.Clave));
-        Check("análisis: cargas, viento (MDOC), sismo dinámico y modos de vibrar",
-            Claves("analisis") == "cargas viento regularidad modos", Claves("analisis"));
+        Check("análisis: cargas, viento (MDOC), sismo dinámico del MDOC CFE 2015 y el de las NTC 2023 (el mismo libro, separados) y modos de vibrar",
+            Claves("analisis") == "cargas viento regularidad " + ApartadosDeHojas.ClaveSismoNtc + " modos", Claves("analisis"));
         Check("sistema de piso: las tres losas macizas, la losa nervada en el lugar de la aligerada, los pendientes (vigueta y bovedilla, losacero) y la losa de escalera",
             Claves("piso") == "losa-maciza losa-una-direccion losa-dos-direcciones losa-nervada pendiente:vigueta-bovedilla pendiente:losacero escalera",
             Claves("piso"));
@@ -99,12 +99,14 @@ internal static class PruebaApartados
         var porClave = panel.Elementos.Where(e => e.Entrada is not null).GroupBy(e => e.Entrada!.Clave).ToDictionary(g => g.Key, g => g.Count());
         var faltan = CatalogoMemoria.Hojas.Where(h => !porClave.ContainsKey(h.Clave)).Select(h => h.Clave).ToList();
         Check($"los {CatalogoMemoria.Hojas.Count} libros del catálogo tienen su lugar en algún apartado", faltan.Count == 0, string.Join(", ", faltan));
-        var repetidos = porClave.Where(kv => kv.Value > 1 && kv.Key != "acero").Select(kv => kv.Key).ToList();
-        Check("cada uno en un solo lugar; solo el de acero en varios, porque es un libro con una hoja por elemento",
-            repetidos.Count == 0 && porClave.GetValueOrDefault("acero") == 11, $"repetidos: {string.Join(", ", repetidos)}; acero en {porClave.GetValueOrDefault("acero")}");
-        Check("los elementos de acero llevan sus hojas (van a la primera); los demás, las del libro",
+        var repetidos = porClave.Where(kv => kv.Value > 1 && kv.Key != "acero" && kv.Key != "regularidad").Select(kv => kv.Key).ToList();
+        Check("cada uno en un solo lugar; el de acero en varios (una hoja por elemento) y el de sismo en dos (MOC 2015 y NTC 2023)",
+            repetidos.Count == 0 && porClave.GetValueOrDefault("acero") == 11 && porClave.GetValueOrDefault("regularidad") == 2,
+            $"repetidos: {string.Join(", ", repetidos)}; acero en {porClave.GetValueOrDefault("acero")}; sismo en {porClave.GetValueOrDefault("regularidad")}");
+        Check("los elementos de acero llevan sus hojas (van a la primera); los demás, las del libro (el de sismo, las de su tramo)",
             panel.Elementos.Where(e => e.Entrada?.Clave == "acero").All(e => e.Hojas is { Count: > 0 })
-            && panel.Elementos.Where(e => e.Entrada is { } x && x.Clave != "acero").All(e => e.Hojas is null));
+            && panel.Elementos.Where(e => e.Entrada is { } x && x.Clave != "acero").All(e => e.Hojas is null)
+            && panel.Elementos.Where(e => e.Tramo is not null).Select(e => e.Clave).SequenceEqual(new[] { "regularidad", ApartadosDeHojas.ClaveSismoNtc }));
         Check("las claves de los elementos no se repiten",
             panel.Elementos.Select(e => e.Clave).Distinct(StringComparer.Ordinal).Count() == panel.Elementos.Count());
 
@@ -419,6 +421,42 @@ internal static class PruebaApartados
             && panel.ElementoDe("acero", "RESUMEN")?.Clave == "acero:vigas"
             && panel.ElementoDe("trabes", "TRABE")?.Clave == "trabes" && panel.DondeEsta(panel.ElementoDe("trabes", null)!) == ("concreto", null)
             && panel.ElementoDe("propio", "X") is null);
+
+        // ---- El sismo del MDOC CFE 2015 y el de las NTC 2023: el mismo libro, separados en dos (ronda 18, «las de la NTC empiezan
+        // desde ESPECTRO 2023»).
+        var entradaSismo = CatalogoMemoria.Buscar("regularidad")!;
+        var hojasSismo = hojasDe(entradaSismo)!;
+        var visiblesSismo = hojasSismo.Where(h => !h.Oculta).Select(h => h.Nombre.Trim()).ToList();
+        var moc = mur.Single(r => r.Clave == "regularidad");
+        var ntc = mur.Single(r => r.Clave == ApartadosDeHojas.ClaveSismoNtc);
+        var corte = visiblesSismo.IndexOf(CatalogoMemoria.HojaNtc2023);
+        Check("sismo: «Sismo dinámico (MDOC CFE 2015)» lleva de IRREGULARIDADES a DESPLAZAMIENTOS HORIZONTALES y «Sismo dinámico (NTC 2023)» de ESPECTRO NTC 2023 a TIPOS DE ESTRUCTURA",
+            corte > 0 && moc.Titulo == "Sismo dinámico (MDOC CFE 2015)" && ntc.Titulo == "Sismo dinámico (NTC 2023)"
+            && moc.Hojas.Select(h => h.Nombre.Trim()).SequenceEqual(visiblesSismo.Take(corte))
+            && ntc.Hojas.Select(h => h.Nombre.Trim()).SequenceEqual(visiblesSismo.Skip(corte))
+            && moc.Hojas[0].Nombre == "IRREGULARIDADES" && moc.Hojas[^1].Nombre == "DESPLAZAMIENTOS HORIZONTALES"
+            && ntc.Hojas[0].Nombre == "ESPECTRO NTC 2023" && ntc.Hojas[^1].Nombre == "TIPOS DE ESTRUCTURA",
+            "MOC: " + string.Join(", ", moc.Hojas.Select(h => h.Nombre)) + " | NTC: " + string.Join(", ", ntc.Hojas.Select(h => h.Nombre)));
+        Check("sismo: los dos son el mismo libro del catálogo (la misma copia y el mismo capítulo); el de las NTC abre en ESPECTRO NTC 2023, el del MDOC en la de siempre",
+            ReferenceEquals(moc.Elemento!.Entrada, ntc.Elemento!.Entrada) && ntc.Elemento.PrimeraHoja == CatalogoMemoria.HojaNtc2023 && moc.Elemento.PrimeraHoja is null);
+
+        var pSismo = EditorMemoria.Nueva();
+        EditorMemoria.AgregarHoja(pSismo, entradaSismo, "hojas/" + entradaSismo.Archivo, entradaSismo.HojasPorOmision!);
+        var conSismo = panel.Renglones(estado, new EstadoDeLaMemoria(pSismo), hojasDe);
+        Check("sismo en la memoria (sus hojas son del MDOC): el del MDOC CFE 2015 sale «en la memoria», el de las NTC 2023 no",
+            conSismo.Single(r => r.Clave == "regularidad").EnMemoria && !conSismo.Single(r => r.Clave == ApartadosDeHojas.ClaveSismoNtc).EnMemoria);
+        var nombresSismo = hojasSismo.Select(h => h.Nombre).ToList();
+        Check("sismo: una hoja de las NTC 2023 marca su elemento (VO MIN, SEGUNDO ORDEN), una del MDOC el otro (CORTANTE BASAL X); sin las hojas del libro, el del MDOC",
+            panel.ElementoDe("regularidad", "VO MIN", nombresSismo)?.Clave == ApartadosDeHojas.ClaveSismoNtc
+            && panel.ElementoDe("regularidad", "SEGUNDO ORDEN", nombresSismo)?.Clave == ApartadosDeHojas.ClaveSismoNtc
+            && panel.ElementoDe("regularidad", "CORTANTE BASAL X", nombresSismo)?.Clave == "regularidad"
+            && panel.ElementoDe("regularidad", "VO MIN")?.Clave == "regularidad");
+        var grupos = CatalogoMemoria.HojasPorTramo(entradaSismo, visiblesSismo);
+        Check("sismo: CatalogoMemoria.HojasPorTramo da los dos tramos (MOC 2015 y NTC 2023) con todas las hojas, en orden; un libro sin tramos, uno solo",
+            grupos.Count == 2 && grupos[0].Tramo?.Titulo == CatalogoMemoria.TramoMoc2015 && grupos[1].Tramo?.Titulo == CatalogoMemoria.TramoNtc2023
+            && grupos.SelectMany(g => g.Hojas).SequenceEqual(visiblesSismo)
+            && CatalogoMemoria.HojasPorTramo(CatalogoMemoria.Buscar("trabes"), visiblesSismo) is [{ Tramo: null } solo] && solo.Hojas.Count == visiblesSismo.Count
+            && CatalogoMemoria.TramoDe(entradaSismo, visiblesSismo, "CÁLCULO DE TORSIÓN")?.Titulo == CatalogoMemoria.TramoNtc2023);
     }
 
     // ======================================================================

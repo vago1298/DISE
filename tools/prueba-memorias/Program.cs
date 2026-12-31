@@ -58,7 +58,7 @@ internal static class Program
         return d?.FullName ?? throw new DirectoryNotFoundException("No se encontró la raíz del repositorio.");
     }
 
-    private const string Titulo28 = "[28] FRes y FSit como PRODISIS con la respuesta en roca que captura el usuario (el cálculo, la vista de ESPECTRO (ER), el control, la copia y la memoria)";
+    private const string Titulo28 = "[28] FRes y FSit siempre como PRODISIS con la respuesta en roca (el cálculo, la vista de ESPECTRO (ER), la copia, las copias de antes y la memoria)";
 
     private const string Titulo27 = "[27] La respuesta en roca de PRODISIS 4 incluida en CadLink (a0r, c, Tr óptimo, v y d máximos, zona y el espectro de un periodo de retorno fijo)";
 

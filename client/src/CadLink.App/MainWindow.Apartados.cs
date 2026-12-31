@@ -270,6 +270,12 @@ public partial class MainWindow
         var el = _panelHojas.Elementos.FirstOrDefault(x => x.Entrada?.Clave == clave
                                                             && x.Hojas?.Any(h => string.Equals(h.Nombre.Trim(), hoja.Trim(), StringComparison.OrdinalIgnoreCase)) == true);
 
+        // El libro de sismo: una hoja de las NTC 2023 es del elemento de las NTC 2023, una del MDOC del de MOC 2015 (sus tramos).
+        if (el is null && _hojaEntrada.Tramos is not null)
+        {
+            el = _panelHojas.ElementoDe(clave, hoja, HojaPestanaCombo.Items.Cast<ComboBoxItem>().Select(i => (string)i.Tag).ToList());
+        }
+
         if (el is null || el.Clave == _estadoPanel.Elegido)
         {
             return;
@@ -285,7 +291,11 @@ public partial class MainWindow
     /// </summary>
     private void MarcarEnElPanel(string? clave, string? hoja)
     {
-        var el = _panelHojas.ElementoDe(clave, hoja);
+        // En un libro con tramos (el de sismo) se necesita el orden de sus hojas para saber de cual es la hoja.
+        var delLibro = hoja is not null && _panelHojas.Entrada(clave) is { Tramos: not null } conTramos
+            ? HojasDelLibro(conTramos, new EstadoDeLaMemoria(_memoria))?.Select(x => x.Nombre).ToList()
+            : null;
+        var el = _panelHojas.ElementoDe(clave, hoja, delLibro);
         _estadoPanel.Elegido = el?.Clave;
 
         if (el is not null)

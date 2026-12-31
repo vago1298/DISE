@@ -53,12 +53,27 @@ public sealed record ElementoDeHojas(
     IReadOnlyList<HojaDeElemento>? Hojas = null,
     PendienteDeLibro? Pendiente = null,
     string? Subpagina = null,
-    bool EsLibroNuevo = false)
+    bool EsLibroNuevo = false,
+    TramoDeHojas? Tramo = null)
 {
     public bool EsLibro => Entrada is not null;
 
-    /// <summary>La hoja a la que va al elegirlo; null: la de siempre del libro.</summary>
-    public string? PrimeraHoja => Hojas is { Count: > 0 } h ? h[0].Nombre : null;
+    /// <summary>La hoja a la que va al elegirlo; null: la de siempre del libro (o, en un tramo que no es el primero, la suya).</summary>
+    public string? PrimeraHoja => Hojas is { Count: > 0 } h ? h[0].Nombre : Tramo?.Desde;
+
+    /// <summary>
+    /// Las hojas del libro que son de este elemento: las de su tramo (el libro de sismo: MOC 2015 o NTC 2023), o todas si no tiene.
+    /// </summary>
+    public IReadOnlyList<(string Nombre, bool Oculta)> DelTramo(IReadOnlyList<(string Nombre, bool Oculta)> delLibro)
+    {
+        if (Tramo is null)
+        {
+            return delLibro;
+        }
+
+        var suyas = CatalogoMemoria.HojasPorTramo(Entrada, delLibro.Select(h => h.Nombre).ToList()).FirstOrDefault(g => g.Tramo == Tramo).Hojas ?? Array.Empty<string>();
+        return delLibro.Where(h => suyas.Contains(h.Nombre)).ToList();
+    }
 }
 
 /// <summary>Un grupo de una subpágina («A momento», «A cortante»...).</summary>
@@ -229,12 +244,16 @@ public sealed class PanelDeHojas
 
     /// <summary>
     /// El elemento donde está una hoja de un libro (para marcar dónde está lo que se edita desde
-    /// la memoria): el que tiene esa hoja entre las suyas, si no el primero de ese libro.
+    /// la memoria): el que tiene esa hoja entre las suyas, si no el de su tramo, si no el primero de ese libro.
+    /// «delLibro»: las hojas del libro, para los de un tramo (el libro de sismo: una hoja de las NTC 2023 marca ese elemento); sin
+    /// ellas, el primero.
     /// </summary>
-    public ElementoDeHojas? ElementoDe(string? clave, string? hoja)
+    public ElementoDeHojas? ElementoDe(string? clave, string? hoja, IReadOnlyList<string>? delLibro = null)
     {
         var deEseLibro = Elementos.Where(e => e.Entrada is { } x && x.Clave == clave).ToList();
+        var tramo = hoja is not null && delLibro is not null ? CatalogoMemoria.TramoDe(deEseLibro.FirstOrDefault()?.Entrada, delLibro, hoja) : null;
         return deEseLibro.FirstOrDefault(e => hoja is not null && e.Hojas?.Any(h => Igual(h.Nombre, hoja)) == true)
+               ?? (tramo is null ? null : deEseLibro.FirstOrDefault(e => e.Hojas is null && e.Tramo == tramo))
                ?? deEseLibro.FirstOrDefault(e => e.Hojas is null)
                ?? deEseLibro.FirstOrDefault();
     }
@@ -359,9 +378,9 @@ public sealed class PanelDeHojas
 
         var entrada = e.Entrada!;
         var enLibro = memoria.De(entrada.Clave);
-        var enMemoria = EstaEnMemoria(e, memoria);
         var hojas = new List<HojaDelRenglon>();
         var delLibro = hojasDelLibro(entrada);
+        var enMemoria = EstaEnMemoria(e, memoria, delLibro);
 
         if (e.Hojas is { } propias)
         {
@@ -379,8 +398,9 @@ public sealed class PanelDeHojas
         }
         else if (delLibro is not null)
         {
-            // Las visibles del libro, y las ocultas que entran en la memoria (como antes).
-            hojas.AddRange(delLibro.Where(x => !x.Oculta || enLibro.Hojas.Contains(x.Nombre.Trim()))
+            // Las visibles del libro, y las ocultas que entran en la memoria (como antes); en un libro con tramos (el de sismo), las
+            // de su tramo.
+            hojas.AddRange(e.DelTramo(delLibro).Where(x => !x.Oculta || enLibro.Hojas.Contains(x.Nombre.Trim()))
                 .Select(x => new HojaDelRenglon(x.Nombre, enLibro.Hojas.Contains(x.Nombre.Trim()), null)));
         }
 
@@ -395,9 +415,11 @@ public sealed class PanelDeHojas
 
     /// <summary>
     /// Si un elemento está en la memoria: el libro, y si el elemento tiene sus hojas (el de
-    /// acero), alguna de ellas.
+    /// acero), alguna de ellas. Uno de un tramo (el libro de sismo), si alguna hoja de su tramo está
+    /// en la memoria («delLibro»: las hojas del libro); sin ellas, solo el primer tramo cuenta (como
+    /// antes, el libro entero).
     /// </summary>
-    public static bool EstaEnMemoria(ElementoDeHojas e, EstadoDeLaMemoria memoria)
+    public static bool EstaEnMemoria(ElementoDeHojas e, EstadoDeLaMemoria memoria, IReadOnlyList<(string Nombre, bool Oculta)>? delLibro = null)
     {
         if (e.Entrada is not { } entrada)
         {
@@ -405,7 +427,23 @@ public sealed class PanelDeHojas
         }
 
         var m = memoria.De(entrada.Clave);
-        return m.EnMemoria && (e.Hojas is null || e.Hojas.Any(h => m.Hojas.Contains(h.Nombre.Trim())));
+
+        if (!m.EnMemoria)
+        {
+            return false;
+        }
+
+        if (e.Hojas is not null)
+        {
+            return e.Hojas.Any(h => m.Hojas.Contains(h.Nombre.Trim()));
+        }
+
+        if (e.Tramo is null)
+        {
+            return true;
+        }
+
+        return delLibro is null ? e.Tramo.Desde is null : e.DelTramo(delLibro).Any(h => m.Hojas.Contains(h.Nombre.Trim()));
     }
 
     internal static bool Igual(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
@@ -445,6 +483,13 @@ public static class ApartadosDeHojas
 
     private static HojaDeElemento H(string nombre, string? ayuda = null) => new(nombre, ayuda);
 
+    private static TramoDeHojas Tramo(string clave, string titulo) =>
+        CatalogoMemoria.Buscar(clave)?.Tramos?.FirstOrDefault(t => t.Titulo == titulo)
+        ?? throw new InvalidOperationException($"El libro «{clave}» no tiene el tramo «{titulo}».");
+
+    /// <summary>El elemento del analisis sismico de las NTC 2023 (el mismo libro que «regularidad», desde ESPECTRO NTC 2023).</summary>
+    public const string ClaveSismoNtc = "regularidad:ntc-2023";
+
     /// <summary>
     /// Las palabras de los apartados, para un libro nuevo que no llena ningún pendiente. Van en
     /// este orden porque un nombre puede traer palabras de dos: «LOSA DE CIMENTACION» es de
@@ -472,7 +517,12 @@ public static class ApartadosDeHojas
         {
             Libro("cargas", "Análisis de cargas", "Cargas muertas, vivas y materiales por nivel"),
             Libro(CatalogoMemoria.ClaveViento, "Viento (MDOC Viento, CFE 2020)", "Presiones de diseño por viento; se calcula en su pestaña"),
-            Libro("regularidad", "Sismo dinámico (MDOC CFE 2015)", "Espectro, irregularidades, cortante basal, torsión y desplazamientos; espectros a ETABS o SAP2000"),
+            // El libro de sismo trae los dos analisis (ronda 18: «separa el analisis sismico del MOC 2015 con el de la NTC 2023»): cada
+            // uno con sus hojas (los tramos del catalogo), el de las NTC 2023 desde ESPECTRO NTC 2023. Es el mismo libro y la misma copia.
+            Libro("regularidad", "Sismo dinámico (MDOC CFE 2015)", "Espectro, irregularidades, cortante basal, torsión y desplazamientos; espectros a ETABS o SAP2000")
+                with { Tramo = Tramo("regularidad", CatalogoMemoria.TramoMoc2015) },
+            Libro("regularidad", "Sismo dinámico (NTC 2023)", "Espectro, condiciones de irregularidad, V0 mínimo, torsión, segundo orden y tipos de estructura (NTC 2023)")
+                with { Clave = ClaveSismoNtc, Tramo = Tramo("regularidad", CatalogoMemoria.TramoNtc2023) },
             Libro("modos", "Modos de vibrar", "Periodos y participación de masa de ETABS o SAP2000, con la animación de los modos"),
         };
 

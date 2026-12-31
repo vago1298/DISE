@@ -631,6 +631,9 @@ tr.afectado td{background:{{afectado}} !important;}
       h+='<div class="ex-formula"><span class="ex-lado">'+esc(sim(i))+' =</span><pre class="ex-pre">'+nombres+'</pre>';
       if(refs.length) h+='<span class="ex-lado">=</span><pre class="ex-pre ex-valores">'+valores+'</pre>';
       h+='<span class="ex-lado">=</span><pre class="ex-pre ex-res">'+esc(res)+'</pre></div>';
+    } else if(e&&e.dataset&&e.dataset.origen){
+      // FSit y FRes de ESPECTRO (ER): los pone CadLink como PRODISIS (RespuestaEnRocaDeHoja); la fórmula de la hoja queda en la plantilla.
+      h+='<p class="ex-nota">'+esc(sim(i))+' = <b>'+esc(res)+'</b>, '+esc(e.dataset.origen)+': CadLink lo calcula con la a0r, la c y el tipo de terreno (arriba, en «Respuesta en roca de PRODISIS», está de dónde sale) y lo pone en tu copia del libro, encima de la fórmula de la tabla de la hoja; la plantilla no cambia.</p>';
     } else {
       h+='<p class="ex-nota">'+esc(sim(i))+' = <b>'+esc(res)+'</b>. Esta celda no tiene fórmula en la hoja: es un dato, un valor fijo o lo escribió una macro.</p>';
     }

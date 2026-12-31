@@ -388,6 +388,8 @@ public sealed partial class LibroCalculo
         // Los datos que CadLink guarda sin celda (la c de PRODISIS...; LibroCalculo.Datos.cs).
         libro.LeerDatos(zip);
         libro.Formulas = libro._hojas.Sum(h => h.Celdas.Values.Count(c => c.Formula));
+        // FSit y FRes de ESPECTRO (ER) siempre como PRODISIS, tambien en una copia de antes (RespuestaEnRocaDeHoja).
+        RespuestaEnRocaDeHoja.AlLeer(libro);
         return libro;
     }
 

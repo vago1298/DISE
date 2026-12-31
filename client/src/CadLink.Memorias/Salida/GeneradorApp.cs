@@ -65,7 +65,8 @@ public static class GeneradorApp
 
     /// <summary>La pagina de la app. «hojas»: las hojas del libro que se pueden elegir.</summary>
     /// <param name="motivoExcel">Por cada macro de un boton: null si la corre CadLink; si no, lo que CadLink todavia no hace de ella (el boton no se manda a Excel).</param>
-    public static string Html(AppDeHoja app, string titulo, IReadOnlyList<string> hojas, bool oscuro, string? aviso = null, Func<string, string?>? motivoExcel = null)
+    public static string Html(AppDeHoja app, string titulo, IReadOnlyList<string> hojas, bool oscuro, string? aviso = null, Func<string, string?>? motivoExcel = null,
+        Proyecto.HojaCatalogo? entrada = null)
     {
         _oscuroDeLaPagina = oscuro;
         var sb = new StringBuilder(64 * 1024);
@@ -106,15 +107,24 @@ public static class GeneradorApp
           .Append("Escribe los datos: CadLink calcula al momento, sin Excel. «Exportar a Excel» entrega tu libro con su formato.")
           .Append("</div></header><div class=\"cuerpo\"><nav>");
 
-        foreach (var h in hojas)
+        // Un libro con tramos (el de sismo: MOC 2015 y NTC 2023, CatalogoMemoria.HojasPorTramo): cada tramo con su titulo en la lista.
+        foreach (var (tramo, delTramo) in Proyecto.CatalogoMemoria.HojasPorTramo(entrada, hojas))
         {
-            sb.Append("<button class=\"hoja").Append(h == app.Hoja ? " activa" : string.Empty).Append("\" data-hoja=\"").Append(H(h)).Append("\">")
-              .Append(H(h)).Append("</button>");
-
-            // Bajo la hoja elegida, el indice de sus apartados (InteractivaHtml).
-            if (h == app.Hoja)
+            if (tramo is not null && delTramo.Count > 0)
             {
-                InteractivaHtml.Indice(sb, app);
+                sb.Append("<div class=\"tramo\">").Append(H(tramo.Titulo)).Append("</div>");
+            }
+
+            foreach (var h in delTramo)
+            {
+                sb.Append("<button class=\"hoja").Append(h == app.Hoja ? " activa" : string.Empty).Append("\" data-hoja=\"").Append(H(h)).Append("\">")
+                  .Append(H(h)).Append("</button>");
+
+                // Bajo la hoja elegida, el indice de sus apartados (InteractivaHtml).
+                if (h == app.Hoja)
+                {
+                    InteractivaHtml.Indice(sb, app);
+                }
             }
         }
 
@@ -227,6 +237,10 @@ public static class GeneradorApp
                         break;
                     case SismoApp sz:
                         sb.Append(SismoHtml.Bloque(sz));
+                        break;
+                    case GraficaDelSismoApp:
+                        // La grafica del espectro del recuadro, abajo de los coeficientes para el analisis estatico (ronda 18).
+                        sb.Append(SismoHtml.Grafica(true));
                         break;
                     case string nota:
                         sb.Append("<p class=\"nota-larga\">").Append(H(nota)).Append("</p>");
@@ -425,8 +439,9 @@ public static class GeneradorApp
             return;
         }
 
+        // Un resultado que pone CadLink (FSit y FRes de ESPECTRO (ER) como PRODISIS): «¿de donde sale?» lo dice (data-origen).
         sb.Append("<span class=\"resultado").Append(c.Estado.Length > 0 ? " " + c.Estado : string.Empty).Append("\" id=\"")
-          .Append(id).Append(deEspejo).Append("\">").Append(H(c.Texto)).Append("</span>");
+          .Append(id).Append(deEspejo).Append(c.Origen is { } og ? "\" data-origen=\"" + H(og) : string.Empty).Append("\">").Append(H(c.Texto)).Append("</span>");
     }
 
     /// <summary>Lo que dice la marca junto a la caja: «automático», o «a mano · automático daría 2».</summary>
@@ -1191,6 +1206,7 @@ nav{{width:210px;flex:none;padding:10px 8px;position:sticky;top:0;max-height:100
 nav .hoja{{display:block;width:100%;text-align:left;border:0;background:transparent;color:{texto};padding:7px 10px;border-radius:6px;cursor:pointer;font:inherit;margin-bottom:2px;}}
 nav .hoja:hover{{background:{encima};}}
 nav .hoja.activa{{background:{marca};color:#fff;font-weight:600;}}
+nav .tramo{{font-size:11px;font-weight:700;letter-spacing:.04em;color:{marca};opacity:.85;padding:8px 10px 3px 10px;border-bottom:1px solid {encima};margin:4px 0 3px 0;}}
 main{{flex:1;min-width:0;padding:12px 18px 40px 6px;max-width:1100px;}}
 h1{{font-size:18px;margin:4px 0 2px 0;}}
 .resumen{{color:{tenue};margin:0 0 10px 0;}}

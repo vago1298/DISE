@@ -10,7 +10,7 @@ namespace CadLink.Memorias.Calculo;
 //  Lo que el usuario captura en la vista de una hoja (o lo que calcula CadLink con PRODISIS) y la hoja no tiene
 //  donde ponerlo: en ESPECTRO (ER) MOC 2015, la c, la velocidad y el desplazamiento maximos de «Respuesta en
 //  roca» (la a0r y la Tr si tienen celda: V8 y Q11), la longitud y la latitud del sitio, de donde salieron, y
-//  si FRes y FSit van «como PRODISIS» o «como la tabla de la hoja» (RespuestaEnRocaDeHoja). Agregarles una celda cambiaria la plantilla de la empresa, y el usuario pidio
+//  (hasta la ronda 17) si FRes y FSit iban «como PRODISIS» o «como la tabla de la hoja»; ahora van siempre como PRODISIS (RespuestaEnRocaDeHoja). Agregarles una celda cambiaria la plantilla de la empresa, y el usuario pidio
 //  «el excel no lo toques para nada».
 //
 //  Donde se guardan: en el libro mismo (la copia de trabajo del usuario; CadLink nunca escribe la plantilla),
@@ -43,7 +43,9 @@ public static class DatosDeHoja
         new DatoDeHoja(1, RespuestaEnRocaDeHoja.DatoC, "c de PRODISIS", null),
         new DatoDeHoja(2, RespuestaEnRocaDeHoja.DatoV, "v máx de PRODISIS", null),
         new DatoDeHoja(3, RespuestaEnRocaDeHoja.DatoD, "d máx de PRODISIS", null),
-        new DatoDeHoja(4, RespuestaEnRocaDeHoja.DatoModo, "FRes y FSit", new[] { RespuestaEnRocaDeHoja.ModoProdisis, RespuestaEnRocaDeHoja.ModoTabla }),
+        // El control de antes («como PRODISIS / como la tabla»): solo se lee de las copias viejas, la pagina ya no lo escribe (FSit y FRes
+        // van siempre como PRODISIS, RespuestaEnRocaDeHoja).
+        new DatoDeHoja(4, RespuestaEnRocaDeHoja.DatoModo, "FRes y FSit", new[] { RespuestaEnRocaDeHoja.ModoProdisis, RespuestaEnRocaDeHoja.ModoTabla }, SoloCadLink: true),
 
         // El sitio (se marca en el mapa; con PRODISIS, con el que se calculo) y de donde salieron los valores (RespuestaEnRocaDeHoja).
         new DatoDeHoja(5, RespuestaEnRocaDeHoja.DatoLongitud, "longitud del sitio", null, (-180, 180)),
