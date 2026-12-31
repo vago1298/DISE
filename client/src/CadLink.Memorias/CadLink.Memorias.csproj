@@ -74,6 +74,14 @@
     <EmbeddedResource Include="Sismo\prodisis-peligro.bin" LogicalName="CadLink.Memorias.Sismo.prodisis-peligro.bin" />
     <EmbeddedResource Include="Sismo\prodisis-municipios.json" LogicalName="CadLink.Memorias.Sismo.prodisis-municipios.json" />
 
+    <!-- El visor 3D del modelo de ETABS (Vista3D/PaginaVista3D.cs): three.js r169 y sus OrbitControls
+         (licencia MIT, Motor/LICENCIA-THREEJS.txt), y el script del visor, que sigue al de STRUCTURAL
+         DESIGN. Van dentro de la pagina que CadLink escribe: sin red y sin archivos sueltos. -->
+    <EmbeddedResource Include="Vista3D\Motor\three.module.min.js" LogicalName="CadLink.Memorias.Vista3D.Motor.three.module.min.js" />
+    <EmbeddedResource Include="Vista3D\Motor\OrbitControls.js" LogicalName="CadLink.Memorias.Vista3D.Motor.OrbitControls.js" />
+    <EmbeddedResource Include="Vista3D\Motor\vista3d.js" LogicalName="CadLink.Memorias.Vista3D.Motor.vista3d.js" />
+    <EmbeddedResource Include="Vista3D\Motor\LICENCIA-THREEJS.txt" LogicalName="CadLink.Memorias.Vista3D.Motor.LICENCIA-THREEJS.txt" />
+
   </ItemGroup>
 
   <PropertyGroup>
