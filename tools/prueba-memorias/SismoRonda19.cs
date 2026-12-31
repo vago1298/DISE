@@ -285,11 +285,11 @@ internal static class PruebaSismoRonda19
         var sx = espectros.FirstOrDefault(x => x.Nombre == "MDOC2015 SX");
         var sy = espectros.FirstOrDefault(x => x.Nombre == "MDOC2015 SY");
         var sv = espectros.FirstOrDefault(x => x.Nombre == "MDOC2015 SERVICIO");
-        bool DeEpr(EspectroDelLibro? x, string columna) => x is { Periodos.Length: > 100 }
+        bool EsDeEpr(EspectroDelLibro? x, string columna) => x is { Periodos.Length: > 100 }
                                                           && Enumerable.Range(0, 100).All(i => Igual(x.Ordenadas[i], N(calc, Epr, columna + (19 + i).ToString(Inv)), 1e-6));
         Check("[31.3] guardada la copia, los espectros que CadLink manda a ETABS y SAP2000 son los de EPR (SX = ax, SY = ay, SERVICIO = Sa servicio de EPR) con los mismos nombres de función (MDOC2015 SX, SY, SERVICIO), y el aviso dice «EPR»",
             espectros.Select(x => x.Nombre).SequenceEqual(new[] { "MDOC2015 SX", "MDOC2015 SY", "MDOC2015 SERVICIO" })
-            && DeEpr(sx, "R") && DeEpr(sy, "S") && DeEpr(sv, "Q") && EspectroDelCortante.EnElLibro(guardado) == "EPR"
+            && EsDeEpr(sx, "R") && EsDeEpr(sy, "S") && EsDeEpr(sv, "Q") && EspectroDelCortante.EnElLibro(guardado) == "EPR"
             && EspectroDelCortante.EnElLibro(LibroConFormato.Abrir(plantilla)) == "ER",
             $"{sx?.Ordenadas.FirstOrDefault()} vs EPR R19 {N(calc, Epr, "R19")}");
         Check("[31.3] y la memoria toma el que dice M8 (Catalogo: «'CORTANTE BASAL X'!M8=EPR», probado en [26]): en el archivo guardado M8 = EPR",

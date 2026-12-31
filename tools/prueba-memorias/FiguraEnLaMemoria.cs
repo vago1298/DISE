@@ -682,10 +682,14 @@ internal static class PruebaFiguraEnLaMemoria
 
         // La hoja TRABE lleva con la opcion encendida el armado de su trabe (seccion [20]); sin el, todo lo demas es igual.
         var trabes = encendida.Cuerpo.OfType<BloqueDibujoDeTrabe>().Count();
+
+        // Y la hoja MODOS, los modos 1, 2 y 3 deformados en 3D (seccion [31]): tambien se quitan para comparar.
+        static bool EsModo3D(Bloque b) => b is BloqueDibujo { Hoja: "MODOS" };
+        var modos3d = encendida.Cuerpo.Count(EsModo3D);
         var sinTrabe = new MemoriaArmada { Datos = encendida.Datos, ImagenPortada = encendida.ImagenPortada };
         sinTrabe.Indice.AddRange(encendida.Indice);
-        sinTrabe.Figuras.AddRange(encendida.Figuras.Where(x => x is not BloqueDibujoDeTrabe));
-        sinTrabe.Cuerpo.AddRange(encendida.Cuerpo.Where(x => x is not BloqueDibujoDeTrabe));
+        sinTrabe.Figuras.AddRange(encendida.Figuras.Where(x => x is not BloqueDibujoDeTrabe && !EsModo3D(x)));
+        sinTrabe.Cuerpo.AddRange(encendida.Cuerpo.Where(x => x is not BloqueDibujoDeTrabe && !EsModo3D(x)));
         sinTrabe.Avisos.AddRange(encendida.Avisos);
         encendida = sinTrabe;
         string Documento(MemoriaArmada d, string nombre)
@@ -703,14 +707,14 @@ internal static class PruebaFiguraEnLaMemoria
         static bool EsGrafica(Bloque b) => b is BloqueCroquis { Nombre: var n } && n.StartsWith("Gráfico", StringComparison.Ordinal);
         var graficas = apagadaEmpresa.Cuerpo.Count(EsGrafica);
         var croquisEmpresa = encendida.Cuerpo.OfType<BloqueCroquis>().Count(x => !EsGrafica(x));
-        Check($"los {libros} libros de la empresa no traen el bloque: con «Diagramas» encendido o apagado la memoria es la misma salvo sus {croquisEmpresa} croquis y la figura del armado de la trabe, y apagada el Word no lleva croquis",
-            libros == 13 && trabes == 1 && Diagramas(encendida).Count == 0 && !encendida.Cuerpo.OfType<BloqueDibujo>().Any()
+        Check($"los {libros} libros de la empresa no traen el bloque: con «Diagramas» encendido o apagado la memoria es la misma salvo sus {croquisEmpresa} croquis, la figura del armado de la trabe y las de los modos 1, 2 y 3, y apagada el Word no lleva croquis",
+            libros == 13 && trabes == 1 && modos3d == 3 && Diagramas(encendida).Count == 0 && !encendida.Cuerpo.OfType<BloqueDibujo>().Any()
             && Firma(encendida.Cuerpo.Where(x => x is not BloqueCroquis || EsGrafica(x))) == Firma(apagadaEmpresa.Cuerpo)
             && !apagadaEmpresa.Cuerpo.OfType<BloqueCroquis>().Any(x => !EsGrafica(x)) && graficas == encendida.Cuerpo.Count(EsGrafica)
             && encendida.Avisos.SequenceEqual(apagadaEmpresa.Avisos) && croquisEmpresa > 0
             && Veces(Documento(encendida, "empresa-con-diagramas.docx"), "croquis.emf") == croquisEmpresa + graficas
             && Veces(Documento(apagadaEmpresa, "empresa-sin-diagramas.docx"), "croquis.emf") == graficas,
-            $"{libros} · {trabes} trabes · {Diagramas(encendida).Count} diagramas · {croquisEmpresa} croquis · {graficas} gráficas");
+            $"{libros} · {trabes} trabes · {modos3d} modos · {Diagramas(encendida).Count} diagramas · {croquisEmpresa} croquis · {graficas} gráficas");
     }
 
     private static int Veces(string texto, string que) => (texto.Length - texto.Replace(que, string.Empty, StringComparison.Ordinal).Length) / que.Length;
