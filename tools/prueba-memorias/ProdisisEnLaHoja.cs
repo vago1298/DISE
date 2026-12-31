@@ -400,6 +400,11 @@ internal static class PruebaProdisisEnLaHoja
         Check("node: «Calcular con PRODISIS» manda un solo dato de CadLink {f: 0, c: 8, v: \"-96.7242;17.0646\"}; mientras calcula dice «Calculando…» y no manda dos veces; Enter también calcula",
             S(r, "mandado") == "[{\"f\":0,\"c\":8,\"v\":\"-96.7242;17.0646\"}]" && S(r, "calculando") == "Calculando…" && S(r, "alRepetir") == "1"
             && S(r, "conEnter") == "[{\"f\":0,\"c\":8,\"v\":\"−96.7242;17,0646\"}]", S(r, "mandado") + " " + S(r, "calculando") + " " + S(r, "conEnter"));
+        Check("node: sin respuesta, la página sigue esperando a los 5 s (PRODISIS tarda la primera vez) y a los 90 s se libera y dice que CadLink no contestó",
+            S(r, "aLos5") == "Calculando…" && S(r, "liberado") == RespuestaEnRocaDeHoja.Boton && S(r, "sinRespuesta").Contains("CadLink no contestó", StringComparison.Ordinal),
+            S(r, "aLos5") + " | " + S(r, "liberado") + " | " + S(r, "sinRespuesta"));
+        Check("node: si CadLink contesta que no pudo (libro abierto en Excel, error), la página lo dice abajo del botón y lo libera",
+            S(r, "conError") == "{\"boton\":\"Calcular con PRODISIS\",\"msg\":\"El libro está abierto en Excel: ciérralo.\"}", S(r, "conError"));
         Check("node: pulsar un punto del mapa toma su longitud y su latitud (no escribe la zona de la figura)",
             S(r, "pulsado") == "{\"lon\":\"-97.000\",\"lat\":\"18.000\",\"mandados\":0}", S(r, "pulsado"));
 
@@ -462,6 +467,15 @@ internal static class PruebaProdisisEnLaHoja
                 hoja6.Contains("<c r=\"C8\" s=\"44\"><f>C7*R16</f>", StringComparison.Ordinal) && !hoja6.Contains("IF(AK8=&quot;A&quot;,R16*V8", StringComparison.Ordinal)
                 && !hoja6.Contains("IF(AK8=\"A\",R16*V8", StringComparison.Ordinal));
         }
+
+        // El sitio del usuario (su captura de la ronda 16), comparado con replica_prodisis (prodisis_a0r.py: referencia y periodo_fijo).
+        var op = CadLink.Memorias.Sismo.Prodisis.Referencia(-96.939, 16.917);
+        var fijo = CadLink.Memorias.Sismo.Prodisis.PeriodoDeRetornoFijo(-96.939, 16.917, 150);
+        Check("PRODISIS en lon −96.939, lat 16.917 como replica_prodisis: Tr óptimo 310.44 → a0r 268.87, c 686.88, v 28, d 51, zona D; Tr = 150 → a0r 194.20, c 495.51",
+            op is { Zona: "D" } && Math.Round(op.Tr, 2) == 310.44 && Math.Round(op.A0r, 2) == 268.87 && Math.Round(op.C, 2) == 686.88
+            && Math.Round(op.VelocidadMaxima) == 28 && Math.Round(op.DesplazamientoMaximo) == 51
+            && fijo is not null && Math.Round(fijo.A0r, 2) == 194.20 && Math.Round(fijo.C, 2) == 495.51,
+            $"{op?.Tr} {op?.A0r} {op?.C} {op?.VelocidadMaxima} {op?.DesplazamientoMaximo} | {fijo?.A0r} {fijo?.C}");
 
         var ruta = Path.Combine(salida, "epr", LibroSismo);
         Directory.CreateDirectory(Path.GetDirectoryName(ruta)!);

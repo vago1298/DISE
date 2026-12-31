@@ -88,6 +88,7 @@ public partial class MainWindow
 
         if (_hojaEntrada is null || (HojaPestanaCombo.SelectedItem as ComboBoxItem)?.Tag is not string hoja)
         {
+            AvisarALaPagina("CadLink no tiene una hoja escogida: vuelve a abrir la hoja y pulsa otra vez.", fila, columna);
             return;
         }
 
@@ -95,6 +96,7 @@ public partial class MainWindow
         {
             // Lo escrito no entra al calculo (lo tiene la macro): la pagina se vuelve a escribir entera al terminar, sin el.
             HojaEstadoText.Text = "Espera a que termine la macro para escribir datos: lo que escribiste no se tomó.";
+            AvisarALaPagina(HojaEstadoText.Text, fila, columna);
             _appFirma = string.Empty;
             _hojaFirma = string.Empty;
             return;
@@ -123,6 +125,7 @@ public partial class MainWindow
 
         if (_hojaRuta is null)
         {
+            AvisarALaPagina("No se pudo hacer la copia de trabajo de la hoja (mira el mensaje de CadLink).", fila, columna);
             return;
         }
 
@@ -130,11 +133,56 @@ public partial class MainWindow
         // este abierto en el Excel del usuario: ahi se escribe con Excel, en vivo.
         if (CalculaCadLink(_hojaRuta))
         {
-            _ = EscribirConTusMaterialesAsync(_hojaRuta, hoja, fila, columna, valor);
+            _ = EscribirSinPerderErroresAsync(_hojaRuta, hoja, fila, columna, valor);
             return;
         }
 
         EscribirConExcel(_hojaRuta, hoja, fila, columna, valor);
+    }
+
+    /// <summary>
+    /// Lo de siempre (EscribirConTusMaterialesAsync) sin perder un error: antes la tarea se lanzaba y se olvidaba, y si fallaba no se
+    /// decia nada (el usuario pulsaba «Calcular con PRODISIS» y no pasaba nada). Ahora el error va a la barra y al recuadro de la pagina.
+    /// </summary>
+    private async Task EscribirSinPerderErroresAsync(string ruta, string hoja, int fila, int columna, string valor)
+    {
+        try
+        {
+            await EscribirConTusMaterialesAsync(ruta, hoja, fila, columna, valor);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            HojaEstadoText.Text = "No se pudo escribir el dato: " + ex.Message;
+            AvisarALaPagina(HojaEstadoText.Text + " (" + ex.GetType().Name + ")", fila, columna);
+        }
+    }
+
+    /// <summary>¿Es lo que manda «Calcular con PRODISIS» (el dato del renglon 0)?</summary>
+    private static bool EsCalcularConProdisis(int fila, int columna) =>
+        fila == CadLink.Memorias.Calculo.LibroCalculo.FilaDeDatos
+        && CadLink.Memorias.Calculo.DatosDeHoja.DeNombre(CadLink.Memorias.Calculo.RespuestaEnRocaDeHoja.DatoCalcular)?.Columna == columna;
+
+    /// <summary>
+    /// Le dice a la pagina de la hoja que lo que mando no se escribio (con el porque): el recuadro de PRODISIS lo muestra ahi, no solo
+    /// en la barra de abajo. Las paginas sin recuadro de sismo no tienen a quien decirselo y no pasa nada.
+    /// </summary>
+    private async void AvisarALaPagina(string? error, int fila, int columna)
+    {
+        if (_vistaHoja?.CoreWebView2 is not { } core)
+        {
+            return;
+        }
+
+        var json = System.Text.Json.JsonSerializer.Serialize(new { ok = error is null, error, prodisis = EsCalcularConProdisis(fila, columna) });
+
+        try
+        {
+            await core.ExecuteScriptAsync("window.__sismo && window.__sismo.api && window.__sismo.api.respuesta && window.__sismo.api.respuesta(" + json + ")");
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            // La pagina se estaba cambiando: el mensaje queda en la barra de abajo.
+        }
     }
 
     /// <summary>Escribe el dato con Excel (que recalcula) y guarda el libro tras una pausa.</summary>
@@ -143,8 +191,12 @@ public partial class MainWindow
         // Lo que CadLink guarda sin celda (renglon 0) no lo puede escribir Excel: va en la parte de CadLink del libro.
         if (fila == CadLink.Memorias.Calculo.LibroCalculo.FilaDeDatos)
         {
-            HojaEstadoText.Text = $"La {CadLink.Memorias.Calculo.DatosDeHoja.NombreDeCelda(fila, columna)} la guarda CadLink en tu copia del libro: " +
-                                  "cierra el libro en Excel (guárdalo antes si cambiaste algo ahí) y vuelve a escribirla.";
+            HojaEstadoText.Text = EsCalcularConProdisis(fila, columna)
+                ? "«Calcular con PRODISIS» lo hace CadLink, y el libro está abierto en Excel" + (_excelIntegrado is not null ? " (la vista de Excel de CadLink)" : string.Empty) +
+                  ": cierra el libro en Excel (guárdalo antes si cambiaste algo ahí) y vuelve a pulsar «Calcular con PRODISIS»."
+                : $"La {CadLink.Memorias.Calculo.DatosDeHoja.NombreDeCelda(fila, columna)} la guarda CadLink en tu copia del libro: " +
+                  "cierra el libro en Excel (guárdalo antes si cambiaste algo ahí) y vuelve a escribirla.";
+            AvisarALaPagina(HojaEstadoText.Text, fila, columna);
             return;
         }
 

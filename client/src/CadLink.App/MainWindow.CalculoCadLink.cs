@@ -134,6 +134,16 @@ public partial class MainWindow
 
         var m = await MotorAsync(ruta);
 
+        // Un dato de CadLink sin celda (renglon 0: «Calcular con PRODISIS», la c...) solo lo escribe CadLink: con Excel no se puede.
+        if (fila == LibroCalculo.FilaDeDatos && (m is null || !m.Libro.CalculaTodo))
+        {
+            HojaEstadoText.Text = m is null
+                ? "CadLink no pudo leer tu copia del libro (" + Path.GetFileName(ruta) + ") para escribir el dato: ¿está abierta o bloqueada en otro programa?"
+                : "CadLink aún no calcula todo este libro (" + string.Join(", ", m.Libro.NoSoportadas.Take(6)) + "), así que no puede escribir el dato.";
+            AvisarALaPagina(HojaEstadoText.Text, fila, columna);
+            return;
+        }
+
         if (m is null)
         {
             EscribirConExcel(ruta, hoja, fila, columna, valor);
@@ -169,6 +179,7 @@ public partial class MainWindow
         if (!ok)
         {
             HojaEstadoText.Text = error ?? "No se pudo escribir el dato.";
+            AvisarALaPagina(HojaEstadoText.Text, fila, columna);
             return;
         }
 
@@ -190,6 +201,12 @@ public partial class MainWindow
         _hojaFirma = string.Empty;
         _firmaVivos = string.Empty;
         await PintarHojaAsync();
+
+        // La pagina deja de esperar aunque su estado no haya cambiado (si no, «Calcular con PRODISIS» se quedaba en «Calculando…»).
+        if (fila == LibroCalculo.FilaDeDatos)
+        {
+            AvisarALaPagina(null, fila, columna);
+        }
 
         // Lo que tardo, para saber que libro o que dato se siente lento (docs/memorias-de-calculo.md).
         if (HojaEstadoText.Text.StartsWith("● Calculado en CadLink", StringComparison.Ordinal))

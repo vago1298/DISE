@@ -420,10 +420,24 @@ public static class SismoHtml
   // Uno a la vez: mientras CadLink calcula lo que se escribio (o 4 s si no contesta: estaba ocupado).
   var espera = null;
   function libre(){ clearTimeout(espera); espera = null; raiz.classList.remove('calculando'); if (siEspera){ siEspera = false; pintarProdisis(); } }
-  function escribir(f, c, v){
+  function escribir(f, c, v, ms){
     // f = 0: un dato que CadLink guarda sin celda (la c de PRODISIS...: LibroCalculo.FilaDeDatos).
+    // ms: cuanto se espera la respuesta (PRODISIS la primera vez lee sus datos y hace la copia del libro: mas de 4 s).
     if (espera || f == null || f === '' || +f < 0 || !c) return false;
-    enviar({f: +f, c: +c, v: String(v)}); raiz.classList.add('calculando'); espera = setTimeout(libre, 4000); return true;
+    enviar({f: +f, c: +c, v: String(v)}); raiz.classList.add('calculando'); espera = setTimeout(sinRespuesta, ms || 4000); return true;
+  }
+  // Si CadLink no contesto a tiempo a «Calcular con PRODISIS», se dice (antes el boton solo volvia, sin decir nada).
+  function sinRespuesta(){
+    if (siEspera) siAviso = 'CadLink no contestó al cálculo con PRODISIS. Mira el mensaje de la barra de abajo de CadLink y vuelve a pulsar «Calcular con PRODISIS».';
+    libre();
+  }
+  // CadLink contesta lo que no se pudo escribir (MainWindow.Hojas.cs, AvisarALaPagina): se dice aqui, en el recuadro.
+  function respuesta(r){
+    if (!r || r.ok) { libre(); return; }
+    var esperaba = siEspera;
+    libre();
+    if (esperaba || r.prodisis){ siAviso = String(r.error || 'No se pudo calcular con PRODISIS.'); pintarProdisis(); }
+    else { aviso = String(r.error || ''); pintarFicha(); }
   }
   var aviso = '';
 
@@ -821,7 +835,7 @@ public static class SismoHtml
     var mal = revisarSitio(siLon, siLat);
     if (mal){ siAviso = mal; pintarProdisis(); return; }
     siAviso = '';
-    if (!escribir(PP.f, PP.c, siLon.trim() + ';' + siLat.trim())){ siAviso = 'CadLink todavía está calculando lo anterior: vuelve a pulsar en un momento.'; pintarProdisis(); return; }
+    if (!escribir(PP.f, PP.c, siLon.trim() + ';' + siLat.trim(), 90000)){ siAviso = 'CadLink todavía está calculando lo anterior: vuelve a pulsar en un momento.'; pintarProdisis(); return; }
     siEspera = true; pintarProdisis();
   }
   if ($('sz-prodisis')) $('sz-prodisis').addEventListener('click', function(ev){
@@ -978,7 +992,7 @@ public static class SismoHtml
   }
   poner();
   window.addEventListener('load', poner);
-  S.api = {zonaEn: zonaEn, estadoEn: function(lon, lat){ var e = estadoEn(lon, lat); return e ? e.n : null; }, pulsar: pulsar, elegirZona: elegirZona, revisarSitio: revisarSitio, calcularSitio: calcularSitio,
+  S.api = {respuesta: respuesta, zonaEn: zonaEn, estadoEn: function(lon, lat){ var e = estadoEn(lon, lat); return e ? e.n : null; }, pulsar: pulsar, elegirZona: elegirZona, revisarSitio: revisarSitio, calcularSitio: calcularSitio,
     cursor: moverCursor, en: en, rango: function(r){ hasta = r; pintarGrafica(); }, vista: function(){ return vb; }, acercar: acercar, describir: describir};
 })();
 </script>

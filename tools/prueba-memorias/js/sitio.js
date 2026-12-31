@@ -123,15 +123,22 @@ if (modo === 'antes') {
   clic($('sz-si-ir'));
   r.alRepetir = enviados.length;
 
-  // CadLink no contesto (aqui no hay CadLink): a los 4 s la pagina se libera. Enter tambien calcula.
+  // CadLink no contesto (aqui no hay CadLink): a los 4 s todavia espera (PRODISIS tarda la primera vez); a los 90 s se libera y lo dice.
   P.correrHasta(5000);
+  r.aLos5 = $('sz-si-ir') ? $('sz-si-ir').textContent : null;
+  P.correrHasta(86000);
   r.liberado = $('sz-si-ir') ? $('sz-si-ir').textContent : null;
+  r.sinRespuesta = $('sz-si-msg') ? $('sz-si-msg').textContent : null;
   enviados.length = 0;
   $('sz-si-lon').value = '−96.7242';
   $('sz-si-lat').value = '17,0646';
   despachar($('sz-si-lat'), { type: 'keydown', key: 'Enter', bubbles: true });
   r.conEnter = enviados.slice();
-  P.correrHasta(5000);
+
+  // CadLink contesta que no pudo (MainWindow.Hojas.cs, AvisarALaPagina): el porque sale abajo del boton.
+  P.ventana.__sismo.api.respuesta({ ok: false, error: 'El libro está abierto en Excel: ciérralo.', prodisis: true });
+  r.conError = { boton: $('sz-si-ir') ? $('sz-si-ir').textContent : null, msg: $('sz-si-msg') ? $('sz-si-msg').textContent : null };
+  P.correrHasta(91000);
 
   // Pulsar el mapa toma el punto (y no escribe la zona).
   enviados.length = 0;
