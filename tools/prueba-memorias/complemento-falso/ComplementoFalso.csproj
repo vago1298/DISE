@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Un complemento de ubicacion FALSO para la seccion [29] de tools/prueba-memorias: cumple el contrato de
+       CadLink.Memorias/Complementos/ComplementoDeUbicacion.cs sin referenciar nada de CadLink (asi se compilan los
+       de verdad) y no trae datos de nadie: da siempre los mismos numeros. Se compila con la prueba (Prueba.csproj
+       lo pide sin referenciarlo) y la prueba lo copia a una carpeta de complementos temporal. -->
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>ComplementoFalso</AssemblyName>
+  </PropertyGroup>
+
+</Project>

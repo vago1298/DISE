@@ -28,7 +28,10 @@ namespace CadLink.Memorias.Calculo;
 /// <param name="Nombre">Su nombre en la parte de CadLink.</param>
 /// <param name="Que">Para la barra de estado y los avisos: «c de PRODISIS».</param>
 /// <param name="Opciones">Si es una lista: lo que puede valer; null si es un numero positivo (o vacio, que lo quita).</param>
-public sealed record DatoDeHoja(int Columna, string Nombre, string Que, IReadOnlyList<string>? Opciones);
+/// <param name="Rango">Si es un numero con signo (la longitud y la latitud del sitio): de cuanto a cuanto puede ir; null si es positivo.</param>
+/// <param name="SoloCadLink">Un texto que pone CadLink mismo (de donde salieron los valores), no la pagina: el renglon 0 no lo escribe.</param>
+public sealed record DatoDeHoja(int Columna, string Nombre, string Que, IReadOnlyList<string>? Opciones, (double Min, double Max)? Rango = null,
+    bool SoloCadLink = false);
 
 /// <summary>Los datos que CadLink guarda sin celda (hoy, los de la respuesta en roca de PRODISIS de ESPECTRO (ER)).</summary>
 public static class DatosDeHoja
@@ -39,6 +42,11 @@ public static class DatosDeHoja
         new DatoDeHoja(2, RespuestaEnRocaDeHoja.DatoV, "v máx de PRODISIS", null),
         new DatoDeHoja(3, RespuestaEnRocaDeHoja.DatoD, "d máx de PRODISIS", null),
         new DatoDeHoja(4, RespuestaEnRocaDeHoja.DatoModo, "FRes y FSit", new[] { RespuestaEnRocaDeHoja.ModoProdisis, RespuestaEnRocaDeHoja.ModoTabla }),
+
+        // Los del complemento de ubicacion (Complementos/SesionDeUbicacion): el sitio con que se calculo y de donde salieron los valores.
+        new DatoDeHoja(5, RespuestaEnRocaDeHoja.DatoLongitud, "longitud del sitio", null, (-180, 180)),
+        new DatoDeHoja(6, RespuestaEnRocaDeHoja.DatoLatitud, "latitud del sitio", null, (-90, 90)),
+        new DatoDeHoja(7, RespuestaEnRocaDeHoja.DatoOrigen, "origen de la respuesta en roca", null, SoloCadLink: true),
     };
 
     public static DatoDeHoja? DeColumna(int columna) => Todos.FirstOrDefault(d => d.Columna == columna);
@@ -111,7 +119,7 @@ public sealed partial class LibroCalculo
             return false;
         }
 
-        if (DatosDeHoja.DeColumna(columna) is not { } d)
+        if (DatosDeHoja.DeColumna(columna) is not { } d || d.SoloCadLink)
         {
             error = "Ese dato no lo guarda CadLink.";
             return false;
@@ -127,6 +135,17 @@ public sealed partial class LibroCalculo
                 return false;
             }
         }
+        else if (t.Length > 0 && d.Rango is { } rango)
+        {
+            if (NumeroConSigno(t) is not { } n || n < rango.Min || n > rango.Max)
+            {
+                error = $"{d.Que}: escribe un número de {rango.Min.ToString(System.Globalization.CultureInfo.InvariantCulture)} a " +
+                        $"{rango.Max.ToString(System.Globalization.CultureInfo.InvariantCulture)} (o déjalo vacío para quitarlo).";
+                return false;
+            }
+
+            t = n.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+        }
         else if (t.Length > 0)
         {
             if (NumeroEscrito(t) is not { } n || !double.IsFinite(n) || n <= 0)
@@ -140,6 +159,16 @@ public sealed partial class LibroCalculo
 
         PonerDato(hoja, d.Nombre, t);
         return true;
+    }
+
+    /// <summary>
+    /// Un numero con signo como lo escribe el usuario (la longitud y la latitud): el menos de imprenta (−) vale como menos, y la coma
+    /// decimal como punto (en una coordenada no hay miles). Null si no es un numero finito.
+    /// </summary>
+    public static double? NumeroConSigno(string? texto)
+    {
+        var t = (texto ?? string.Empty).Trim().Replace('\u2212', '-').Replace(',', '.');
+        return double.TryParse(t, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var n) && double.IsFinite(n) ? n : null;
     }
 
     // ------------------------------------------------------------------ la parte en el archivo

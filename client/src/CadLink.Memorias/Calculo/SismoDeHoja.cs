@@ -148,7 +148,9 @@ public static class SismoDeHoja
     /// <summary>Cuantos renglones de la tabla del espectro se leen como mucho (el libro trae 1 001: 0 a 10 s).</summary>
     public const int RenglonesMaximos = 2000;
 
-    private sealed record Guardado(int Version, string Hoja, LibroConFormato Formato, SismoApp? App);
+    // «Ubicacion»: la version del complemento de ubicacion de la sesion (Complementos/SesionDeUbicacion): su estado (abierto, el mensaje)
+    // va en el recuadro aunque el libro no cambie.
+    private sealed record Guardado(int Version, string Hoja, LibroConFormato Formato, SismoApp? App, int Ubicacion);
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<LibroCalculo, Guardado> Guardados = new();
 
@@ -166,8 +168,10 @@ public static class SismoDeHoja
         IReadOnlyDictionary<(int Fila, int Columna), object?>? vivos)
     {
         var version = calc.Version;
+        var ubicacion = Complementos.SesionDeUbicacion.Version;
 
-        if (vivos is null && Guardados.TryGetValue(calc, out var g) && g.Version == version && g.Hoja == hf.Nombre && ReferenceEquals(g.Formato, formato))
+        if (vivos is null && Guardados.TryGetValue(calc, out var g) && g.Version == version && g.Hoja == hf.Nombre && ReferenceEquals(g.Formato, formato)
+            && g.Ubicacion == ubicacion)
         {
             return g.App;
         }
@@ -186,7 +190,7 @@ public static class SismoDeHoja
 
         if (vivos is null)
         {
-            Guardados.AddOrUpdate(calc, new Guardado(version, hf.Nombre, formato, app));
+            Guardados.AddOrUpdate(calc, new Guardado(version, hf.Nombre, formato, app, ubicacion));
         }
 
         return app;

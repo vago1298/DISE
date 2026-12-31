@@ -24,6 +24,9 @@ namespace CadLink.Memorias.Salida;
 //      (a0, c, Q, Ro, ρ, α, los coeficientes...) ya no van aqui: desde la ronda 10 salen abajo, en la hoja,
 //      cada uno en su renglon y en su apartado (Calculo/FormularioDeEspectro), con su nota y su «¿de donde
 //      sale?»; repetirlos en la ficha era tener dos veces lo mismo. Siguen en el estado (E.p) para la grafica;
+//    - en ER, la respuesta en roca de PRODISIS que captura el usuario (RespuestaEnRocaDeHoja) y, solo si el equipo
+//      tiene un complemento de ubicacion (Complementos/), la longitud, la latitud y «Calcular con <Nombre>» (con
+//      la contraseña la primera vez: {ubicacion: {lon, lat, contrasena}}, que no se guarda en la pagina);
 //    - la grafica del espectro con los valores de la tabla de la hoja: Sa, servicio, ax y ay contra T, con
 //      Ta, Tb y Tc y los periodos del modelo (Te0X y Te0Y) sobre su curva; el cursor da T y las ordenadas;
 //    - el cortante basal de X y Y contra sus minimos (los de la hoja), con su barra D/C.
@@ -233,7 +236,34 @@ public static class SismoHtml
                 Fila("a0", "a0 de diseño (cm/s²)", f is null ? null : Redondo(f.A0), Num(r.A0Hoja), s.A0, f is null ? null : FactoresDeSitioMdoc.DeDondeA0(f), 2),
                 Fila("c", "c de diseño (cm/s²)", f is null ? null : Redondo(f.CDiseno), Num(r.CHoja), s.C, f is null ? null : FactoresDeSitioMdoc.DeDondeC(f), 2),
             },
-            ["nota"] = RespuestaEnRocaDeHoja.Nota + ".",
+            ["nota"] = (r.Origen ?? RespuestaEnRocaDeHoja.Nota) + ".",
+            ["origen"] = r.Origen,
+            ["ub"] = r.Ubicacion is { } u ? EstadoDeUbicacion(u, r) : null,
+        };
+    }
+
+    /// <summary>
+    /// El complemento de ubicacion del equipo (Complementos/SesionDeUbicacion), solo si lo hay: su nombre para el boton, si ya se abrio (sin
+    /// el campo de la contraseña), el ultimo mensaje y el sitio guardado (datos de CadLink de las columnas 5 y 6 del renglon 0). La
+    /// contraseña nunca va en el estado: este se escribe con la pagina.
+    /// </summary>
+    private static Dictionary<string, object?> EstadoDeUbicacion(Complementos.UbicacionApp u, RespuestaEnRocaApp r)
+    {
+        Dictionary<string, object?> Dato(string nombre, double? v) => new()
+        {
+            ["f"] = LibroCalculo.FilaDeDatos, ["c"] = DatosDeHoja.Todos.First(d => d.Nombre == nombre).Columna, ["v"] = v,
+        };
+
+        return new Dictionary<string, object?>
+        {
+            ["n"] = u.Nombre,
+            ["b"] = RespuestaEnRocaDeHoja.Boton(u.Nombre),
+            ["ab"] = u.Abierto,
+            ["msg"] = u.Mensaje,
+            ["bien"] = u.Bien,
+            ["k"] = u.Vuelta,
+            ["lon"] = Dato(RespuestaEnRocaDeHoja.DatoLongitud, r.Longitud),
+            ["lat"] = Dato(RespuestaEnRocaDeHoja.DatoLatitud, r.Latitud),
         };
     }
 
@@ -361,6 +391,10 @@ public static class SismoHtml
 .sz-pcampos{display:flex;flex-wrap:wrap;gap:6px 16px;margin:4px 0 6px 0;}
 .sz-pc{display:inline-flex;align-items:baseline;gap:5px;}
 .sz-pc .sz-n{color:{{tenue}};}
+.sz-ub{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;margin:2px 0 6px 0;padding:5px 8px;border:1px dashed {{borde}};border-radius:6px;background:{{panel}};}
+.sz-ub .sz-ubt{color:{{marca}};font-weight:600;}
+.sz-ub input[type=password]{width:9em;}
+.sz-ub-ir{font-weight:600;}
 .sz-ptab{border-collapse:collapse;width:100%;margin:4px 0;font-variant-numeric:tabular-nums;}
 .sz-ptab th{text-align:left;font-weight:600;color:{{tenue}};border-bottom:1px solid {{borde}};padding:2px 6px;font-size:12px;}
 .sz-ptab td{border-bottom:1px dashed {{borde}};padding:2px 6px;vertical-align:baseline;}
@@ -390,7 +424,7 @@ public static class SismoHtml
   function enviar(o){ enviados.push(o); if (window.chrome && chrome.webview) chrome.webview.postMessage(o); }
   // Uno a la vez: mientras CadLink calcula lo que se escribio (o 4 s si no contesta: estaba ocupado).
   var espera = null;
-  function libre(){ clearTimeout(espera); espera = null; raiz.classList.remove('calculando'); }
+  function libre(){ clearTimeout(espera); espera = null; ubEspera = false; raiz.classList.remove('calculando'); }
   function escribir(f, c, v){
     // f = 0: un dato que CadLink guarda sin celda (la c de PRODISIS...: LibroCalculo.FilaDeDatos).
     if (espera || f == null || f === '' || +f < 0 || !c) return false;
@@ -634,6 +668,7 @@ public static class SismoHtml
       + campo('sz-pr-v', 'v máx', R.vm, 'cm/s', 'Opcional: CadLink la guarda en tu copia del libro y la pone en la memoria', true)
       + campo('sz-pr-d', 'd máx', R.dm, 'cm', 'Opcional: CadLink la guarda en tu copia del libro y la pone en la memoria', true)
       + '</div>';
+    if (R.ub) o += ubicacion(R.ub);
     if (R.falta) o += '<p class="sz-aviso">' + esc(R.falta) + '</p>';
     o += '<table class="sz-ptab"><thead><tr><th></th><th>CadLink, como PRODISIS</th><th>La hoja</th><th>La hoja − CadLink</th><th></th></tr></thead><tbody>';
     (R.filas || []).forEach(function(x){
@@ -668,12 +703,49 @@ public static class SismoHtml
     if (R.tr) entrada($('sz-pr-tr'), R.tr.f, R.tr.c, false);
     entrada($('sz-pr-v'), R.vm.f, R.vm.c, true);
     entrada($('sz-pr-d'), R.dm.f, R.dm.c, true);
+    if (R.ub) ['sz-ub-lon', 'sz-ub-lat', 'sz-ub-pw'].forEach(function(id){
+      var a = $(id); if (!a) return;
+      if (id !== 'sz-ub-pw') a.oninput = function(){ if (id === 'sz-ub-lon') ubLon = a.value; else ubLat = a.value; };
+      a.onkeydown = function(e){ if (e.key === 'Enter'){ calcularUb(); e.preventDefault(); } };
+    });
+  }
+  // El complemento de ubicacion del equipo (solo si lo hay: E.pr.ub). La longitud y la latitud que se escriben se quedan aqui hasta
+  // que CadLink las guarda; la contraseña se lee de su campo al pulsar, se manda una vez a CadLink y el campo se vacia.
+  var ubLon = null, ubLat = null, ubEspera = false;
+  function ubicacion(U){
+    var lon = ubLon != null ? ubLon : U.lon && U.lon.v != null ? U.lon.v : '', lat = ubLat != null ? ubLat : U.lat && U.lat.v != null ? U.lat.v : '';
+    var s = '<div class="sz-ub" id="sz-ub"><span class="sz-ubt">Con la ubicación del sitio, en este equipo</span>'
+      + '<label class="sz-pc"><span class="sz-n">Longitud</span><input class="sz-entrada" id="sz-ub-lon" value="' + esc(lon) + '" placeholder="−96.7242"'
+      + ' title="En grados con decimales y con su signo: al oeste es negativa (en México, de −118 a −86)"> °</label>'
+      + '<label class="sz-pc"><span class="sz-n">Latitud</span><input class="sz-entrada" id="sz-ub-lat" value="' + esc(lat) + '" placeholder="17.0646"'
+      + ' title="En grados con decimales (norte, positiva)"> °</label>'
+      + (U.ab ? '' : '<label class="sz-pc"><span class="sz-n">Contraseña</span><input type="password" class="sz-entrada" id="sz-ub-pw" autocomplete="off"'
+      + ' title="Se pide una vez cada que abres CadLink y no se guarda"></label>')
+      + '<button type="button" class="sz-chip sz-ub-ir" id="sz-ub-ir"' + (ubEspera ? ' disabled>Calculando…' : '>' + esc(U.b)) + '</button></div>';
+    if (U.msg) s += '<p class="' + (U.bien ? 'sz-bien' : 'sz-aviso') + '" id="sz-ub-msg">' + esc(U.msg) + '</p>';
+    return s;
+  }
+  function calcularUb(){
+    var U = E.pr && E.pr.ub; if (!U || ubEspera || espera) return;
+    var lon = $('sz-ub-lon').value.trim(), lat = $('sz-ub-lat').value.trim(), pw = $('sz-ub-pw');
+    ubLon = lon; ubLat = lat;
+    var o = {ubicacion: {lon: lon, lat: lat}};
+    if (pw && pw.value) o.ubicacion.contrasena = pw.value;
+    if (pw) pw.value = '';
+    // En la lista de lo enviado (la revisan las pruebas) va sin la contraseña.
+    enviados.push({ubicacion: {lon: lon, lat: lat, contrasena: o.ubicacion.contrasena ? '(oculta)' : undefined}});
+    if (window.chrome && chrome.webview) chrome.webview.postMessage(o);
+    o = null;
+    ubEspera = true; raiz.classList.add('calculando'); clearTimeout(espera);
+    espera = setTimeout(function(){ libre(); pintarProdisis(); }, 30000);
+    pintarProdisis();
   }
   if ($('sz-prodisis')) $('sz-prodisis').addEventListener('click', function(ev){
     var t = ev.target && ev.target.closest ? ev.target : null; if (!t || !E.pr) return;
     var q = t.closest('button.sz-dds'); if (q){ abiertas[q.dataset.k] = !abiertas[q.dataset.k]; pintarProdisis(); return; }
     var u = t.closest('button[data-usar]'); if (u){ elegirZona(u.dataset.usar); return; }
     var m = t.closest('button.sz-m'); if (m && !m.disabled){ escribir(E.pr.mo.f, E.pr.mo.c, m.dataset.m); return; }
+    if (t.closest('#sz-ub-ir')){ calcularUb(); return; }
   });
   $('sz-ficha').addEventListener('click', function(ev){
     var t = ev.target && ev.target.closest ? ev.target : null; if (!t) return;

@@ -24,4 +24,13 @@
     <ProjectReference Include="..\..\client\src\CadLink.Memorias\CadLink.Memorias.csproj" />
   </ItemGroup>
 
+  <!-- El complemento de ubicacion falso de la seccion [29] (complemento-falso/): se compila con la prueba pero NO se
+       referencia (el de verdad tampoco referencia nada de CadLink: se carga por su contrato, en su propio contexto).
+       Sus fuentes no entran en esta prueba. -->
+  <ItemGroup>
+    <Compile Remove="complemento-falso\**" />
+    <None Remove="complemento-falso\**" />
+    <ProjectReference Include="complemento-falso\ComplementoFalso.csproj" ReferenceOutputAssembly="false" Private="false" />
+  </ItemGroup>
+
 </Project>

@@ -2664,3 +2664,28 @@ En ESPECTRO (EPR) no hay recuadro: su terreno y su zona salen de ER, y su a0r (l
 ### En la memoria
 
 Al final de 2.3.2 va la nota: «a0r y c obtenidos con PRODISIS (INEEL/CFE), capturados por el usuario: a0r = 220.59 cm/s², c = 614.91 cm/s², Tr = 345.8 años.». Si FRes y FSit van «como PRODISIS», agrega «FRes y FSit del espectro son los de PRODISIS (terreno tipo I: FRes = c/a0r = 614.91/220.59 = 2.788; FSit = 1).».
+
+## Calcular la respuesta en roca con un complemento del equipo
+
+En la vista de **ESPECTRO (ER)**, el recuadro «Respuesta en roca de PRODISIS 4» sirve para capturar a mano lo que da tu PRODISIS (a0r, c, Tr, v máx y d máx). Así funciona CadLink en cualquier computadora.
+
+Si en tu computadora hay un **complemento de ubicación**, el mismo recuadro trae además una franja «Con la ubicación del sitio, en este equipo». El complemento se instala aparte y no viene con CadLink. CadLink lo busca en `%LOCALAPPDATA%\CadLink\Admin`, o en la carpeta que diga la variable de entorno `CADLINK_ADMIN`. La franja tiene:
+
+- **Longitud** y **Latitud** del sitio, en grados con decimales. La longitud va **con su signo**: al oeste es negativa, por ejemplo −96.7242. Si la escribes sin el signo, CadLink te lo dice y no calcula.
+- **Contraseña**: la del complemento. Se pide una sola vez cada que abres CadLink. No se guarda en ningún lado: ni en el libro, ni en la barra de estado, ni en la página.
+- El botón **«Calcular con …»**, con el nombre del complemento.
+
+Al pulsar el botón, CadLink escribe lo que da el complemento en tu copia de trabajo del libro, nunca en la plantilla, en los mismos lugares que lo capturado a mano:
+
+- la a0r en V8 y la Tr en Q11;
+- la c, la v máx y la d máx en la parte de CadLink del libro;
+- la longitud y la latitud.
+
+Después vuelve a calcular la hoja. Los valores se escriben como los muestra PRODISIS (a0r, c y Tr con dos decimales; v y d en enteros), así que capturarlos a mano da el mismo espectro. Abajo sale en verde lo calculado, por ejemplo «Calculado con … : a0r = 220.59 cm/s², c = 614.91 cm/s², Tr = 345.21 años, v máx = 23 cm/s, d máx = 44 cm (zona D por la a0r)».
+
+- **La nota** de la vista y de la memoria (2.3.2) es la del complemento, con las coordenadas del sitio, en lugar de «capturados por el usuario». Si después escribes a mano otra a0r, Tr, c, v o d, la nota vuelve a «capturados por el usuario».
+- **Con la contraseña incorrecta** sale «Contraseña incorrecta» y no cambia nada: puedes volver a intentarlo o capturar los valores a mano.
+- **Con el libro abierto en Excel** no se escribe: la barra de estado pide cerrarlo.
+- **Al cerrar CadLink**, el complemento suelta sus datos.
+
+Sin la carpeta del complemento, CadLink no muestra nada de esto y no pide ninguna contraseña.

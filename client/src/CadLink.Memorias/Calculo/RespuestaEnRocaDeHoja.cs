@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using CadLink.Memorias.Complementos;
 using CadLink.Memorias.Excel;
 
 namespace CadLink.Memorias.Calculo;
@@ -35,6 +36,12 @@ namespace CadLink.Memorias.Calculo;
 //  copia del libro o una columna movida sale igual. Solo la hoja donde se escoge el terreno (ER) es «del
 //  sitio»; en EPR el terreno es una referencia a ER y su FRes de terreno I tambien sale de ER, asi que ahi no se
 //  pone nada (su a0r es la del periodo de retorno y se sigue capturando en su V8).
+//
+//  CON UN COMPLEMENTO DE UBICACION (Complementos/): si el equipo tiene uno, la vista ofrece «Calcular con
+//  <Nombre>» con la longitud y la latitud, y PonerDelComplemento escribe lo que da en los mismos lugares que lo
+//  capturado a mano (V8, Q11, la c, la v y la d), mas el sitio y de donde salio (DatoOrigen: la nota del
+//  complemento, que va en la vista y en la memoria en lugar de «capturados por el usuario»). Escribir despues a
+//  mano la a0r, la Tr, la c, la v o la d quita ese origen: ya no son los del complemento.
 //
 //  Escrito desde cero para CadLink.
 // ============================================================================
@@ -85,6 +92,17 @@ public sealed class RespuestaEnRocaApp
 
     /// <summary>Lo que falta para calcular como PRODISIS, o null.</summary>
     public string? Falta { get; init; }
+
+    /// <summary>El sitio con que se calculo con el complemento de ubicacion (datos de CadLink), o null.</summary>
+    public double? Longitud { get; init; }
+
+    public double? Latitud { get; init; }
+
+    /// <summary>La nota del complemento si los valores de ahora salieron de el, o null (los capturo el usuario).</summary>
+    public string? Origen { get; init; }
+
+    /// <summary>El complemento de ubicacion del equipo (para el boton «Calcular con…»), o null si no hay: entonces no se muestra nada.</summary>
+    public UbicacionApp? Ubicacion { get; init; }
 }
 
 public static class RespuestaEnRocaDeHoja
@@ -99,6 +117,13 @@ public static class RespuestaEnRocaDeHoja
     public const string DatoD = "prodisis.d";
 
     public const string DatoModo = "fres-fsit";
+
+    /// <summary>Los del complemento de ubicacion: el sitio (con su signo) y la nota del complemento (de donde salieron los valores).</summary>
+    public const string DatoLongitud = "sitio.lon";
+
+    public const string DatoLatitud = "sitio.lat";
+
+    public const string DatoOrigen = "prodisis.origen";
 
     public const string ModoProdisis = "prodisis";
 
@@ -239,9 +264,17 @@ public static class RespuestaEnRocaDeHoja
 
         var aqui = (fila, columna);
 
+        // Lo escrito a mano en la a0r, la Tr, la c, la v o la d ya no es lo del complemento de ubicacion (PonerDelComplemento pone el
+        // origen al final, despues de escribir todo).
+        var dato = fila == LibroCalculo.FilaDeDatos ? DatosDeHoja.DeColumna(columna)?.Nombre : null;
+
+        if (aqui == s.A0r || aqui == s.Tr || dato is DatoC or DatoV or DatoD)
+        {
+            calc.PonerDato(hoja, DatoOrigen, null);
+        }
+
         if (fila == LibroCalculo.FilaDeDatos)
         {
-            var dato = DatosDeHoja.DeColumna(columna)?.Nombre;
 
             if (dato == DatoModo)
             {
@@ -371,6 +404,10 @@ public static class RespuestaEnRocaDeHoja
             ComoProdisis = como,
             Puestos = puestos,
             Falta = falta,
+            Longitud = calc.Dato(hoja, DatoLongitud) is { } lo ? LibroCalculo.NumeroConSigno(lo) : null,
+            Latitud = calc.Dato(hoja, DatoLatitud) is { } la ? LibroCalculo.NumeroConSigno(la) : null,
+            Origen = calc.Dato(hoja, DatoOrigen),
+            Ubicacion = SesionDeUbicacion.Estado(hoja),
         };
     }
 
@@ -401,7 +438,13 @@ public static class RespuestaEnRocaDeHoja
                 : $"a0r obtenida con PRODISIS (INEEL/CFE) para el periodo de retorno de esta hoja, capturada por el usuario: a0r = {N(a0r, 2)} cm/s²{otros}.";
         }
 
-        var texto = $"{Nota}: a0r = {N(a0r, 2)} cm/s², c = {N(cc, 2)} cm/s²{otros}.";
+        // Con el complemento de ubicacion, su nota y el sitio; si no, lo capturo el usuario.
+        var origen = s.EsDelSitio ? calc.Dato(hoja, DatoOrigen) : null;
+        var sitio = origen is not null && calc.Dato(hoja, DatoLongitud) is { } lon && LibroCalculo.NumeroConSigno(lon) is { } x
+                    && calc.Dato(hoja, DatoLatitud) is { } lat && LibroCalculo.NumeroConSigno(lat) is { } y
+            ? $" (longitud {Coordenada(x)}°, latitud {Coordenada(y)}°)"
+            : string.Empty;
+        var texto = $"{origen ?? Nota}{sitio}: a0r = {N(a0r, 2)} cm/s², c = {N(cc, 2)} cm/s²{otros}.";
 
         // FRes y FSit de PRODISIS: solo si se usaron (van «como PRODISIS» y estan puestos en la hoja, al dia).
         if (ComoProdisis(calc, hoja) && Calcular(calc, s) is { } f
@@ -417,6 +460,60 @@ public static class RespuestaEnRocaDeHoja
 
         return texto;
     }
+
+    // ---------------------------------------------------------------- el complemento de ubicacion
+
+    /// <summary>
+    /// Escribe lo que dio el complemento de ubicacion en la hoja del sitio, en los mismos lugares que lo capturado a mano: el sitio, la c, la
+    /// v y la d (datos de CadLink), la Tr (Q11) y la a0r (V8), y al final la nota del complemento como origen. Se escriben como los muestra
+    /// PRODISIS en «Respuesta en roca» (a0r, c y Tr con dos decimales; v y d en enteros), asi que capturar a mano lo que muestra da el mismo
+    /// espectro. Null si se pudo, o el error (y lo escrito antes del error se queda: es lo mismo que escribir dato por dato).
+    /// </summary>
+    public static string? PonerDelComplemento(LibroCalculo calc, string hoja, double lon, double lat, RespuestaDeUbicacion r, string origen)
+    {
+        if (Celdas(calc, hoja) is not { EsDelSitio: true } s)
+        {
+            return $"«{hoja}» no es la hoja donde se escoge el sitio (ESPECTRO (ER)).";
+        }
+
+        string? Columna(string nombre) => DatosDeHoja.DeNombre(nombre) is { } d ? d.Columna.ToString(Inv) : null;
+        var escrituras = new List<(int Fila, int Columna, string Valor)>
+        {
+            (LibroCalculo.FilaDeDatos, int.Parse(Columna(DatoLongitud)!, Inv), lon.ToString("R", Inv)),
+            (LibroCalculo.FilaDeDatos, int.Parse(Columna(DatoLatitud)!, Inv), lat.ToString("R", Inv)),
+            (LibroCalculo.FilaDeDatos, int.Parse(Columna(DatoC)!, Inv), Math.Round(r.C, 2).ToString("0.##", Inv)),
+            (LibroCalculo.FilaDeDatos, int.Parse(Columna(DatoV)!, Inv), Entero(r.V)),
+            (LibroCalculo.FilaDeDatos, int.Parse(Columna(DatoD)!, Inv), Entero(r.D)),
+        };
+
+        if (s.Tr is { } tr)
+        {
+            escrituras.Add((tr.Fila, tr.Columna, Math.Round(r.Tr, 2).ToString("0.##", Inv)));
+        }
+
+        escrituras.Add((s.A0r.Fila, s.A0r.Columna, Math.Round(r.A0r, 2).ToString("0.##", Inv)));
+
+        foreach (var (f, c, v) in escrituras)
+        {
+            if (!calc.Escribir(hoja, f, c, v, out var error))
+            {
+                return error ?? $"No se pudo escribir {DatosDeHoja.NombreDeCelda(f, c)}.";
+            }
+        }
+
+        calc.PonerDato(hoja, DatoOrigen, string.IsNullOrWhiteSpace(origen) ? "Calculado en este equipo con un complemento de CadLink" : origen.Trim());
+        return null;
+    }
+
+    /// <summary>v y d como los muestra PRODISIS (en enteros); menos de 0.5, con dos decimales (si da cero: vacio, que quita el dato).</summary>
+    private static string Entero(double v) =>
+        Math.Round(v, 0) >= 1 ? Math.Round(v, 0).ToString("0", Inv) : v.ToString("0.##", Inv) is var t && t != "0" && v > 0 ? t : string.Empty;
+
+    /// <summary>Lo que dice el boton del complemento de ubicacion en la vista.</summary>
+    public static string Boton(string nombre) => "Calcular con " + nombre;
+
+    /// <summary>Una longitud o latitud con su signo (−96.7242).</summary>
+    public static string Coordenada(double v) => (v < 0 ? "−" : string.Empty) + Math.Abs(v).ToString("0.0###", Inv);
 
     // ---------------------------------------------------------------- herramientas
 
