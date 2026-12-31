@@ -23,6 +23,11 @@ namespace CadLink.App;
 /// <para>
 /// Las unidades del modelo llegan en metros, porque la conexión fija kN·m·C.
 /// </para>
+/// <para>
+/// <b>La vista 3D ya no se pinta aquí</b> cuando hay WebView2 y WebGL: la dibuja el motor de
+/// STRUCTURAL DESIGN (three.js, <c>MainWindow.Vista3D.cs</c>). <see cref="Dibujar3D"/> y
+/// <see cref="DibujarExtruido"/> se quedan como respaldo; la planta sigue siendo de aquí.
+/// </para>
 /// </remarks>
 public sealed partial class VistaModelo
 {
