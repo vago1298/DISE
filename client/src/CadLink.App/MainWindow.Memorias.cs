@@ -120,6 +120,158 @@ public partial class MainWindow
     private bool _vistaSinWebView;
     private bool _renderEnCurso;
     private bool _renderPendiente;
+
+    // ---------------------------------------------------------------- que la vista previa no se quede en bucle
+    //
+    // «Cuando actualizo la memoria en tiempo real porque modifiqué el espectro, se queda actualizando y nunca termina, se queda en
+    // bucle y no me deja detenerlo» (el usuario, ronda 20). Habia dos vueltas sin fin: (1) con imagenes de Excel pendientes (el libro
+    // con calculo sin guardar, o valores que cambian) la vista se rehacia entera cada 450 ms sin limite; (2) las imagenes que hace
+    // CadLink se guardan en la carpeta de la memoria (imagenes\.calculos, con su temporal .tmp.png y el borrado de la vieja), y el
+    // vigilante de la carpeta las tomaba como cambios del usuario y volvia a rehacer la vista. Ahora: lo de CadLink no cuenta como
+    // cambio; los pendientes se reintentan con espera y hasta un tope (despues, «se hacen al exportar el Word»); si un libro cambia
+    // solo una y otra vez se deja de seguirlo un rato; y «Detener» para la vista previa hasta que el usuario cambie algo o la reanude.
+
+    /// <summary>Reintentos seguidos por imagenes pendientes (se reinicia cuando ya no falta ninguna o cambia algo del usuario).</summary>
+    private int _reintentosDeImagenes;
+
+    /// <summary>Tope de reintentos por imagenes pendientes: unos 40 s con la espera de abajo.</summary>
+    private const int TopeDeReintentos = 12;
+
+    /// <summary>Espera entre reintentos por imagenes pendientes (no 450 ms: deja trabajar a la ventana).</summary>
+    private static readonly TimeSpan EsperaDeReintento = TimeSpan.FromSeconds(3);
+
+    /// <summary>La vista previa detenida con «Detener»: no se rehace sola hasta un cambio del usuario o «Reanudar».</summary>
+    private bool _vistaDetenida;
+
+    /// <summary>Cuando cambio cada libro por ultima vez sin que lo cambiara CadLink (para ver si cambia solo, en bucle).</summary>
+    private readonly Dictionary<string, List<DateTime>> _cambiosDeLibro = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Libros que cambian solos una y otra vez: no se siguen hasta esta hora.</summary>
+    private readonly Dictionary<string, DateTime> _libroEnPausa = new(StringComparer.OrdinalIgnoreCase);
+
+    private DispatcherTimer? _timerReintento;
+
+    /// <summary>Un reintento de la vista previa despues de la espera (uno a la vez).</summary>
+    private void ProgramarReintento()
+    {
+        if (_timerReintento is null)
+        {
+            var timer = new DispatcherTimer { Interval = EsperaDeReintento };
+            _timerReintento = timer;
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+
+                if (!_vistaDetenida)
+                {
+                    ProgramarVista(delUsuario: false);
+                }
+            };
+        }
+
+        _timerReintento.Stop();
+        _timerReintento.Start();
+    }
+
+    /// <summary>Lo que se muestra del boton «Detener» / «Reanudar»: mientras se rehace, o detenida.</summary>
+    private void MostrarDetener()
+    {
+        if (MemoriaDetenerButton is null)
+        {
+            return;
+        }
+
+        var rehaciendo = _renderEnCurso || _renderPendiente || _timerReintento?.IsEnabled == true || _timerVista?.IsEnabled == true;
+        MemoriaDetenerButton.Visibility = _vistaDetenida || rehaciendo ? Visibility.Visible : Visibility.Collapsed;
+        MemoriaDetenerButton.Content = _vistaDetenida ? "Reanudar" : "Detener";
+        MemoriaDetenerButton.ToolTip = _vistaDetenida
+            ? "La vista previa está detenida: pulsa para rehacerla con lo de ahora."
+            : "Detiene la actualización de la vista previa (la memoria y tus libros no cambian). Se reanuda al cambiar algo o con «Reanudar».";
+    }
+
+    private void OnMemoriaDetener(object sender, RoutedEventArgs e)
+    {
+        if (_vistaDetenida)
+        {
+            _vistaDetenida = false;
+            _reintentosDeImagenes = 0;
+            _libroEnPausa.Clear();
+            ProgramarVista();
+            Estado("Vista previa reanudada.");
+        }
+        else
+        {
+            _vistaDetenida = true;
+            _renderPendiente = false;
+            _timerVista?.Stop();
+            _timerReintento?.Stop();
+            Estado("Vista previa detenida: se reanuda al cambiar algo de la memoria o con «Reanudar». Exportar a Word o PDF sigue funcionando.");
+        }
+
+        MostrarDetener();
+    }
+
+    /// <summary>
+    /// ¿Es un archivo que escribe CadLink mismo en la carpeta de la memoria (las imagenes de Excel de imagenes\.calculos, sus
+    /// temporales, la vista previa)? Esos no son cambios del usuario: rehacer la vista por ellos la dejaba en bucle.
+    /// </summary>
+    private bool EsArchivoDeCadLink(string ruta)
+    {
+        var nombre = Path.GetFileName(ruta);
+
+        if (nombre.Contains(".tmp", StringComparison.OrdinalIgnoreCase) || nombre.StartsWith("v2 ", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        try
+        {
+            var cache = Path.GetFullPath(Path.Combine(CarpetaMemoria, ArchivoMemoria.CarpetaImagenes, ".calculos"));
+            return Path.GetFullPath(ruta).StartsWith(cache, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Un libro que cambia solo una y otra vez (mas de 5 veces en 30 s, sin que lo guarde CadLink: el Excel escondido de las imagenes
+    /// que lo guarda al soltarlo, una formula volatil...): se deja de seguir 60 s, en lugar de rehacer la vista sin fin. True si se pausa.
+    /// </summary>
+    private bool CambiaSolo(string ruta)
+    {
+        var ahora = DateTime.Now;
+
+        if (_libroEnPausa.TryGetValue(ruta, out var hasta))
+        {
+            if (ahora < hasta)
+            {
+                return true;
+            }
+
+            _libroEnPausa.Remove(ruta);
+        }
+
+        if (!_cambiosDeLibro.TryGetValue(ruta, out var veces))
+        {
+            _cambiosDeLibro[ruta] = veces = new List<DateTime>();
+        }
+
+        veces.RemoveAll(t => ahora - t > TimeSpan.FromSeconds(30));
+        veces.Add(ahora);
+
+        if (veces.Count <= 5)
+        {
+            return false;
+        }
+
+        veces.Clear();
+        _libroEnPausa[ruta] = ahora.AddSeconds(60);
+        Estado($"«{Path.GetFileName(ruta)}» cambia solo una y otra vez: la vista previa deja de seguirlo un minuto para no quedarse en bucle. " +
+               "Guarda el libro o pulsa «Reanudar» para verlo al día.");
+        return true;
+    }
     private int _vueltaVista;
     private double _scrollPendiente;
     private string? _irASeccion;
@@ -2019,8 +2171,10 @@ public partial class MainWindow
         var nombre = Path.GetFileName(ruta);
         var ext = Path.GetExtension(ruta).ToLowerInvariant();
 
-        // Los temporales de Excel (~$Libro.xlsm, 8A3F21C0) y el propio .memoria.json no cuentan.
-        if (nombre.StartsWith("~$", StringComparison.Ordinal) || ext is ".tmp" or ".json" || nombre.EndsWith(".memoria.json.tmp", StringComparison.OrdinalIgnoreCase))
+        // Los temporales de Excel (~$Libro.xlsm, 8A3F21C0) y el propio .memoria.json no cuentan, ni lo que escribe CadLink mismo
+        // (las imagenes de Excel de imagenes\.calculos y sus temporales): rehacer la vista por ellos la dejaba en bucle.
+        if (nombre.StartsWith("~$", StringComparison.Ordinal) || ext is ".tmp" or ".json" || nombre.EndsWith(".memoria.json.tmp", StringComparison.OrdinalIgnoreCase)
+            || EsArchivoDeCadLink(ruta))
         {
             return;
         }
@@ -2034,6 +2188,13 @@ public partial class MainWindow
             }
 
             _armador.Olvidar(ruta);
+
+            // Un libro que cambia solo una y otra vez no rehace la vista sin fin (se queda en sus caches olvidadas: la siguiente
+            // vista lo lee al dia).
+            if (CambiaSolo(ruta))
+            {
+                return;
+            }
 
             // Las secciones del libro (castillos y cadenas) pasan solas a «Secciones Concreto».
             SincronizarSeccionesDeLibro(ruta);
@@ -2104,15 +2265,36 @@ public partial class MainWindow
     //  VISTA PREVIA
     // ==================================================================
 
-    private void ProgramarVista()
+    /// <summary>
+    /// Rehace la vista previa en un momento. «delUsuario»: un cambio de verdad (de la memoria, de un libro, de los valores en vivo), que
+    /// reanuda la vista detenida y vuelve a dar sus reintentos a las imagenes; false, un reintento por imagenes pendientes.
+    /// </summary>
+    private void ProgramarVista(bool delUsuario = true)
     {
         if (_memoria is null || _timerVista is null)
         {
             return;
         }
 
+        if (delUsuario)
+        {
+            _reintentosDeImagenes = 0;
+            _timerReintento?.Stop();
+
+            if (_vistaDetenida)
+            {
+                _vistaDetenida = false;
+                Estado("Vista previa reanudada por el cambio.");
+            }
+        }
+        else if (_vistaDetenida)
+        {
+            return;
+        }
+
         _timerVista.Stop();
         _timerVista.Start();
+        MostrarDetener();
     }
 
     private static async Task<CoreWebView2Environment> EntornoWebAsync()
@@ -2199,6 +2381,12 @@ public partial class MainWindow
             return;
         }
 
+        if (_vistaDetenida)
+        {
+            MostrarDetener();
+            return;
+        }
+
         if (_renderEnCurso)
         {
             _renderPendiente = true;
@@ -2206,6 +2394,8 @@ public partial class MainWindow
         }
 
         _renderEnCurso = true;
+        var reintentar = false;
+        MostrarDetener();
 
         try
         {
@@ -2250,11 +2440,25 @@ public partial class MainWindow
                 MemoriaEstadoText.Text = $"La vista previa tiene {avisos} aviso(s) en amarillo: revísalos antes de exportar.";
             }
 
-            // Faltan imagenes de Excel: se siguen haciendo en la siguiente vuelta, sin trabar.
-            if (pendientes > 0)
+            // Faltan imagenes de Excel: se siguen haciendo en otra vuelta, con espera y hasta un tope (antes era cada 450 ms sin fin).
+            // Lo que falta por calculo sin guardar se guarda ya, para que la siguiente vuelta las pueda hacer.
+            if (pendientes > 0 && ++_reintentosDeImagenes <= TopeDeReintentos)
             {
-                Estado($"Preparando las imágenes de Excel de los cálculos... faltan {pendientes}.");
-                _renderPendiente = true;
+                foreach (var ruta2 in _motores.Where(kv => kv.Value.Libro.HayCambios).Select(kv => kv.Key).ToList())
+                {
+                    GuardarCalculoAhora(ruta2);
+                }
+
+                Estado($"Preparando las imágenes de Excel de los cálculos... faltan {pendientes} (vuelta {_reintentosDeImagenes} de {TopeDeReintentos}; «Detener» la para).");
+                reintentar = true;
+            }
+            else if (pendientes > 0)
+            {
+                Estado($"Faltan {pendientes} imagen(es) de Excel en la vista previa: se ve la tabla en su lugar, y se hacen al exportar el Word o el PDF.");
+            }
+            else
+            {
+                _reintentosDeImagenes = 0;
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Xml.XmlException)
@@ -2265,11 +2469,18 @@ public partial class MainWindow
         {
             _renderEnCurso = false;
 
-            if (_renderPendiente)
+            // Un cambio que llego mientras se armaba: otra vuelta enseguida. Un reintento por imagenes: con espera.
+            if (_renderPendiente && !_vistaDetenida)
             {
                 _renderPendiente = false;
-                ProgramarVista();
+                ProgramarVista(delUsuario: false);
             }
+            else if (reintentar && !_vistaDetenida)
+            {
+                ProgramarReintento();
+            }
+
+            MostrarDetener();
         }
     }
 

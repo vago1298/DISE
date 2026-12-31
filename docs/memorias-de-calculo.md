@@ -2729,3 +2729,12 @@ La plantilla y las macros no cambian. La hoja DATOS tiene otra lista ER/EPR (K4)
 ### En la memoria
 
 Al final de 2.3.2 va la nota (ver «La gráfica del espectro y el mapa sísmico en 2.3.2»): «a0r, c y Tr calculados con PRODISIS 4 (INEEL/CFE) para lon …, lat …: a0r = …» o «a0r y c obtenidos con PRODISIS (INEEL/CFE), capturados por el usuario: a0r = 220.59 cm/s², c = 614.91 cm/s², Tr = 345.8 años.». Con la c (FRes y FSit van siempre como PRODISIS), agrega «FRes y FSit del espectro son los de PRODISIS (terreno tipo I: FRes = c/a0r = 614.91/220.59 = 2.788; FSit = 1).».
+
+## La vista previa no se queda actualizando
+
+Cuando cambias algo que ya está en la memoria (por ejemplo, el espectro), la vista previa se rehace una vez. Si faltan imágenes de Excel, lo vuelve a intentar cada 3 segundos, como máximo 12 veces. Después muestra la tabla en su lugar, y esas imágenes se hacen al exportar el Word o el PDF. Antes se rehacía cada medio segundo sin parar.
+
+- Las imágenes que CadLink guarda en `imagenes\.calculos` ya no cuentan como cambios tuyos. Antes, cada imagen nueva volvía a rehacer la vista.
+- Si un libro cambia solo una y otra vez (más de 5 veces en 30 segundos sin que lo guarde CadLink), la vista deja de seguirlo un minuto y lo avisa.
+- Mientras se rehace la vista aparece el botón **«Detener»**, junto al mensaje de abajo. La detiene hasta que cambies algo o pulses «Reanudar». Exportar a Word o PDF sigue funcionando.
+

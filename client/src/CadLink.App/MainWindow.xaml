@@ -300,8 +300,15 @@
                                     </StackPanel>
                                 </StackPanel>
                             </WrapPanel>
-                            <TextBlock x:Name="MemoriaEstadoText" Margin="0,3,0,0" FontSize="11.5" TextWrapping="Wrap"
-                                       Foreground="{DynamicResource MutedTextBrush}" />
+                            <DockPanel Margin="0,3,0,0">
+                                <!-- «Detener» / «Reanudar» la vista previa (MainWindow.Memorias.cs): sale solo mientras se rehace o si está detenida. -->
+                                <Button x:Name="MemoriaDetenerButton" DockPanel.Dock="Right" Content="Detener" Visibility="Collapsed"
+                                        Style="{StaticResource SecondaryButtonStyle}" Margin="8,0,0,0" Padding="10,1"
+                                        Click="OnMemoriaDetener"
+                                        ToolTip="Detiene la actualización de la vista previa (la memoria y tus libros no cambian)." />
+                                <TextBlock x:Name="MemoriaEstadoText" FontSize="11.5" TextWrapping="Wrap" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource MutedTextBrush}" />
+                            </DockPanel>
                         </StackPanel>
                     </Border>
 
