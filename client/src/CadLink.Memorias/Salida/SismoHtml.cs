@@ -471,7 +471,29 @@ public static class SismoHtml
   // Lo que se pulso y CadLink aun no contesta (ronda 19): el boton queda pulsado al momento, no hasta la respuesta. t: el terreno; ec: el
   // espectro para ETABS y el cortante basal.
   var pendiente = {};
-  function libre(){ clearTimeout(espera); espera = null; raiz.classList.remove('calculando'); if (pendiente.t != null || pendiente.ec != null){ pendiente = {}; pintarFicha(); pintarEspectro(); } if (siEspera){ siEspera = false; pintarProdisis(); } if (rrEspera){ rrEspera = false; pintarRR(); } }
+  function libre(){ clearTimeout(espera); espera = null; raiz.classList.remove('calculando'); if (pendiente.t != null || pendiente.z != null || pendiente.ec != null){ pendiente = {}; pintarFicha(); pintarEspectro(); leyenda(); listas(); } if (siEspera){ siEspera = false; pintarProdisis(); } if (rrEspera){ rrEspera = false; pintarRR(); } }
+  // Lo que sale dos veces (ronda 21: «que cualquiera de los dos que presione el otro se actualice en automático»): el terreno en los
+  // botones de la ficha y en la lista «Tipo de suelo», la zona en la leyenda y la ficha y en la lista «Zona sísmica», la a0r y la Tr en
+  // las cajas de aqui y en las de «Sitio y suelo». Lo que se pulsa o se escribe en un lugar se pone en el otro al momento (sin esperar a
+  // CadLink), y lo que contesta CadLink se pone en los dos. La caja de la hoja es la del id «v<fila>_<columna>» (GeneradorApp); una lista
+  // solo toma una de sus opciones, y una caja con algo escrito que todavia no se manda no se toca.
+  function aLaCelda(f, c, v){
+    var x = f > 0 && c > 0 && v != null ? $('v' + f + '_' + c) : null; if (!x) return;
+    v = String(v);
+    if (x.tagName === 'SELECT'){
+      if (!Array.prototype.some.call(x.querySelectorAll('option'), function(o){ return (o.getAttribute('value') != null ? o.getAttribute('value') : o.textContent) === v; })) return;
+    } else if (document.activeElement === x && x.value !== x._antes) return;
+    if (x.value !== v) x.value = v;
+    x._antes = v;
+  }
+  function listas(){ if (E.te) aLaCelda(E.tf, E.tc, E.t); if (E.ze) aLaCelda(E.zf, E.zc, E.z); }
+  function zonaVista(){ return pendiente.z != null ? pendiente.z : E.z; }
+  // Lo que se escoge en «Sitio y suelo»: los botones de la ficha y la leyenda lo muestran al momento (pendiente, como al pulsarlos).
+  document.addEventListener('change', function(ev){
+    var x = ev.target; if (!x || !x.id) return;
+    if (E.te && x.id === 'v' + E.tf + '_' + E.tc){ pendiente.t = x.value !== E.t ? x.value : null; aviso = ''; pintarFicha(); }
+    else if (E.ze && x.id === 'v' + E.zf + '_' + E.zc){ pendiente.z = x.value !== E.z ? x.value : null; aviso = ''; pintarFicha(); leyenda(); }
+  });
   function escribir(f, c, v, ms){
     // f = 0: un dato que CadLink guarda sin celda (la c de PRODISIS...: LibroCalculo.FilaDeDatos).
     // ms: cuanto se espera la respuesta (PRODISIS la primera vez lee sus datos y hace la copia del libro: mas de 4 s).
@@ -626,7 +648,8 @@ public static class SismoHtml
     if (!E.ze){ aviso = 'La zona de esta hoja sale de «' + (E.zh || 'otra hoja') + '»: escógela ahí.'; pintarFicha(); return false; }
     if (z === E.z){ aviso = ''; return false; }
     aviso = '';
-    return escribir(E.zf, E.zc, z);
+    if (!escribir(E.zf, E.zc, z)) return false;
+    pendiente.z = z; aLaCelda(E.zf, E.zc, z); leyenda(); return true;
   }
   svg.addEventListener('wheel', function(ev){ ev.preventDefault(); var p = aVista(ev); acercar(Math.exp(ev.deltaY * 0.0015), p.x, p.y, false); }, {passive: false});
   var arr = null;
@@ -678,7 +701,7 @@ public static class SismoHtml
     var o = '';
     ['A', 'B', 'C', 'D'].forEach(function(z){
       var puede = E.ze && (E.zo || []).indexOf(z) >= 0;
-      o += '<button type="button" class="sz-zona" data-z="' + z + '" aria-pressed="' + (z === E.z) + '"' + (puede ? '' : ' disabled') + ' title="' + esc('Zona ' + z + ' · ' + NOMBRES[z] + ' · ' + RANGOS[z] + ' cm/s² (tabla 1.3)' + (puede ? ' · pulsa para escribirla en la hoja' : '')) + '">'
+      o += '<button type="button" class="sz-zona" data-z="' + z + '" aria-pressed="' + (z === zonaVista()) + '"' + (puede ? '' : ' disabled') + ' title="' + esc('Zona ' + z + ' · ' + NOMBRES[z] + ' · ' + RANGOS[z] + ' cm/s² (tabla 1.3)' + (puede ? ' · pulsa para escribirla en la hoja' : '')) + '">'
         + '<i style="background:' + COL[z] + '"></i>' + z + ' <small>' + NOMBRES[z] + ' · ' + RANGOS[z] + '</small>' + (E.zt === z ? ' <span class="sz-a0r">← a0r</span>' : '') + '</button>';
     });
     $('sz-leyenda').innerHTML = o;
@@ -689,7 +712,8 @@ public static class SismoHtml
   function P(k){ for (var i = 0; i < E.p.length; i++) if (E.p[i].k === k) return E.p[i]; return null; }
   function pintarFicha(){
     var o = '<div class="sz-grupo"><h4>Sitio</h4>';
-    o += '<div class="sz-p"><span class="sz-n">Zona sísmica</span><b>' + esc(E.z || '—') + '</b>' + (E.z && NOMBRES[E.z] ? ' (' + NOMBRES[E.z] + ')' : '')
+    var zv = zonaVista();
+    o += '<div class="sz-p"><span class="sz-n">Zona sísmica</span><b>' + esc(zv || '—') + '</b>' + (zv && NOMBRES[zv] ? ' (' + NOMBRES[zv] + ')' : '')
       + (E.ze ? '' : ' <button type="button" class="sz-ir" data-h="' + esc(E.zh || '') + '">se escoge en «' + esc(E.zh || '') + '»</button>') + '</div>';
     o += '<div class="sz-p"><span class="sz-n">a0r (PRODISIS)</span>'
       + (E.af && !E.pr ? '<input class="sz-entrada" id="sz-a0r" value="' + esc(E.a0r == null ? '' : E.a0r) + '" title="' + esc('Se escribe en ' + E.acel + ' (fuera del área de impresión de la hoja)') + '"> cm/s²'
@@ -714,7 +738,7 @@ public static class SismoHtml
   function entrada(a, f, c, vacia){
     if (!a) return;
     a._antes = a.value;
-    var mandar = function(){ if (a.value !== a._antes && (vacia || a.value.trim() !== '')){ a._antes = a.value; escribir(f, c, a.value.trim()); } };
+    var mandar = function(){ if (a.value !== a._antes && (vacia || a.value.trim() !== '')){ a._antes = a.value; if (escribir(f, c, a.value.trim())) aLaCelda(f, c, a.value.trim()); } };
     a.onchange = mandar;
     a.onkeydown = function(e){ if (e.key === 'Enter'){ mandar(); e.preventDefault(); } if (e.key === 'Escape'){ a.value = a._antes; a.blur(); } };
   }
@@ -989,7 +1013,7 @@ public static class SismoHtml
   // sigue con lo anterior se dice (antes no pasaba nada y parecia que no se podia escoger).
   function elegirTerreno(v){
     if (!escribir(E.tf, E.tc, v)){ aviso = 'CadLink todavía está calculando lo anterior: vuelve a pulsar «' + v + '» en un momento.'; pintarFicha(); return false; }
-    aviso = ''; pendiente.t = v; pintarFicha(); return true;
+    aviso = ''; pendiente.t = v; aLaCelda(E.tf, E.tc, v); pintarFicha(); return true;
   }
 
   // ---------------------------------------------------------------- el espectro para ETABS y el cortante basal (ronda 19)
@@ -1134,8 +1158,11 @@ public static class SismoHtml
     if (previa && previa.__sismo) return;
     var nueva = function(v){
       // La respuesta a «Calcular con PRODISIS»: las cajas del sitio vuelven a lo guardado.
-      if (v && v.sismo){ E = S.e = v.sismo; delete v.sismo; aviso = ''; ecAviso = ''; if (siEspera){ siLon = siLat = null; } if (rrEspera){ rrTr = null; } libre(); pintar(); }
-      else libre();
+      // Lo de la pagina (las cajas y las listas de la hoja) va aunque el recuadro falle al pintarse: si no, la lista se quedaba con lo de antes.
+      try {
+        if (v && v.sismo){ E = S.e = v.sismo; delete v.sismo; aviso = ''; ecAviso = ''; if (siEspera){ siLon = siLat = null; } if (rrEspera){ rrTr = null; } pendiente = {}; libre(); pintar(); listas(); }
+        else libre();
+      } catch (e) { if (window.console) console.error(e); }
       return previa ? previa.apply(this, arguments) : undefined;
     };
     nueva.__sismo = true;

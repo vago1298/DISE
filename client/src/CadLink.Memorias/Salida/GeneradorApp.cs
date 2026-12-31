@@ -997,7 +997,9 @@ public static class GeneradorApp
   var ESP={};
   document.querySelectorAll('[data-espejo]').forEach(function(x){ (ESP[x.dataset.espejo]=ESP[x.dataset.espejo]||[]).push(x); });
   function alDia(el,n,cambian){
-    if(el.classList.contains('dato')){ el.classList.remove('calculando'); if(document.activeElement!==el){ el.value=n.v; el._antes=n.v; } el.title=n.t;
+    // Lo que manda CadLink se pone tambien en la caja con el foco si no tiene nada escrito sin mandar, y siempre en una lista (no se
+    // escribe a medias; Chromium la deja con el foco al escoger y antes se quedaba con lo de antes: ronda 21).
+    if(el.classList.contains('dato')){ el.classList.remove('calculando'); if(el.tagName==='SELECT'||document.activeElement!==el||el.value===el._antes){ if(el.value!==n.v) el.value=n.v; el._antes=n.v; } el.title=n.t;
       if(n.z!==undefined){ var w=document.getElementById('z'+el.id), m=w&&w.querySelector('.fz-marca'); if(w){ w.classList.toggle('forzada',!!n.z); } if(m) m.textContent=n.za; }
       return; }
     if(el.textContent!==n.t){ el.textContent=n.t; el.classList.add('cambio'); cambian.push(el); }

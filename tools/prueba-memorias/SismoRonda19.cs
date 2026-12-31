@@ -89,6 +89,7 @@ internal static class PruebaSismoRonda19
         Terreno(Copia("terreno"), salida, paraNode);
         Espectro(Copia("espectro"), plantilla, salida, paraNode);
         ElScript(arnes, salida, paraNode);
+        PruebaSismoSincronia.Todo(plantilla, salida, arnes, check);
 
         Check("[31] la plantilla del libro de sismo es la misma byte por byte (SHA-256 antes y después: 9CD662AA…)",
             Hash(plantilla) == hashAntes && hashAntes.StartsWith("9CD662AAD26B108C", StringComparison.Ordinal), hashAntes[..16] + " → " + Hash(plantilla)[..16]);

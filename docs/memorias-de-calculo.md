@@ -2712,6 +2712,12 @@ En ESPECTRO (EPR) no se ponen: su terreno y su zona salen de ER, y su a0r (la de
 - **Con el libro abierto en Excel** (o en la vista de Excel de CadLink), lo escribe Excel: R16 y S16 de la copia son números que puso CadLink, así que Excel se quedaba con los del terreno de antes. Ahora, al cambiar el terreno o la a0r desde la vista de CadLink, también se escriben en Excel los de PRODISIS. Si cambias C6 directamente en Excel, FSit y FRes se corrigen al volver a abrir la copia en CadLink.
 - **El botón queda pulsado al momento.** Antes esperaba la respuesta de CadLink y, si CadLink seguía calculando lo anterior, el clic se perdía sin decir nada; ahora lo dice («CadLink todavía está calculando lo anterior: vuelve a pulsar»).
 
+### Lo que sale dos veces se queda igual (ronda 21)
+
+«Corrige que para que cualquiera de los dos que presione el otro se actualice en automático.» En ESPECTRO (ER) el terreno está en los botones I, II, III de la ficha «Sitio» y en la lista «Tipo de suelo» de «Sitio y suelo»; la zona, en la leyenda del mapa, en la ficha y en la lista «Zona sísmica»; la a0r y la Tr, en el recuadro y en sus cajas de «Sitio y suelo». Ahora lo que se pulsa, se escoge o se escribe en un lugar se pone en el otro **al momento**, sin esperar a CadLink, y lo que contesta CadLink se pone en los dos.
+
+Lo que fallaba: una lista se queda con el foco después de escogerla (así es Chromium, el de la vista), y la página no le ponía lo que mandaba CadLink a la caja que tenía el foco, para no pisar lo que se está escribiendo. Así, después de escoger B en «Zona sísmica» y pulsar C en el mapa (que no toma el foco), la leyenda y la ficha decían C y la lista se quedaba en B. Además, cada lugar esperaba la respuesta de CadLink para cambiar. Ahora a una lista siempre se le pone lo que manda CadLink (no se escribe a medias), y a una caja con el foco también, si no tiene algo escrito sin mandar. Pruebas: sección [31.4] de `tools/prueba-memorias` (con node, `js/sismo21.js`).
+
 ### FSit y FRes de ESPECTRO (EPR) (ronda 19)
 
 «FSit y FRes deben ser diferentes en EPR, así como viene en mi Excel está bien.» No cambió nada: en EPR R16 y S16 siguen con las fórmulas de su tabla (con la zona y el terreno de ER y la a0r de EPR); CadLink no los pone. Con Oaxaca, terreno II: ER 2.0645 y 3.3645 (PRODISIS con a0r = 220.59), EPR 2.1168 y 3.4168 (su tabla con a0r = 190.25).
