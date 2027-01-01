@@ -3074,7 +3074,7 @@ En la memoria modelo, 2.1.2 es la tabla «TABLE:  Load Combination Definitions»
 - los encabezados «Name» y «Load Name» en amarillo (FFFF00), en negritas y centrados;
 - el renglón de las unidades en amarillo y vacío;
 - los renglones con una rejilla gris muy clara (E0E0E0);
-- todo en Aptos Narrow de 11 pt, sin pie.
+- todo en Aptos Narrow, sin pie (ver abajo las medidas de la ronda 27).
 
 **El botón.** El mismo botón «Agregar vistas del modelo» ahora también lee, con la misma conexión, lo que tiene definido el modelo (`CadLink.Etabs/CargasCsi.cs`):
 
@@ -3086,13 +3086,34 @@ Nada de eso tiene unidades, así que no se tocan. Lo que no responde se dice en 
 
 **Dónde se guarda.** Va junto al modelo, en `modelo\cargas.json` (`Vista3D/CargasDelModelo.cs`). Los tipos se guardan con el nombre que usa ETABS en sus tablas: Dead, Superimposed Dead, Live, Seismic…; Linear Static, Response Spectrum, Modal - Eigen…; Linear Add, Envelope, SRSS…
 
-**En la memoria.** 2.1.2 muestra tres tablas de Word con ese formato (`Salida/EstadosDeCargaEnLaMemoria.cs`):
+**En la memoria.** 2.1.2 muestra una sola tabla de Word con ese formato (`Salida/EstadosDeCargaEnLaMemoria.cs`): «TABLE:  Load Combination Definitions», con las columnas Name y Load Name.
 
-- «TABLE:  Load Pattern Definitions»: Name, Type y Self Weight Multiplier;
-- «TABLE:  Load Case Definitions»: Name y Type;
-- «TABLE:  Load Combination Definitions»: Name, Load Name, SF y Type.
+En la tabla va un renglón por término, con el nombre de la combinación repetido, como en la memoria modelo. Los tres renglones de arriba se repiten en cada hoja (`tblHeader`), ningún renglón se parte (`cantSplit`) y el título va pegado al primer renglón. La vista previa pinta la misma tabla y, al partirla, repite sus tres renglones de arriba. Sin `cargas.json`, 2.1.2 sale como antes. Si alguien quitó 2.1.2, el botón la vuelve a crear después de 2.1.1.
 
-En la tabla de combinaciones va un renglón por término, con el nombre de la combinación repetido, como en la memoria modelo. Name y Load Name son las dos columnas de la memoria modelo; SF (el factor) y Type son columnas de ETABS que la memoria modelo ocultaba, y sin el factor la combinación no dice nada. Los tres renglones de arriba se repiten en cada hoja (`tblHeader`), ningún renglón se parte (`cantSplit`) y el título va pegado al primer renglón. La vista previa pinta las mismas tablas y, al partirlas, repite sus tres renglones de arriba. Sin `cargas.json`, 2.1.2 sale como antes. Si alguien quitó 2.1.2, el botón la vuelve a crear después de 2.1.1.
+#### Ronda 27: solo lo que trae la memoria modelo
+
+«Checa qué estados de carga y combinaciones sale y cómo se ve en mi memoria, porque tú pusiste de más.»
+
+En la memoria modelo, 2.1.2 es una sola imagen (`image21.emf`, recortada abajo con `srcRect b=61214` para que quepa en una hoja). Lo que trae, leído del EMF:
+
+- el título «TABLE:  Load Combination Definitions» en un renglón turquesa (33CCCC) de todo el ancho, en negritas y a la izquierda;
+- un renglón amarillo (FFFF00) con «Name» y «Load Name» en negritas y centrados, y otro amarillo vacío (el de las unidades);
+- un renglón por término: el nombre de la combinación (repetido) y el del caso o la combinación que suma;
+- la rejilla gris muy clara (E0E0E0; C0C0C0 en los renglones amarillos) y la letra Aptos Narrow;
+- nada más: no trae los patrones de carga, ni los casos, ni el factor (SF) ni el tipo.
+
+La ronda 26 había puesto además «Load Pattern Definitions», «Load Case Definitions» y las columnas SF y Type. Ya no van. `modelo\cargas.json` se sigue guardando igual, con todo lo que se lee del modelo.
+
+**Las medidas.** La imagen mide 383 × 1 600 px y está pegada a 356.8 pt de ancho: 0.932 pt por px. Así se ve en la hoja, y así se escribe ahora:
+
+| | En la imagen | En el Word de CadLink |
+|---|---|---|
+| Columna Name | 248 px | 231 pt |
+| Columna Load Name | 135 px | 126 pt |
+| Alto de cada renglón | 20 px | 18.65 pt (`trHeight` 373, «atLeast») |
+| Letra | 15 px (11 pt de Excel) | Aptos Narrow de 14 pt |
+
+La ronda 26 escribía la letra de 11 pt, el tamaño de Excel. Como la imagen está agrandada, en la hoja de la memoria modelo se ve de 14 pt. La vista previa usa las mismas medidas. La prueba [41.4] revisa el XML de la tabla en el Word: dos columnas de 4 620 y 2 520 twips, el título, «Name», «Load Name», el renglón vacío y luego los pares Name y Load Name, sin factores ni tipos.
 
 ### La barra azul del índice y la letra del índice de figuras
 

@@ -20,7 +20,7 @@ namespace CadLink.App;
 //  miembro de la API que no responde), por que, en español. Volver a pulsarlo reemplaza el modelo y las figuras de CadLink.
 //
 //  RONDA 26: el mismo boton lee tambien los patrones de carga, los casos y las combinaciones (CargasCsi) y los guarda junto al modelo
-//  (modelo\cargas.json): 2.1.2 los pone como las tablas de ETABS (EstadosDeCargaEnLaMemoria).
+//  (modelo\cargas.json): 2.1.2 pone sus combinaciones como la tabla de ETABS de la memoria modelo (EstadosDeCargaEnLaMemoria).
 //
 //  LA CASILLA «Figuras 3D» (solo en 2.3.3 y en 2.3.6 y 2.3.7, las secciones con figuras 3D de CadLink): como salen los modos y los
 //  desplazamientos en la memoria. «Como en la vista de su hoja» (lo de siempre), «Líneas» o «Extruido»; se guarda en la memoria

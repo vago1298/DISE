@@ -49,7 +49,8 @@ internal static class PruebaCargas26
                 c.Combinaciones.Count == 2 && c.Combinaciones[0].Tipo == "Linear Add" && c.Combinaciones[0].Terminos.Select(t => t.Factor).SequenceEqual(new[] { 1.3, 1.3, 1.5 })
                 && c.Combinaciones[1].Tipo == "Envelope" && c.Combinaciones[1].Terminos.Single().Nombre == "1.3CM+1.5CV" && l.Avisos.Count == 0, string.Join(" | ", l.Avisos));
             var tablas = EstadosDeCargaEnLaMemoria.Tablas(c);
-            Check("y en 2.1.2: tres tablas (4 renglones de la combinación: 3 términos y la envolvente)", tablas.Count == 3 && tablas[2].Filas.Count == 4 && tablas[2].Filas[3][3] == "Envelope");
+            Check("y en 2.1.2: la tabla de combinaciones de la memoria modelo (Name, Load Name; 4 renglones: 3 términos y la envolvente)",
+                tablas.Count == 1 && tablas[0].Filas.Count == 4 && tablas[0].Filas[3].SequenceEqual(new[] { "ENVOLVENTE", "1.3CM+1.5CV" }));
         }
         catch (EtabsException ex)
         {

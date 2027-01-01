@@ -12,17 +12,21 @@ namespace CadLink.Memorias.Salida;
 //  bien». En la memoria modelo (Casa Thania Ramos), 2.1.2 es la tabla «TABLE:  Load Combination Definitions» que ETABS exporta a
 //  Excel, pegada como imagen: el renglon del titulo en turquesa (33CCCC), el de los encabezados («Name», «Load Name») en amarillo
 //  (FFFF00), en negritas y centrados, el de las unidades en amarillo y vacio, y los renglones con una rejilla gris muy clara (E0E0E0),
-//  todo en Aptos Narrow de 11 pt, sin pie ni titulo aparte.
+//  todo en Aptos Narrow (11 pt en Excel, 14 pt como se ve en la hoja), sin pie ni titulo aparte.
 //
-//  Aqui van como tablas de Word (no como imagen: se leen, se buscan y se parten en las hojas que hagan falta, con los tres renglones de
-//  arriba repetidos en cada hoja: tblHeader) con ese mismo formato, una por cada cosa que lee «Agregar vistas del modelo» (Vista3D/
-//  CargasDelModelo, modelo\cargas.json):
-//    TABLE:  Load Pattern Definitions       Name | Type | Self Weight Multiplier
-//    TABLE:  Load Case Definitions          Name | Type
-//    TABLE:  Load Combination Definitions   Name | Load Name | SF | Type   (un renglon por termino, como en ETABS y en la memoria
-//                                           modelo: el nombre de la combinacion se repite en cada uno)
-//  Las dos primeras columnas de la de combinaciones son las de la memoria modelo; el factor (SF) y el tipo son las de ETABS que ella
-//  ocultaba: sin el factor la combinacion no dice nada. La vista previa las pinta igual (Html) y repite los encabezados al partirlas.
+//  Medidas de la imagen de la memoria modelo (image21.emf, 383 × 1600 px, pegada a 356.8 pt de ancho: 0.932 pt por px y recortada
+//  abajo, srcRect b=61214, para que quepa en una hoja): la columna Name mide 248 px (231 pt) y Load Name 135 px (126 pt), cada renglon
+//  20 px (18.65 pt) y la letra 15 px: 11 pt en Excel, que en la hoja se ve de 14 pt. Aqui se escribe con esas medidas, las que se ven.
+//
+//  Va como tabla de Word (no como imagen: se lee, se busca y se parte en las hojas que hagan falta, con los tres renglones de arriba
+//  repetidos en cada hoja: tblHeader) con ese mismo formato, con lo que lee «Agregar vistas del modelo» (Vista3D/CargasDelModelo,
+//  modelo\cargas.json):
+//    TABLE:  Load Combination Definitions   Name | Load Name   (un renglon por termino, como en ETABS y en la memoria modelo: el nombre
+//                                           de la combinacion se repite en cada uno)
+//  Ronda 27: «checa qué estados de carga y combinaciones sale y cómo se ve en mi memoria, porque tú pusiste de más». La memoria
+//  modelo solo trae esa tabla con esas dos columnas: ya no van las tablas de patrones (Load Pattern Definitions) ni de casos (Load
+//  Case Definitions) ni las columnas SF y Type que puso la ronda 26. cargas.json las sigue guardando (no cambia su formato).
+//  La vista previa la pinta igual (Html) y repite los encabezados al partirla.
 //
 //  Escrito desde cero para CadLink.
 // ============================================================================
@@ -43,8 +47,8 @@ public static class EstadosDeCargaEnLaMemoria
     /// <summary>La letra de las tablas, la de la exportacion de ETABS a Excel de la memoria modelo.</summary>
     public const string Letra = "Aptos Narrow";
 
-    /// <summary>Su tamaño, en medios puntos (11 pt).</summary>
-    public const int MediosPuntos = 22;
+    /// <summary>Su tamaño en la hoja de la memoria modelo, en medios puntos: 14 pt (11 pt de Excel en la imagen agrandada).</summary>
+    public const int MediosPuntos = 28;
 
     public const string ColorTitulo = "33CCCC";
 
@@ -60,24 +64,26 @@ public static class EstadosDeCargaEnLaMemoria
     /// <summary>Un factor o un multiplicador como lo escribe ETABS («1», «1.1», «0.3»).</summary>
     public static string Numero(double v) => Math.Round(v, 4) is var r && r == 0 ? "0" : r.ToString("0.####", Inv);
 
-    /// <summary>Las tablas de 2.1.2 (las que tienen algo).</summary>
+    /// <summary>El titulo de la tabla, como lo exporta ETABS (con sus dos espacios).</summary>
+    public const string TituloCombinaciones = "TABLE:  Load Combination Definitions";
+
+    /// <summary>Las columnas de la memoria modelo.</summary>
+    public static readonly IReadOnlyList<string> Columnas = new[] { "Name", "Load Name" };
+
+    /// <summary>Sus anchos en la memoria modelo (248 y 135 px a 0.932 pt por px).</summary>
+    public static readonly IReadOnlyList<double> AnchosPt = new[] { 231.0, 126.0 };
+
+    /// <summary>El alto de cada renglon en la memoria modelo (20 px), en twips: 18.65 pt.</summary>
+    public const int AltoRenglonTwips = 373;
+
+    /// <summary>
+    /// Las tablas de 2.1.2: solo «TABLE:  Load Combination Definitions» (Name, Load Name), un renglon por termino, como la memoria
+    /// modelo. Sin combinaciones no hay tabla.
+    /// </summary>
     public static List<BloqueTablaDelModelo> Tablas(CargasDelModelo c)
     {
         ArgumentNullException.ThrowIfNull(c);
         var res = new List<BloqueTablaDelModelo>();
-
-        if (c.Patrones.Count > 0)
-        {
-            res.Add(new BloqueTablaDelModelo("TABLE:  Load Pattern Definitions", new[] { "Name", "Type", "Self Weight Multiplier" }, new[] { 190.0, 150, 130 },
-                c.Patrones.Select(p => (IReadOnlyList<string>)new[] { p.Nombre, p.Tipo, p.PesoPropio is { } m ? Numero(m) : string.Empty }).ToList(),
-                new[] { false, false, true }));
-        }
-
-        if (c.Casos.Count > 0)
-        {
-            res.Add(new BloqueTablaDelModelo("TABLE:  Load Case Definitions", new[] { "Name", "Type" }, new[] { 220.0, 170 },
-                c.Casos.Select(x => (IReadOnlyList<string>)new[] { x.Nombre, x.Tipo }).ToList(), new[] { false, false }));
-        }
 
         if (c.Combinaciones.Count > 0)
         {
@@ -87,19 +93,13 @@ public static class EstadosDeCargaEnLaMemoria
             {
                 if (k.Terminos.Count == 0)
                 {
-                    filas.Add(new[] { k.Nombre, string.Empty, string.Empty, k.Tipo });
+                    filas.Add(new[] { k.Nombre, string.Empty });
                 }
 
-                filas.AddRange(k.Terminos.Select(t => (IReadOnlyList<string>)new[] { k.Nombre, t.Nombre, Numero(t.Factor), k.Tipo }));
+                filas.AddRange(k.Terminos.Select(t => (IReadOnlyList<string>)new[] { k.Nombre, t.Nombre }));
             }
 
-            res.Add(new BloqueTablaDelModelo("TABLE:  Load Combination Definitions", new[] { "Name", "Load Name", "SF", "Type" }, new[] { 170.0, 170, 50, 90 },
-                filas, new[] { false, false, true, false }));
-        }
-
-        for (var i = 1; i < res.Count; i++)
-        {
-            res[i] = res[i] with { EspacioAntes = true };
+            res.Add(new BloqueTablaDelModelo(TituloCombinaciones, Columnas, AnchosPt, filas, new[] { false, false }));
         }
 
         return res;
@@ -141,7 +141,7 @@ public static class EstadosDeCargaEnLaMemoria
         for (var f = 0; f < t.Filas.Count; f++)
         {
             var fila = t.Filas[f];
-            sb.Append("<w:tr><w:trPr><w:cantSplit/></w:trPr>");
+            sb.Append("<w:tr><w:trPr><w:cantSplit/>").Append(Alto).Append("</w:trPr>");
 
             for (var i = 0; i < anchos.Count; i++)
             {
@@ -154,10 +154,12 @@ public static class EstadosDeCargaEnLaMemoria
         sb.Append("</w:tbl>");
     }
 
+    private static readonly string Alto = "<w:trHeight w:val=\"" + AltoRenglonTwips.ToString(CultureInfo.InvariantCulture) + "\" w:hRule=\"atLeast\"/>";
+
     private static void Renglon(StringBuilder sb, bool encabezado, IReadOnlyList<(string Texto, int Ancho, int Span)> celdas, string relleno, string rejilla,
         bool negrita, string jc, bool pegado)
     {
-        sb.Append("<w:tr><w:trPr><w:cantSplit/>").Append(encabezado ? "<w:tblHeader/>" : string.Empty).Append("</w:trPr>");
+        sb.Append("<w:tr><w:trPr><w:cantSplit/>").Append(Alto).Append(encabezado ? "<w:tblHeader/>" : string.Empty).Append("</w:trPr>");
 
         foreach (var (texto, ancho, span) in celdas)
         {
@@ -249,10 +251,10 @@ public static class EstadosDeCargaEnLaMemoria
 
     /// <summary>El CSS de las tablas en la vista previa.</summary>
     public const string Css =
-        "table.csi{border-collapse:collapse;table-layout:fixed;margin:0 auto;font-family:'Aptos Narrow','Arial Narrow',Calibri,Arial,sans-serif;font-size:11pt;color:#000;}" +
-        "table.csi td{border:0.5pt solid #E0E0E0;padding:0 2.25pt;line-height:1.2;white-space:nowrap;overflow:hidden;text-align:left;}" +
+        "table.csi{border-collapse:collapse;table-layout:fixed;margin:0 auto;font-family:'Aptos Narrow','Arial Narrow',Calibri,Arial,sans-serif;font-size:14pt;color:#000;}" +
+        "table.csi td{border:0.5pt solid #E0E0E0;padding:0 2.25pt;line-height:1.2;height:18.65pt;white-space:nowrap;overflow:hidden;text-align:left;}" +
         "table.csi td.num{text-align:right;}" +
         "table.csi tr.csi-tit td{background:#33CCCC;font-weight:bold;border-color:#C0C0C0;}" +
         "table.csi tr.csi-enc td{background:#FFFF00;font-weight:bold;text-align:center;border-color:#C0C0C0;}" +
-        "table.csi tr.csi-uni td{background:#FFFF00;border-color:#C0C0C0;height:14.5pt;}";
+        "table.csi tr.csi-uni td{background:#FFFF00;border-color:#C0C0C0;height:18.65pt;}";
 }
