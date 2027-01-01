@@ -44,6 +44,9 @@ namespace CadLink.Memorias.Salida;
 //  (SismoHtml: el mapa de las zonas, la ficha, la curva y el cortante basal), con su estado en
 //  window.__sismo y en Valores ({sismo: ...}) cuando cambia, y su script despues del de la pagina.
 //
+//  LAS TABLAS DE DESPLAZAMIENTOS HORIZONTALES DEL LIBRO DE SISMO (DesplazamientosEnLaVista, ronda 22) llevan cada una su modelo 3D
+//  a un lado, deformado por su caso con lo leido de ETABS o SAP2000 (DesplazamientosHtml), y arriba el recuadro de la lectura.
+//
 //  LO INTERACTIVO (InteractivaHtml, con lo de ExplicacionDeHoja): la barra de estado, el panel de
 //  «¿de donde sale?», el indice de los apartados bajo la hoja elegida (cada tarjeta lleva su id, «a3»),
 //  la D/C de cada revision y el croquis a un lado de sus datos. Sus datos van en window.__explica y su
@@ -99,6 +102,14 @@ public static class GeneradorApp
         if (sismo is not null)
         {
             sb.Append(SismoHtml.Css(oscuro));
+        }
+
+        // Y lo de las tablas de DESPLAZAMIENTOS HORIZONTALES con su 3D (DesplazamientosHtml, ronda 22).
+        var despl = app.Desplazamientos;
+
+        if (despl is not null)
+        {
+            sb.Append(DesplazamientosHtml.Css(oscuro));
         }
 
         sb.Append("</style></head><body>");
@@ -219,8 +230,17 @@ public static class GeneradorApp
                     case RenglonApp r:
                         Renglon(sb, r);
                         break;
+                    case TablaApp t when despl?.RolDe(t) is { } rol:
+                        // Cada una de las cuatro tablas de DESPLAZAMIENTOS HORIZONTALES a la izquierda y su modelo 3D a la derecha.
+                        sb.Append(DesplazamientosHtml.Antes(rol));
+                        Tabla(sb, t, ++tablas);
+                        sb.Append(DesplazamientosHtml.Despues(despl, rol));
+                        break;
                     case TablaApp t:
                         Tabla(sb, t, ++tablas);
+                        break;
+                    case DesplazamientosApp dz:
+                        sb.Append(DesplazamientosHtml.Cabeza(dz));
                         break;
                     case GraficaApp g:
                         sb.Append("<div class=\"grafica\" id=\"g").Append(g.Indice.ToString(Inv)).Append("\"></div>");
@@ -304,6 +324,12 @@ public static class GeneradorApp
         if (sismo is not null)
         {
             sb.Append(SismoHtml.Script);
+        }
+
+        // Los datos de los cuatro lienzos (solo con algo leido de ETABS o SAP2000) y su script, despues del de la pagina.
+        if (despl is not null && DesplazamientosHtml.Datos(despl, oscuro) is { } datosDz)
+        {
+            sb.Append("<script>window.__despl=").Append(datosDz).Append(";</script>").Append(DesplazamientosHtml.Script);
         }
 
         sb.Append("</body></html>");

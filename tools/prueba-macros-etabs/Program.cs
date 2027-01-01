@@ -40,7 +40,7 @@ var salida = Path.Combine(Path.GetTempPath(), "prueba-macros-etabs");
 Directory.CreateDirectory(salida);
 
 // Una o varias secciones nada mas (la maquina se queda sin memoria con todas juntas):
-//   dotnet run --no-build -- solo niveles espectros trabes muros columnas zapatas acero vigahss mampo conexion modos modo cargas sinexcel inventario fluidez ordenamiento pisos
+//   dotnet run --no-build -- solo niveles espectros trabes muros columnas zapatas acero vigahss mampo conexion modos desplazamientos modo cargas sinexcel inventario fluidez ordenamiento pisos
 //   (mampo tambien por partes: mampo1 mampo2 mampo3)
 var solo = args.Length > 1 && args[0] == "solo" ? new HashSet<string>(args.Skip(1), StringComparer.OrdinalIgnoreCase) : null;
 bool Toca(string seccion) => solo is null || solo.Contains(seccion);
@@ -224,6 +224,11 @@ if (Toca("conexion")) PruebaConexion.Todo(hojas, salida, Check);
 // MODOS DE VIBRACION: la extraccion de ETABS del libro y la de SAP2000 de CadLink, con la misma
 // forma en MODOS y _DATOS (Modos.cs).
 if (Toca("modos")) PruebaModos.Todo(hojas, salida, Check);
+
+// ---------------------------------------------------------------- desplazamientos horizontales (ronda 22)
+// «Leer desplazamientos de ETABS / SAP2000» de la vista de DESPLAZAMIENTOS HORIZONTALES: SERVICIO X/Y y SX_DIN/SY_DIN, sus
+// envolventes, los nombres, las fallas de la API y lo guardado en la parte de CadLink (Desplazamientos.cs).
+if (Toca("desplazamientos")) PruebaDesplazamientos.Todo(hojas, salida, Check);
 
 // ---------------------------------------------------------------- el modo de conexion
 // «ETABS 21» (ETABSv1.dll y SAP2000v1.dll, por omision) o «ETABS 22+» (CSiAPIv1.dll, la libreria comun

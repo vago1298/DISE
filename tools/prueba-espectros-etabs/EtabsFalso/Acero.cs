@@ -102,6 +102,12 @@ public static class ModeloFalsoDeAcero
 
     public static int LlamadasDeDesplazamientos { get; internal set; }
 
+    /// <summary>JointDispl da todos los nudos con el grupo «All» (GroupElm), como ETABS; por omision no (ver JointDispl).</summary>
+    public static bool DesplazamientosPorGrupo { get; set; }
+
+    /// <summary>JointDispl lanza una excepcion, como un COM que no contesta.</summary>
+    public static bool FallarJointDispl { get; set; }
+
     internal static readonly double[] Unos = { 1, 1, 1, 1, 1, 1, 1, 1 };
 
     public static void Reiniciar()
@@ -116,6 +122,8 @@ public static class ModeloFalsoDeAcero
         LlamadasDeOrientacion = 0;
         LlamadasDePropiedades = 0;
         LlamadasDeDesplazamientos = 0;
+        DesplazamientosPorGrupo = false;
+        FallarJointDispl = false;
     }
 
     /// <summary>La orientación que le da ETABS a una barra por su geometría.</summary>
@@ -240,14 +248,24 @@ public partial class wAnalysisResults
     int cAnalysisResults.JointDispl(string Name, eItemTypeElm ItemTypeElm, ref int NumberResults, ref string[] Obj, ref string[] Elm, ref string[] LoadCase,
         ref string[] StepType, ref double[] StepNum, ref double[] U1, ref double[] U2, ref double[] U3, ref double[] R1, ref double[] R2, ref double[] R3)
     {
-        if (ItemTypeElm != eItemTypeElm.ObjectElm)
+        // Un ETABS que truena al pedirle los resultados (el «COM target does not implement IDispatch» de la ronda 21).
+        if (ModeloFalsoDeAcero.FallarJointDispl)
+        {
+            throw new InvalidOperationException("COM target does not implement IDispatch");
+        }
+
+        // Por el grupo «All» (GroupElm) solo si la prueba lo pide (DesplazamientosPorGrupo): las macros del libro de sismo lo piden
+        // primero y, sin el, van nudo por nudo, que es lo que siempre han probado.
+        var porGrupo = ItemTypeElm == eItemTypeElm.GroupElm && ModeloFalsoDeAcero.DesplazamientosPorGrupo && Name == "All";
+
+        if (ItemTypeElm != eItemTypeElm.ObjectElm && !porGrupo)
         {
             return 1;
         }
 
         ModeloFalsoDeAcero.LlamadasDeDesplazamientos++;
         ModeloFalsoDeFuerzas.UnidadesDeLasLlamadas.Add(Simulador.Unidades);
-        var lista = ModeloFalsoDeAcero.Desplazamientos.Where(d => d.Nudo == Name && ModeloFalsoDeFuerzas.Seleccionados.Contains(d.Combinacion)).ToList();
+        var lista = ModeloFalsoDeAcero.Desplazamientos.Where(d => (porGrupo || d.Nudo == Name) && ModeloFalsoDeFuerzas.Seleccionados.Contains(d.Combinacion)).ToList();
         var l = ModeloFalsoDeFuerzas.L;
         NumberResults = lista.Count;
         Obj = lista.Select(d => d.Nudo).ToArray();

@@ -673,9 +673,9 @@ internal static class PruebaModos
         var abre = r.GetProperty("alAbrir");
         Check("node: los tres scripts de la página (datos, página y animación) cargan sin errores",
             r.GetProperty("scripts").GetInt32() == 3 && r.GetProperty("errores").GetArrayLength() == 0 && B(r, "hay"), r.GetProperty("errores").ToString());
-        Check("node: al abrir anima sola el modo de la hoja (2), con λ 0.1, 30 cuadros/s y la vista 3D de ETABS (225°, 35°), en un lienzo de 1000 × 600",
+        Check("node: al abrir anima sola el modo de la hoja (2), con λ 0.1, 30 cuadros/s y la vista 3D de ETABS (225°, 35°), en un lienzo de 1000 de ancho y el alto que pide el modelo (300 a 620; ronda 22, antes 600 fijo)",
             abre.GetProperty("modo").GetInt32() == 2 && D(abre, "factor") == 0.1 && D(abre, "vel") == 30 && D(abre, "az") == 225 && D(abre, "el") == 35 && B(abre, "jugando")
-            && abre.GetProperty("lienzo")[0].GetInt32() == 1000 && abre.GetProperty("lienzo")[1].GetInt32() == 600
+            && abre.GetProperty("lienzo")[0].GetInt32() == 1000 && abre.GetProperty("lienzo")[1].GetInt32() is >= 300 and <= 620
             && abre.GetProperty("info").GetString()!.StartsWith("Modo 2 · Traslacional X", StringComparison.Ordinal), abre.ToString());
         var c0 = r.GetProperty("primerCuadro");
         Check("node: el primer cuadro traza la estructura sin deformar y la deformada: las 148 losas rellenas con el color de --sb-slab",
@@ -703,8 +703,10 @@ internal static class PruebaModos
         Check("node: la rueda acerca (zoom e^0.36 = 1.433) y el doble clic vuelve a encuadrar (1)",
             Math.Abs(D(r, "rueda") - Math.Exp(0.36)) < 1e-9 && D(r, "dobleClic") == 1, $"{D(r, "rueda")} · {D(r, "dobleClic")}");
         var om = r.GetProperty("otroModo");
-        Check("node: elegir otro modo en la lista (el 3) cambia la deformada y no la estructura sin deformar, y dice el modo",
-            om.GetProperty("modo").GetInt32() == 3 && B(om, "deformadaCambia") && B(om, "sinDeformarIgual")
+        // Ronda 22: con otro modo se vuelve a encuadrar (su deformada a ±λ·H llena el lienzo), asi que la estructura sin deformar en pantalla
+        // tambien puede moverse un poco (antes «sinDeformarIgual»).
+        Check("node: elegir otro modo en la lista (el 3) cambia la deformada (y vuelve a encuadrar), y dice el modo",
+            om.GetProperty("modo").GetInt32() == 3 && B(om, "deformadaCambia")
             && om.GetProperty("info").GetString()!.StartsWith("Modo 3 · Torsional", StringComparison.Ordinal), om.ToString());
         var pl = r.GetProperty("planta");
         var (m1, m2, m3) = (pl.GetProperty("m1"), pl.GetProperty("m2"), pl.GetProperty("m3"));

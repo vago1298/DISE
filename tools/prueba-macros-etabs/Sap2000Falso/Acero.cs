@@ -150,6 +150,15 @@ public static class ModeloSapDeAcero
     /// <summary>El desplazamiento vertical de un nudo en una combinación (cm).</summary>
     public sealed record Desplazamiento(string Nudo, string Combinacion, double U3);
 
+    /// <summary>El desplazamiento completo de un nudo en un caso o combinación (cm y rad) con su paso («Max», «Min» o vacío).</summary>
+    public sealed record DesplazamientoCompleto(string Nudo, string Combinacion, string Paso, double U1, double U2, double U3, double R3);
+
+    /// <summary>Los de los casos de DESPLAZAMIENTOS HORIZONTALES; con alguno, JointDispl da estos (y no Desplazamientos).</summary>
+    public static List<DesplazamientoCompleto> DesplazamientosCompletos { get; } = new();
+
+    /// <summary>JointDispl da todos los nudos con el grupo «All» (GroupElm); por omision no.</summary>
+    public static bool DesplazamientosPorGrupo { get; set; }
+
     public static List<Seccion> Secciones { get; } = new();
 
     public static List<Material> Materiales { get; } = new();
@@ -196,6 +205,8 @@ public static class ModeloSapDeAcero
         Combinaciones.Clear();
         Fuerzas.Clear();
         Desplazamientos.Clear();
+        DesplazamientosCompletos.Clear();
+        DesplazamientosPorGrupo = false;
         Seleccionados.Clear();
         UnidadesDeLasLlamadas.Clear();
         FallarGetMaterial = false;
@@ -439,14 +450,36 @@ public class wAnalysisResults : cAnalysisResults
     int cAnalysisResults.JointDispl(string Name, eItemTypeElm ItemTypeElm, ref int NumberResults, ref string[] Obj, ref string[] Elm, ref string[] LoadCase,
         ref string[] StepType, ref double[] StepNum, ref double[] U1, ref double[] U2, ref double[] U3, ref double[] R1, ref double[] R2, ref double[] R3)
     {
-        if (ItemTypeElm != eItemTypeElm.ObjectElm || SimuladorSap.Nudos.All(n => n.Nombre != Name))
+        var porGrupo = ItemTypeElm == eItemTypeElm.GroupElm && Name == "All" && ModeloSapDeAcero.DesplazamientosPorGrupo;
+
+        if ((ItemTypeElm != eItemTypeElm.ObjectElm || SimuladorSap.Nudos.All(n => n.Nombre != Name)) && !porGrupo)
         {
             return 1;
         }
 
         ModeloSapDeAcero.UnidadesDeLasLlamadas.Add(SimuladorSap.Unidades);
-        var lista = ModeloSapDeAcero.Desplazamientos.Where(d => d.Nudo == Name && ModeloSapDeAcero.Seleccionados.Contains(d.Combinacion)).ToList();
         var l = ModeloSapDeAcero.L;
+
+        // Los desplazamientos completos (U1 a R3, con su paso: los de los casos de DESPLAZAMIENTOS HORIZONTALES).
+        if (ModeloSapDeAcero.DesplazamientosCompletos.Count > 0)
+        {
+            var c = ModeloSapDeAcero.DesplazamientosCompletos.Where(d => (porGrupo || d.Nudo == Name) && ModeloSapDeAcero.Seleccionados.Contains(d.Combinacion)).ToList();
+            NumberResults = c.Count;
+            Obj = c.Select(d => d.Nudo).ToArray();
+            Elm = Obj.ToArray();
+            LoadCase = c.Select(d => d.Combinacion).ToArray();
+            StepType = c.Select(d => d.Paso).ToArray();
+            StepNum = c.Select(_ => 0.0).ToArray();
+            U1 = c.Select(d => d.U1 * l).ToArray();
+            U2 = c.Select(d => d.U2 * l).ToArray();
+            U3 = c.Select(d => d.U3 * l).ToArray();
+            R1 = c.Select(_ => 0.0).ToArray();
+            R2 = R1.ToArray();
+            R3 = c.Select(d => d.R3).ToArray();
+            return 0;
+        }
+
+        var lista = ModeloSapDeAcero.Desplazamientos.Where(d => d.Nudo == Name && ModeloSapDeAcero.Seleccionados.Contains(d.Combinacion)).ToList();
         NumberResults = lista.Count;
         Obj = lista.Select(d => d.Nudo).ToArray();
         Elm = Obj.ToArray();

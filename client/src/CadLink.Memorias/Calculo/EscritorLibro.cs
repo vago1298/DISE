@@ -139,6 +139,9 @@ internal static class EscritorLibro
             // Los datos que CadLink guarda sin celda (la c de PRODISIS...), en su propia parte (LibroCalculo.Datos.cs).
             LibroCalculo.PonerDatos(partes, libro);
 
+            // Los desplazamientos leidos de ETABS o de SAP2000 por el boton de DESPLAZAMIENTOS HORIZONTALES, en la suya (LibroCalculo.Desplazamientos.cs).
+            LibroCalculo.PonerDesplazamientosLeidos(partes, libro);
+
             if (formato is not null && formato.Estilos.Cambiaron && partes.Existe("xl/styles.xml"))
             {
                 partes.Cambiar("xl/styles.xml", formato.Estilos.Xml());

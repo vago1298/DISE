@@ -78,6 +78,31 @@ internal sealed class DesplazamientosEnLaMemoria : IDibujoDeLaMemoria
 
         var alturas = conDatos[0].Entrepisos.Select(e => e.Altura).ToList();
 
+        // Ronda 22: lo que leyo de ETABS o SAP2000 el boton de la vista (la «foto» de su 3D, con los desplazamientos de cada nudo). Las
+        // tablas cuyo caso no se leyo van como antes (los de la hoja, como diafragma rigido, sobre el modelo de los modos o la caja).
+        if (hoja.Calculo.DesplazamientosLeidos(hoja.Hoja.Nombre) is { Nudos: >= 2 } leidos
+            && conDatos.Where(t => leidos.Caso(t.Estado, t.Direccion) is not null).ToList() is { Count: > 0 } conLeidos)
+        {
+            var reales = DesplazamientosEnTresD.FigurasLeidas(conLeidos, leidos, avisos);
+            var resto = conDatos.Except(conLeidos).ToList();
+
+            if (resto.Count == 0)
+            {
+                return reales;
+            }
+
+            var porTabla = conLeidos.Zip(reales, (t, f) => (t, f)).ToDictionary(x => x.t, x => x.f);
+            var otras = ComoAntes(hoja, resto, alturas, avisos);
+            var i = 0;
+            return conDatos.Select(t => porTabla.TryGetValue(t, out var f) ? f : i < otras.Count ? otras[i++] : null).OfType<FiguraDeCadLink>().ToList();
+        }
+
+        return ComoAntes(hoja, conDatos, alturas, avisos);
+    }
+
+    /// <summary>Las figuras con los desplazamientos de la hoja (diafragma rigido) sobre el modelo de los modos o la caja (ronda 21).</summary>
+    private static IReadOnlyList<FiguraDeCadLink> ComoAntes(HojaParaDibujar hoja, List<DesplazamientosDeUnaDireccion> conDatos, List<double> alturas, List<string> avisos)
+    {
         if (DelModelo(hoja) is { } m)
         {
             return DesplazamientosEnTresD.Figuras(conDatos, m.Modelo, m.Origen, m.Huella, avisos);
@@ -326,20 +351,7 @@ public static class DesplazamientosEnTresD
         }
 
         // La amplificacion, como en los modos: el nudo que mas se mueve a 10 % de la altura (o 6 % del lado mayor de la planta).
-        double Lado(int d)
-        {
-            var (lo, hi) = (double.PositiveInfinity, double.NegativeInfinity);
-
-            for (var i = 0; i < m.Nudos; i++)
-            {
-                lo = Math.Min(lo, m.Xyz[(3 * i) + d]);
-                hi = Math.Max(hi, m.Xyz[(3 * i) + d]);
-            }
-
-            return hi - lo;
-        }
-
-        var amp = Math.Max(ModosEnTresD.Amplificacion * Math.Max(alturaModelo, 1e-9), ModosEnTresD.AmplificacionEnPlanta * Math.Max(Lado(0), Lado(1)));
+        var amp = Amplitud(m);
         var maximos = tablas.GroupBy(t => t.Estado).ToDictionary(g => g.Key, g => g.Max(t => t.Entrepisos.Max(e => Math.Abs(t.DesplazamientoDeDiseno(e)))));
 
         // Las deformadas (en unidades de |u| / |u|max del estado) y una sola vista para todas.
@@ -358,6 +370,130 @@ public static class DesplazamientosEnTresD
                          + string.Join(";", t.Entrepisos.Select(e => e.Altura.ToString("R", Inv) + "," + e.Desplazamiento.ToString("R", Inv) + ","
                                                                   + e.Distorsion.ToString("R", Inv) + "," + e.Limite.ToString("R", Inv)));
             res.Add(new FiguraDeCadLink(Pie(t), new[] { escena }, huella) { Notas = new[] { nota } });
+        }
+
+        return res;
+    }
+
+    /// <summary>A cuanto se dibuja el nudo que mas se mueve (unidades del modelo): 10 % de la altura o, si es mas, 6 % del lado mayor de la planta.</summary>
+    internal static double Amplitud(ModosEnTresD.Modelo m)
+    {
+        double Lado(int d)
+        {
+            var (lo, hi) = (double.PositiveInfinity, double.NegativeInfinity);
+
+            for (var i = 0; i < m.Nudos; i++)
+            {
+                lo = Math.Min(lo, m.Xyz[(3 * i) + d]);
+                hi = Math.Max(hi, m.Xyz[(3 * i) + d]);
+            }
+
+            return m.Nudos == 0 ? 0 : hi - lo;
+        }
+
+        return Math.Max(ModosEnTresD.Amplificacion * Math.Max(Lado(2), 1e-9), ModosEnTresD.AmplificacionEnPlanta * Math.Max(Lado(0), Lado(1)));
+    }
+
+    // ---------------------------------------------------------------- lo leido de ETABS o SAP2000 (ronda 22)
+
+    /// <summary>El modelo de lo leido (en metros), para dibujarlo como los modos.</summary>
+    internal static ModosEnTresD.Modelo ModeloDe(DesplazamientosDeEtabs d)
+    {
+        var xyz = d.Xyz.Select(v => (double)v).ToArray();
+        var areas = new List<(bool Muro, int[] V)>();
+
+        for (var i = 0; i + 1 < d.Areas.Length; i += 2 + d.Areas[i + 1])
+        {
+            areas.Add((d.Areas[i] != 0, d.Areas.Skip(i + 2).Take(d.Areas[i + 1]).ToArray()));
+        }
+
+        var (z0, z1) = (double.PositiveInfinity, double.NegativeInfinity);
+
+        for (var i = 2; i < xyz.Length; i += 3)
+        {
+            (z0, z1) = (Math.Min(z0, xyz[i]), Math.Max(z1, xyz[i]));
+        }
+
+        return new ModosEnTresD.Modelo(xyz, d.Barras, areas, xyz.Length >= 3 ? Math.Max(z1 - z0, 1e-6) : 1);
+    }
+
+    /// <summary>Por cuanto se multiplican los desplazamientos leidos de un papel: en colapso, la Q de la tabla (como la hoja: Өdiseño = Өreal·Q); en servicio, 1.</summary>
+    internal static double FactorDe(RolDeDesplazamientos r, IEnumerable<DesplazamientosDeUnaDireccion> tablas) =>
+        r.Estado == "colapso" && tablas.FirstOrDefault(t => t.Estado == r.Estado && t.Direccion == r.Direccion) is { } t ? t.Factor : 1;
+
+    /// <summary>
+    /// De cada caso leido: su deformada (u·q / |u|max del estado, tres por nudo) y el |u|max horizontal del estado (mm, por q): la misma
+    /// amplificacion en X y en Y de un estado, como en la hoja y en la vista.
+    /// </summary>
+    internal static Dictionary<string, (double[] Forma, double Umax, double Q)> Formas(DesplazamientosDeEtabs d, IReadOnlyList<DesplazamientosDeUnaDireccion> tablas)
+    {
+        var q = d.Casos.ToDictionary(c => c.Rol, c => FactorDe(c.DelRol!, tablas));
+        var umax = d.Casos.GroupBy(c => c.DelRol!.Estado).ToDictionary(g => g.Key, g => g.Max(c => c.Mayor.Mm * q[c.Rol]));
+        var res = new Dictionary<string, (double[], double, double)>();
+
+        foreach (var c in d.Casos)
+        {
+            var u = umax[c.DelRol!.Estado];
+            var f = new double[d.Nudos * 3];
+
+            for (var i = 0; i < d.Nudos; i++)
+            {
+                for (var k = 0; k < 3; k++)
+                {
+                    f[(3 * i) + k] = u > 0 ? c.U[(4 * i) + k] * q[c.Rol] / u : 0;
+                }
+            }
+
+            res[c.Rol] = (f, u, q[c.Rol]);
+        }
+
+        return res;
+    }
+
+    /// <summary>
+    /// Las figuras con lo leido de ETABS o SAP2000 (la «foto» de la vista 3D de la hoja: la misma vista, los colores y la amplificacion,
+    /// encuadrada), una por tabla que tiene su caso, en su orden.
+    /// </summary>
+    internal static IReadOnlyList<FiguraDeCadLink> FigurasLeidas(IReadOnlyList<DesplazamientosDeUnaDireccion> tablas, DesplazamientosDeEtabs d, List<string> avisos)
+    {
+        var m = ModeloDe(d);
+        var amp = Amplitud(m);
+        var formas = Formas(d, tablas);
+        var usadas = tablas.Select(t => formas[d.Caso(t.Estado, t.Direccion)!.Rol].Forma).ToList();
+        var vista = ModosEnTresD.VistaDelModelo.De(m, usadas, amp, Margen, ArribaDibujo, AnchoVista - Margen, AltoPx - ArribaDibujo - Margen - 18);
+        var res = new List<FiguraDeCadLink>();
+        var cuando = d.Leido.Length >= 10 ? d.Leido[..10] : d.Leido;
+
+        if (d.Viejo() is { } viejo)
+        {
+            avisos.Add(viejo);
+        }
+
+        for (var k = 0; k < tablas.Count; k++)
+        {
+            var t = tablas[k];
+            var c = d.Caso(t.Estado, t.Direccion)!;
+            var (forma, umax, q) = formas[c.Rol];
+            var escala = umax > 0 ? amp * 1000 / umax : 0;
+            var escena = Escena(m, t, forma, amp, umax, escala, vista);
+            var fuente = $"desplazamientos del caso {c.Nombre} leídos de {d.Programa}";
+            var nota = $"Foto de la vista 3D de CadLink (la de la hoja «{t.Hoja.Trim()}», la misma vista, colores y amplificación): {fuente} "
+                       + (d.Version.Length > 0 ? $"{d.Version} " : string.Empty) + (d.ArchivoCorto.Length > 0 ? $"(modelo «{d.ArchivoCorto}»" + (cuando.Length > 0 ? $", leídos el {cuando}" : string.Empty) + ")" : string.Empty)
+                       + $", nudo por nudo ({d.Nudos.ToString(Inv)} nudos; {(c.EsCombinacion ? "combinación" : "caso")}{(c.EsEnvolvente ? ", envolvente: el máximo de cada nudo" : string.Empty)})"
+                       + (t.EsColapso ? $"; como en la hoja, por Q = {Q(q)} (desplazamientos de diseño)." : ".");
+            var mayor = c.MayorEnSuDireccion;
+            var tabla = t.Entrepisos.Count == 0 ? 0 : t.Entrepisos.Max(e => Math.Abs(e.Desplazamiento));
+
+            if (tabla > 0 && mayor > 0 && Math.Abs(mayor - tabla) > 0.15 * Math.Max(mayor, tabla))
+            {
+                nota += $" Ojo: el mayor desplazamiento en {t.Direccion} leído de {d.Programa} ({Mm(mayor)} mm) no es el ∆real mayor de la tabla ({Mm(tabla)} mm): "
+                        + "la tabla o lo leído es de otro análisis.";
+            }
+
+            var huella = "desplazamientos-leidos|" + d.Huella + "|" + t.Estado + "|" + t.Direccion + "|" + t.Factor.ToString("R", Inv) + "|"
+                         + string.Join(";", t.Entrepisos.Select(e => e.Altura.ToString("R", Inv) + "," + e.Desplazamiento.ToString("R", Inv) + ","
+                                                                  + e.Distorsion.ToString("R", Inv) + "," + e.Limite.ToString("R", Inv)));
+            res.Add(new FiguraDeCadLink(Pie(t) + "; " + fuente, new[] { escena }, huella) { Notas = new[] { nota } });
         }
 
         return res;

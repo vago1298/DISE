@@ -59,6 +59,10 @@
          «CALCULAR TODAS LAS VIGAS»), con CadLinkEtabs: en memoria, junto a las macros del libro. -->
     <EmbeddedResource Include="Macros\CadLinkAcero.bas" LogicalName="CadLink.Memorias.Macros.CadLinkAcero.bas" />
 
+    <!-- El de DESPLAZAMIENTOS HORIZONTALES de 1. ANALISIS SISMICO DINAMICO («Leer desplazamientos de ETABS / SAP2000», ronda 22):
+         en memoria, junto a las macros del libro; sus botones van en la vista de la hoja. -->
+    <EmbeddedResource Include="Macros\CadLinkDesplazamientos.bas" LogicalName="CadLink.Memorias.Macros.CadLinkDesplazamientos.bas" />
+
     <!-- El del boton «LEER TODO DE ETABS» del PANEL de Rev. Muros.Mampo: corre las macros de ETABS del
          libro, sin tocarlas, con una sola conexion y un solo cuadro al final. En memoria. -->
     <EmbeddedResource Include="Macros\CadLinkMampo.bas" LogicalName="CadLink.Memorias.Macros.CadLinkMampo.bas" />
