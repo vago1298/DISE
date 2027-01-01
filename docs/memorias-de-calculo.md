@@ -347,7 +347,7 @@ En el libro de sismo:
 - **2.3.3 Modos:** solo la tabla de MODOS (C25:N129), con los renglones 28 y 29 en cada página. `tools/modos_memoria.py ORIGEN.xlsm DESTINO.xlsm` cambia solo el área de impresión y los títulos del libro; las macros quedan igual. Debajo de la última parte de la tabla van las figuras de los modos 1, 2 y 3 deformados en 3D (ver «Los modos 1, 2 y 3 en 3D en 2.3.3»).
 - **2.3.4 Cortante basal:** columnas A a I. Una página hasta donde acaba la gráfica (renglón 42) y lo demás en otra, como en la memoria modelo.
 - **2.3.5 Momentos torsionantes:** toda la hoja (A1:L89, con la fórmula de Mo). Sale en dos páginas, cortada antes de «EXCENTRICIDAD ACCIDENTAL NEGATIVA».
-- **2.3.6 y 2.3.7 Desplazamientos:** primero las capturas, cada una con la nota «NOTA: El programa ETABS exagera la imagen…». Después la tabla de derivas hasta «¿CUMPLE?», sin la tabla de distorsiones de M a O, que hacía la imagen el doble de ancha.
+- **2.3.6 y 2.3.7 Desplazamientos:** primero las capturas, cada una con la nota «NOTA: El programa ETABS exagera la imagen…». Después la tabla de derivas hasta «¿CUMPLE?», sin la tabla de distorsiones de M a O, que hacía la imagen el doble de ancha. Debajo de la tabla, las figuras de cómo se mueve el edificio en X y en Y (ver «Cómo se mueve el edificio en 2.3.6 y 2.3.7»).
 
 **Memorias hechas antes.** Al abrir una memoria, `EditorMemoria.ActualizarDelCatalogo` agrega la gráfica del espectro después de su tabla y cambia los rangos viejos de desplazamientos (A1:O35 y A36:O97). Un libro copiado con una versión anterior trae las áreas de impresión viejas. En la memoria salen las de ahora (`CatalogoMemoria.AreasAnteriores`), sin tocar el archivo ni sus datos. Si el usuario cambió el área en Excel, se respeta la suya.
 
@@ -2738,3 +2738,34 @@ Cuando cambias algo que ya está en la memoria (por ejemplo, el espectro), la vi
 - Si un libro cambia solo una y otra vez (más de 5 veces en 30 segundos sin que lo guarde CadLink), la vista deja de seguirlo un minuto y lo avisa.
 - Mientras se rehace la vista aparece el botón **«Detener»**, junto al mensaje de abajo. La detiene hasta que cambies algo o pulses «Reanudar». Exportar a Word o PDF sigue funcionando.
 
+
+## Cómo se mueve el edificio en 2.3.6 y 2.3.7
+
+En 2.3.6 DESPLAZAMIENTOS (ELS), debajo de la tabla de servicio, van dos figuras numeradas: el edificio deformado con los desplazamientos de servicio en X y en Y. En 2.3.7 DESPLAZAMIENTOS (PREVENCIÓN COLAPSO), debajo de la tabla de colapso, otras dos con los de colapso. El pie dice lo que gobierna, con los valores de la hoja:
+
+- «Fig. 2.4 Desplazamientos de servicio en X: distorsión máxima 0.000286 en el entrepiso PB - 1er Niv (límite 0.002); desplazamiento máximo 3.56 mm en 4to Niv»
+- «Fig. 2.6 Desplazamientos para seguridad contra colapso en X: distorsión de diseño máxima 0.002772 (Q = 4) en el entrepiso PB - 1er Niv (límite 0.02); desplazamiento máximo de diseño 34.46 mm en 4to Niv»
+
+Si un entrepiso pasa del límite, el pie lo dice («NO CUMPLE en 1 entrepiso») y la figura lo marca en rojo. Van en el índice de figuras y siguen la numeración del capítulo (después de los modos de 2.3.3).
+
+**No es una captura de ETABS.** CadLink no tiene ETABS al armar la memoria, así que la figura la dibuja CadLink con lo que ya tiene la memoria, y la nota debajo del pie lo dice:
+
+- **Los desplazamientos** son los de la hoja DESPLAZAMIENTOS HORIZONTALES: el «∆real» de cada nivel que trae de ETABS la macro ETABS_Actualizar_Todo (tabla Story Drifts, casos SERVICIO X/Y y SX_DIN/SY_DIN). En colapso se multiplican por Q (J40), como la hoja hace Өdiseño = Өreal·Q. Cada nivel se traslada entero en la dirección de la tabla (diafragma rígido); entre niveles se interpola por la elevación y la base no se mueve.
+- **La geometría** es la del modelo que «Extraer Modos» guarda en el libro MODOS DE VIBRACION de la misma memoria (la de los modos de 2.3.3). Si la memoria no trae ese libro, o no tiene el modelo, se dibuja una caja de 2 × 2 claros con la planta de IRREGULARIDADES (L en X y A en Y, condiciones 2 y 3) y las alturas de entrepiso de la tabla. Sin nada de eso no sale la figura y un aviso dice por qué.
+- Si el modelo está en mm, cm o pies (su altura es 1000, 100 o 3.28 veces la de la tabla), se toma en cuenta. Si la altura no coincide con la de la tabla, la nota lo dice.
+
+**Cómo se ve cada figura:**
+
+- arriba, el estado y la dirección («Límite de servicio (3.3.7.1) · dirección X»), la distorsión que gobierna con su entrepiso y su límite, y CUMPLE en verde o NO CUMPLE en rojo;
+- a la izquierda, la vista 3D de ETABS (planta 225°, elevación 35°): la estructura sin deformar en gris y la deformada amplificada (el nivel que más se mueve a 10 % de la altura, o a 6 % del lado mayor de la planta), de azul (no se mueve) a rojo, con la escala en mm y el factor de amplificación («deformada × 372»). X y Y de un mismo estado van con la misma amplificación y la misma escala de colores, para compararlas;
+- a la derecha, el perfil de la distorsión de cada entrepiso contra la altura, con el nombre de cada nivel, el límite de la hoja a trazos en rojo y la mayor marcada con su valor.
+
+En la vista previa van como SVG y en el Word como EMF, como los modos. La figura de una tabla sale solo en la sección que lleva esa parte de la hoja (B1:J35 servicio, B36:K69 colapso); una sección con toda la hoja lleva las cuatro. Con la casilla «Con sus dibujos de CadLink» de la sección apagada, solo sale la tabla.
+
+**Para verlas.** `dotnet run -- desplazamientos-demo CARPETA` en `tools/prueba-memorias` escribe los SVG y los EMF, la vista previa y el Word, con la plantilla, con un edificio de prueba y sin el libro de los modos (la caja). `dotnet run -- desplazamientos` corre sus pruebas (sección [33]).
+
+## La revisión del cortante basal en el recuadro del sismo
+
+La revisión de la hoja CORTANTE BASAL X ('CORTANTE BASAL X'!N79, y O79 en la Y) solo compara el cortante dinámico con los mínimos de a(0) (F71 y F74). El mínimo de 3.3.6.3 del MDOC 2015, 0.7·a(Te0,β)/[Q'(Te0)·R(Te0)·ρ]·WT, lo revisa aparte el texto de A65. Con un cortante menor que ese mínimo pero mayor que los de a(0), la hoja dice «Se deben incrementar…» en A65 y CUMPLE en N79.
+
+El recuadro del sismo de CadLink (los pasos del análisis, en la vista de ESPECTRO) ya no lo cuenta como cumple: si el cortante no llega a alguno de los tres mínimos, ese paso dice que no cumple, con el mínimo que falta y el factor por el que hay que escalar las fuerzas y los desplazamientos. La hoja y sus fórmulas no cambian. La revisión completa del cortante basal contra el MDOC 2015, con lo que conviene corregir en el libro, está en el informe de la ronda 21.

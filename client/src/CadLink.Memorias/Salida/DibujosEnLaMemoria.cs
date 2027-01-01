@@ -33,7 +33,8 @@ namespace CadLink.Memorias.Salida;
 //  de cada hoja CS de Rev. Muros y de MURO de MUROS DE CONCRETO ARMADO. El mapa de las zonas sismicas
 //  (MapaSismicoEnLaMemoria) va despues de la hoja de espectro y de su grafica, como croquis sin numero
 //  (FiguraDeCadLink.Croquis). Los modos 1, 2 y 3 deformados en 3D (ModosEnLaMemoria) van debajo de la tabla de modos
-//  de 2.3.3, como figuras numeradas.
+//  de 2.3.3, como figuras numeradas; los desplazamientos de servicio y de colapso (DesplazamientosEnLaMemoria), con la
+//  geometria de ese mismo modelo, debajo de sus tablas en 2.3.6 y 2.3.7.
 // ============================================================================
 
 /// <summary>Una figura que dibuja CadLink: sus escenas (en el orden en que se acomodan), su pie y lo que la define.</summary>
@@ -73,6 +74,18 @@ public sealed class HojaParaDibujar
 
     /// <summary>El calculo del libro, con los datos que Excel tiene en pantalla si esta abierto (el archivo no se toca).</summary>
     public LibroCalculo Calculo { get; }
+
+    /// <summary>
+    /// Los rangos de la hoja que lleva la seccion (sus entradas: «B1:J35» los desplazamientos de servicio), o null si va toda la
+    /// hoja. Un dibujo que depende de la parte de la hoja (los desplazamientos de servicio o de colapso) dibuja solo esa.
+    /// </summary>
+    public IReadOnlyList<RangoCeldas>? Rangos { get; init; }
+
+    /// <summary>Los demas libros de la memoria (rutas completas, en el orden de las secciones): el de los modos da el modelo a los desplazamientos.</summary>
+    public IReadOnlyList<string> OtrosLibros { get; init; } = Array.Empty<string>();
+
+    /// <summary>Abre un libro de la memoria con la cache del armador (o null: se abre aparte).</summary>
+    internal Func<string, LibroConFormato?>? AbrirLibro { get; init; }
 }
 
 /// <summary>Un dibujo de CadLink que puede ir en la memoria (ver el encabezado del archivo).</summary>
@@ -109,6 +122,7 @@ public static class DibujosDeLaMemoria
         new RefuerzoEnLaMemoria(),
         new MapaSismicoEnLaMemoria(),
         new ModosEnLaMemoria(),
+        new DesplazamientosEnLaMemoria(),
     };
 
     /// <summary>Lo que va entre dos escenas, px.</summary>

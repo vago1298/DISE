@@ -161,12 +161,12 @@ public static class ModosEnTresD
     // ---------------------------------------------------------------- el modelo
 
     /// <summary>El modelo de la animacion: coordenadas de los nudos, barras (pares de indices) y areas (muro, vertices).</summary>
-    private sealed record Modelo(double[] Xyz, int[] Barras, List<(bool Muro, int[] V)> Areas, double Altura)
+    internal sealed record Modelo(double[] Xyz, int[] Barras, List<(bool Muro, int[] V)> Areas, double Altura)
     {
         public int Nudos => Xyz.Length / 3;
     }
 
-    private static Modelo? LeerModelo(ModosApp app)
+    internal static Modelo? LeerModelo(ModosApp app)
     {
         if (app.Datos is null)
         {
@@ -233,7 +233,7 @@ public static class ModosEnTresD
         }
 
         var (amp, escala) = Amplitud(m);
-        var vista = Vista.De(m, modos.Select(x => x.U).ToList(), amp);
+        var vista = VistaDelModelo.De(m, modos.Select(x => x.U).ToList(), amp);
         return modos.Select(x =>
         {
             var direccion = Direccion(x.Modo, m, x.U);
@@ -334,7 +334,7 @@ public static class ModosEnTresD
     // ---------------------------------------------------------------- la vista
 
     /// <summary>La proyeccion ortografica de la vista 3D de ETABS y la escala que hace caber todo (la misma en las tres figuras).</summary>
-    private sealed class Vista
+    internal sealed class VistaDelModelo
     {
         private double _rx, _ry, _ux, _uy, _uz, _ex, _ey, _ez;
         private double _cx, _cy, _cz;
@@ -345,11 +345,15 @@ public static class ModosEnTresD
 
         public double Oy { get; private set; }
 
-        public static Vista De(Modelo m, IReadOnlyList<double[]> formas, double amp)
+        public static VistaDelModelo De(Modelo m, IReadOnlyList<double[]> formas, double amp) =>
+            De(m, formas, amp, Margen, ArribaDibujo, AnchoPx - AnchoLeyenda - (2 * Margen), AltoPx - ArribaDibujo - Margen);
+
+        /// <summary>La vista que hace caber la estructura y sus deformadas en el rectangulo (x, y, ancho, alto) del lienzo, px.</summary>
+        public static VistaDelModelo De(Modelo m, IReadOnlyList<double[]> formas, double amp, double izquierda, double arriba, double ancho, double alto)
         {
             var a = Azimut * Math.PI / 180;
             var e = Elevacion * Math.PI / 180;
-            var v = new Vista
+            var v = new VistaDelModelo
             {
                 _rx = -Math.Sin(a), _ry = Math.Cos(a),
                 _ux = -Math.Sin(e) * Math.Cos(a), _uy = -Math.Sin(e) * Math.Sin(a), _uz = Math.Cos(e),
@@ -382,11 +386,10 @@ public static class ModosEnTresD
                 }
             }
 
-            var (ancho, alto) = (AnchoPx - AnchoLeyenda - (2 * Margen), AltoPx - ArribaDibujo - Margen);
             var k = Math.Min(ancho / Math.Max(1e-9, x1 - x0), alto / Math.Max(1e-9, y1 - y0));
             v.K = double.IsFinite(k) && k > 0 ? k : 1;
-            v.Ox = Margen + (ancho / 2) - (v.K * (x0 + x1) / 2);
-            v.Oy = ArribaDibujo + (alto / 2) - (v.K * (y0 + y1) / 2);
+            v.Ox = izquierda + (ancho / 2) - (v.K * (x0 + x1) / 2);
+            v.Oy = arriba + (alto / 2) - (v.K * (y0 + y1) / 2);
             return v;
         }
 
@@ -412,7 +415,7 @@ public static class ModosEnTresD
 
     // ---------------------------------------------------------------- la escena
 
-    private static Escena2D Escena(Modelo m, ModoAnimado modo, double[] u, double amp, string escala, Vista v, DireccionDelModo d)
+    private static Escena2D Escena(Modelo m, ModoAnimado modo, double[] u, double amp, string escala, VistaDelModelo v, DireccionDelModo d)
     {
         var e = new Escena2D(AnchoPx, AltoPx);
         var n = m.Nudos;
@@ -537,9 +540,11 @@ public static class ModosEnTresD
     }
 
     /// <summary>La triada X, Y, Z abajo a la izquierda, en rojo, verde y azul, como en ETABS y en la animacion.</summary>
-    private static void Triada(Escena2D e, Vista v)
+    internal static void Triada(Escena2D e, VistaDelModelo v) => Triada(e, v, Margen + 30, AltoPx - Margen - 30);
+
+    /// <summary>La triada con su origen en (x0, y0), px.</summary>
+    internal static void Triada(Escena2D e, VistaDelModelo v, double x0, double y0)
     {
-        var (x0, y0) = (Margen + 30, AltoPx - Margen - 30);
         const double largo = 28;
 
         foreach (var (dx, dy, dz, color, nombre) in new[] { (1.0, 0.0, 0.0, EjeX, "X"), (0.0, 1.0, 0.0, EjeY, "Y"), (0.0, 0.0, 1.0, EjeZ, "Z") })

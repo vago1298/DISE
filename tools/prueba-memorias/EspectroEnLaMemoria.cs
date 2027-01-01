@@ -90,7 +90,9 @@ internal static class PruebaEspectroEnLaMemoria
             && b.OfType<BloqueTabla>().All(x => x.Tabla.Hoja == Er)
             && !doc.Avisos.Any(a => a.Contains("cuando CadLink tenga Excel", StringComparison.Ordinal)),
             string.Join(" | ", b.Select(x => x.GetType().Name + (x is BloqueCroquis c ? " " + c.Nombre : string.Empty))));
-        Check("ninguno de los dos es figura numerada (no van en el índice de figuras)", doc.Figuras.Count == 0 && !b.OfType<BloqueFigura>().Any());
+        // Las unicas figuras numeradas del libro son las de como se mueve el edificio, en 2.3.6 y 2.3.7 (seccion [33]).
+        Check("ninguno de los dos es figura numerada (no van en el índice de figuras)",
+            doc.Figuras.All(f => f is BloqueDibujo { Hoja: "DESPLAZAMIENTOS HORIZONTALES" }) && !b.OfType<BloqueFigura>().Any());
 
         // Los valores con que se arma la memoria: los del libro (o los que calcula CadLink, si el libro pide recalcular al abrir).
         var libro = armador.Libro(ruta, out _)!;
@@ -106,7 +108,7 @@ internal static class PruebaEspectroEnLaMemoria
         var iGrafica = html.IndexOf("aria-label=\"Gráfico 2\"", StringComparison.Ordinal);
         var iMapa = html.IndexOf("aria-label=\"" + MapaSismico.Titulo + "\"", StringComparison.Ordinal);
         Check("en la vista previa: la gráfica y el mapa como SVG, en ese orden, sin «Fig.»",
-            iGrafica > 0 && iMapa > iGrafica && !html.Contains("Fig. 2.", StringComparison.Ordinal)
+            iGrafica > 0 && iMapa > iGrafica && html.IndexOf("Fig. 2.", Math.Max(0, iGrafica), StringComparison.Ordinal) is var iFig && (iFig < 0 || iFig > iMapa)
             && html.Contains("ESPECTRO DE DISEÑO SÍSMICO</text>", StringComparison.Ordinal), $"{iTabla} {iGrafica} {iMapa}");
         var docx = Path.Combine(carpeta, "memoria-er.docx");
         GeneradorWord.Escribir(doc, docx);
@@ -115,7 +117,7 @@ internal static class PruebaEspectroEnLaMemoria
         var dGrafica = w.IndexOf("descr=\"" + Er + ": Gráfico 2\"", StringComparison.Ordinal);
         var dMapa = w.IndexOf("descr=\"" + Er + ": " + MapaSismico.Titulo + "\"", StringComparison.Ordinal);
         Check("en el Word: la gráfica y el mapa como EMF en línea (croquis, sin pie ni SEQ Fig), después de la tabla",
-            dGrafica > 0 && dMapa > dGrafica && !w.Contains("SEQ Fig", StringComparison.Ordinal), $"{dGrafica} {dMapa}");
+            dGrafica > 0 && dMapa > dGrafica && w.IndexOf("SEQ Fig", dGrafica, StringComparison.Ordinal) is var dFig && (dFig < 0 || dFig > dMapa), $"{dGrafica} {dMapa}");
         var lectores = emfs.Select(e => (e.Nombre, Emf: LectorEmf.Leer(e.Datos))).ToList();
         var emfGrafica = lectores.FirstOrDefault(x => x.Emf.Dibujos.Any(d => d.Tipo == "texto" && d.Cadena == "ESPECTRO DE DISEÑO SÍSMICO")).Emf;
         var emfMapa = lectores.FirstOrDefault(x => x.Emf.Dibujos.Any(d => d.Tipo == "texto" && d.Cadena == MapaSismico.Titulo)).Emf;
