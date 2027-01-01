@@ -811,6 +811,7 @@ public partial class MainWindow
             MemTextoBox.Text = s?.Texto ?? string.Empty;
             MemImagenesList.ItemsSource = s?.Imagenes.ToList();
             MemPieBox.Text = string.Empty;
+            MostrarFiguras3D();
 
             var fuente = s?.Fuente;
             MemFuentePanel.Visibility = fuente is null ? Visibility.Collapsed : Visibility.Visible;

@@ -84,6 +84,9 @@ public sealed class HojaParaDibujar
     /// <summary>Los demas libros de la memoria (rutas completas, en el orden de las secciones): el de los modos da el modelo a los desplazamientos.</summary>
     public IReadOnlyList<string> OtrosLibros { get; init; } = Array.Empty<string>();
 
+    /// <summary>Ronda 25: «Figuras 3D» de la memoria (ProyectoMemoria.Figuras3D: «lineas», «extruido» o null = lo de la hoja).</summary>
+    public string? Estilo3D { get; init; }
+
     /// <summary>Abre un libro de la memoria con la cache del armador (o null: se abre aparte).</summary>
     internal Func<string, LibroConFormato?>? AbrirLibro { get; init; }
 }

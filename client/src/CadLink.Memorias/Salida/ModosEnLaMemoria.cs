@@ -78,7 +78,7 @@ internal sealed class ModosEnLaMemoria : IDibujoDeLaMemoria
             return Array.Empty<FiguraDeCadLink>();
         }
 
-        return ModosEnTresD.Figuras(app, avisos);
+        return ModosEnTresD.Figuras(app, avisos, hoja.Estilo3D);
     }
 }
 
@@ -202,7 +202,7 @@ public static class ModosEnTresD
     /// Las figuras de los modos 1, 2 y 3 (los primeros tres guardados) con su pie; ninguna sin modelo. Lo que no se puede dibujar
     /// va en «avisos».
     /// </summary>
-    public static IReadOnlyList<FiguraDeCadLink> Figuras(ModosApp app, List<string> avisos)
+    public static IReadOnlyList<FiguraDeCadLink> Figuras(ModosApp app, List<string> avisos, string? estilo3D = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(avisos);
@@ -238,6 +238,8 @@ public static class ModosEnTresD
             return Array.Empty<FiguraDeCadLink>();
         }
 
+        // Ronda 25: lo escogido en la memoria («Figuras 3D») gana a lo de la vista de la hoja.
+        var extruido = EstiloDeVista3D.EnLaMemoria(estilo3D, app.Estilo);
         var (amp, escala) = Amplitud(m);
         var vista = VistaDelModelo.De(m, modos.Select(x => x.U).ToList(), amp);
         return modos.Select(x =>
@@ -247,13 +249,13 @@ public static class ModosEnTresD
             var escena = Escena(m, x.Modo, x.U, amp, escala, vista, direccion);
 
             // Ronda 23: con «Extruido» en la hoja, las barras y las areas como solidos (SolidosDelModelo).
-            if (app.Extruido)
+            if (extruido)
             {
                 SolidosDelModelo.ExtruirModo(escena, m, x.U, amp, vista);
             }
 
             return new FiguraDeCadLink(pie, new[] { escena },
-                "modos-3d|" + app.Huella + "|" + x.Modo.Indice.ToString(Inv) + (app.Extruido ? "|extruido|" + (app.Secciones?.Huella ?? "por-tipo") : string.Empty));
+                "modos-3d|" + app.Huella + "|" + x.Modo.Indice.ToString(Inv) + (extruido ? "|extruido|" + (app.Secciones?.Huella ?? "por-tipo") : string.Empty));
         }).ToList();
     }
 

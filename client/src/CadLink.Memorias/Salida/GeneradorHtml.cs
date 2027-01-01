@@ -295,7 +295,12 @@ public static class GeneradorHtml
                     hojaNueva = false;
                     break;
                 case BloqueImagen im:
-                    sb.Append("<figure id=\"f-").Append(H(im.Numero)).Append("\"><img src=\"").Append(H(new Uri(im.Ruta).AbsoluteUri)).Append("\" alt=\"\">")
+                    // Un EMF no lo dibuja el navegador: va su SVG hermano (las figuras de 2.2.1, ronda 25), si lo tiene.
+                    var rutaHtml = im.Ruta.EndsWith(".emf", StringComparison.OrdinalIgnoreCase) && File.Exists(Path.ChangeExtension(im.Ruta, ".svg"))
+                        ? Path.ChangeExtension(im.Ruta, ".svg")
+                        : im.Ruta;
+                    sb.Append("<figure id=\"f-").Append(H(im.Numero)).Append("\"><img src=\"").Append(H(new Uri(rutaHtml).AbsoluteUri)).Append('"')
+                      .Append(im.AnchoPt is > 0 and var anchoIm ? " style=\"width:" + Pt(Math.Min(anchoIm, anchoUtilPt)) + "\"" : string.Empty).Append(" alt=\"\">")
                       .Append("<figcaption>Fig. ").Append(H(im.Numero)).Append(' ').Append(H(im.Pie)).Append("</figcaption></figure>");
                     hojaNueva = false;
                     break;

@@ -2924,3 +2924,102 @@ Ahora:
 - Un libro que el Excel escondido tiene abierto y sin cambios ya no se lee «en vivo».
 - Un valor puesto por CadLink (FSit y FRes como PRODISIS) que difiere solo en el último decimal ya no deja la copia «con cambios sin guardar» cada vez que se abre.
 
+## Ronda 25: las vistas del modelo en 2.1.1 y 2.2.1, «Figuras 3D» y la torsión
+
+Pruebas: `tools/prueba-memorias`, sección [40] (`Vistas25.cs`; `dotnet run -- vistas25`). `dotnet run -- vistas25-demo CARPETA` pinta las cuatro vistas de una casa de ejemplo (PNG) y dibuja las cuatro figuras de 2.2.1 (SVG y EMF) para mirarlas.
+
+### «Figuras 3D: Líneas / Extruido» en la memoria
+
+«¿Y si quiero que en la memoria las capturas del modelo salgan extruidas cómo le hago?»
+
+En el panel de la sección, dentro de «3. Figuras», las secciones con figuras 3D de CadLink (2.3.3 MODOS DE VIBRAR y 2.3.6 y 2.3.7 DESPLAZAMIENTOS) traen **Figuras 3D** con tres opciones:
+
+- **Como en la vista de su hoja** (la de siempre): lo que se escogió con los botones «Líneas» y «Extruido» de la vista de MODOS o de DESPLAZAMIENTOS HORIZONTALES; si nunca se escogió, líneas.
+- **Líneas**: los modos y los desplazamientos van con líneas, diga lo que diga la hoja.
+- **Extruido**: cada barra con su sección y cada muro y losa con su espesor (ver la ronda 23), diga lo que diga la hoja.
+
+Es de toda la memoria (vale para 2.3.3, 2.3.6 y 2.3.7 a la vez) y se guarda en el `.memoria.json` como `"Figuras3D": "lineas"` o `"extruido"`; sin escoger no se escribe. Cambiarla rehace la vista previa una vez. Las vistas de 2.1.1 y 2.2.1 no cambian con ella: las de 2.1.1 siempre son sólidas y las de 2.2.1 son como las de ETABS (muros y losas con su espesor, barras como líneas). Código: `EstiloDeVista3D.EnLaMemoria` y `EsExtruido(calc, hoja, deLaMemoria)` en `Calculo/SeccionesDelModelo.cs`, `ProyectoMemoria.Figuras3D`, `HojaParaDibujar.Estilo3D` y `MainWindow.VistasDelModelo.cs`.
+
+### «Agregar vistas del modelo»
+
+«Agrega un botón en CadLink en la tabla de la parte derecha del apartado de memoria de cálculo, abajo del punto 3, y que diga «Agregar vistas del modelo», y agregue todo lo que te pedí.»
+
+El botón está debajo de «3. Figuras» y sirve en cualquier sección. Al pulsarlo:
+
+1. **Lee el modelo** abierto en ETABS o SAP2000, el programa que se elige en la pestaña ETABS, con el modo de conexión de siempre. Usa el lector del plano y del visor 3D (`EtabsReader`): nudos, barras con su sección, medidas, forma, giro y punto de inserción, y muros y losas con su espesor y su propiedad. Además pregunta el tipo de cada material (`MaterialesCsi`: `PropMaterial.GetTypeOAPI` o, si no está, `GetMaterial`). Las unidades del programa se regresan al cerrar la conexión.
+2. **Lo guarda** en la carpeta de la memoria: `modelo\modelo3d.json`, un archivo de CadLink (no lo toca Excel ni ETABS).
+3. **Hace las figuras** en `imagenes\modelo\`, en segundo plano, y la línea de estado dice en qué va: «Pintando la vista frontal (1 de 4)…».
+4. **Llena 2.1.1 RENDERIZADO Y MODELO EN 3D y 2.2.1 IDENTIFICACIÓN DE ELEMENTOS.** Si la memoria no las tiene (alguien las quitó), las crea en su lugar: 2.1 DATOS DE ENTRADA con 2.1.1 al principio del capítulo 2, y 2.2 DATOS DE SALIDA con 2.2.1 después. Las figuras quedan como cualquier figura de la sección («3. Figuras»): se les puede cambiar el pie, quitar o agregar otras.
+5. Guarda la memoria y rehace la vista previa una vez.
+
+Volver a pulsarlo reemplaza el modelo y las figuras de CadLink. Lo que se pegó a mano en esas secciones se queda. Los nombres de las figuras llevan la huella del modelo, así que la vista previa no se queda con las viejas. Si algo falla (ETABS cerrado, sin modelo abierto, un miembro de la API que no responde), la línea de estado dice por qué y la memoria no cambia.
+
+### 2.1.1: las cuatro vistas «realistas»
+
+Son las de la memoria modelo (Casa Thania Ramos): «Vista frontal de la edificación en 3D», «Vista lateral…», «Vista posterior…» y «Vista superior (azotea)…». Cada una mide 340 pt de ancho, así que caben dos por hoja. Las pinta CadLink pixel por pixel (`Salida/VistasDelModelo.cs`), sin tarjeta de video y sin instalar nada. Cada una es un PNG de 2400 × 1860 px y tarda unos 3 a 4 s en una computadora normal.
+
+- **Los sólidos.** Cada barra va con su sección (rectángulo, círculo, I o el contorno del plano) extruida con su triedro y su punto de inserción. Cada muro y cada losa van con su espesor. Son las mismas reglas del visor 3D (`Vista3D/MallaDelModelo.cs`, con `EscenaVista3D`).
+- **La cámara.** Es una perspectiva suave desde unas tres veces el tamaño del edificio, que encuadra el edificio con su margen:
+  - la frontal mira desde −Y, con el edificio girado 28° y visto desde 20° arriba;
+  - la posterior mira desde +Y y la lateral desde +X, con los mismos ángulos;
+  - la de la azotea mira desde arriba (64°) y casi alineada con la planta.
+
+  El «frente» es la fachada de las Y menores (la de abajo en la planta de ETABS).
+- **La luz.**
+  - Un sol de arriba y de frente, con sus sombras: un mapa de profundidad desde el sol con filtro de 3 × 3, así que las sombras salen suaves.
+  - La luz del cielo, más fuerte arriba que abajo, y un poco de luz desde la cámara, para que ninguna cara quede negra.
+  - El acero lleva su brillo.
+  - El piso es gris claro y recibe la sombra del edificio; a lo lejos se funde con el cielo degradado.
+- **Las texturas** van en metros sobre la cara, así que no se estiran:
+  - *concreto*: gris claro con manchas suaves y grano fino;
+  - *mampostería*: tabique rojo recocido de 24 × 6 cm con juntas de mortero de 1 cm, cuatrapeado, cada tabique con su tono;
+  - *acero*: gris azulado metálico;
+  - *madera*: café con su veta a lo largo de la pieza.
+
+  Las orillas de cada cara van en gris oscuro, como en ETABS. La imagen se pinta al doble de pixeles y se promedia, así que las orillas salen sin escalones.
+- **De qué es cada pieza** (`ModeloParaVistas.De`):
+  1. si el nombre de la propiedad o sus notas dicen mampostería o madera (MAMPOSTERIA, MAMPO, TABIQUE, TABICON, BLOCK, BLOQUE, LADRILLO, ADOBE; MADERA, WOOD, PINO, ENCINO), eso, aunque su material sea uno de concreto;
+  2. si no, las palabras del nombre del material (MAMPOSTERIA, A992Fy50, A36, CONC250…) y luego las de la propiedad (IPR, HSS, PTR, OR, ACERO…);
+  3. si no, el tipo del material en ETABS o SAP2000 (acero, concreto, mampostería);
+  4. si no, un perfil de acero por su forma (I, C, L, T, TUBO, CAJON);
+  5. si nada de eso, concreto.
+
+### 2.2.1: las secciones de muros y losas y las de las barras
+
+Son como «Display > Object Assignments > Section Property» de ETABS, igual que en la memoria modelo: dos figuras de los muros y las losas («Secciones de muros de carga y losas (vista frontal)» y «(vista posterior)») y dos de las barras («Secciones de castillos, cadenas, columnas y vigas…»). Salen en vectorial: el EMF en el Word y un SVG hermano en la vista previa. Miden 440 pt de ancho (`Salida/IdentificacionDeElementos.cs`).
+
+- **Los muros y las losas** van con su espesor y cada propiedad con su color: las de mampostería en rojos, los muros de concreto en azules y las losas en grises y cafés claros, como ETABS. **Las barras** van como líneas gruesas del color de su sección.
+- **El nombre de cada elemento** va una sola vez y no se encima con otro, para evitar el amontonamiento de la memoria modelo:
+  - va donde más se ve el elemento (se cuenta lo visible en una rejilla de pixeles con su profundidad), con la letra a lo que mide (de 6.5 a 11 px);
+  - un nombre que chocaría con otro no sale, y se ponen primero los de los elementos más grandes;
+  - en un muro o una losa, el nombre no sale si tapa otra cosa; en una barra va sobre un recuadro blanco con la orilla de su color, a la mitad o un poco antes o después.
+- **La leyenda** a la derecha lista cada propiedad o sección con su color y cuántos elementos la usan. La tríada X, Y, Z va abajo a la izquierda.
+
+### Qué verificar en Windows con ETABS y SAP2000
+
+- El botón con ETABS y con SAP2000 abiertos, y sin ninguno (el aviso en la línea de estado).
+- Que `PropMaterial.GetTypeOAPI` conteste. Si no, se usa el nombre.
+- Que las unidades de ETABS queden como estaban.
+- Lo que tarda con el modelo más grande. La lectura es la del plano; las ocho figuras, unos 15 a 20 s.
+- Las cuatro vistas y las cuatro figuras en el Word (dos por hoja) y en el PDF.
+- Que el frente de la obra sea la fachada de las Y menores del modelo. Si no, basta cambiar de lugar las figuras en «3. Figuras».
+
+### La fórmula que redibujaba CadLink en 2.3.5
+
+«También te dije que eliminaras esa fórmula que pones tú, la de la imagen 2.»
+
+El cuadro de texto «Motn=Vne+n; e+n=+0.05 b n…» de MOMENTOS TORSIONANTES DINAMICO (CuadroTexto 3, una ecuación de Office) lo volvía a dibujar CadLink como croquis cuando la hoja iba como tabla de Word, o cuando la imagen de Excel no lo traía. Ahora:
+
+- **Los cuadros de texto ya no salen como croquis**, en ninguna hoja. Esto incluye las ecuaciones y las formas de una sola figura que solo llevan su letrero (`ArmadorMemoria.SoloCuadrosDeTexto`). Con la hoja como imagen de Excel ya van en la imagen, si caen en el rango; como tabla, CadLink los ponía aparte, fuera de lugar y con otra letra. En los libros de la empresa son las fórmulas de las hojas de torsión y dos textos de Cadenas y Castillos. Los croquis de verdad (formas, cotas, grupos) y las imágenes pegadas siguen.
+- **En las hojas de torsión** (MOMENTOS TORSIONANTES DINAMICO y ESTATICO y CÁLCULO DE TORSIÓN) solo salen las imágenes pegadas (`ArmadorMemoria.HojasDeTorsion`).
+
+### Sin hoja en blanco entre los pedazos de 2.3.5
+
+«Cuando coloques el cálculo del momento torsionante no dejes una hoja en blanco entre hojas.»
+
+Había dos causas, además de la de la ronda 23:
+
+- **El párrafo de detrás de cada tabla.** Cada tabla de Word llevaba detrás un párrafo vacío de 4 pt y, si el pedazo siguiente empezaba hoja, otro párrafo con su «empezar en hoja nueva». Cuando la tabla llenaba la hoja (en Word los renglones miden a veces un poco más que en Excel, y con pocos niveles el primer pedazo de la hoja de torsión llega hasta «EXCENTRICIDAD ACCIDENTAL NEGATIVA»), el vacío caía solo arriba de la hoja siguiente y el salto dejaba esa hoja en blanco. Ahora el párrafo que sigue a una tabla es el de lo que viene: el de su hoja nueva, el del cambio de apartado o el de una imagen. Solo entre dos tablas pegadas va uno de 1 pt, porque Word junta dos tablas sin párrafo en medio. Lo mismo pasaba antes de una hoja de título.
+- **Un pedazo sin nada** (solo renglones en blanco, por ejemplo una segunda área de impresión vacía o lo que sobra tras un salto de página de la hoja) salía en su propia hoja. Ahora no sale; sus croquis, si los tiene, sí.
+
+Se prueba con las tres hojas de torsión, como tabla y como imagen, con su área de impresión, con 70 renglones en blanco de más y con una segunda área en blanco. En el Word no puede haber dos saltos seguidos, ni un párrafo vacío entre una tabla y su hoja nueva, ni un salto suelto detrás de una tabla o una imagen.

@@ -332,6 +332,17 @@ public static class EstiloDeVista3D
     public static bool EsExtruido(LibroCalculo? calc, string hoja) =>
         calc is not null && string.Equals(calc.Dato(hoja, Dato), Extruido, StringComparison.Ordinal);
 
+    /// <summary>
+    /// Ronda 25 («¿y si quiero que en la memoria las capturas del modelo salgan extruidas cómo le hago?»): lo que escogio la memoria
+    /// (ProyectoMemoria.Figuras3D) gana; sin escoger, lo de la hoja; sin nada, lineas.
+    /// </summary>
+    public static bool EsExtruido(LibroCalculo? calc, string hoja, string? deLaMemoria) =>
+        Opciones.Contains(deLaMemoria ?? string.Empty) ? deLaMemoria == Extruido : EsExtruido(calc, hoja);
+
+    /// <summary>Lo que va en la memoria con lo escogido en ella («deLaMemoria», o null) y lo de la hoja («deLaHoja», o null).</summary>
+    public static bool EnLaMemoria(string? deLaMemoria, string? deLaHoja) =>
+        Opciones.Contains(deLaMemoria ?? string.Empty) ? deLaMemoria == Extruido : deLaHoja == Extruido;
+
     /// <summary>Lo escogido en esa hoja, o null si nunca se escogio (la pagina usa lo ultimo que se escogio en esta computadora).</summary>
     public static string? Escogido(LibroCalculo? calc, string hoja) => calc?.Dato(hoja, Dato) is { } v && Opciones.Contains(v) ? v : null;
 }

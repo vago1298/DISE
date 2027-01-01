@@ -87,6 +87,17 @@ public sealed class Pieza3D
     /// <summary>El radio del hueco del tubo redondo; 0 en el círculo macizo.</summary>
     public double RadioInterior { get; set; }
 
+    // ---- Ronda 25: de que es (las vistas del modelo de la memoria, Vista3D/ModeloParaVistas.cs).
+
+    /// <summary>El material de la propiedad en el modelo («CONC», «A992Fy50», «MAMPOSTERIA»); vacío si no se leyó.</summary>
+    public string Material { get; set; } = string.Empty;
+
+    /// <summary>El tipo de ese material en ETABS o SAP2000 («concreto», «acero», «mamposteria»…; ver MaterialDeVista); vacío si no se leyó.</summary>
+    public string TipoMaterial { get; set; } = string.Empty;
+
+    /// <summary>Las notas de la propiedad (donde el ingeniero escribe qué es).</summary>
+    public string Notas { get; set; } = string.Empty;
+
     // ---- El muro y la losa: su contorno en el espacio.
 
     public List<(double X, double Y, double Z)> Vertices3D { get; } = new();

@@ -24,6 +24,9 @@ public sealed partial class ArmadorMemoria
     // Las figuras ya hechas, por libro y hoja: su firma, las figuras y los avisos.
     private readonly Dictionary<string, (string Firma, List<FiguraDeCadLink> Figuras, List<string> Avisos)> _dibujos = new(StringComparer.Ordinal);
 
+    // Ronda 25: «Figuras 3D» de la memoria que se arma (ProyectoMemoria.Figuras3D).
+    private string? _figuras3D;
+
     // El ultimo calculo de un libro con sus valores en vivo (las hojas de un libro se dibujan seguidas).
     private (string Clave, Calculo.LibroCalculo Calculo)? _calculoDeDibujos;
 
@@ -45,7 +48,8 @@ public sealed partial class ArmadorMemoria
         {
             var fi = new FileInfo(ruta);
             firma = fi.LastWriteTimeUtc.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|"
-                    + fi.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|" + Huella(DatosEnVivo(ruta, vivos));
+                    + fi.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|" + Huella(DatosEnVivo(ruta, vivos))
+                    + "|3d:" + (_figuras3D ?? "hoja");
 
             // Un dibujo que usa los otros libros de la memoria (los desplazamientos, el modelo de los modos) se rehace si cambian.
             if (dibujos.Any(d => d is DesplazamientosEnLaMemoria))
@@ -86,6 +90,7 @@ public sealed partial class ArmadorMemoria
                     Rangos = rangos,
                     OtrosLibros = otros,
                     AbrirLibro = r => Libro(r, out _),
+                    Estilo3D = _figuras3D,
                 };
 
                 foreach (var d in dibujos)

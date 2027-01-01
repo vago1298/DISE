@@ -695,8 +695,21 @@ public static class GeneradorWord
             _hojaNueva = true;
             var cuerpo = doc.Cuerpo;
 
+            _separadorPendiente = false;
+
             for (var i = 0; i < cuerpo.Count; i++)
             {
+                // Despues de una tabla, todo lo que no es otra tabla empieza con un parrafo: ese la separa (ronda 25). Los avisos no
+                // escriben nada.
+                var separa = _separadorPendiente && cuerpo[i] is not (BloqueTabla or BloqueAviso);
+
+                if (separa)
+                {
+                    _separadorPendiente = false;
+                }
+
+                var largo = sb.Length;
+
                 switch (cuerpo[i])
                 {
                     case BloqueTitulo t:
@@ -747,12 +760,21 @@ public static class GeneradorWord
                         _hojaNueva = false;
                         break;
                     case BloqueTabla bt:
+                        // Una tabla sin renglones no escribe nada: tampoco su hoja nueva (un salto sin nada detras dejaba una hoja en blanco).
+                        if (bt.Tabla.Filas.Count == 0 || bt.Tabla.AnchosPt.Count == 0)
+                        {
+                            break;
+                        }
+
                         if (bt.SaltoAntes && !_hojaNueva)
                         {
+                            // El parrafo de «empezar en hoja nueva» es tambien el que la separa de la tabla de antes.
+                            _separadorPendiente = false;
                             HojaNuevaAntes(sb);
                         }
 
-                        Tabla(sb, bt.Tabla, anchoUtilTwips);
+                        SepararDeLaTabla(sb);
+                        _separadorPendiente = Tabla(sb, bt.Tabla, anchoUtilTwips);
                         _hojaNueva = false;
                         break;
                     case BloqueImagenCalculo ic:
@@ -767,7 +789,16 @@ public static class GeneradorWord
                         // Los avisos son para quien edita; no salen en el documento.
                         break;
                 }
+
+                // Lo que no escribio nada (una imagen que no se encontro) no separa.
+                if (separa && sb.Length == largo)
+                {
+                    _separadorPendiente = true;
+                }
             }
+
+            // El documento no acaba en una tabla: un parrafo minimo antes del apartado final.
+            SepararDeLaTabla(sb);
         }
 
         /// <summary>
@@ -856,6 +887,24 @@ public static class GeneradorWord
         }
 
         private bool _hojaNueva;
+
+        /// <summary>
+        /// Acaba de ir una tabla y todavia no hay un parrafo despues (ronda 25). Antes cada tabla llevaba su parrafo vacio de 4 pt
+        /// detras y, si el pedazo seguia en hoja nueva, otro con el salto: cuando la tabla llenaba la hoja, el vacio caia solo arriba de
+        /// la siguiente y el salto dejaba esa hoja en blanco («cuando coloques el cálculo del momento torsionante no dejes una hoja en
+        /// blanco entre hojas»). Ahora el parrafo que sigue a la tabla es el de lo que viene (el de su hoja nueva, el del cambio de
+        /// apartado, el de una imagen); solo entre dos tablas pegadas va uno minimo (Word junta dos tablas sin parrafo en medio).
+        /// </summary>
+        private bool _separadorPendiente;
+
+        private void SepararDeLaTabla(StringBuilder sb)
+        {
+            if (_separadorPendiente)
+            {
+                sb.Append("<w:p><w:pPr>").Append(ParrafoMinimo).Append("</w:pPr></w:p>");
+                _separadorPendiente = false;
+            }
+        }
 
         /// <summary>
         /// Lo mas alto que va una imagen de los calculos, pt: lo que cabe en la hoja del cuerpo
@@ -1185,11 +1234,14 @@ public static class GeneradorWord
                 (px, py) = (576, 432);
             }
 
-            // A lo mas el ancho de la pagina y el 75 % del alto, para que el pie quepa abajo.
+            // A lo mas el ancho de la pagina y el 75 % del alto, para que el pie quepa abajo. Con su ancho (las vistas del modelo, ronda
+            // 25), a ese ancho aunque la imagen tenga mas pixeles.
             var maxX = anchoUtilTwips * 635.0;           // 1 twip = 635 EMU
+
+            var anchoFijo = im.AnchoPt is > 0 and var a ? Math.Min(maxX, a * 12700.0) : 0;
             var maxY = AltoUtilTwips() * 635.0 * 0.75;
-            double cx = px * 9525.0;                      // 1 px a 96 ppp = 9525 EMU
-            double cy = py * 9525.0;
+            var cx = anchoFijo > 0 ? anchoFijo : px * 9525.0;   // 1 px a 96 ppp = 9525 EMU
+            var cy = anchoFijo > 0 ? anchoFijo * py / px : py * 9525.0;
             var k = Math.Min(1, Math.Min(maxX / cx, maxY / cy));
             var ex = (long)(cx * k);
             var ey = (long)(cy * k);
@@ -1333,11 +1385,15 @@ public static class GeneradorWord
 
         // ---- tablas de Excel
 
-        private static void Tabla(StringBuilder sb, TablaMemoria t, double anchoUtilTwips)
+        /// <summary>
+        /// La tabla de un pedazo de hoja. Devuelve si escribio algo. El parrafo que la separa de lo que sigue no va aqui (ronda 25): lo
+        /// pone Cuerpo segun lo que sigue (SepararDeLaTabla).
+        /// </summary>
+        private static bool Tabla(StringBuilder sb, TablaMemoria t, double anchoUtilTwips)
         {
             if (t.Filas.Count == 0 || t.AnchosPt.Count == 0)
             {
-                return;
+                return false;
             }
 
             var k = EscalaTabla.Factor(t, anchoUtilTwips / 20.0);
@@ -1399,8 +1455,8 @@ public static class GeneradorWord
                 sb.Append("</w:tr>");
             }
 
-            // Dos tablas seguidas sin parrafo en medio Word las junta en una sola.
-            sb.Append("</w:tbl><w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"0\"/><w:rPr><w:sz w:val=\"8\"/></w:rPr></w:pPr></w:p>");
+            sb.Append("</w:tbl>");
+            return true;
         }
 
         private static void Celda(StringBuilder sb, CeldaTabla c, int ancho, int span, string? vMerge, bool continuacion,

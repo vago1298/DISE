@@ -21,7 +21,7 @@ public sealed partial class ArmadorMemoria
         }
 
         var dibujos = DibujosDeHoja.Leer(libro, hoja.Nombre);
-        var figuras = dibujos.Figuras.Where(f => !f.SoloMarcas && f.Formas > 0).ToList();
+        var figuras = dibujos.Figuras.Where(f => !f.SoloMarcas && f.Formas > 0 && !SoloCuadrosDeTexto(f) && !SinCroquis(hoja.Nombre, f)).ToList();
 
         if (figuras.Count == 0)
         {
@@ -50,6 +50,55 @@ public sealed partial class ArmadorMemoria
         }
 
         return res;
+    }
+
+    /// <summary>
+    /// Las hojas de torsion: de sus dibujos solo salen las imagenes pegadas (ronda 25: «también te dije que eliminaras esa fórmula que
+    /// pones tú»). Sus cuadros de texto son las formulas de Mo y de la excentricidad (MOMENTOS TORSIONANTES DINAMICO y ESTATICO) y
+    /// CÁLCULO DE TORSIÓN solo trae imagenes.
+    /// </summary>
+    public static readonly IReadOnlyList<string> HojasDeTorsion = new[] { "MOMENTOS TORSIONANTES DINAMICO", "MOMENTOS TORSIONANTES ESTATICO", "CÁLCULO DE TORSIÓN" };
+
+    /// <summary>¿Es una hoja de torsion (HojasDeTorsion, sin importar mayusculas ni espacios de mas)?</summary>
+    public static bool EsHojaDeTorsion(string hoja) => HojasDeTorsion.Any(h => string.Equals(h, hoja.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Un croquis que solo son cuadros de texto (ecuaciones de Office incluidas): uno o varios textos sueltos, o formas de una sola figura
+    /// que solo llevan texto (un rectangulo con su letrero), sin lineas, grupos ni imagenes. No sale en la memoria (ronda 25): con la
+    /// hoja como imagen de Excel ya va en la imagen (si cae en el rango) y como tabla de Word CadLink lo redibujaba aparte, fuera de
+    /// lugar, con la letra de las ecuaciones cambiada («Motn=Vne+n; e+n=+0.05 b n…» debajo de los momentos torsionantes). Los croquis de
+    /// verdad (formas, cotas, grupos) y las imagenes pegadas siguen.
+    /// </summary>
+    public static bool SoloCuadrosDeTexto(FiguraDeDibujos f) =>
+        f.Dibujos.Count > 0 && f.Dibujos.All(d => d.Clase == "texto" || (d.Clase == "forma" && d.Formas == 1 && d.Textos.Any(t => t.Trim().Length > 0)));
+
+    /// <summary>En las hojas de torsion no sale ningun croquis que no sea una imagen pegada (HojasDeTorsion).</summary>
+    public static bool SinCroquis(string hoja, FiguraDeDibujos f) => EsHojaDeTorsion(hoja) && f.Dibujos.Any(d => d.Clase != "imagen");
+
+    /// <summary>
+    /// ¿El pedazo no tiene nada que se vea? Ni un texto en sus celdas (con los valores de Excel en pantalla, si los hay) ni un dibujo
+    /// encima: son renglones en blanco (lo que queda despues de un salto de pagina de la hoja, o un rango que ya no trae datos).
+    /// </summary>
+    private bool PedazoVacio(LibroConFormato libro, HojaConFormato hoja, PiezaDeHoja pz, string ruta,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>? vivos)
+    {
+        IReadOnlyDictionary<(int Fila, int Columna), object?>? enVivo = null;
+        vivos?.TryGetValue(ClaveVivo(ruta, hoja.Nombre, pz.Caja), out enVivo);
+        var tabla = TablaDeHoja.Extraer(libro, hoja, pz.Rango, enVivo, pz.FilasFuera.ToList(), pz.ColumnasFuera.ToList(), pz.CeldasFuera);
+
+        if (tabla.Filas.Any(f => f.Celdas.Any(c => c is not null && c.Texto.Trim().Length > 0)))
+        {
+            return false;
+        }
+
+        if (hoja.Dibujos.Count == 0)
+        {
+            return true;
+        }
+
+        var r = pz.Rango;
+        return !DibujosDeHoja.Leer(libro, hoja.Nombre).Figuras.Any(f => !f.SoloMarcas && f.Celdas.Fila1 <= r.Fila2 && f.Celdas.Fila2 >= r.Fila1
+                                                                         && f.Celdas.Columna1 <= r.Columna2 && f.Celdas.Columna2 >= r.Columna1);
     }
 
     /// <summary>

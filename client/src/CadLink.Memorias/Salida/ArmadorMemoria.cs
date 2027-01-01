@@ -64,7 +64,11 @@ public sealed record BloqueTabla(TablaMemoria Tabla, string Libro, bool SaltoAnt
 public abstract record BloqueFigura(string Numero, string Pie) : Bloque;
 
 /// <summary>Una figura con su numero («1.3») y su pie.</summary>
-public sealed record BloqueImagen(string Ruta, string Numero, string Pie) : BloqueFigura(Numero, Pie);
+public sealed record BloqueImagen(string Ruta, string Numero, string Pie) : BloqueFigura(Numero, Pie)
+{
+    /// <summary>Lo que mide a lo ancho, pt (ImagenMemoria.AnchoPt), o null.</summary>
+    public double? AnchoPt { get; init; }
+}
 
 /// <summary>
 /// El diagrama de interaccion 3D de una hoja con el bloque CadLink_3D (columnas y muros de concreto
@@ -594,6 +598,7 @@ public sealed partial class ArmadorMemoria
     {
         _imagenes = imagenes;
         _datos = p.Datos;
+        _figuras3D = p.Figuras3D;
         _librosDeLaMemoria = p.Secciones.Where(x => x.Incluir && x.Fuente is { Archivo.Length: > 0 }).Select(x => ArchivoMemoria.Absoluta(Carpeta, x.Fuente!.Archivo))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var portada = string.IsNullOrWhiteSpace(p.Datos.ImagenPortada) ? null : ArchivoMemoria.Absoluta(Carpeta, p.Datos.ImagenPortada);
@@ -768,7 +773,7 @@ public sealed partial class ArmadorMemoria
             }
 
             figura++;
-            var bi = new BloqueImagen(ruta, $"{capitulo}.{figura}", Campos.Sustituir(img.Pie, _datos).Trim());
+            var bi = new BloqueImagen(ruta, $"{capitulo}.{figura}", Campos.Sustituir(img.Pie, _datos).Trim()) { AnchoPt = img.AnchoPt is > 0 ? img.AnchoPt : null };
             doc.Cuerpo.Add(bi);
             doc.Figuras.Add(bi);
 
@@ -912,6 +917,14 @@ public sealed partial class ArmadorMemoria
             {
                 var r = pz.Rango;
                 var esUltimo = ReferenceEquals(pz, piezas[^1]);
+
+                // Un pedazo sin nada que se vea (solo renglones en blanco, lo que sobra tras un salto de pagina de la hoja) no sale: su
+                // hoja nueva quedaba en blanco (ronda 25). Sus croquis si, si los hay.
+                if (PedazoVacio(libro, hoja, pz, ruta, vivos))
+                {
+                    PonerCroquis(doc, croquis, puestos, pz, comoImagen: false, esUltimo, Path.GetFileName(ruta), hoja.Nombre);
+                    continue;
+                }
 
                 // Como imagen de Excel: el pedazo entero o, si lleva celdas en blanco, sus partes (todas, o va como tabla).
                 var partes = PartesDeLaImagen(hoja, pz);
