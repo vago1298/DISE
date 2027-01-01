@@ -261,7 +261,7 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
                            + "|" + string.Join(",", Graficas.Select(g => g.Indice + ":" + g.Series.Count))
                            + (Figura is { } f ? "|3d:" + f.Fila.ToString(System.Globalization.CultureInfo.InvariantCulture) : string.Empty)
                            + (Dibujos.Any() ? "|dib:" + string.Join(",", Dibujos.Select(d => d.Figura.Huella)) : string.Empty)
-                           + (Modos is { } m ? "|modos:" + m.Huella : string.Empty)
+                           + (Modos is { } m ? "|modos:" + m.Huella + (m.Secciones is { } sec ? "|sec:" + sec.Huella : string.Empty) : string.Empty)
                            + (Refuerzo is { } rf ? "|ref:" + rf.Firma : string.Empty)
                            + (Sismo is not null ? "|sismo" : string.Empty)
                            // Lo leido de ETABS o SAP2000 para DESPLAZAMIENTOS HORIZONTALES va con la pagina: al leer otra vez, se rehace.

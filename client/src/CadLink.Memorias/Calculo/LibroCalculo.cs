@@ -389,6 +389,8 @@ public sealed partial class LibroCalculo
         libro.LeerDatos(zip);
         // Los desplazamientos leidos de ETABS o de SAP2000 (LibroCalculo.Desplazamientos.cs).
         libro.LeerDesplazamientosLeidos(zip);
+        // Las secciones de las barras y los espesores de las areas para la vista «Extruido» (Calculo/SeccionesDelModelo.cs).
+        libro.LeerSecciones(zip);
         libro.Formulas = libro._hojas.Sum(h => h.Celdas.Values.Count(c => c.Formula));
         // FSit y FRes de ESPECTRO (ER) siempre como PRODISIS, tambien en una copia de antes (RespuestaEnRocaDeHoja).
         RespuestaEnRocaDeHoja.AlLeer(libro);
@@ -817,9 +819,7 @@ public sealed partial class LibroCalculo
 
                     break;
                 case NNombre nn:
-                    var hoja = nn.Hoja ?? c.Hoja;
-
-                    if (nombresVistos.Add(hoja.Indice + "|" + nn.Nombre) && ArbolDeNombre(nn.Nombre, hoja) is { } an)
+                    if (nombresVistos.Add(LlaveDeNombre(nn, c.Hoja)) && ArbolDe(nn, c.Hoja) is { } an)
                     {
                         Recorrer(an, new Contexto(c.Hoja, c.Fila, c.Columna, 0, 0, false));
                     }
@@ -956,8 +956,15 @@ public sealed partial class LibroCalculo
         {
             var j = nombre.IndexOf(']');
 
-            if (j > 1 && int.TryParse(nombre.AsSpan(1, j - 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out var n)
-                && n >= 1 && n <= _externos.Count)
+            var n = -1;
+
+            if (j > 1 && int.TryParse(nombre.AsSpan(1, j - 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out n) && n == 0)
+            {
+                // «[0]Hoja!A1»: el libro 0 es este mismo.
+                return Hoja(nombre[(j + 1)..]);
+            }
+
+            if (n >= 1 && n <= _externos.Count)
             {
                 var hoja = nombre[(j + 1)..];
 
@@ -986,10 +993,42 @@ public sealed partial class LibroCalculo
         }
     }
 
-    internal object? EvaluarNombre(string nombre, HojaCalculo hoja, in Contexto c)
+    internal object? EvaluarNombre(NNombre nn, in Contexto c)
     {
-        var arbol = ArbolDeNombre(nombre, hoja);
+        var arbol = ArbolDe(nn, c.Hoja);
         return arbol is null ? ErroresExcel.Nombre : arbol.Evaluar(this, new Contexto(c.Hoja, c.Fila, c.Columna, 0, 0, c.Matricial));
+    }
+
+    /// <summary>
+    /// El arbol del nombre de una formula que esta en la hoja «contexto»: «Hoja!Nombre», el local de esa hoja
+    /// (si no, el del libro); «Nombre», el local de la hoja de la formula (si no, el del libro); «[0]!Nombre»,
+    /// el del libro (si no hay, el local de una hoja si solo una lo tiene).
+    /// </summary>
+    internal Nodo? ArbolDe(NNombre nn, HojaCalculo contexto) =>
+        nn.DelLibro ? ArbolDelLibro(nn.Nombre) : ArbolDeNombre(nn.Nombre, nn.Hoja ?? contexto);
+
+    /// <summary>La llave de un nombre para no recorrerlo dos veces (la hoja donde se busca, o «[0]» si es del libro).</summary>
+    internal static string LlaveDeNombre(NNombre nn, HojaCalculo contexto) =>
+        (nn.DelLibro ? "[0]" : (nn.Hoja ?? contexto).Indice.ToString(CultureInfo.InvariantCulture)) + "|" + nn.Nombre;
+
+    /// <summary>«[0]!Nombre»: el nombre del libro; si no lo hay, el local de una hoja cuando solo una hoja lo tiene.</summary>
+    private Nodo? ArbolDelLibro(string nombre)
+    {
+        if (_nombres.TryGetValue(nombre, out var global))
+        {
+            return ArbolLeido(global, "|" + nombre);
+        }
+
+        if (_nombresSinMayusculas.TryGetValue(nombre, out var global2))
+        {
+            return ArbolLeido(global2, "|~" + nombre.ToUpperInvariant());
+        }
+
+        var clave = nombre.ToUpperInvariant();
+        var locales = _nombresLocalesSinMayusculas.Where(p => p.Key.Nombre == clave).Take(2).ToList();
+        return locales.Count == 1
+            ? ArbolLeido(locales[0].Value, locales[0].Key.Hoja.ToString(CultureInfo.InvariantCulture) + "|~" + clave)
+            : null;
     }
 
     /// <summary>El arbol de un nombre definido (el local de la hoja, si no el del libro), o null.</summary>
@@ -1024,6 +1063,12 @@ public sealed partial class LibroCalculo
             return null;
         }
 
+        return ArbolLeido(texto, llave);
+    }
+
+    /// <summary>El arbol del texto de un nombre, leido una sola vez (null si no se entiende).</summary>
+    private Nodo? ArbolLeido(string texto, string llave)
+    {
         if (!_arbolesNombre.TryGetValue(llave, out var arbol))
         {
             try

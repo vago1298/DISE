@@ -83,7 +83,7 @@ internal sealed class DesplazamientosEnLaMemoria : IDibujoDeLaMemoria
         if (hoja.Calculo.DesplazamientosLeidos(hoja.Hoja.Nombre) is { Nudos: >= 2 } leidos
             && conDatos.Where(t => leidos.Caso(t.Estado, t.Direccion) is not null).ToList() is { Count: > 0 } conLeidos)
         {
-            var reales = DesplazamientosEnTresD.FigurasLeidas(conLeidos, leidos, avisos);
+            var reales = DesplazamientosEnTresD.FigurasLeidas(conLeidos, leidos, avisos, Extruido(hoja), hoja.Calculo.SeccionesLeidas());
             var resto = conDatos.Except(conLeidos).ToList();
 
             if (resto.Count == 0)
@@ -105,7 +105,7 @@ internal sealed class DesplazamientosEnLaMemoria : IDibujoDeLaMemoria
     {
         if (DelModelo(hoja) is { } m)
         {
-            return DesplazamientosEnTresD.Figuras(conDatos, m.Modelo, m.Origen, m.Huella, avisos);
+            return DesplazamientosEnTresD.Figuras(conDatos, m.Modelo, m.Origen, m.Huella, avisos, Extruido(hoja));
         }
 
         if (Caja(hoja.Calculo, alturas) is { } caja)
@@ -113,7 +113,7 @@ internal sealed class DesplazamientosEnLaMemoria : IDibujoDeLaMemoria
             // Ronda 23: sin nota debajo de la figura; que no es el modelo lo dice un aviso de la vista previa.
             avisos.Add($"cómo se mueve el edificio se dibuja sobre {caja.Origen}: la memoria no trae el libro MODOS DE VIBRACION con el modelo guardado "
                        + "(pulsa «Extraer Modos»).");
-            return DesplazamientosEnTresD.Figuras(conDatos, caja.Modelo, caja.Origen, caja.Huella, avisos);
+            return DesplazamientosEnTresD.Figuras(conDatos, caja.Modelo, caja.Origen, caja.Huella, avisos, Extruido(hoja));
         }
 
         avisos.Add("no se dibuja cómo se mueve el edificio: la memoria no trae el libro MODOS DE VIBRACION con el modelo guardado (pulsa «Extraer Modos») "
@@ -122,6 +122,9 @@ internal sealed class DesplazamientosEnLaMemoria : IDibujoDeLaMemoria
     }
 
     private static string Estado(DesplazamientosDeUnaDireccion t) => t.EsColapso ? "colapso" : "servicio";
+
+    /// <summary>Ronda 23: si en la vista de la hoja se escogio «Extruido» (el dato de CadLink de la copia); por omision, lineas.</summary>
+    private static bool Extruido(HojaParaDibujar hoja) => EstiloDeVista3D.EsExtruido(hoja.Calculo, hoja.Hoja.Nombre);
 
     /// <summary>El modelo del primer libro de modos de la memoria que lo tiene guardado, o null.</summary>
     private static (ModosEnTresD.Modelo Modelo, string Origen, string Huella)? DelModelo(HojaParaDibujar hoja)
@@ -322,7 +325,7 @@ public static class DesplazamientosEnTresD
     /// misma en las tablas de un mismo estado.
     /// </summary>
     internal static IReadOnlyList<FiguraDeCadLink> Figuras(IReadOnlyList<DesplazamientosDeUnaDireccion> tablas, ModosEnTresD.Modelo m, string origen,
-        string huellaModelo, List<string> avisos)
+        string huellaModelo, List<string> avisos, bool extruido = false)
     {
         ArgumentNullException.ThrowIfNull(tablas);
         ArgumentNullException.ThrowIfNull(m);
@@ -364,7 +367,14 @@ public static class DesplazamientosEnTresD
             // mm del dibujo por mm de la hoja: amp (en unidades del modelo) es umax.
             var escala = umax > 0 ? amp / unidad * 1000 / umax : 0;
             var escena = Escena(m, t, formas[k], amp, umax, escala, vista);
-            var huella = "desplazamientos|" + huellaModelo + "|" + t.Estado + "|" + t.Direccion + "|" + t.Factor.ToString("R", Inv) + "|"
+
+            // Ronda 23: con «Extruido» en la hoja, las barras y las areas como solidos (SolidosDelModelo).
+            if (extruido)
+            {
+                SolidosDelModelo.ExtruirDesplazamientos(escena, m, formas[k], amp, vista, null);
+            }
+
+            var huella = "desplazamientos|" + huellaModelo + (extruido ? "|extruido|" + (m.Secciones?.Huella ?? "por-tipo") : string.Empty) + "|" + t.Estado + "|" + t.Direccion + "|" + t.Factor.ToString("R", Inv) + "|"
                          + string.Join(";", t.Entrepisos.Select(e => e.Altura.ToString("R", Inv) + "," + e.Desplazamiento.ToString("R", Inv) + ","
                                                                   + e.Distorsion.ToString("R", Inv) + "," + e.Limite.ToString("R", Inv)));
             res.Add(new FiguraDeCadLink(Pie(t), new[] { escena }, huella));
@@ -452,7 +462,8 @@ public static class DesplazamientosEnTresD
     /// Las figuras con lo leido de ETABS o SAP2000 (la «foto» de la vista 3D de la hoja: la misma vista, los colores y la amplificacion,
     /// encuadrada), una por tabla que tiene su caso, en su orden.
     /// </summary>
-    internal static IReadOnlyList<FiguraDeCadLink> FigurasLeidas(IReadOnlyList<DesplazamientosDeUnaDireccion> tablas, DesplazamientosDeEtabs d, List<string> avisos)
+    internal static IReadOnlyList<FiguraDeCadLink> FigurasLeidas(IReadOnlyList<DesplazamientosDeUnaDireccion> tablas, DesplazamientosDeEtabs d, List<string> avisos,
+        bool extruido = false, SeccionesDelModelo? secciones = null)
     {
         var m = ModeloDe(d);
         var amp = Amplitud(m);
@@ -473,6 +484,13 @@ public static class DesplazamientosEnTresD
             var (forma, umax, _) = formas[c.Rol];
             var escala = umax > 0 ? amp * 1000 / umax : 0;
             var escena = Escena(m, t, forma, amp, umax, escala, vista);
+
+            // Ronda 23: con «Extruido» en la hoja, las barras y las areas como solidos con sus secciones leidas (SolidosDelModelo).
+            if (extruido)
+            {
+                SolidosDelModelo.ExtruirDesplazamientos(escena, m, forma, amp, vista, secciones);
+            }
+
             var fuente = $"desplazamientos del caso {c.Nombre} leídos de {d.Programa}";
             var mayor = c.MayorEnSuDireccion;
             var tabla = t.Entrepisos.Count == 0 ? 0 : t.Entrepisos.Max(e => Math.Abs(e.Desplazamiento));
@@ -484,7 +502,7 @@ public static class DesplazamientosEnTresD
                            + $"({Mm(tabla)} mm): la tabla o lo leído es de otro análisis.");
             }
 
-            var huella = "desplazamientos-leidos|" + d.Huella + "|" + t.Estado + "|" + t.Direccion + "|" + t.Factor.ToString("R", Inv) + "|"
+            var huella = "desplazamientos-leidos|" + d.Huella + (extruido ? "|extruido|" + (secciones?.Huella ?? "por-tipo") : string.Empty) + "|" + t.Estado + "|" + t.Direccion + "|" + t.Factor.ToString("R", Inv) + "|"
                          + string.Join(";", t.Entrepisos.Select(e => e.Altura.ToString("R", Inv) + "," + e.Desplazamiento.ToString("R", Inv) + ","
                                                                   + e.Distorsion.ToString("R", Inv) + "," + e.Limite.ToString("R", Inv)));
             res.Add(new FiguraDeCadLink(Pie(t) + "; " + fuente, new[] { escena }, huella));

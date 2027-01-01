@@ -167,6 +167,9 @@ public static class ModosEnTresD
     internal sealed record Modelo(double[] Xyz, int[] Barras, List<(bool Muro, int[] V)> Areas, double Altura)
     {
         public int Nudos => Xyz.Length / 3;
+
+        /// <summary>Las secciones leidas de su libro para «Extruido» (ronda 23), o null.</summary>
+        public SeccionesDelModelo? Secciones { get; init; }
     }
 
     internal static Modelo? LeerModelo(ModosApp app)
@@ -190,7 +193,7 @@ public static class ModosEnTresD
             i += 2 + nv;
         }
 
-        return new Modelo(xyz, barras, areas, app.Altura > 0 ? app.Altura : 1);
+        return new Modelo(xyz, barras, areas, app.Altura > 0 ? app.Altura : 1) { Secciones = app.Secciones };
     }
 
     // ---------------------------------------------------------------- las figuras
@@ -241,8 +244,16 @@ public static class ModosEnTresD
         {
             var direccion = Direccion(x.Modo, m, x.U);
             var pie = Pie(x.Modo, direccion);
-            return new FiguraDeCadLink(pie, new[] { Escena(m, x.Modo, x.U, amp, escala, vista, direccion) },
-                "modos-3d|" + app.Huella + "|" + x.Modo.Indice.ToString(Inv));
+            var escena = Escena(m, x.Modo, x.U, amp, escala, vista, direccion);
+
+            // Ronda 23: con «Extruido» en la hoja, las barras y las areas como solidos (SolidosDelModelo).
+            if (app.Extruido)
+            {
+                SolidosDelModelo.ExtruirModo(escena, m, x.U, amp, vista);
+            }
+
+            return new FiguraDeCadLink(pie, new[] { escena },
+                "modos-3d|" + app.Huella + "|" + x.Modo.Indice.ToString(Inv) + (app.Extruido ? "|extruido|" + (app.Secciones?.Huella ?? "por-tipo") : string.Empty));
         }).ToList();
     }
 
@@ -411,6 +422,13 @@ public static class ModosEnTresD
 
         /// <summary>Que tan lejos queda del ojo (mayor = mas lejos).</summary>
         public double Profundidad(double x, double y, double z) => -(((x - _cx) * _ex) + ((y - _cy) * _ey) + ((z - _cz) * _ez));
+
+        /// <summary>Hacia el ojo, a la derecha y hacia arriba de la vista (para los solidos: que caras se ven y su luz).</summary>
+        internal (double X, double Y, double Z) HaciaElOjo => (_ex, _ey, _ez);
+
+        internal (double X, double Y, double Z) Derecha => (_rx, _ry, 0);
+
+        internal (double X, double Y, double Z) Arriba => (_ux, _uy, _uz);
 
         /// <summary>Un eje del modelo en pantalla (para la triada), sin escala.</summary>
         public (double X, double Y) Eje(double x, double y, double z) => ((x * _rx) + (y * _ry), -((x * _ux) + (y * _uy) + (z * _uz)));

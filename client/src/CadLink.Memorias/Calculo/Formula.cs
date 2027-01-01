@@ -218,13 +218,14 @@ internal sealed class NReferencia : Nodo
     }
 }
 
-/// <summary>Un nombre definido del libro («SISMOX», «h»).</summary>
+/// <summary>Un nombre definido del libro («SISMOX», «h», «Hoja!Nombre», «[0]!Nombre»).</summary>
 internal sealed class NNombre : Nodo
 {
-    public NNombre(string nombre, HojaCalculo? hoja)
+    public NNombre(string nombre, HojaCalculo? hoja, bool delLibro = false)
     {
         Nombre = nombre;
         Hoja = hoja;
+        DelLibro = delLibro;
     }
 
     public string Nombre { get; }
@@ -232,7 +233,13 @@ internal sealed class NNombre : Nodo
     /// <summary>«Hoja!Nombre»: el nombre local de esa hoja.</summary>
     public HojaCalculo? Hoja { get; }
 
-    internal override object? Evaluar(LibroCalculo l, in Contexto c) => l.EvaluarNombre(Nombre, Hoja ?? c.Hoja, c);
+    /// <summary>
+    /// «[0]!Nombre»: asi escribe Excel en el archivo un nombre del libro (el libro 0 es este mismo). Se busca
+    /// el nombre del libro, no el local de la hoja de la formula (LibroCalculo.ArbolDe).
+    /// </summary>
+    public bool DelLibro { get; }
+
+    internal override object? Evaluar(LibroCalculo l, in Contexto c) => l.EvaluarNombre(this, c);
 }
 
 internal sealed class NFuncion : Nodo
@@ -651,6 +658,22 @@ internal sealed class LectorFormula
 
             var libro = _s[_i..(j + 1)];
             _i = j + 1;
+
+            if (Car == '!')
+            {
+                // «[0]!Nombre»: un nombre del libro (0 = este libro). «[1]!Nombre» seria un nombre de otro
+                // libro, que CadLink no tiene: la celda conserva lo que guardo Excel.
+                _i++;
+                var nombre = Identificador();
+
+                if (libro != "[0]")
+                {
+                    throw new FormulaInvalida("nombre de otro libro (" + libro + "!" + nombre + ")");
+                }
+
+                return new NNombre(nombre, null, delLibro: true);
+            }
+
             var hoja = Identificador();
             Esperar('!');
             return EnHoja(libro + hoja);

@@ -71,6 +71,9 @@ public static class DatosDeHoja
         new DatoDeHoja(12, DesplazamientosDeEtabs.Roles[1].Dato, "caso de servicio en Y", null, Texto: true),
         new DatoDeHoja(13, DesplazamientosDeEtabs.Roles[2].Dato, "caso de colapso en X", null, Texto: true),
         new DatoDeHoja(14, DesplazamientosDeEtabs.Roles[3].Dato, "caso de colapso en Y", null, Texto: true),
+
+        // Ronda 23: «Líneas» o «Extruido» en la vista 3D de los modos y de DESPLAZAMIENTOS HORIZONTALES (EstiloDeVista3D); la memoria lo sigue.
+        new DatoDeHoja(15, EstiloDeVista3D.Dato, "vista 3D (líneas o extruido)", EstiloDeVista3D.Opciones),
     };
 
     public static DatoDeHoja? DeColumna(int columna) => Todos.FirstOrDefault(d => d.Columna == columna);

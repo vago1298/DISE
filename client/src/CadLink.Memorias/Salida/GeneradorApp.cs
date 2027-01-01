@@ -313,7 +313,8 @@ public static class GeneradorApp
 
         if (modos is not null)
         {
-            sb.Append(ModosHtml.Script);
+            // Ronda 23: el de los solidos de «Extruido» (SolidosHtml) va antes del de los modos, que lo usa.
+            sb.Append(SolidosHtml.Script).Append(ModosHtml.Script);
         }
 
         if (app.Refuerzo is not null)
@@ -329,7 +330,7 @@ public static class GeneradorApp
         // Los datos de los cuatro lienzos (solo con algo leido de ETABS o SAP2000) y su script, despues del de la pagina.
         if (despl is not null && DesplazamientosHtml.Datos(despl, oscuro) is { } datosDz)
         {
-            sb.Append("<script>window.__despl=").Append(datosDz).Append(";</script>").Append(DesplazamientosHtml.Script);
+            sb.Append("<script>window.__despl=").Append(datosDz).Append(";</script>").Append(SolidosHtml.Script).Append(DesplazamientosHtml.Script);
         }
 
         sb.Append("</body></html>");

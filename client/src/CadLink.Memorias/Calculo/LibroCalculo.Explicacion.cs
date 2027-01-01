@@ -110,13 +110,13 @@ public sealed partial class LibroCalculo
                         break;
                     case NNombre nn:
                         var h = nn.Hoja ?? hoja;
-                        var llave = h.Indice + "|" + nn.Nombre;
+                        var llave = LlaveDeNombre(nn, hoja);
 
                         if (!porNombre.TryGetValue(llave, out var deNombre))
                         {
                             deNombre = new List<HojaCalculo?>();
                             porNombre[llave] = deNombre;
-                            Juntar(ArbolDeNombre(nn.Nombre, h), h, deNombre);
+                            Juntar(ArbolDe(nn, hoja), h, deNombre);
                         }
 
                         // Lo que el nombre dice sin hoja es de la hoja de la formula (como al evaluarlo).

@@ -222,6 +222,15 @@ public sealed class ModosApp
 
     /// <summary>Cuantos modos se animan.</summary>
     public int ModosAnimados => Modos.Count(m => m.Desplazamientos is not null);
+
+    /// <summary>Ronda 23: las secciones leidas de ETABS o SAP2000 (la parte de CadLink de la copia), o null: la vista «Extruido» y la memoria.</summary>
+    public SeccionesDelModelo? Secciones { get; internal set; }
+
+    /// <summary>Ronda 23: lo escogido en la vista («lineas» o «extruido», el dato de CadLink de la hoja), o null si nunca se escogio.</summary>
+    public string? Estilo { get; internal set; }
+
+    /// <summary>Si la memoria dibuja los modos extruidos (lo escogido en la vista; por omision, lineas).</summary>
+    public bool Extruido => Estilo == EstiloDeVista3D.Extruido;
 }
 
 /// <summary>Lee de la hoja auxiliar el modelo y sus modos de vibrar, para animarlos en la pagina.</summary>
@@ -315,6 +324,8 @@ internal static class ModosDeHoja
         try
         {
             var app = Armar(LeerDelLibro(calc, formato, hf.Nombre, vivos, fila, columna, rNudos, rConex, rDespl, rNN, rNC, rNM));
+            app.Secciones = calc.SeccionesLeidas();
+            app.Estilo = EstiloDeVista3D.Escogido(calc, hf.Nombre);
 
             if (vivos is null)
             {

@@ -21,6 +21,8 @@ Attribute VB_Name = "CadLinkDesplazamientos"
 '       Todo en kN-m (coordenadas en m; CadLink pasa los desplazamientos a mm). Al terminar, pase lo que pase, el
 '       programa vuelve a sus unidades y a los casos que tenía seleccionados para la salida.
 '       Lo leído va a la parte de CadLink de la copia del libro (DesplazamientosVba), nunca a una celda.
+'       Ronda 23: también las secciones de las barras y los espesores de las áreas, para la vista «Extruido»
+'       (CadLinkSecciones.LeerSeccionesDelModelo).
 '
 '   Cualquier falla de la API (un COM que no contesta, «COM target does not implement IDispatch») se atrapa y se
 '   dice en el cuadro; el libro se queda como estaba.
@@ -57,6 +59,7 @@ Private Sub Leer(ByVal deSap As Boolean)
     Dim u1() As Double, u2() As Double, u3() As Double, g1() As Double, g2() As Double, g3() As Double
     Dim conGrupo As Boolean, ultimoError As String, ver As String, archivo As String, nivel As String, nomProg As String
     Dim hallados(0 To 3) As String
+    Dim secc As String
 
     If deSap Then prog = "SAP2000" Else prog = "ETABS"
     Set d = CreateObject("CadLink.Desplazamientos")
@@ -220,7 +223,12 @@ Private Sub Leer(ByVal deSap As Boolean)
         GoTo Restaurar
     End If
 
+    ' Ronda 23: las secciones de las barras y los espesores de las áreas, para la vista «Extruido» (CadLinkSecciones).
+    Application.StatusBar = prog & ": leyendo las secciones..."
+    secc = CadLinkSecciones.LeerSeccionesDelModelo(sm, prog, ver, lectura)
+
     msg = d.Guardar()
+    If Len(secc) > 0 Then msg = msg & vbCrLf & vbCrLf & "Para la vista «Extruido»: " & secc & "."
     icono = vbInformation
 
 Restaurar:
