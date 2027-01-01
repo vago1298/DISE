@@ -309,15 +309,13 @@ internal static class PruebaRonda26
             && Lanza(() => CargasDelModelo.DeJson("{\"version\": 99}")) && CargasDelModelo.Leer(Path.Combine(carpeta, "no-hay")) is null);
 
         var tablas = EstadosDeCargaEnLaMemoria.Tablas(c);
-        Check("[41.4] tres tablas como las de ETABS: «TABLE:  Load Pattern Definitions» (Name, Type, Self Weight Multiplier), «Load Case Definitions» (Name, Type) y «Load Combination Definitions» (Name, Load Name, SF, Type)",
-            tablas.Count == 3 && tablas[0].Titulo == "TABLE:  Load Pattern Definitions" && tablas[0].Columnas.SequenceEqual(new[] { "Name", "Type", "Self Weight Multiplier" })
-            && tablas[1].Titulo == "TABLE:  Load Case Definitions" && tablas[1].Columnas.SequenceEqual(new[] { "Name", "Type" })
-            && tablas[2].Titulo == "TABLE:  Load Combination Definitions" && tablas[2].Columnas.SequenceEqual(new[] { "Name", "Load Name", "SF", "Type" })
-            && !tablas[0].EspacioAntes && tablas[1].EspacioAntes && tablas[2].EspacioAntes);
-        Check("[41.4] un renglón por término de cada combinación, con el nombre repetido (como en la memoria modelo) y el factor como lo escribe ETABS (1.3, 0.3, 1)",
-            tablas[2].Filas.Count == 8 && tablas[2].Filas[0].SequenceEqual(new[] { "1.3 CM + 1.5 CVMAX", "Dead", "1.3", "Linear Add" })
-            && tablas[2].Filas[4].SequenceEqual(new[] { "30%SX + 100%SY + TY", "SX_DIN", "0.3", "Linear Add" }) && tablas[2].Filas[6][3] == "Envelope"
-            && tablas[0].Filas[0].SequenceEqual(new[] { "Dead", "Dead", "1" }) && tablas[0].Filas[1][2] == "0");
+        Check("[41.4] ronda 27: una sola tabla, como la memoria modelo: «TABLE:  Load Combination Definitions» con Name y Load Name (sin patrones, casos, SF ni Type)",
+            tablas.Count == 1 && tablas[0].Titulo == "TABLE:  Load Combination Definitions" && tablas[0].Columnas.SequenceEqual(new[] { "Name", "Load Name" })
+            && tablas[0].AnchosPt.SequenceEqual(new[] { 231.0, 126.0 }) && !tablas[0].EspacioAntes);
+        Check("[41.4] un renglón por término de cada combinación, con el nombre repetido (como en la memoria modelo)",
+            tablas[0].Filas.Count == 8 && tablas[0].Filas[0].SequenceEqual(new[] { "1.3 CM + 1.5 CVMAX", "Dead" })
+            && tablas[0].Filas[4].SequenceEqual(new[] { "30%SX + 100%SY + TY", "SX_DIN" }) && tablas[0].Filas[6].SequenceEqual(new[] { "ENVOLX", "ASX" })
+            && tablas[0].Filas.All(f => f.Count == 2));
 
         // En la memoria: 2.1.2 con sus tablas; el Word con el formato de la exportacion de ETABS y la vista previa igual.
         var p = EditorMemoria.Nueva(new DatosMemoria { Proyecto = "CARGAS" });
@@ -327,27 +325,36 @@ internal static class PruebaRonda26
         var doc = new ArmadorMemoria(carpeta).Armar(p);
         var i212 = doc.Cuerpo.FindIndex(b => b is BloqueTitulo { Numero: "2.1.2" });
         var i22 = doc.Cuerpo.FindIndex(b => b is BloqueTitulo { Numero: "2.2" });
-        Check("[41.4] con cargas.json, las tres tablas en 2.1.2 (entre su título y 2.2)", i212 > 0 && i22 > i212
-            && doc.Cuerpo.GetRange(i212, i22 - i212).OfType<BloqueTablaDelModelo>().Count() == 3);
+        Check("[41.4] con cargas.json, la tabla en 2.1.2 (entre su título y 2.2) y ninguna más en la memoria", i212 > 0 && i22 > i212
+            && doc.Cuerpo.GetRange(i212, i22 - i212).OfType<BloqueTablaDelModelo>().Count() == 1 && doc.Cuerpo.OfType<BloqueTablaDelModelo>().Count() == 1);
         var docx = Path.Combine(carpeta, "cargas.docx");
         GeneradorWord.Escribir(doc, docx);
         var w = Parte(docx, "word/document.xml");
-        var inicio = w.IndexOf("TABLE:  Load Pattern Definitions", StringComparison.Ordinal);
+        var inicio = w.IndexOf("TABLE:  Load Combination Definitions", StringComparison.Ordinal);
         var tbls = Regex.Matches(w, "<w:tbl><w:tblPr><w:tblW[^>]*/><w:jc w:val=\"center\"/>.*?</w:tbl>", RegexOptions.Singleline).Select(m => m.Value).Where(x => x.Contains("TABLE:  ", StringComparison.Ordinal)).ToList();
-        Check("[41.4] en el Word: tres tablas de Word (no imágenes), centradas, con el título en turquesa (33CCCC) de todo el ancho y los encabezados en amarillo (FFFF00), en negritas",
-            inicio > 0 && tbls.Count == 3 && tbls.All(x => x.Contains("<w:gridSpan w:val=", StringComparison.Ordinal) && x.Contains("w:fill=\"33CCCC\"", StringComparison.Ordinal)
-                                                          && Regex.Matches(x, "w:fill=\"FFFF00\"").Count >= 4 && x.Contains("<w:b/>", StringComparison.Ordinal)));
-        Check("[41.4] … los tres renglones de arriba se repiten en cada hoja (tblHeader) y ningún renglón se parte (cantSplit); Aptos Narrow de 11 pt y la rejilla gris clara",
+        Check("[41.4] en el Word: una tabla de Word (no imagen), centrada, con el título en turquesa (33CCCC) de todo el ancho y los encabezados en amarillo (FFFF00), en negritas",
+            inicio > 0 && tbls.Count == 1 && !w.Contains("Load Pattern Definitions", StringComparison.Ordinal) && !w.Contains("Load Case Definitions", StringComparison.Ordinal)
+            && tbls.All(x => x.Contains("<w:gridSpan w:val=\"2\"/>", StringComparison.Ordinal) && x.Contains("w:fill=\"33CCCC\"", StringComparison.Ordinal)
+                             && Regex.Matches(x, "w:fill=\"FFFF00\"").Count == 4 && x.Contains("<w:b/>", StringComparison.Ordinal)));
+        var t0 = tbls.Count > 0 ? tbls[0] : string.Empty;
+        var textos = Regex.Matches(t0, "<w:t xml:space=\"preserve\">([^<]*)</w:t>").Select(m => m.Groups[1].Value).ToList();
+        Check("[41.4] … la estructura de la memoria modelo: dos columnas de 231 y 126 pt (4620 y 2520 twips), el título, Name y Load Name centrados, el renglón de unidades vacío y luego Name | Load Name por término",
+            t0.Contains("<w:tblGrid><w:gridCol w:w=\"4620\"/><w:gridCol w:w=\"2520\"/></w:tblGrid>", StringComparison.Ordinal)
+            && textos.Take(3).SequenceEqual(new[] { "TABLE:  Load Combination Definitions", "Name", "Load Name" })
+            && textos.Skip(3).Take(4).SequenceEqual(new[] { "1.3 CM + 1.5 CVMAX", "Dead", "1.3 CM + 1.5 CVMAX", "PERMANENTE" })
+            && textos.Count == 3 + (8 * 2) && !textos.Contains("Linear Add") && !textos.Contains("1.3"));
+        Check("[41.4] … los tres renglones de arriba se repiten en cada hoja (tblHeader) y ningún renglón se parte (cantSplit); Aptos Narrow de 14 pt (los 11 pt de Excel como se ven en la hoja), renglones de 18.65 pt y la rejilla gris clara",
             tbls.All(x => Regex.Matches(x, "<w:tblHeader/>").Count == 3 && Regex.Matches(x, "<w:cantSplit/>").Count == Regex.Matches(x, "<w:tr>").Count
-                          && x.Contains("w:ascii=\"Aptos Narrow\"", StringComparison.Ordinal) && x.Contains("<w:sz w:val=\"22\"/>", StringComparison.Ordinal)
+                          && Regex.Matches(x, "<w:trHeight w:val=\"373\" w:hRule=\"atLeast\"/>").Count == Regex.Matches(x, "<w:tr>").Count
+                          && x.Contains("w:ascii=\"Aptos Narrow\"", StringComparison.Ordinal) && x.Contains("<w:sz w:val=\"28\"/>", StringComparison.Ordinal)
                           && x.Contains("w:color=\"E0E0E0\"", StringComparison.Ordinal)));
-        Check("[41.4] … con cada patrón, caso y término (1.3 CM + 1.5 CVMAX · Dead · 1.3 · Linear Add)",
-            tbls[2].Contains(">1.3 CM + 1.5 CVMAX<", StringComparison.Ordinal) && tbls[2].Contains(">Envelope<", StringComparison.Ordinal) && tbls[0].Contains(">Superimposed Dead<", StringComparison.Ordinal)
-            && tbls[1].Contains(">Modal - Eigen<", StringComparison.Ordinal) && Regex.Matches(tbls[2], "<w:tr>").Count == 3 + 8);
+        Check("[41.4] … con cada término (30%SX + 100%SY + TY · SX_DIN, ENVOLX · BSX)",
+            t0.Contains(">30%SX + 100%SY + TY<", StringComparison.Ordinal) && t0.Contains(">BSX<", StringComparison.Ordinal) && Regex.Matches(t0, "<w:tr>").Count == 3 + 8);
         PruebaVistas25.RevisarSaltos(w, "[41.4] el Word con 2.1.2");
         var html = GeneradorHtml.Escribir(doc, GeneradorWord.AnchoUtilPt(), encabezados: GeneradorWord.Encabezados());
         Check("[41.4] en la vista previa las mismas tablas, con sus tres renglones de arriba en su thead (la paginación los repite al partirla)",
-            Regex.Matches(html, "<table class=\"csi\"").Count == 3 && Regex.Matches(html, "<thead><tr class=\"csi-tit\"><td colspan=\"[234]\">TABLE:  ").Count == 3
+            Regex.Matches(html, "<table class=\"csi\"").Count == 1 && Regex.Matches(html, "<thead><tr class=\"csi-tit\"><td colspan=\"2\">TABLE:  Load Combination Definitions").Count == 1
+            && html.Contains("<col style=\"width:231pt\"><col style=\"width:126pt\">", StringComparison.Ordinal) && !html.Contains("Load Pattern Definitions", StringComparison.Ordinal)
             && html.Contains("table.csi tr.csi-enc td{background:#FFFF00", StringComparison.Ordinal) && html.Contains("copia.appendChild(t.tHead.cloneNode(true))", StringComparison.Ordinal));
 
         // «Agregar vistas del modelo» con las cargas: las guarda y crea 2.1.2 si alguien la quito.
