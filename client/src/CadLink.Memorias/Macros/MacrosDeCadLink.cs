@@ -41,7 +41,11 @@ namespace CadLink.Memorias.Macros;
 //    - en la hoja PANEL de Rev. Muros.Mampo, «LEER TODO DE ETABS»: las macros de ETABS del libro que
 //      hay que correr una por una (longitud de muros, elementos mecanicos del grupo y el analisis que
 //      tenga el modelo, antepechos, distorsiones y actualizar filas), con una sola conexion y un solo
-//      cuadro al final: CadLinkMampo.bas (con CadLinkEtabs.bas).
+//      cuadro al final: CadLinkMampo.bas (con CadLinkEtabs.bas);
+//    - en la hoja DESPLAZAMIENTOS HORIZONTALES de 1. ANALISIS SISMICO DINAMICO, «Leer desplazamientos de ETABS» y «Leer
+//      desplazamientos de SAP2000» (ronda 22): la geometria del modelo y los desplazamientos de los nudos de SERVICIO X, SERVICIO Y,
+//      SX_DIN y SY_DIN, a la parte de CadLink de la copia (CreateObject("CadLink.Desplazamientos")): CadLinkDesplazamientos.bas. Sus
+//      botones no son de la hoja: van en la vista, junto a cada tabla (Salida/DesplazamientosHtml), asi que Botones no da ninguno.
 //
 //  Su codigo es VBA, como el de los demas botones: un modulo escrito para CadLink (recurso del
 //  ensamblado) que se suma a los modulos del libro cuando se leen sus macros (MacrosDelLibro), y sus
@@ -160,15 +164,29 @@ public static class MacrosDeCadLink
     /// <summary>La hoja donde va el boton de Rev. Muros.Mampo: la de los botones del libro.</summary>
     public const string HojaDelPanel = "PANEL";
 
+    /// <summary>El modulo de CadLink de la hoja DESPLAZAMIENTOS HORIZONTALES del libro de sismo.</summary>
+    public const string ModuloDesplazamientos = "CadLinkDesplazamientos";
+
+    /// <summary>La macro de «Leer desplazamientos de ETABS».</summary>
+    public const string LeerDesplazamientosEtabs = ModuloDesplazamientos + ".LeerDesplazamientosDeEtabs";
+
+    /// <summary>La macro de «Leer desplazamientos de SAP2000».</summary>
+    public const string LeerDesplazamientosSap2000 = ModuloDesplazamientos + ".LeerDesplazamientosDeSap2000";
+
+    /// <summary>La hoja de las tablas de desplazamientos del libro de sismo.</summary>
+    public const string HojaDeDesplazamientos = "DESPLAZAMIENTOS HORIZONTALES";
+
     /// <summary>
     /// Las hojas que llevan botones de CadLink y la otra hoja que tiene que tener el libro para que
-    /// valga la pena leer su proyecto de VBA (BotonesMacro: en los demas libros no se lee).
+    /// valga la pena leer su proyecto de VBA (BotonesMacro: en los demas libros no se lee). No va la de DESPLAZAMIENTOS HORIZONTALES:
+    /// sus botones estan en la vista, no en la hoja.
     /// </summary>
-    public static IReadOnlyList<(string Hoja, string Otra)> HojasConBotones => Libros.Select(l => (l.Hoja, l.Otra)).Distinct().ToList();
+    public static IReadOnlyList<(string Hoja, string Otra)> HojasConBotones =>
+        Libros.Where(l => l.Modulo != ModuloDesplazamientos).Select(l => (l.Hoja, l.Otra)).Distinct().ToList();
 
     private const string Recurso = "CadLink.Memorias.Macros.";
 
-    private static readonly Dictionary<string, Lazy<string>> Codigos = new[] { ModuloTrabes, ModuloModos, ModuloEtabs, ModuloMuros, ModuloColumnas, ModuloZapatas, ModuloAcero, ModuloMampo }
+    private static readonly Dictionary<string, Lazy<string>> Codigos = new[] { ModuloTrabes, ModuloModos, ModuloEtabs, ModuloMuros, ModuloColumnas, ModuloZapatas, ModuloAcero, ModuloMampo, ModuloDesplazamientos }
         .ToDictionary(m => m, m => new Lazy<string>(() => Leer(Recurso + m + ".bas")), StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
@@ -194,6 +212,8 @@ public static class MacrosDeCadLink
         new LibroDeCadLink(ModuloZapatas, HojaDeLosBotones, "ZAPATA AISLADA", EsLibroDeZapatas, new[] { ModuloEtabs, ModuloZapatas }, BotonesDeZapatas),
         new LibroDeCadLink(ModuloAcero, HojaDeLosBotones, HojaDeVigasDeAcero, EsLibroDeAcero, new[] { ModuloEtabs, ModuloAcero }, BotonesDeAcero),
         new LibroDeCadLink(ModuloMampo, HojaDelPanel, HojaElemMeca, EsLibroDeMampo, new[] { ModuloEtabs, ModuloMampo }, BotonesDeMampo),
+        new LibroDeCadLink(ModuloDesplazamientos, HojaDeDesplazamientos, "CORTANTE BASAL X", EsLibroDeSismo, new[] { ModuloDesplazamientos },
+            _ => Array.Empty<BotonMacro>()),
     };
 
     private static IReadOnlyList<LibroDeCadLink>? _libros;
@@ -358,6 +378,14 @@ public static class MacrosDeCadLink
         var codigo = fuentes.Modulos.Where(m => !m.EsDocumento).Select(m => m.Codigo).ToList();
         return DelLibroDeMampo.All(p => codigo.Any(c => DeclaraPublico(c, p)));
     }
+
+    /// <summary>
+    /// Si el libro es el de sismo (1. ANALISIS SISMICO DINAMICO), por su proyecto de VBA: las hojas DESPLAZAMIENTOS HORIZONTALES y
+    /// CORTANTE BASAL X y la macro ETABS_Actualizar_Todo (la que llena las tablas de desplazamientos), en cualquiera de sus modulos.
+    /// </summary>
+    public static bool EsLibroDeSismo(FuentesDelLibro fuentes) =>
+        TieneHoja(fuentes, HojaDeDesplazamientos) && TieneHoja(fuentes, "CORTANTE BASAL X")
+        && fuentes.Modulos.Where(m => !m.EsDocumento).Any(m => DeclaraPublico(m.Codigo, "ETABS_Actualizar_Todo"));
 
     /// <summary>
     /// Si el libro es el de COLUMNAS DE CONCRETO - NTC 2023: no tiene macros, asi que se reconoce por sus

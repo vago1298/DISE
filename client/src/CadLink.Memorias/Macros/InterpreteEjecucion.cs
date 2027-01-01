@@ -1153,6 +1153,9 @@ public sealed partial class Interprete
             case "cadlink.copias":
                 // Las copias del libro que hacen los botones de CadLink (CopiasVba): dónde van lo dice el anfitrión.
                 return new CopiasVba(Excel as ExcelVba, Anfitrion);
+            case "cadlink.desplazamientos":
+                // Lo que lee de ETABS o SAP2000 el boton de DESPLAZAMIENTOS HORIZONTALES (DesplazamientosVba): se guarda en la parte de CadLink.
+                return new DesplazamientosVba(Excel as ExcelVba);
         }
 
         if (Anfitrion.Crear(clase.Trim()) is { } x)

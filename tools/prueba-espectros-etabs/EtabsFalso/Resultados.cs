@@ -281,6 +281,9 @@ public static class ModeloFalsoDeFuerzas
     /// <summary>Para probar que quien lee deja las unidades como estaban aunque ETABS falle: GetAllFrames regresa 1.</summary>
     public static bool FallarGetAllFrames { get; set; }
 
+    /// <summary>PointObj.GetCoordCartesian lanza una excepcion, como un COM que deja de contestar.</summary>
+    public static bool FallarCoordenadas { get; set; }
+
     /// <summary>Lo mismo con las fuerzas de los piers: PierForce regresa 1.</summary>
     public static bool FallarPierForce { get; set; }
 
@@ -377,6 +380,7 @@ public static class ModeloFalsoDeFuerzas
         Automaticas.Clear();
         FallarGetAllFrames = false;
         FallarPierForce = false;
+        FallarCoordenadas = false;
         Seleccionados.Clear();
         FrameForcePorGrupo = 0;
         FrameForcePorObjeto = 0;
@@ -956,6 +960,12 @@ public partial class wPointObj : cPointObj
 {
     int cPointObj.GetCoordCartesian(string Name, ref double X, ref double Y, ref double Z, string CSys)
     {
+        // Un ETABS cuya API truena a la mitad de la lectura (tools/prueba-macros-etabs, desplazamientos).
+        if (ModeloFalsoDeFuerzas.FallarCoordenadas)
+        {
+            throw new InvalidOperationException("COM target does not implement IDispatch");
+        }
+
         // Como en ETABS, los extremos de cada barra son nudos del modelo: si no se dio el punto
         // aparte, tiene las coordenadas del extremo de la barra que llega a el.
         if (!ModeloFalsoDeFuerzas.Puntos.TryGetValue(Name, out var p))

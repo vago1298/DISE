@@ -33,8 +33,9 @@ namespace CadLink.Memorias.Calculo;
 /// <param name="Calcula">No se guarda: es lo que manda «Calcular con PRODISIS» («longitud;latitud»), y CadLink calcula y escribe con ello
 /// (RespuestaEnRocaDeHoja.CalcularConProdisis); o el boton del espectro para ETABS y el cortante basal, que escribe su celda
 /// (EspectroDelCortante).</param>
+/// <param name="Texto">Un texto libre (el nombre de un caso de ETABS para DESPLAZAMIENTOS HORIZONTALES): se guarda tal cual, sin revisar que sea numero.</param>
 public sealed record DatoDeHoja(int Columna, string Nombre, string Que, IReadOnlyList<string>? Opciones, (double Min, double Max)? Rango = null,
-    bool SoloCadLink = false, bool Calcula = false);
+    bool SoloCadLink = false, bool Calcula = false, bool Texto = false);
 
 /// <summary>Los datos que CadLink guarda sin celda (hoy, los de la respuesta en roca de PRODISIS de ESPECTRO (ER)).</summary>
 public static class DatosDeHoja
@@ -63,6 +64,13 @@ public static class DatosDeHoja
         // Ronda 19: el boton de arriba de ER (y de EPR) «Espectro para ETABS y para la revisión del cortante basal: ER / EPR». No se guarda:
         // escribe 'CORTANTE BASAL X'!M8 de la copia, la celda que el libro usa para eso (EspectroDelCortante).
         new DatoDeHoja(10, EspectroDelCortante.Dato, "espectro para ETABS y el cortante basal", EspectroDelCortante.Opciones, Calcula: true),
+
+        // Ronda 22: los nombres de los casos (o combinaciones) de ETABS o SAP2000 que lee «Leer desplazamientos» de DESPLAZAMIENTOS
+        // HORIZONTALES (DesplazamientosDeEtabs.Roles); vacio = el de siempre (SERVICIO X, SERVICIO Y, SX_DIN, SY_DIN).
+        new DatoDeHoja(11, DesplazamientosDeEtabs.Roles[0].Dato, "caso de servicio en X", null, Texto: true),
+        new DatoDeHoja(12, DesplazamientosDeEtabs.Roles[1].Dato, "caso de servicio en Y", null, Texto: true),
+        new DatoDeHoja(13, DesplazamientosDeEtabs.Roles[2].Dato, "caso de colapso en X", null, Texto: true),
+        new DatoDeHoja(14, DesplazamientosDeEtabs.Roles[3].Dato, "caso de colapso en Y", null, Texto: true),
     };
 
     public static DatoDeHoja? DeColumna(int columna) => Todos.FirstOrDefault(d => d.Columna == columna);
@@ -153,6 +161,14 @@ public sealed partial class LibroCalculo
                 EspectroDelCortante.Dato => EspectroDelCortante.Escribir(this, t, out error),
                 _ => RespuestaEnRocaDeHoja.CalcularConProdisis(this, hoja, t, out error),
             };
+        }
+
+        if (d.Texto)
+        {
+            // Un nombre de caso: una sola linea, sin caracteres de control, a lo mas 120.
+            var limpio = new string(t.Where(ch => !char.IsControl(ch)).ToArray()).Trim();
+            PonerDato(hoja, d.Nombre, limpio.Length > 120 ? limpio[..120] : limpio);
+            return true;
         }
 
         if (d.Opciones is { } ops)

@@ -387,6 +387,8 @@ public sealed partial class LibroCalculo
         libro.LeerForzadas(zip);
         // Los datos que CadLink guarda sin celda (la c de PRODISIS...; LibroCalculo.Datos.cs).
         libro.LeerDatos(zip);
+        // Los desplazamientos leidos de ETABS o de SAP2000 (LibroCalculo.Desplazamientos.cs).
+        libro.LeerDesplazamientosLeidos(zip);
         libro.Formulas = libro._hojas.Sum(h => h.Celdas.Values.Count(c => c.Formula));
         // FSit y FRes de ESPECTRO (ER) siempre como PRODISIS, tambien en una copia de antes (RespuestaEnRocaDeHoja).
         RespuestaEnRocaDeHoja.AlLeer(libro);
