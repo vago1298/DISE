@@ -69,7 +69,7 @@ public partial class wSapModel
 }
 
 /// <summary>Las secciones de área (muros, losas).</summary>
-public interface cPropArea
+public partial interface cPropArea
 {
     int GetNameList(ref int NumberNames, ref string[] MyName, int PropType = 0);
 
@@ -194,7 +194,7 @@ public static class ModeloFalsoDeMuros
     }
 }
 
-public class wPropArea : cPropArea
+public partial class wPropArea : cPropArea
 {
     int cPropArea.GetNameList(ref int NumberNames, ref string[] MyName, int PropType)
     {
@@ -228,7 +228,8 @@ public class wPropArea : cPropArea
             return 1;
         }
 
-        (SlabType, ShellType, MatProp, Thickness, notes, GUID) = (eSlabType.Slab, eShellType.ShellThin, s.Material, s.Espesor * ModeloFalsoDeFuerzas.L, s.Notas,
+        // Ronda 27: el tipo de la losa (nervada o reticular) si la prueba lo dio (ModeloFalsoDeLosas.Tipos, Losas.cs).
+        (SlabType, ShellType, MatProp, Thickness, notes, GUID) = (ModeloFalsoDeLosas.TipoDe(s.Nombre), eShellType.ShellThin, s.Material, s.Espesor * ModeloFalsoDeFuerzas.L, s.Notas,
             "{" + s.Nombre + "}");
         return 0;
     }
