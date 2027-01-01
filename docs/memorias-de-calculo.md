@@ -191,7 +191,7 @@ Antes (hasta la ronda 20) el apartado llevaba la alineación vertical centrada d
 
 Lo que va antes y lo que va después son otros apartados, con el mismo encabezado, el mismo pie, los márgenes y el tamaño del formato, y la numeración seguida: solo el primer apartado del cuerpo empieza en 1. El salto de página que había antes de la hoja de título se quita para que no quede una hoja en blanco. El apartado de la hoja de título termina con un renglón de 1 pt (la tabla flotante necesita un párrafo después). Los títulos dentro de la tabla siguen en el índice y con su marcador.
 
-Las portadas de capítulo (la barra azul y la lista de sus secciones) no cambian: el título va a unos renglones de arriba, como en la memoria modelo.
+Las portadas de capítulo (la barra azul y la lista de sus secciones) van con el título a unos renglones de arriba, como en la memoria modelo, y siempre en **una sola hoja** (ronda 23, ver «Sin hojas de más en el Word»).
 
 ## Imágenes de Excel nítidas en el Word
 
@@ -362,10 +362,10 @@ En Word ninguna imagen pasa de 590 pt de alto: así la primera cabe bajo el tít
 En el libro de sismo:
 
 - **2.3.1 Irregularidades:** de B a G, como en la memoria modelo, sin los «DATOS AUXILIARES» de H e I. La «TRAZABILIDAD DE LOS DATOS» se queda en el libro y no sale en la memoria (`CatalogoMemoria.FinesDeHoja`, por su texto, porque su renglón cambia con el número de niveles). Sale en dos páginas: condiciones 1 a 7, y 8 a 11 con la clasificación.
-- **2.3.2 Espectro:** sale la hoja ER o la EPR, según lo elegido en CORTANTE BASAL X!M8 (`HojaIncluida.SoloSi`). La tabla va hasta Te = 5 s (A1:T519), con el renglón 18 repetido en cada página. Justo debajo de la tabla, en la misma página, solo la primera gráfica: «Gráfico 2» en ER y «Gráfico 1» en EPR, dibujada por CadLink con los valores de la hoja (SVG en la vista previa, EMF en el Word), con Excel y sin Excel. Después, el mapa de las zonas sísmicas como croquis. No van «Gráfico 12» (ER contra EPR) ni la captura azul de PRODISIS de junto.
+- **2.3.2 Espectro:** sale la hoja ER o la EPR, según lo elegido en CORTANTE BASAL X!M8 (`HojaIncluida.SoloSi`). La tabla va hasta Te = 3 s (desde la ronda 23; antes hasta 5 s, A1:T519), con el renglón 18 repetido en cada página. Después de la tabla, solo la primera gráfica: «Gráfico 2» en ER y «Gráfico 1» en EPR, dibujada por CadLink con los valores de la hoja (SVG en la vista previa, EMF en el Word), con Excel y sin Excel. Después, el mapa de las zonas sísmicas como croquis. No van «Gráfico 12» (ER contra EPR) ni la captura azul de PRODISIS de junto.
 - **2.3.3 Modos:** solo la tabla de MODOS (C25:N129), con los renglones 28 y 29 en cada página. `tools/modos_memoria.py ORIGEN.xlsm DESTINO.xlsm` cambia solo el área de impresión y los títulos del libro; las macros quedan igual. Debajo de la última parte de la tabla van las figuras de los modos 1, 2 y 3 deformados en 3D (ver «Los modos 1, 2 y 3 en 3D en 2.3.3»).
-- **2.3.4 Cortante basal:** columnas A a I. Una página hasta donde acaba la gráfica (renglón 42) y lo demás en otra, como en la memoria modelo.
-- **2.3.5 Momentos torsionantes:** toda la hoja (A1:L89, con la fórmula de Mo). Sale en dos páginas, cortada antes de «EXCENTRICIDAD ACCIDENTAL NEGATIVA».
+- **2.3.4 Cortante basal:** columnas A a I. Una página hasta donde acaba la gráfica (renglón 42) y lo demás en otra, como en la memoria modelo. Entre CORTANTE BASAL X y CORTANTE BASAL Y no queda ninguna hoja en blanco (ronda 23).
+- **2.3.5 Momentos torsionantes:** toda la hoja (A1:L89, con la fórmula de Mo). Sale en dos páginas, cortada antes de «EXCENTRICIDAD ACCIDENTAL NEGATIVA». La fórmula de Mo sale una vez: en la imagen de Excel, o como croquis si la hoja va como tabla de Word (ronda 23).
 - **2.3.6 y 2.3.7 Desplazamientos:** primero las capturas, cada una con la nota «NOTA: El programa ETABS exagera la imagen…». Después la tabla de derivas hasta «¿CUMPLE?», sin la tabla de distorsiones de M a O, que hacía la imagen el doble de ancha. Debajo de la tabla, las figuras de cómo se mueve el edificio en X y en Y (ver «Cómo se mueve el edificio en 2.3.6 y 2.3.7»).
 
 **Memorias hechas antes.** Al abrir una memoria, `EditorMemoria.ActualizarDelCatalogo` agrega la gráfica del espectro después de su tabla y cambia los rangos viejos de desplazamientos (A1:O35 y A36:O97). Un libro copiado con una versión anterior trae las áreas de impresión viejas. En la memoria salen las de ahora (`CatalogoMemoria.AreasAnteriores`), sin tocar el archivo ni sus datos. Si el usuario cambió el área en Excel, se respeta la suya.
@@ -2202,7 +2202,7 @@ la tabla de Word no llevaba ningún dibujo.
 Ahora cada croquis sale después del pedazo de la hoja donde empieza, sin número, a su tamaño (como Excel al 100 %,
 o más chico si no cabe):
 
-- con la imagen de Excel, los que Excel no copió enteros; sin Excel (tabla de Word), todos;
+- con la imagen de Excel, los que Excel no copió: cuenta como copiado el que tiene la mitad de sus renglones o más en el pedazo y todas sus columnas (antes tenía que caber entero; el cuadro de texto de la fórmula de Mo, A87:H89, con una hoja que acaba en el renglón 88, salía dos veces: en la imagen y otra vez como croquis); sin Excel (tabla de Word), todos;
 - en el Word va como dibujo vectorial (EMF) que Word abre sin complementos; en la vista previa, el mismo dibujo;
 - los textos ligados dicen lo que dicen sus celdas;
 - no salen las imágenes pegadas dentro de un croquis ni los textos girados. Las ecuaciones salen como su texto, en un
@@ -2593,9 +2593,9 @@ demás partes del libro queden byte por byte, y con `--deshacer` hace lo contrar
 
 ## La gráfica del espectro y el mapa sísmico en 2.3.2
 
-En 2.3.2 ESPECTRO DE DISEÑO SÍSMICO, después de la tabla del espectro escogido en CORTANTE BASAL X!M8 (ER o EPR, hasta 5 s), van dos dibujos sin número:
+En 2.3.2 ESPECTRO DE DISEÑO SÍSMICO, después de la tabla del espectro escogido en CORTANTE BASAL X!M8 (ER o EPR, hasta 3 s), van dos dibujos sin número:
 
-1. **La gráfica del espectro**, justo debajo de la tabla y en la misma página: «Gráfico 2» de ESPECTRO (ER) o «Gráfico 1» de ESPECTRO (EPR).
+1. **La gráfica del espectro**, después de la tabla (con toda su serie, hasta donde la trae el libro): «Gráfico 2» de ESPECTRO (ER) o «Gráfico 1» de ESPECTRO (EPR).
 2. **El mapa de las zonas sísmicas**, después de la gráfica.
 
 Los dos los dibuja CadLink. Salen igual con Excel y sin Excel: en la vista previa como SVG y en el Word como EMF, que se ve nítido al imprimir y en el PDF. Van sin número y fuera del índice de figuras, como en la memoria modelo, donde la gráfica es parte de la hoja.
@@ -2607,7 +2607,7 @@ Los dos los dibuja CadLink. Salen igual con Excel y sin Excel: en la vista previ
 - el eje X hasta 6 s, como en el libro, y el eje Y con dos decimales;
 - la rejilla punteada.
 
-Los valores son los de la tabla de la hoja. Si el libro está abierto en Excel, son los que Excel tiene en pantalla: CadLink le pide las columnas de la gráfica hasta 10 s, no solo el área de impresión. Ya no se le pide a Excel la imagen de la gráfica. Lo único distinto del libro es el título del eje Y, que va derecho arriba del eje y no girado. La gráfica mide 504 × 232 pt para caber bajo el último pedazo de la tabla (de 4.77 a 5 s).
+Los valores son los de la tabla de la hoja. Si el libro está abierto en Excel, son los que Excel tiene en pantalla: CadLink le pide las columnas de la gráfica hasta 10 s, no solo el área de impresión. Ya no se le pide a Excel la imagen de la gráfica. Lo único distinto del libro es el título del eje Y, que va derecho arriba del eje y no girado. La gráfica mide 504 × 232 pt; con la tabla hasta 3 s, la gráfica y el mapa caben juntos en una página.
 
 **El mapa.** Es el de la vista de la hoja de espectro, con los colores del tema claro:
 
@@ -2615,6 +2615,14 @@ Los valores son los de la tabla de la hoja. Si el libro está abierto en Excel, 
 - la leyenda trae la tabla 1.3, con la zona de la hoja marcada «(la de la hoja)»;
 - la nota dice «Zonas aproximadas, de referencia; la zona que vale es la de la hoja: zona D (celda C5).». En EPR dice «(se escoge en «ESPECTRO (ER) MOC 2015»)»;
 - abajo va de dónde salen los estados y las zonas.
+
+**El sitio en el mapa (ronda 23).** «Cuando agregues el mapa de México pon un marcador de dónde queda la ubicación.» Si tu copia del libro trae el sitio que guardó CadLink (la longitud y la latitud de «Calcular con PRODISIS» o del municipio, en los datos de CadLink de ESPECTRO (ER); en EPR, los de ER), el mapa lo marca:
+
+- un punto negro dentro de un anillo negro, sobre un halo blanco, para que se vea sobre cualquier zona;
+- junto al punto, en un recuadro blanco, el municipio de PRODISIS si el sitio son sus coordenadas («Oaxaca De Juárez, Oaxaca») o sus coordenadas («Sitio: lon −96.7242, lat 17.0646»);
+- en la leyenda, abajo de la tabla 1.3, el mismo marcador con «Sitio del proyecto» y sus coordenadas.
+
+Sin sitio guardado, el mapa sale sin marcador. Un sitio fuera del mapa tampoco se marca, y un aviso de la vista previa lo dice.
 
 La zona es la de C5 de ER, también en EPR. El mapa se quita con la casilla «Con sus dibujos de CadLink» de la sección; la gráfica no, porque es de la hoja.
 
@@ -2786,16 +2794,16 @@ En 2.3.6 DESPLAZAMIENTOS (ELS), debajo de la tabla de servicio, van dos figuras 
 
 Si un entrepiso pasa del límite, el pie lo dice («NO CUMPLE en 1 entrepiso») y la figura lo marca en rojo. Van en el índice de figuras y siguen la numeración del capítulo (después de los modos de 2.3.3).
 
-**No es una captura de ETABS.** CadLink no tiene ETABS al armar la memoria, así que la figura la dibuja CadLink con lo que ya tiene la memoria, y la nota debajo del pie lo dice:
+**No es una captura de ETABS.** CadLink no tiene ETABS al armar la memoria, así que la figura la dibuja CadLink con lo que ya tiene la memoria. Desde la ronda 23 la figura va sin nota debajo del pie («ese texto que subrayé quítalo en todas las capturas»): ni la de «Dibujo de CadLink, no captura de ETABS…» ni la de «Foto de la vista 3D de CadLink…». Lo que importa va en los avisos de la vista previa (no salen impresos): que se dibujó sobre la caja porque no hay modelo, que la altura del modelo no es la de la tabla o que lo leído es de otro análisis. De dónde sale cada cosa:
 
 - **Los desplazamientos** son los de la hoja DESPLAZAMIENTOS HORIZONTALES: el «∆real» de cada nivel que trae de ETABS la macro ETABS_Actualizar_Todo (tabla Story Drifts, casos SERVICIO X/Y y SX_DIN/SY_DIN). En colapso se multiplican por Q (J40), como la hoja hace Өdiseño = Өreal·Q. Cada nivel se traslada entero en la dirección de la tabla (diafragma rígido); entre niveles se interpola por la elevación y la base no se mueve.
 - **La geometría** es la del modelo que «Extraer Modos» guarda en el libro MODOS DE VIBRACION de la misma memoria (la de los modos de 2.3.3). Si la memoria no trae ese libro, o no tiene el modelo, se dibuja una caja de 2 × 2 claros con la planta de IRREGULARIDADES (L en X y A en Y, condiciones 2 y 3) y las alturas de entrepiso de la tabla. Sin nada de eso no sale la figura y un aviso dice por qué.
-- Si el modelo está en mm, cm o pies (su altura es 1000, 100 o 3.28 veces la de la tabla), se toma en cuenta. Si la altura no coincide con la de la tabla, la nota lo dice.
+- Si el modelo está en mm, cm o pies (su altura es 1000, 100 o 3.28 veces la de la tabla), se toma en cuenta. Si la altura no coincide con la de la tabla, lo dice un aviso de la vista previa.
 
 **Cómo se ve cada figura:**
 
 - arriba, el estado y la dirección («Límite de servicio (3.3.7.1) · dirección X»), la distorsión que gobierna con su entrepiso y su límite, y CUMPLE en verde o NO CUMPLE en rojo;
-- a la izquierda, la vista 3D de ETABS (planta 225°, elevación 35°): la estructura sin deformar en gris y la deformada amplificada (el nivel que más se mueve a 10 % de la altura, o a 6 % del lado mayor de la planta), de azul (no se mueve) a rojo, con la escala en mm y el factor de amplificación («deformada × 372»). X y Y de un mismo estado van con la misma amplificación y la misma escala de colores, para compararlas;
+- a la izquierda, la vista 3D de ETABS (planta 225°, elevación 35°): la estructura sin deformar en gris y la deformada amplificada (el nivel que más se mueve a 10 % de la altura, o a 6 % del lado mayor de la planta), de azul (no se mueve) a rojo, con la escala en mm. El renglón gris que explicaba la vista y el factor de amplificación («Vista 3D como en ETABS (planta 225°, elevación 35°), deformada × 372; en gris, sin deformar.») ya no sale (ronda 23), ni los dos de los modos de 2.3.3. X y Y de un mismo estado van con la misma amplificación y la misma escala de colores, para compararlas;
 - a la derecha, el perfil de la distorsión de cada entrepiso contra la altura, con el nombre de cada nivel, el límite de la hoja a trazos en rojo y la mayor marcada con su valor.
 
 En la vista previa van como SVG y en el Word como EMF, como los modos. La figura de una tabla sale solo en la sección que lleva esa parte de la hoja (B1:J35 servicio, B36:K69 colapso); una sección con toda la hoja lleva las cuatro. Con la casilla «Con sus dibujos de CadLink» de la sección apagada, solo sale la tabla.
@@ -2826,7 +2834,7 @@ El cuadro final dice qué se leyó: el programa y su versión, el modelo, cada c
 
 **Avisos.** Si el archivo del modelo cambió después de leer (otra fecha o tamaño), el recuadro lo dice y pide volver a leer. Si el mayor ∆real de una tabla no se parece (más de 15 %) al mayor desplazamiento leído en su dirección, el 3D lo dice: la tabla o lo leído es de otro análisis.
 
-**La foto en la memoria.** Con lo leído, las figuras de 2.3.6 y 2.3.7 son la foto de ese 3D: la misma vista, los mismos colores, la misma amplificación, encuadrada, con el perfil de distorsiones de la hoja a la derecha. El pie sigue con la distorsión máxima, su entrepiso, el límite y el desplazamiento máximo de las tablas de la hoja, y dice la fuente: «…; desplazamientos del caso SX_DIN leídos de ETABS». La nota dice el programa, la versión, el modelo, cuándo se leyó y, en colapso, que va por Q. Sin lo leído, las figuras son las de la ronda 21 (los desplazamientos de la hoja, como diafragma rígido, sobre el modelo del libro de los modos o la caja de IRREGULARIDADES). Si solo se leyeron algunos casos, esas tablas van con la foto y las demás como antes.
+**La foto en la memoria.** Con lo leído, las figuras de 2.3.6 y 2.3.7 son la foto de ese 3D: la misma vista, los mismos colores, la misma amplificación, encuadrada, con el perfil de distorsiones de la hoja a la derecha. El pie sigue con la distorsión máxima, su entrepiso, el límite y el desplazamiento máximo de las tablas de la hoja, y dice la fuente: «…; desplazamientos del caso SX_DIN leídos de ETABS». Desde la ronda 23 no lleva nota debajo (el programa, la versión y el modelo se ven en la vista de la hoja). Sin lo leído, las figuras son las de la ronda 21 (los desplazamientos de la hoja, como diafragma rígido, sobre el modelo del libro de los modos o la caja de IRREGULARIDADES). Si solo se leyeron algunos casos, esas tablas van con la foto y las demás como antes.
 
 **Cómo está hecho.** `CadLink.Memorias/Macros/CadLinkDesplazamientos.bas` (el módulo de los dos botones, que CadLink agrega en memoria al libro de sismo; el libro se reconoce por sus hojas DESPLAZAMIENTOS HORIZONTALES y CORTANTE BASAL X y por ETABS_Actualizar_Todo), `Macros/DesplazamientosVba.cs` (`CreateObject("CadLink.Desplazamientos")`: busca los nombres, hace la envolvente, pasa a m y mm y guarda), `Calculo/DesplazamientosDeEtabs.cs` (lo leído y su parte), `Calculo/LibroCalculo.Desplazamientos.cs` (leerla y escribirla en la copia), `Calculo/DesplazamientosEnLaVista.cs` (qué tabla de la app es cuál), `Salida/DesplazamientosHtml.cs` (el recuadro, los pares tabla–3D y el script de los cuatro lienzos) y `Salida/DesplazamientosEnLaMemoria.cs` (la foto). Pruebas: `tools/prueba-macros-etabs`, sección «desplazamientos» (`dotnet run --no-build -- solo conexion modos desplazamientos modo cargas`), con el ETABS y el SAP2000 de prueba; y `tools/prueba-memorias`, sección [35] (`dotnet run -- despl22`; `dotnet run -- despl22-demo CARPETA` escribe las páginas y los SVG).
 
@@ -2837,3 +2845,22 @@ El cuadro final dice qué se leyó: el programa y su versión, el modelo, cada c
 La revisión de la hoja CORTANTE BASAL X ('CORTANTE BASAL X'!N79, y O79 en la Y) solo compara el cortante dinámico con los mínimos de a(0) (F71 y F74). El mínimo de 3.3.6.3 del MDOC 2015, 0.7·a(Te0,β)/[Q'(Te0)·R(Te0)·ρ]·WT, lo revisa aparte el texto de A65. Con un cortante menor que ese mínimo pero mayor que los de a(0), la hoja dice «Se deben incrementar…» en A65 y CUMPLE en N79.
 
 El recuadro del sismo de CadLink (los pasos del análisis, en la vista de ESPECTRO) ya no lo cuenta como cumple: si el cortante no llega a alguno de los tres mínimos, ese paso dice que no cumple, con el mínimo que falta y el factor por el que hay que escalar las fuerzas y los desplazamientos. La hoja y sus fórmulas no cambian. La revisión completa del cortante basal contra el MDOC 2015, con lo que conviene corregir en el libro, está en el informe de la ronda 21.
+
+## Ronda 23: la memoria en Word
+
+Seis cosas que pidió el usuario sobre la memoria (Word, PDF y vista previa). Pruebas: `tools/prueba-memorias`, sección [36] (`Word23.cs`).
+
+**Sin notas debajo de las figuras de CadLink.** Los modos de 2.3.3 y los desplazamientos de 2.3.6 y 2.3.7 van con su pie numerado («Fig. 2.4 Desplazamientos de servicio en X: …») y sin nota debajo. Dentro del dibujo tampoco van los renglones grises que explicaban la vista y la amplificación; el título, lo que gobierna, CUMPLE, la escala, la tríada y el perfil siguen. Lo que importa sale como aviso de la vista previa. Las notas de la norma del refuerzo del muro (con su CUMPLE / NO CUMPLE) sí siguen.
+
+**El sitio en el mapa sísmico.** Ver «La gráfica del espectro y el mapa sísmico en 2.3.2».
+
+**Los espectros hasta 3 s.** La tabla de ESPECTRO (ER) y de ESPECTRO (EPR) llega hasta el renglón cuya Te es 3.00 s, incluido (el 319 en el libro de hoy). El corte se busca por el valor de la columna «Te (s)», no por el número de renglón (`CatalogoMemoria.CortesDeTabla`), y vale igual para la tabla de Word y para las imágenes que se le piden a Excel. El libro no cambia. La gráfica sigue con toda su serie.
+
+**Sin hojas de más en el Word.**
+
+- *La portada del capítulo en una hoja.* En el Word cada renglón de la portada llevaba los 8 pt de espacio después que trae el formato, y la lista del capítulo 2 (2.1 a 2.3.7) pasaba a una segunda hoja con solo «2.3.7 DESPLAZAMIENTOS (PREVENCIÓN COLAPSO).». En la vista previa, con los renglones pegados, cabía. Ahora el Word va como la vista previa: sin espacio entre renglones, a interlineado sencillo y cada párrafo pegado al siguiente (keepNext, keepLines). CadLink mide lo que ocupa la portada (los renglones que se parten, a lo ancho que hay junto a la barra azul) contra lo que cabe en la hoja (590 pt, con 24 pt de holgura). Si un capítulo trae muchas secciones, primero quita renglones en blanco arriba del título (hasta 2) y luego achica la letra de la lista (de 18 y 16 pt hacia abajo). La vista previa hace lo mismo. La barra azul mide lo de la memoria modelo (7.30 in) y no pasa del alto de la hoja.
+- *Sin hoja en blanco entre una hoja de cálculo y otra* (2.3.4, CORTANTE BASAL X y Y, y cualquier sección con varias hojas). La causa: cada pedazo que empieza hoja llevaba antes un párrafo con un salto de página, y la imagen de un pedazo largo (el de la gráfica del cortante basal) medía justo lo que cabe en la hoja; con sus 6 pt de espacio ya no cabía, y el párrafo del salto siguiente caía solo arriba de la otra hoja y la dejaba en blanco. Ahora la hoja nueva va en el párrafo de la imagen («Salto de página anterior», `pageBreakBefore`, que no agrega hoja si ya está arriba de una); antes de una tabla va en un párrafo de 1 pt. Ninguna imagen pasa de lo que cabe menos 14 pt (576 pt en la carta de la empresa), y el párrafo del cambio de apartado antes de una hoja de título es de 1 pt. Con «Cada hoja empieza en página nueva» apagada en la sección, las hojas van seguidas.
+
+**La fórmula de Mo una sola vez** en 2.3.5. Ver «Los croquis de las hojas en la memoria».
+
+**Qué revisar en Word.** La portada del capítulo 2 en una hoja; 2.3.4 sin hojas en blanco entre X y Y ni antes de 2.3.5; las tablas del espectro hasta 3.00 s; el marcador del sitio en el mapa; las figuras de los modos y desplazamientos sin nota ni renglones grises; 2.3.5 con una sola fórmula de Mo.
