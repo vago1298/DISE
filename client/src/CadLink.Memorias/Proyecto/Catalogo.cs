@@ -226,6 +226,27 @@ public static class CatalogoMemoria
             .Select(f => f.Texto).FirstOrDefault();
     }
 
+    /// <summary>
+    /// Hasta donde va, en la memoria, la tabla de una hoja de la empresa: el ultimo renglon cuyo valor bajo ese encabezado es a lo
+    /// mas ese numero (en el libro sigue toda). «las tablas de los datos del análisis dinámico ponla solo hasta 3 segundos, 5 segundos
+    /// es mucho espacio» (ronda 23): las tablas de los espectros van hasta Te = 3.00 s. Se busca por el valor y no por el renglon
+    /// (el 319 en los libros de ahora) para que sirva aunque cambie el paso de la tabla. La grafica del espectro sigue completa.
+    /// </summary>
+    public static readonly IReadOnlyList<(string Archivo, string Hoja, string Encabezado, double Hasta)> CortesDeTabla = new[]
+    {
+        ("1. ANALISIS SISMICO DINAMICO.xlsm", "ESPECTRO (ER) MOC 2015", "Te (s)", 3.0),
+        ("1. ANALISIS SISMICO DINAMICO.xlsm", "ESPECTRO (EPR) MOC 2015", "Te (s)", 3.0),
+    };
+
+    /// <summary>El corte de la tabla de una hoja en la memoria (CortesDeTabla), o null. Una copia «... (2).xlsm» cuenta como el mismo libro.</summary>
+    public static (string Encabezado, double Hasta)? CorteDeTabla(string archivo, string hoja)
+    {
+        var base0 = Regex.Replace(Path.GetFileNameWithoutExtension(archivo), @"\s*\(\d+\)$", string.Empty);
+        return CortesDeTabla.Where(f => string.Equals(Path.GetFileNameWithoutExtension(f.Archivo), base0, StringComparison.OrdinalIgnoreCase)
+                                        && string.Equals(f.Hoja.Trim(), hoja.Trim(), StringComparison.OrdinalIgnoreCase))
+            .Select(f => ((string Encabezado, double Hasta)?)(f.Encabezado, f.Hasta)).FirstOrDefault();
+    }
+
     /// <summary>Los rangos que el catalogo ponia antes en un lugar (se cambian por el de ahora al abrir la memoria).</summary>
     public static readonly IReadOnlyList<(string Lugar, string Hoja, string Viejo, string Nuevo)> RangosAnteriores = new[]
     {

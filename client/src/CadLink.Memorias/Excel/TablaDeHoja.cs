@@ -206,6 +206,8 @@ public static class TablaDeHoja
     /// «soloAreasConValores»: las areas que solo tienen dibujos no salen (cuando las graficas de
     /// la hoja van aparte, cada una por su nombre).
     /// «terminaEn»: desde el renglon que dice eso ya no sale nada (CatalogoMemoria.FinesDeHoja).
+    /// «hasta»: la tabla llega hasta el ultimo renglon cuyo valor bajo ese encabezado es a lo mas ese numero; los de abajo no salen
+    /// (CatalogoMemoria.CortesDeTabla: los espectros hasta Te = 3 s).
     /// «noSalen»: los bloques de la hoja que no aplican con los datos (BloquesOpcionales): los que
     /// abarcan todo el ancho quitan sus renglones; los que solo ocupan unas columnas (el reforzamiento
     /// con placas de la hoja TRABE, a la derecha) dejan esas celdas en blanco (PiezaDeHoja.CeldasFuera),
@@ -214,7 +216,7 @@ public static class TablaDeHoja
     public static List<PiezaDeHoja> Piezas(LibroConFormato libro, HojaConFormato hoja, string? rangoPedido,
         Func<RangoCeldas, IReadOnlyDictionary<(int Fila, int Columna), object?>?>? vivosDe = null,
         double anchoUtilPt = 504, double altoMaximoPt = 600, bool soloAreasConValores = false, string? terminaEn = null,
-        IReadOnlyList<RangoCeldas>? noSalen = null)
+        IReadOnlyList<RangoCeldas>? noSalen = null, (string Encabezado, double Hasta)? hasta = null)
     {
         var info = libro.Info(hoja.Nombre);
         var res = new List<PiezaDeHoja>();
@@ -330,6 +332,25 @@ public static class TablaDeHoja
                 if (corte >= 0)
                 {
                     cuerpo.RemoveRange(corte, cuerpo.Count - corte);
+                }
+            }
+
+            // La tabla hasta un valor (ronda 23: los espectros hasta Te = 3 s): debajo del encabezado, desde el primer renglon cuyo valor
+            // pasa del limite ya no sale nada. Por el valor, no por el renglon.
+            if (hasta is { Encabezado.Length: > 0 } h)
+            {
+                var encabezado = cuerpo.SelectMany(f => Enumerable.Range(caja.Columna1, caja.Columnas).Select(c => (f, c)))
+                    .Where(x => Valor(x.f, x.c) is string t && string.Equals(t.Trim(), h.Encabezado, StringComparison.OrdinalIgnoreCase))
+                    .Select(x => ((int Fila, int Columna)?)x).FirstOrDefault();
+
+                if (encabezado is { } e)
+                {
+                    var corte = cuerpo.FindIndex(f => f > e.Fila && NumeroDeCelda(Valor(f, e.Columna)) is { } v && v > h.Hasta + 1e-6);
+
+                    if (corte >= 0)
+                    {
+                        cuerpo.RemoveRange(corte, cuerpo.Count - corte);
+                    }
                 }
             }
 
@@ -618,6 +639,15 @@ public static class TablaDeHoja
 
         return r;
     }
+
+    /// <summary>El numero de una celda (un numero, o un texto que lo es), o null.</summary>
+    private static double? NumeroDeCelda(object? v) => v switch
+    {
+        double d => d,
+        int i => i,
+        string t when double.TryParse(t.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var x) => x,
+        _ => null,
+    };
 
     private static bool TieneValor(object? v) => v switch
     {

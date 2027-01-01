@@ -35,8 +35,9 @@ public static class GraficaEnLaMemoria
     /// <summary>El lienzo, px: al ancho util de la hoja carta (504 pt) a 0.75 pt por px.</summary>
     public const double AnchoPx = 672;
 
-    // Lo que queda debajo del ultimo pedazo de la tabla del espectro (renglones 495 a 519, unos 317 pt) en una hoja carta: asi
-    // la grafica va en la misma pagina, justo debajo de la tabla de 5 s (232 pt, con sus margenes de 6 pt).
+    // Lo que quedaba debajo del ultimo pedazo de la tabla del espectro de 5 s (renglones 495 a 519, unos 317 pt) en una hoja carta:
+    // la grafica iba en la misma pagina (232 pt, con sus margenes de 6 pt). Desde la ronda 23 la tabla va hasta 3 s y la grafica
+    // y el mapa caben juntos en una pagina.
     public const double AltoPx = 310;
 
     // Las letras, px (a 0.75 pt por px: 11.3, 8 y 7.5 pt). Arial, la de la memoria.

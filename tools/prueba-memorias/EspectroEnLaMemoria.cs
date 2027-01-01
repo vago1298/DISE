@@ -12,7 +12,7 @@ namespace CadLink.Pruebas;
 // ============================================================================
 //  [26] LA GRAFICA DEL ESPECTRO Y EL MAPA SISMICO EN 2.3.2, Y «USAR ESTOS DATOS EN LA MEMORIA»
 //
-//  1. 2.3.2 con ER (la plantilla) y con EPR (CORTANTE BASAL X!M8 = EPR): la tabla hasta 5 s y, justo
+//  1. 2.3.2 con ER (la plantilla) y con EPR (CORTANTE BASAL X!M8 = EPR): la tabla hasta 3 s (ronda 23; antes 5 s) y, justo
 //     debajo, la grafica del espectro que toca dibujada por CadLink sin Excel (sus cuatro series con sus
 //     colores, sus titulos y ejes, los valores de la hoja), y despues el mapa de las zonas como croquis sin
 //     numero, con la zona de la hoja resaltada, la leyenda y la nota. En la vista previa como SVG y en el
@@ -84,8 +84,8 @@ internal static class PruebaEspectroEnLaMemoria
         var doc = armador.Armar(p);
         var primera = reloj.ElapsedMilliseconds;
         var b = De232(doc);
-        Check("2.3.2 con ER (M8 = ER): la tabla de ER hasta 5 s (renglón 519) y justo debajo la gráfica «Gráfico 2» y el mapa, sin Excel y sin el aviso de antes",
-            b.Count >= 3 && b[^3] is BloqueTabla { Tabla: { Hoja: Er } t } && t.FilasExcel.Last() == 519
+        Check("2.3.2 con ER (M8 = ER): la tabla de ER hasta 3 s (renglón 319, ronda 23) y justo debajo la gráfica «Gráfico 2» y el mapa, sin Excel y sin el aviso de antes",
+            b.Count >= 3 && b[^3] is BloqueTabla { Tabla: { Hoja: Er } t } && t.FilasExcel.Last() == 319
             && b[^2] is BloqueCroquis { Nombre: "Gráfico 2", Hoja: Er } && b[^1] is BloqueCroquis { Nombre: MapaSismico.Titulo, Hoja: Er }
             && b.OfType<BloqueTabla>().All(x => x.Tabla.Hoja == Er)
             && !doc.Avisos.Any(a => a.Contains("cuando CadLink tenga Excel", StringComparison.Ordinal)),
@@ -104,7 +104,7 @@ internal static class PruebaEspectroEnLaMemoria
         // La vista previa y el Word.
         var html = WebUtility.HtmlDecode(GeneradorHtml.Escribir(doc, GeneradorWord.AnchoUtilPt(), encabezados: GeneradorWord.Encabezados()));
         File.WriteAllText(Path.Combine(carpeta, "vista-er.html"), html, Encoding.UTF8);
-        var iTabla = html.LastIndexOf("A18:T519", StringComparison.Ordinal);
+        var iTabla = html.LastIndexOf("A18:T319", StringComparison.Ordinal);
         var iGrafica = html.IndexOf("aria-label=\"Gráfico 2\"", StringComparison.Ordinal);
         var iMapa = html.IndexOf("aria-label=\"" + MapaSismico.Titulo + "\"", StringComparison.Ordinal);
         Check("en la vista previa: la gráfica y el mapa como SVG, en ese orden, sin «Fig.»",
@@ -193,8 +193,8 @@ internal static class PruebaEspectroEnLaMemoria
         Escribir(ruta, ("CORTANTE BASAL X", 8, 13, "EPR"), (Er, 5, 3, "D"));
         var docEpr = armador.Armar(p);
         var be = De232(docEpr);
-        Check("2.3.2 con EPR (M8 = EPR): la tabla de EPR hasta 5 s y justo debajo su gráfica «Gráfico 1» y el mapa; nada de ER",
-            be.Count >= 3 && be[^3] is BloqueTabla { Tabla: { Hoja: Epr } te } && te.FilasExcel.Last() == 519
+        Check("2.3.2 con EPR (M8 = EPR): la tabla de EPR hasta 3 s y justo debajo su gráfica «Gráfico 1» y el mapa; nada de ER",
+            be.Count >= 3 && be[^3] is BloqueTabla { Tabla: { Hoja: Epr } te } && te.FilasExcel.Last() == 319
             && be[^2] is BloqueCroquis { Nombre: "Gráfico 1", Hoja: Epr } && be[^1] is BloqueCroquis { Nombre: MapaSismico.Titulo, Hoja: Epr }
             && be.OfType<BloqueTabla>().All(x => x.Tabla.Hoja == Epr) && !be.OfType<BloqueCroquis>().Any(x => x.Hoja == Er),
             string.Join(" | ", be.Select(x => x.GetType().Name + (x is BloqueCroquis c ? " " + c.Hoja + " " + c.Nombre : x is BloqueTabla bt ? " " + bt.Tabla.Hoja : string.Empty))));
