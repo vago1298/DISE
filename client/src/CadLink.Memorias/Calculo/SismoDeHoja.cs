@@ -581,19 +581,48 @@ public static class SismoDeHoja
             }
         }
 
-        // La revision de la hoja («CUMPLE» de N79/O79) solo compara el actuante con los minimos de a(0); el de 0.7·a(Te0)·WT/(Q'·R·ρ)
-        // (3.3.6.3) lo dice aparte, en el texto de arriba. Si el actuante no llega a alguno de los minimos, aqui no cumple (y se dice).
+        // La hoja hace las dos revisiones del MDOC 2015: la del 70 % (3.3.6.3, p. 88: G59 contra G62, texto en A65 y factor en D67) y la del
+        // minimo absoluto con a(0) (recomendaciones de 3.3.6.3, p. 89: N79/O79). Su «CUMPLE» final es solo la segunda. Las dos piden lo
+        // mismo si no se cumplen: escalar las fuerzas y los desplazamientos del analisis dinamico. Aqui el estado cuenta las dos, y la
+        // conclusion dice cual no llega, con sus numeros y el inciso (ronda 23: sin alarmas, es un escalado que pide la norma).
         if (estado == "CUMPLE" && actuante is > 0 && minimos.Where(m => m.Valor > actuante.Value * (1 + 1e-9)).ToList() is { Count: > 0 } faltan)
         {
             estado = "NO CUMPLE";
             var m0 = faltan.MaxBy(m => m.Valor)!;
-            conclusiones.Add($"El cortante basal actuante ({Numero(actuante.Value, 2)} t) es menor que el mínimo {m0.Nombre} = {Numero(m0.Valor, 2)} t "
-                             + $"({m0.Celda}): no cumple 3.3.6.3 y hay que escalar las fuerzas y los desplazamientos por {Numero(m0.Valor / actuante.Value, 3)}, "
-                             + "aunque la revisión de la hoja diga CUMPLE (solo compara contra los mínimos de a(0)).");
+            conclusiones.Add(ConclusionDelEscalado(dir, actuante.Value, peso, m0, minimos));
         }
 
         var seccion = Rotulo(v, t => t.StartsWith("seccion ", StringComparison.Ordinal), 6) is { } rs ? (v[rs] as string)?.Trim() : null;
         return new CortanteSismo(dir, hoja, actuante, cActuante is { } ca ? Celda(hoja, ca) : null, peso, minimos, estado, conclusiones, seccion);
+    }
+
+    /// <summary>
+    /// Lo que dice CadLink cuando el cortante dinamico no llega a un minimo que la revision final de la hoja (N79/O79) no ve: cual es
+    /// (con su celda y su inciso), los numeros, el factor de escala y lo que si cumple. Tambien el caso tipico de que salga esto
+    /// sin que el modelo haya cambiado: el espectro cambio despues de correr ETABS y V0 es de otro espectro.
+    /// </summary>
+    internal static string ConclusionDelEscalado(string dir, double actuante, double? peso, MinimoDeCortante gobierna, IReadOnlyList<MinimoDeCortante> minimos)
+    {
+        var en = dir.Length > 0 ? " en " + dir : string.Empty;
+        var factor = Numero(gobierna.Valor / actuante, 3);
+        var setenta = gobierna.Nombre.StartsWith("0.7", StringComparison.Ordinal);
+        var texto = setenta && peso is > 0 && gobierna.Celda.EndsWith(" × WT", StringComparison.Ordinal)
+            ? $"MDOC 2015, 3.3.6.3 (p. 88){en}: V0/WT = {Numero(actuante, 2)} t / {Numero(peso.Value, 2)} t = {Numero(actuante / peso.Value, 4)}, "
+              + $"menor que 0.7·a(Te0,β)/[Q′(Te0)·R(Te0)·ρ] = {Numero(gobierna.Valor / peso.Value, 4)} ({gobierna.Celda[..^5]}); "
+              + $"el mínimo es {Numero(gobierna.Valor, 2)} t."
+            : $"MDOC 2015, recomendaciones de 3.3.6.3 (p. 89){en}: V0 = {Numero(actuante, 2)} t es menor que el mínimo "
+              + $"{gobierna.Nombre} = {Numero(gobierna.Valor, 2)} t ({gobierna.Celda}).";
+        texto += $" Lo que pide el inciso es multiplicar las fuerzas y los desplazamientos del análisis dinámico{en} por {factor}; no es una falla del modelo.";
+
+        var otros = minimos.Where(m => !ReferenceEquals(m, gobierna) && m.Valor <= actuante * (1 + 1e-9)).ToList();
+
+        if (setenta && otros.Count > 0)
+        {
+            texto += $" El «CUMPLE» de la hoja es el del mínimo con a(0) ({Numero(otros.Max(m => m.Valor), 2)} t), que sí se cumple.";
+        }
+
+        return texto + " Si cambiaste el espectro (sitio, zona, terreno, ρ o α) después de correr ETABS, vuelve a mandarlo, correr y leer BASE REACTION: "
+                     + "V0 tiene que ser del mismo espectro con que se calcula el mínimo.";
     }
 
     /// <summary>Los pasos del analisis, en el orden en que se hacen, con las hojas visibles del libro de cada uno.</summary>

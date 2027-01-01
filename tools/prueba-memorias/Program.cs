@@ -74,6 +74,7 @@ internal static class Program
 
     private const string Titulo35 = "[35] Ronda 22: los desplazamientos de ETABS o SAP2000 en 3D junto a cada una de las cuatro tablas de DESPLAZAMIENTOS HORIZONTALES (guardados en la parte de CadLink de la copia), su foto en 2.3.6 y 2.3.7, y el modelo de los modos que llena su lienzo";
     private const string Titulo36 = "[36] Ronda 23: la memoria en Word sin las notas de las figuras de CadLink, el sitio en el mapa sísmico, los espectros hasta 3 s, la portada del capítulo en una hoja, sin hojas en blanco entre hojas de cálculo y la fórmula de Mo una sola vez";
+    private const string Titulo37 = "[37] Ronda 23: «Se deben incrementar las fuerzas y desplazamientos» en CORTANTE BASAL X/Y: el motor contra lo que guardó Excel, el mínimo del 70 % de 3.3.6.3 con la ordenada elástica, y el recuadro con el inciso, los números y el factor";
     private const string Titulo34 = "[34] Cómo se mueve el edificio: los desplazamientos de servicio y de colapso en 3D en 2.3.6 y 2.3.7, debajo de sus tablas (figuras numeradas, SVG y EMF), y el cortante basal del recuadro contra sus tres mínimos";
 
     private const string Titulo26 = "[26] La gráfica del espectro y el mapa sísmico en 2.3.2 (sin Excel, SVG y EMF), y «Usar estos datos en la memoria»";
@@ -372,6 +373,15 @@ internal static class Program
             Console.WriteLine(Titulo35);
             PruebaDesplazamientosEnLaVista.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(Path.GetTempPath(), "prueba-memorias-despl22"),
                 Path.Combine(raiz, "tools", "prueba-memorias", "js"), Check);
+            Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
+            return Fallos.Count == 0 ? 0 : 1;
+        }
+
+        // «dotnet run -- cortante23»: solo la seccion [36] (el cortante basal de la ronda 23).
+        if (args.Length >= 1 && args[0] == "cortante23")
+        {
+            Console.WriteLine(Titulo37);
+            PruebaCortanteBasalRonda23.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(Path.GetTempPath(), "prueba-memorias-cortante23"), Check);
             Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
             return Fallos.Count == 0 ? 0 : 1;
         }
@@ -797,6 +807,8 @@ internal static class Program
         PruebaDesplazamientosEnLaMemoria.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "desplazamientos"), Check);
         Console.WriteLine(Titulo35);
         PruebaDesplazamientosEnLaVista.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "despl22"), Path.Combine(raiz, "tools", "prueba-memorias", "js"), Check);
+        Console.WriteLine(Titulo37);
+        PruebaCortanteBasalRonda23.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "cortante23"), Check);
 
         Console.WriteLine();
         Console.WriteLine(Titulo36);

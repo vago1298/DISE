@@ -415,8 +415,8 @@ internal static class PruebaDesplazamientosEnLaMemoria
         LibroConFormato.Referencia("N79", out var f, out var c);
         Check("con VOX = 120 t: N79 de la hoja sigue diciendo CUMPLE, pero CadLink dice NO CUMPLE (no llega a 0.7·a(Te0)·WT/(Q'Rρ)) y explica el factor",
             calc.Valor("CORTANTE BASAL X", f, c) as string == "CUMPLE" && x.Estado == "NO CUMPLE" && x.Relacion is > 1.2 and < 1.3
-            && x.Conclusiones.Any(t => t.StartsWith("El cortante basal actuante (120.00 t) es menor que el mínimo 0.7·a(Te0)·WT / (Q'·R·ρ)", StringComparison.Ordinal)
-                                       && t.Contains("1.244", StringComparison.Ordinal)), $"{x.Estado} {x.Relacion} | " + string.Join(" | ", x.Conclusiones));
+            && x.Conclusiones.Any(t => t.StartsWith("MDOC 2015, 3.3.6.3 (p. 88) en X: V0/WT = 120.00 t / 964.42 t = 0.1244, menor que 0.7·a(Te0,β)/[Q′(Te0)·R(Te0)·ρ] = 0.1548", StringComparison.Ordinal)
+                                       && t.Contains("por 1.244", StringComparison.Ordinal)), $"{x.Estado} {x.Relacion} | " + string.Join(" | ", x.Conclusiones));
     }
 
     // ------------------------------------------------------------------------------------ lo de siempre
