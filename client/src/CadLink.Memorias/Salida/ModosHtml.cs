@@ -27,10 +27,15 @@ namespace CadLink.Memorias.Salida;
 //  (VistaDelDiagrama3D): hacia el ojo e = (cos β cos α, cos β sen α, sen β), a la derecha
 //  (−sen α, cos α, 0) y arriba (−sen β cos α, −sen β sen α, cos β). Empieza como «Set 3D View» de
 //  ETABS (planta 225°, elevacion 35°, la de STRUCTURAL DESIGN); planta, elevacion X (de frente, desde
-//  −Y) y elevacion Y (desde +X) son vistas fijas. La escala hace caber el modelo y su deformada
-//  mayor en la vista; se toma al abrir, con una vista fija, con Reiniciar, con otro factor y con
-//  doble clic, y al girar se queda: el dibujo no «respira» mientras se gira. Arrastrar gira (0.4°
-//  por pixel), con el boton derecho (o Mayus) lo mueve, y la rueda acerca hacia el cursor.
+//  −Y) y elevacion Y (desde +X) son vistas fijas. EL ENCUADRE (ronda 22: «el modelo sale chiquito en
+//  medio del lienzo»): la caja en pantalla de los nudos que se dibujan (los de alguna barra o area; un
+//  punto suelto no cuenta) y de la deformada del modo a ±λ·H llena el lienzo con su margen, centrada;
+//  y el lienzo tiene el alto que pide el modelo a su ancho (de 300 a 620 px, sin pasar del 75 % de la
+//  ventana). Antes se dejaba lugar para λ·H en las dos direcciones alrededor del centro de la caja 3D.
+//  Se toma al abrir, cuando cambia el ancho del lienzo (la ventana o el panel: ResizeObserver), con
+//  otro modo, con una vista fija, con Reiniciar, con otro factor y con doble clic, y al girar se
+//  queda: el dibujo no «respira» mientras se gira. Arrastrar gira (0.4° por pixel), con el boton
+//  derecho (o Mayus) lo mueve, y la rueda acerca hacia el cursor.
 //
 //  EL PINTOR. Muros y losas son poligonos rellenos (translucidos, con su borde) y las barras lineas,
 //  pintados del mas lejano al mas cercano por la profundidad de la estructura sin deformar: la
@@ -430,7 +435,7 @@ internal static class ModosHtml
   var lienzo=$('mv-lienzo'), ctx=lienzo&&lienzo.getContext?lienzo.getContext('2d'):null;
   var selModo=$('mv-modo'), cajaFactor=$('mv-factor'), cajaVel=$('mv-vel'), velN=$('mv-vel-n');
   var info=$('mv-info'), escala=$('mv-escala'), vistaTxt=$('mv-vista'), estado=$('mv-estado');
-  var PASO=0.25, GPX=0.4, ZMIN=0.3, ZMAX=12, MARGEN=18, MUCHOS=4000;
+  var PASO=0.25, GPX=0.4, ZMIN=0.3, ZMAX=12, MARGEN=22, MUCHOS=4000;
   function reloj(){ return window.performance&&performance.now?performance.now():Date.now(); }
   var pedirCuadro=window.requestAnimationFrame?function(f){ return window.requestAnimationFrame(f); }:function(f){ return setTimeout(function(){ f(reloj()); },16); };
   function limita(v,a,b){ return v<a?a:v>b?b:v; }
@@ -446,6 +451,12 @@ internal static class ModosHtml
   for(d=0;d<3;d++) c0[d]=nN?(lo[d]+hi[d])/2:0;
   var radio=0; for(i=0;i<nN;i++){ var r2=0; for(d=0;d<3;d++){ var q=X[3*i+d]-c0[d]; r2+=q*q; } if(r2>radio) radio=r2; }
   radio=Math.sqrt(radio)||1;
+  // Los nudos que se dibujan (los de alguna barra o area): un punto suelto lejos (una referencia del modelo) no achica el dibujo.
+  var usados=[], marca=new Uint8Array(nN);
+  for(i=0;i<D.b.length;i++) marca[D.b[i]]=1;
+  A.forEach(function(a){ for(var j=0;j<a.v.length;j++) marca[a.v[j]]=1; });
+  for(i=0;i<nN;i++) if(marca[i]) usados.push(i);
+  if(!usados.length) for(i=0;i<nN;i++) usados.push(i);
   // Las barras que son borde de un area: van justo despues de ella en el pintor.
   var bordes={};
   A.forEach(function(a,k){ for(var j=0;j<a.v.length;j++){ var p=a.v[j], q=a.v[(j+1)%a.v.length], c=p<q?p+','+q:q+','+p; (bordes[c]=bordes[c]||[]).push(k); } });
@@ -462,13 +473,15 @@ internal static class ModosHtml
   var ultimaHoja={m:hoja.m,f:hoja.f,v:hoja.v};
 
   // ---- El lienzo y la camara.
-  var W=760, H=460, dpr=1, k=1, k0=1, ox=0, oy=0, cam=null, sucia=true, porEncuadrar=true, ligero=false, lento=0;
+  var W=760, H=460, dpr=1, k=1, k0=1, ox=0, oy=0, CX=0, CY=0, cam=null, sucia=true, porEncuadrar=true, ligero=false, lento=0;
   var sx0=new Float64Array(nN), sy0=new Float64Array(nN), pz=new Float64Array(nN), sx=new Float64Array(nN), sy=new Float64Array(nN);
   var orden=[], prof=new Float64Array(nA+nB);
   function medir(){
     if(!lienzo) return;
     W=Math.max(320,(lienzo.parentNode&&lienzo.parentNode.clientWidth)||lienzo.clientWidth||760);
-    H=Math.round(limita(W*0.6,340,620));
+    // El alto, el que pide el modelo en la vista 3D a ese ancho (su caja en pantalla), sin pasar de 620 ni del 75 % de la ventana.
+    var c=cajaEnPantalla(V.az,V.el,null,0), alto=window.innerHeight?Math.max(340,0.75*window.innerHeight):620;
+    H=Math.round(limita((W-2*MARGEN)*(c.h/(c.w||1))+2*MARGEN,300,Math.min(620,alto)));
     dpr=window.devicePixelRatio||1;
     lienzo.width=Math.round(W*dpr); lienzo.height=Math.round(H*dpr);
     if(lienzo.style){ lienzo.style.height=H+'px'; }
@@ -478,20 +491,35 @@ internal static class ModosHtml
     var a=E.az*Math.PI/180, e=E.el*Math.PI/180, sa=Math.sin(a), ca=Math.cos(a), se=Math.sin(e), ce=Math.cos(e);
     cam={rx:-sa,ry:ca,ux:-se*ca,uy:-se*sa,uz:ce,ex:ce*ca,ey:ce*sa,ez:se};
     if(porEncuadrar){ encuadrar(); porEncuadrar=false; }
-    k=k0*E.zoom; ox=W/2+E.dx; oy=H/2+E.dy;
+    k=k0*E.zoom; ox=W/2+E.dx-k*CX; oy=H/2+E.dy-k*CY;
   }
-  // La escala que hace caber el modelo y su deformada mayor (λ·H a cada lado) en esta vista. Se toma
-  // al abrir, con las vistas fijas, con Reiniciar, con otro factor y con doble clic; al girar se
-  // queda (el dibujo no respira mientras se gira, como en ETABS).
-  function encuadrar(){
-    var mx=0, my=0;
-    for(var i=0;i<nN;i++){
-      var x=X[3*i]-c0[0], y=X[3*i+1]-c0[1], z=X[3*i+2]-c0[2], px=Math.abs(x*cam.rx+y*cam.ry), py=Math.abs(x*cam.ux+y*cam.uy+z*cam.uz);
-      if(px>mx) mx=px; if(py>my) my=py;
+  // La caja en pantalla (sin escala) de los nudos que se dibujan con una vista, y la deformada de un modo a ±amp.
+  function cajaEnPantalla(az,el,dd,amp){
+    var a=az*Math.PI/180, e=el*Math.PI/180, sa=Math.sin(a), ca=Math.cos(a), se=Math.sin(e), ce=Math.cos(e);
+    var rx=-sa, ry=ca, ux=-se*ca, uy=-se*sa, uz=ce, x0=Infinity, x1=-Infinity, y0=Infinity, y1=-Infinity;
+    var veces=dd&&amp?[0,1,-1]:[0];
+    for(var t=0;t<usados.length;t++){
+      var i=usados[t];
+      for(var q=0;q<veces.length;q++){
+        var f=veces[q]*amp, x=X[3*i]-c0[0], y=X[3*i+1]-c0[1], z=X[3*i+2]-c0[2];
+        if(f){ x+=f*dd[3*i]; y+=f*dd[3*i+1]; z+=f*dd[3*i+2]; }
+        var px=x*rx+y*ry, py=-(x*ux+y*uy+z*uz);
+        if(px<x0) x0=px; if(px>x1) x1=px; if(py<y0) y0=py; if(py>y1) y1=py;
+      }
     }
-    var amp=E.factor*D.h;
-    k0=Math.min((W/2-MARGEN)/(mx+amp||1),(H/2-MARGEN)/(my+amp||1));
-    if(!(k0>0&&isFinite(k0))) k0=(Math.min(W,H)/2-MARGEN)/radio;
+    if(!(x1>=x0)){ x0=y0=-radio; x1=y1=radio; }
+    return {x0:x0,x1:x1,y0:y0,y1:y1,w:x1-x0,h:y1-y0};
+  }
+  // La escala que hace caber el modelo y la deformada del modo (de −λ·H a +λ·H) en esta vista, con su caja en pantalla
+  // centrada en el lienzo (antes se centraba el centro de la caja 3D y se dejaba lugar para λ·H a cada lado en las dos
+  // direcciones: el modelo quedaba chico en medio del lienzo). Se toma al abrir, al cambiar el tamaño del lienzo, con otro
+  // modo, con las vistas fijas, con Reiniciar, con otro factor y con doble clic; al girar se queda (el dibujo no respira
+  // mientras se gira, como en ETABS).
+  function encuadrar(){
+    var dd=E.modo!=null?D.d[E.modo]:null, c=cajaEnPantalla(E.az,E.el,dd,dd?E.factor*D.h/1000:0);
+    k0=Math.min((W-2*MARGEN)/(c.w||1),(H-2*MARGEN)/(c.h||1));
+    if(!(k0>0&&isFinite(k0))){ k0=(Math.min(W,H)/2-MARGEN)/radio; CX=0; CY=0; return; }
+    CX=(c.x0+c.x1)/2; CY=(c.y0+c.y1)/2;
   }
   // La estructura sin deformar en pantalla, su profundidad y el orden del pintor (del mas lejano al mas cercano).
   function proyectarSin(){
@@ -633,7 +661,7 @@ internal static class ModosHtml
   }
   function girar(daz,del){ E.az=norm(E.az+daz); E.el=limita(E.el+del,-90,90); vista(); }
   function fija(az,el){ E.az=az; E.el=el; E.zoom=1; E.dx=0; E.dy=0; porEncuadrar=true; vista(); }
-  function modo(m){ if(m!=null&&D.d[m]){ E.modo=m; if(!E.jugando) E.fase=Math.PI/2; } mostrar(); }
+  function modo(m){ if(m!=null&&D.d[m]){ if(m!==E.modo){ E.zoom=1; E.dx=0; E.dy=0; porEncuadrar=true; } E.modo=m; if(!E.jugando) E.fase=Math.PI/2; } mostrar(); }
   function factor(f){ if(f>0&&isFinite(f)){ var n=limita(f,0.01,2); if(n!==E.factor){ E.factor=n; porEncuadrar=true; } } mostrar(); }
   function velocidad(v){ if(v>0&&isFinite(v)){ E.vel=limita(v,1,60); } mostrar(); }
 
@@ -673,7 +701,11 @@ internal static class ModosHtml
       E.dx=(cx-W/2)-f*(cx-W/2-E.dx); E.dy=(cy-H/2)-f*(cy-H/2-E.dy); E.zoom=z; vista();
     },{passive:false});
   }
-  var tm=null; window.addEventListener('resize',function(){ clearTimeout(tm); tm=setTimeout(function(){ medir(); pedir(); },120); });
+  // Con otro tamaño (la ventana, o el panel de la vista que cambia de ancho sin que cambie la ventana) se vuelve a medir y a encuadrar.
+  var tm=null, anchoVisto=0;
+  function otroTam(){ clearTimeout(tm); tm=setTimeout(function(){ var w=lienzo&&lienzo.parentNode?lienzo.parentNode.clientWidth:0; if(w&&w===anchoVisto) return; anchoVisto=w; medir(); pedir(); },120); }
+  window.addEventListener('resize',otroTam);
+  if(window.ResizeObserver&&lienzo&&lienzo.parentNode){ try{ new ResizeObserver(otroTam).observe(lienzo.parentNode); }catch(e){} }
 
   // ---- Los parametros de la hoja que cambian (CadLink los manda con los valores): cambia lo que cambio.
   var antes=window.cadlink;
@@ -692,12 +724,14 @@ internal static class ModosHtml
 
   // Para las pruebas (tools/prueba-memorias/js/pagina.js) y para ver un instante del ciclo.
   window.__mv={
-    estado:function(){ return {modo:E.modo,factor:E.factor,vel:E.vel,az:E.az,el:E.el,zoom:E.zoom,fase:E.fase,jugando:E.jugando,ligero:ligero,cuadros:cuadros,ms:tCuadro,ancho:W,alto:H}; },
+    estado:function(){ return {modo:E.modo,factor:E.factor,vel:E.vel,az:E.az,el:E.el,zoom:E.zoom,fase:E.fase,jugando:E.jugando,ligero:ligero,cuadros:cuadros,ms:tCuadro,ancho:W,alto:H,k0:k0}; },
+    // Lo que ocupa el dibujo en el lienzo (la caja de la estructura sin deformar en pantalla), px.
+    ocupa:function(){ if(sucia) proyectarSin(); var x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity; for(var t=0;t<usados.length;t++){ var i=usados[t]; if(sx0[i]<x0) x0=sx0[i]; if(sx0[i]>x1) x1=sx0[i]; if(sy0[i]<y0) y0=sy0[i]; if(sy0[i]>y1) y1=sy0[i]; } return {x0:x0,x1:x1,y0:y0,y1:y1,ancho:W,alto:H}; },
     fase:function(f){ E.fase=f; jugar(false); dibujar(); },
     puntos:function(){ return {sx0:Array.prototype.slice.call(sx0),sy0:Array.prototype.slice.call(sy0),sx:Array.prototype.slice.call(sx),sy:Array.prototype.slice.call(sy)}; }
   };
 
-  medir(); mostrar(); jugar(E.jugando);
+  medir(); anchoVisto=lienzo&&lienzo.parentNode?lienzo.parentNode.clientWidth:0; mostrar(); jugar(E.jugando);
 })();
 </script>";
 }

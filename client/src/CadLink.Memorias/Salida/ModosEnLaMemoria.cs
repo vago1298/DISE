@@ -138,6 +138,9 @@ public static class ModosEnTresD
         (1.00, Color32.Rgb(215, 40, 30)),
     };
 
+    /// <summary>Las paradas de la escala de colores (para la vista 3D de DESPLAZAMIENTOS HORIZONTALES, que pinta con la misma).</summary>
+    internal static IReadOnlyList<(double T, Color32 C)> Paradas => Escala;
+
     /// <summary>El color de |u| / |u|max (de 0 a 1) en la escala.</summary>
     public static Color32 ColorDe(double t)
     {

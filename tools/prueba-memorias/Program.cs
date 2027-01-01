@@ -72,6 +72,7 @@ internal static class Program
 
     private const string Titulo32 = "[32] Los modos 1, 2 y 3 deformados en 3D en 2.3.3, debajo de la tabla de modos (figuras numeradas, SVG y EMF)";
 
+    private const string Titulo35 = "[35] Ronda 22: los desplazamientos de ETABS o SAP2000 en 3D junto a cada una de las cuatro tablas de DESPLAZAMIENTOS HORIZONTALES (guardados en la parte de CadLink de la copia), su foto en 2.3.6 y 2.3.7, y el modelo de los modos que llena su lienzo";
     private const string Titulo34 = "[34] Cómo se mueve el edificio: los desplazamientos de servicio y de colapso en 3D en 2.3.6 y 2.3.7, debajo de sus tablas (figuras numeradas, SVG y EMF), y el cortante basal del recuadro contra sus tres mínimos";
 
     private const string Titulo26 = "[26] La gráfica del espectro y el mapa sísmico en 2.3.2 (sin Excel, SVG y EMF), y «Usar estos datos en la memoria»";
@@ -361,6 +362,22 @@ internal static class Program
             PruebaDesplazamientosEnLaMemoria.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(Path.GetTempPath(), "prueba-memorias-desplazamientos"), Check);
             Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
             return Fallos.Count == 0 ? 0 : 1;
+        }
+
+        // «dotnet run -- despl22»: solo la seccion [35] (los desplazamientos de ETABS en 3D junto a cada tabla, su foto en la memoria y el
+        // encuadre de los modos); «despl22-demo [CARPETA]» escribe las paginas y los SVG para verlos.
+        if (args.Length >= 1 && args[0] == "despl22")
+        {
+            Console.WriteLine(Titulo35);
+            PruebaDesplazamientosEnLaVista.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(Path.GetTempPath(), "prueba-memorias-despl22"),
+                Path.Combine(raiz, "tools", "prueba-memorias", "js"), Check);
+            Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
+            return Fallos.Count == 0 ? 0 : 1;
+        }
+
+        if (args.Length >= 1 && args[0] == "despl22-demo")
+        {
+            return PruebaDesplazamientosEnLaVista.Demo(Path.Combine(plantillas, "Hojas"), args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "prueba-memorias", "despl22-demo"));
         }
 
         if (args.Length >= 1 && args[0] == "desplazamientos-demo")
@@ -777,6 +794,8 @@ internal static class Program
         Console.WriteLine();
         Console.WriteLine(Titulo34);
         PruebaDesplazamientosEnLaMemoria.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "desplazamientos"), Check);
+        Console.WriteLine(Titulo35);
+        PruebaDesplazamientosEnLaVista.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "despl22"), Path.Combine(raiz, "tools", "prueba-memorias", "js"), Check);
 
         Console.WriteLine();
         Console.WriteLine(new string('=', 60));
