@@ -21,6 +21,13 @@ namespace CadLink.Memorias.Salida;
 //  quita. La zona sale de la hoja (SismoDeHoja.Leer: la de C5 en ER; en EPR, la de ER), con lo que Excel
 //  tenga en pantalla si el libro esta abierto.
 //
+//  EL SITIO (ronda 23: «cuando agregues el mapa de México pon un marcador de dónde queda la ubicación»): si la copia
+//  del libro trae el sitio que guardo CadLink (los datos sitio.lon y sitio.lat de la hoja, o los de ER si la hoja es EPR:
+//  RespuestaEnRocaDeHoja.SitioDe), el mapa lo marca con un punto negro en un anillo negro sobre un halo blanco (se ve
+//  sobre el rojo, el naranja, el amarillo y el verde de las zonas), con su rotulo en un recuadro blanco (el municipio de
+//  PRODISIS si son sus coordenadas, «Oaxaca De Juárez, Oaxaca», o «Sitio: lon −96.7242, lat 17.0646») y su renglon en
+//  la leyenda («Sitio del proyecto» con sus coordenadas). Sin sitio, o fuera del marco del mapa, sin marcador.
+//
 //  En la pagina el mapa se recorta al pais con un clipPath; el EMF no tiene recortes, asi que aqui cada
 //  region de zona se interseca con cada estado (Greiner–Hormann; las zonas no tienen huecos ni los
 //  estados tampoco) y los contornos de la zona se cortan donde salen del pais. Se hace una vez.
@@ -55,10 +62,23 @@ internal sealed class MapaSismicoEnLaMemoria : IDibujoDeLaMemoria
         var celda = s.HojaDeLaZona is { Length: > 0 } otra && !string.Equals(otra, hoja.Hoja.Nombre, StringComparison.Ordinal)
             ? $"se escoge en «{otra.Trim()}»"
             : s.Fila > 0 && s.Columna > 0 ? $"celda {LibroConFormato.NombreColumna(s.Columna)}{s.Fila}" : null;
-        var escena = MapaSismico.Escena(zona, celda);
+        // Ronda 23: «cuando agregues el mapa de México pon un marcador de dónde queda la ubicación». El sitio que CadLink guardo en la
+        // copia (datos sitio.lon y sitio.lat de la hoja, o los de ER si es EPR); sin sitio, sin marcador.
+        var (lon, lat) = RespuestaEnRocaDeHoja.SitioDe(hoja.Calculo, hoja.Hoja.Nombre);
+        var sitio = lon is { } x && lat is { } y && double.IsFinite(x) && double.IsFinite(y) ? (x, y) : ((double Lon, double Lat)?)null;
+
+        if (sitio is { } fuera && !MapaSismico.DentroDelMarco(fuera.Lon, fuera.Lat))
+        {
+            avisos.Add($"el sitio (lon {MapaSismico.Grados(fuera.Lon)}, lat {MapaSismico.Grados(fuera.Lat)}) queda fuera del mapa de la República Mexicana: el mapa sale sin su marcador.");
+            sitio = null;
+        }
+
+        var escena = MapaSismico.Escena(zona, celda, sitio);
+        var huella = "mapa-sismico|" + zona + "|" + celda + (sitio is { } h ? "|" + h.Lon.ToString("R", System.Globalization.CultureInfo.InvariantCulture) + ","
+                                                                              + h.Lat.ToString("R", System.Globalization.CultureInfo.InvariantCulture) : string.Empty);
         return new[]
         {
-            new FiguraDeCadLink(MapaSismico.Titulo, new[] { escena }, "mapa-sismico|" + zona + "|" + celda) { Croquis = true },
+            new FiguraDeCadLink(MapaSismico.Titulo, new[] { escena }, huella) { Croquis = true },
         };
     }
 }
@@ -102,11 +122,15 @@ public static class MapaSismico
 
     private static readonly Color32 Tenue = Color32.Rgb(107, 114, 128);
 
+    /// <summary>El texto de la leyenda del marcador del sitio.</summary>
+    public const string LeyendaSitio = "Sitio del proyecto";
+
     /// <summary>
     /// El mapa con la zona de la hoja resaltada («»: ninguna, todas con su color), su leyenda y la nota. «deDonde»: de que
-    /// celda sale la zona («celda C5»), o null.
+    /// celda sale la zona («celda C5»), o null. «sitio»: la longitud y la latitud del sitio (con su signo), marcado con un punto y su
+    /// anillo, su rotulo (el municipio de PRODISIS si es el suyo, o sus coordenadas) y su renglon en la leyenda; null, sin marcador.
     /// </summary>
-    public static Escena2D Escena(string zona, string? deDonde)
+    public static Escena2D Escena(string zona, string? deDonde, (double Lon, double Lat)? sitio = null)
     {
         var g = GeometriaLeida.Value;
         var col = SismoHtml.Colores(oscuro: false);
@@ -194,6 +218,11 @@ public static class MapaSismico
             y += 40;
         }
 
+        if (sitio is { } st)
+        {
+            Sitio(e, g, k, st.Lon, st.Lat, y + 4);
+        }
+
         y = ArribaMapa + altoMapa + 8;
 
         foreach (var r in renglonesNota)
@@ -209,6 +238,92 @@ public static class MapaSismico
         }
 
         return e;
+    }
+
+    // ---------------------------------------------------------------- el sitio (ronda 23)
+
+    private static readonly Color32 Blanco = Color32.Rgb(255, 255, 255);
+
+    // El marcador: negro con un halo blanco, para que se vea sobre el rojo, el naranja, el amarillo y el verde de las zonas.
+    private static readonly Color32 ColorMarcador = Color32.Rgb(17, 24, 39);
+
+    /// <summary>¿El punto cae en el marco del mapa (el de la figura 1.2)?</summary>
+    public static bool DentroDelMarco(double lon, double lat)
+    {
+        var g = GeometriaLeida.Value;
+        return lon >= g.Marco[0] && lon <= g.Marco[2] && lat >= g.Marco[1] && lat <= g.Marco[3];
+    }
+
+    /// <summary>Unos grados con cuatro decimales y el signo menos tipografico: «−96.7242».</summary>
+    public static string Grados(double v) => v.ToString("0.0000", System.Globalization.CultureInfo.InvariantCulture).Replace("-", "\u2212", StringComparison.Ordinal);
+
+    /// <summary>
+    /// El rotulo del sitio: «Oaxaca De Juárez, Oaxaca» si son las coordenadas de un municipio de PRODISIS (a 0.0001° o menos),
+    /// o «Sitio: lon −96.7242, lat 17.0646».
+    /// </summary>
+    public static string RotuloDelSitio(double lon, double lat)
+    {
+        foreach (var (estado, municipios) in Sismo.Municipios.Estados)
+        {
+            foreach (var (municipio, mlon, mlat) in municipios)
+            {
+                if (Math.Abs(mlon - lon) <= 1.0001e-4 && Math.Abs(mlat - lat) <= 1.0001e-4)
+                {
+                    return municipio + ", " + estado;
+                }
+            }
+        }
+
+        return $"Sitio: lon {Grados(lon)}, lat {Grados(lat)}";
+    }
+
+    /// <summary>El punto del sitio en el lienzo, px.</summary>
+    public static Punto2D EnElLienzo(double lon, double lat)
+    {
+        var g = GeometriaLeida.Value;
+        var k = AnchoMapa / g.Ancho;
+        var (x, y) = g.Proyectar(lon, lat);
+        return new Punto2D(Margen + (x * k), ArribaMapa + (y * k));
+    }
+
+    /// <summary>El marcador (halo blanco, anillo y punto negros), un rotulo con fondo blanco y su renglon en la leyenda (desde «yLeyenda»).</summary>
+    private static void Sitio(Escena2D e, GeometriaDelMapa g, double k, double lon, double lat, double yLeyenda)
+    {
+        var (mx, my) = g.Proyectar(lon, lat);
+        var p = new Punto2D(Margen + (mx * k), ArribaMapa + (my * k));
+        Marcador(e, p);
+
+        // El rotulo, a la derecha del marcador (o a la izquierda si no cabe en el mapa), con un fondo blanco que no tape el punto.
+        var rotulo = RotuloDelSitio(lon, lat);
+        const double Letra = 11.3;
+        var ancho = EmfDeEscena.AnchoEnArial(rotulo, Letra, true);
+        var derecha = p.X + 13 + ancho + 4 <= Margen + AnchoMapa;
+        var x0 = derecha ? p.X + 13 : p.X - 13 - ancho;
+        var caja = new[]
+        {
+            new Punto2D(x0 - 3, p.Y - 9), new Punto2D(x0 + ancho + 3, p.Y - 9), new Punto2D(x0 + ancho + 3, p.Y + 9), new Punto2D(x0 - 3, p.Y + 9),
+        };
+        e.Primitivas.Add(new Diseno.Graficos.Poligono(caja, Blanco.ConOpacidad(0.88), ColorMarcador, 0.75) { Capa = "sitio" });
+        e.Primitivas.Add(new Texto(new Punto2D(x0, p.Y), rotulo, ColorMarcador, Letra, AlineacionHorizontal.Izquierda, AlineacionVertical.Centro, true)
+        {
+            Capa = "sitio",
+        });
+
+        // En la leyenda: el mismo marcador, «Sitio del proyecto» y sus coordenadas.
+        Marcador(e, new Punto2D(XLeyenda + 11, yLeyenda + 8));
+        e.Primitivas.Add(new Texto(new Punto2D(XLeyenda + 30, yLeyenda - 1), LeyendaSitio, Negro, 12, AlineacionHorizontal.Izquierda, AlineacionVertical.Arriba, true)
+        {
+            Capa = "leyenda",
+        });
+        e.Primitivas.Add(new Texto(new Punto2D(XLeyenda + 30, yLeyenda + 15), $"lon {Grados(lon)}, lat {Grados(lat)}", Tenue, 10.7, AlineacionHorizontal.Izquierda,
+            AlineacionVertical.Arriba) { Capa = "leyenda" });
+    }
+
+    private static void Marcador(Escena2D e, Punto2D p)
+    {
+        e.Primitivas.Add(new Circulo(p, 9.5, Blanco.ConOpacidad(0.9), Color32.Transparente, 0) { Capa = "sitio" });
+        e.Primitivas.Add(new Circulo(p, 7, Color32.Transparente, ColorMarcador, 2.2) { Capa = "sitio" });
+        e.Primitivas.Add(new Circulo(p, 3, ColorMarcador, Color32.Transparente, 0) { Capa = "sitio" });
     }
 
     /// <summary>Un texto en renglones que caben en «ancho» px con Arial de «em» px.</summary>
@@ -249,7 +364,15 @@ public static class MapaSismico
     public sealed record GeometriaDelMapa(double Ancho, double Alto, IReadOnlyList<IReadOnlyList<IReadOnlyList<(double X, double Y)>>> Estados,
         IReadOnlyDictionary<string, IReadOnlyList<IReadOnlyList<(double X, double Y)>>> Regiones,
         IReadOnlyDictionary<string, IReadOnlyList<IReadOnlyList<(double X, double Y)>>> Contornos,
-        IReadOnlyDictionary<string, string> ZonaDeEstado);
+        IReadOnlyDictionary<string, string> ZonaDeEstado)
+    {
+        /// <summary>El marco del mapa, grados: longitud y latitud menores, longitud y latitud mayores.</summary>
+        public IReadOnlyList<double> Marco { get; init; } = Array.Empty<double>();
+
+        /// <summary>Un punto (longitud y latitud, grados) en unidades del mapa, como la pagina (SismoHtml: px y py).</summary>
+        public (double X, double Y) Proyectar(double lon, double lat) =>
+            (((lon * 100) - Math.Round(Marco[0] * 100)) * Math.Cos(23.5 * Math.PI / 180), Math.Round(Marco[3] * 100) - (lat * 100));
+    }
 
     private static readonly Lazy<GeometriaDelMapa> GeometriaLeida = new(Armar);
 
@@ -338,7 +461,7 @@ public static class MapaSismico
             contornos[z] = anillos.SelectMany(a => Recorte.DentroDe(a, poligonos, cajas)).ToList();
         }
 
-        return new GeometriaDelMapa(ancho, alto, estados, regiones, contornos, zonaDeEstado);
+        return new GeometriaDelMapa(ancho, alto, estados, regiones, contornos, zonaDeEstado) { Marco = marco };
     }
 
     private static (double X0, double Y0, double X1, double Y1) Caja(IReadOnlyList<(double X, double Y)> r) =>
