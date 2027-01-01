@@ -19,6 +19,11 @@ Attribute VB_Name = "CadLinkModos"
 '       sin el programa abierto (DAT_NUDOS, DAT_CONEX, DAT_DESPL, N_NUDOS, N_CONEX y
 '       N_MODOS_GUARDADOS). Lo que se anima es lo que haya en _DATOS, venga de ETABS o de SAP2000.
 '
+'   LeerSeccionesDeEtabs / LeerSeccionesDeSap2000 (en la vista de los modos, con «Extruido»; ronda 23)
+'       Las secciones de las barras y los espesores de las áreas del modelo abierto, para dibujar los modos
+'       extruidos (CadLinkSecciones.LeerSeccionesDelModelo): a la parte de CadLink de la copia, no a _DATOS.
+'       «Extraer modos de SAP2000» también las lee al terminar.
+'
 '   Lo que se usa del libro, sin cambiarlo: todo lo que hacen Boton_ConectarETABS y
 '   Boton_ExtraerModos después de conectar, en el mismo orden (CargarCasosDeCarga, ExtraerModos,
 '   GuardarModelo, VolcarModos, DetectarFundamentales, AjustarFilasModos, EscribirDiagnostico,
@@ -43,6 +48,7 @@ Option Explicit
 
 Private Const TITULO_MSG As String = "Estructuras_pe"          ' el de los cuadros del libro
 Private Const PROGID_SAP As String = "CSI.SAP2000.API.SapObject"
+Private Const PROGID_ETABS As String = "CSI.ETABS.API.ETABSObject"
 Private Const TON_M As Long = 12                                 ' eUnits.Ton_m_C: UNIDADES_ETABS del libro
 
 '========================================================================== CONECTAR SAP2000
@@ -69,6 +75,7 @@ End Sub
 Public Sub ExtraerModosDeSap2000()
     Dim sm As Object, modos() As Modo, nModos As Long, msgErr As String, msgGuardar As String
     Dim prev As Long, leidos As Boolean, guardado As Boolean
+    Dim secc As String
 
     Set sm = SapModelDeSap2000(True)
     If sm Is Nothing Then
@@ -113,6 +120,14 @@ Restaurar:
     AjustarValidacionModo nModos
     Application.ScreenUpdating = True
 
+    ' Ronda 23: las secciones, para ver los modos extruidos (en Ton-m, como _DATOS). SAP2000 vuelve a sus unidades.
+    On Error Resume Next
+    sm.SetPresentUnits TON_M
+    secc = CadLinkSecciones.LeerSeccionesDelModelo(sm, "SAP2000", "", TON_M)
+    sm.SetPresentUnits prev
+    Err.Clear
+    On Error GoTo 0
+
     Set sm = Nothing
 
     MsgBox nModos & " modos extraídos de SAP2000." & vbCrLf & vbCrLf & _
@@ -125,6 +140,68 @@ Falla:
     msgErr = "Error al leer los modos de SAP2000: " & Err.Description
     leidos = False
     Resume Restaurar
+End Sub
+
+'========================================================================== LEER LAS SECCIONES (RONDA 23)
+Public Sub LeerSeccionesDeEtabs()
+    LeerSecciones False
+End Sub
+
+Public Sub LeerSeccionesDeSap2000()
+    LeerSecciones True
+End Sub
+
+' Con el modelo abierto en ETABS o SAP2000: sus secciones en Ton-m (las unidades de _DATOS), y el programa vuelve a
+' las suyas pase lo que pase.
+Private Sub LeerSecciones(ByVal deSap As Boolean)
+    Dim app As Object, sm As Object, prog As String, prev As Long, secc As String, ver As String, nivel As String, nomProg As String, ret As Long
+
+    If deSap Then prog = "SAP2000" Else prog = "ETABS"
+    On Error Resume Next
+    If deSap Then
+        Set app = GetObject(, PROGID_SAP)
+        If Err.Number <> 0 Then Err.Clear: Set app = CreateObject("SAP2000v1.Helper").GetObject(PROGID_SAP)
+    Else
+        Set app = GetObject(, PROGID_ETABS)
+        If Err.Number <> 0 Then Err.Clear: Set app = CreateObject("ETABSv1.Helper").GetObject(PROGID_ETABS)
+    End If
+    If Err.Number <> 0 Then Err.Clear: Set app = Nothing
+    If Not app Is Nothing Then Set sm = app.SapModel
+    If Err.Number <> 0 Then Err.Clear: Set sm = Nothing
+    On Error GoTo 0
+
+    If sm Is Nothing Then
+        MsgBox "No se encontró " & prog & " abierto." & vbCrLf & vbCrLf & _
+               "Abre el modelo en " & prog & " y vuelve a pulsar el botón.", vbExclamation, TITULO_MSG
+        Exit Sub
+    End If
+
+    On Error Resume Next
+    ver = "": nivel = "": nomProg = ""
+    ret = sm.GetProgramInfo(nomProg, ver, nivel)
+    If Err.Number <> 0 Then Err.Clear: ver = ""
+    prev = sm.GetPresentUnits
+    sm.SetPresentUnits TON_M
+    Err.Clear
+    On Error GoTo 0
+
+    secc = CadLinkSecciones.LeerSeccionesDelModelo(sm, prog, ver, TON_M)
+
+    On Error Resume Next
+    sm.SetPresentUnits prev
+    Err.Clear
+    On Error GoTo 0
+    Application.StatusBar = False
+    Set sm = Nothing
+
+    If Len(secc) = 0 Then
+        MsgBox prog & " no devolvió secciones del modelo: los modos extruidos se dibujan con las medidas por tipo de elemento " & _
+               "(columnas de 40 × 40 cm, trabes de 25 × 50, diagonales de 15 × 15, losas de 12 cm y muros de 20).", vbExclamation, TITULO_MSG
+    Else
+        MsgBox "Secciones leídas de " & prog & IIf(Len(ver) > 0, " " & ver, "") & ": " & secc & "." & vbCrLf & vbCrLf & _
+               "Quedaron en tu copia del libro (en la parte de CadLink, no en una hoja): la vista «Extruido» de los modos y la memoria ya las usan.", _
+               vbInformation, TITULO_MSG
+    End If
 End Sub
 
 '========================================================================== APOYO

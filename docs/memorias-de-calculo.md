@@ -2846,6 +2846,37 @@ El cuadro final dice qué se leyó: el programa y su versión, el modelo, cada c
 
 **Lo que hay que probar en Windows con ETABS y SAP2000 de verdad.** Que `JointDispl` con el grupo «All» devuelva todos los nudos (en ETABS el grupo existe siempre; en SAP2000 también, pero si no, va nudo por nudo y tarda más); que los casos de espectro den `StepType` «Max»; y el tiempo de lectura en un modelo grande.
 
+## «Líneas» o «Extruido» en la vista 3D de los modos y de los desplazamientos (ronda 23)
+
+«Me gustaría que pusieras una opción para que tanto los modos de vibrar como los desplazamientos por sismo se vean extruidos o así como lo tienes.»
+
+**Dónde.** En la vista de la hoja MODOS (junto a los botones de las vistas fijas) y en cada uno de los cuatro 3D de DESPLAZAMIENTOS HORIZONTALES (junto a «Elev. Y») hay dos botones: «Líneas» (como siempre) y «Extruido». En DESPLAZAMIENTOS HORIZONTALES los cuatro lienzos cambian juntos.
+
+**Cómo se ve «Extruido».** Cada barra es un prisma con su sección y cada muro y losa una placa con su espesor. Las caras van sombreadas con una luz fija respecto al ojo (de arriba, un poco a la izquierda y de frente) y con el color del desplazamiento de sus nudos: la misma escala de azul a rojo. En los modos, el color es el |u| del modo y lleva su escala chica a la derecha. La estructura sin deformar sigue debajo, en líneas grises. Se dibujan solo las caras que dan hacia el ojo, de la más lejana a la más cercana.
+
+- **Los ejes de cada barra**, como en ETABS y SAP2000: el 1 del nudo i al j; en una columna (vertical) el 2 es +X; en las demás, el 2 va en el plano vertical de la barra, hacia arriba. Luego se giran con el ángulo de la barra. El peralte (T3) va a lo largo del 2 y el ancho (T2) a lo largo del 3.
+- **Las formas**: rectangular, circular (un octágono), I (patines y alma) y, de cualquier otra, un rectángulo con el área y la inercia de la sección (d = √(12·I33/A), b = A/d).
+- **Dónde va cada una**: una trabe (horizontal) cuelga de su eje, con la cara de arriba en el nivel del piso, como el punto de inserción «Top Center» de ETABS. Las columnas y las diagonales van centradas. Una losa tiene su cara de arriba en el nivel del piso; un muro va centrado en su plano.
+
+**Las secciones.** El modelo de `_DATOS` (lo escribe la macro del libro de modos) y lo leído de los desplazamientos no traían secciones. Ahora se leen de ETABS o SAP2000 y se guardan en la copia, en una parte propia de CadLink (`customXml`, `urn:cadlink:secciones-modelo:1`), nunca en una hoja:
+
+- en el libro de sismo, al pulsar «Leer desplazamientos de ETABS / SAP2000» (el cuadro final lo dice: «Para la vista «Extruido»: 547 de 547 barras con su sección…»);
+- en el libro de modos, con «Leer secciones de ETABS» o «Leer secciones de SAP2000», que salen debajo de las vistas con «Extruido». «Extraer modos de SAP2000» también las lee al terminar. Se leen en Ton-m, las unidades de `_DATOS`, y el programa vuelve a las suyas.
+
+Se guardan por coordenadas (los dos extremos de cada barra, a 1 cm, en cualquier orden; el centro de cada área), así que sirven para el modelo de `_DATOS` y para el de los desplazamientos. Lo que no se leyó va **por tipo**: columnas de 40 × 40 cm, trabes de 25 × 50, diagonales de 15 × 15, losas de 12 cm y muros de 20. La vista dice de dónde salen.
+
+Llamadas de la API (`Macros/CadLinkSecciones.bas`, con `CreateObject("CadLink.Secciones")`, `Macros/SeccionesVba.cs`): `PointObj.GetNameList` y `GetCoordCartesian`; `FrameObj.GetNameList`, `GetPoints`, `GetSection` y `GetLocalAxes`; `AreaObj.GetNameList`, `GetPoints` y `GetProperty`; una vez por sección, `PropFrame.GetTypeOAPI` y `GetRectangle`, `GetCircle`, `GetISection` (o `GetI`), `GetTube` o `GetPipe`, y si no, `GetSectProps`; una vez por propiedad de área, `PropArea.GetWall` o `GetSlab` (ETABS) o `GetShell_1` (SAP2000). Todo va con `On Error Resume Next`: lo que falla se dibuja por tipo.
+
+**Que no se trabe.** La geometría se arma una vez. Cada vértice es un nudo más un desplazamiento fijo (el de su sección), así que la deformada solo mueve los nudos, que la página ya proyecta en cada cuadro. Las caras que se ven, su luz y el orden del pintor se calculan solo cuando cambia la vista (girar, acercar, otro tamaño), con la estructura sin deformar: la deformada es chica junto al modelo y el orden no cambia mientras se mueve. Los colores van en una tabla de textos ya hechos. Con más de 6 000 caras a la vista, mientras anima, no se pintan los bordes y las caras seguidas del mismo color van en un solo relleno; con más de 20 000, tampoco las caras chicas (las puntas de las barras y las orillas de las placas). En pausa se pinta todo. Medido en Chromium sin tarjeta de video: el modelo de 648 nudos y 2 100 elementos anima a unos 47 cuadros por segundo (2 ms de script por cuadro); el de 5 239 nudos y 18 870 elementos, a unos 14 (con «Líneas», en la misma máquina, 19).
+
+**Se recuerda.** En esta computadora (localStorage, para las dos vistas y para los libros que no dicen nada) y en la copia del libro, como dato de CadLink de la hoja (renglón 0, columna 15, «lineas» o «extruido»). Al abrir, gana lo del libro; si el libro no dice nada, lo último que se escogió aquí; si no, «Líneas». Escoger no rehace la página.
+
+**En la memoria.** Si en la hoja se escogió «Extruido», las figuras de 2.3.3 (los modos 1, 2 y 3) y de 2.3.6 y 2.3.7 (los desplazamientos) van con los mismos sólidos, en SVG en la vista previa y en EMF en el Word. Los pies no cambian. Con «Líneas», o si nunca se escogió, van como antes.
+
+**Cómo está hecho.** `Calculo/SeccionesDelModelo.cs` (las secciones, su parte, las medidas por tipo y lo escogido: `EstiloDeVista3D`), `Macros/CadLinkSecciones.bas` y `Macros/SeccionesVba.cs` (leerlas), `Salida/SolidosDelModelo.cs` (los sólidos en la memoria), `Salida/SolidosHtml.cs` (el script de los sólidos y los botones) y los cambios en `ModosHtml.cs`, `DesplazamientosHtml.cs`, `ModosEnLaMemoria.cs` y `DesplazamientosEnLaMemoria.cs`. Pruebas: sección [37] de `tools/prueba-memorias` (`dotnet run -- vista23`; `dotnet run -- vista23-demo CARPETA` escribe las páginas y los SVG) con `js/vista23.js`, y la parte «ronda 23» de la sección desplazamientos de `tools/prueba-macros-etabs`.
+
+**Lo que hay que probar en Windows con ETABS y SAP2000 de verdad.** Que `GetLocalAxes` y `GetTypeOAPI` contesten en los dos programas; que las trabes de acero salgan como I; que `PropArea.GetShell_1` dé el espesor en SAP2000; el tiempo de lectura de un modelo grande (se leen otra vez los nudos y las barras); y que la animación se sienta fluida en la computadora del usuario con su modelo más grande.
+
 ## La revisión del cortante basal en el recuadro del sismo
 
 La revisión de la hoja CORTANTE BASAL X ('CORTANTE BASAL X'!N79, y O79 en la Y) solo compara el cortante dinámico con los mínimos de a(0) (F71 y F74). El mínimo de 3.3.6.3 del MDOC 2015, 0.7·a(Te0,β)/[Q'(Te0)·R(Te0)·ρ]·WT, lo revisa aparte el texto de A65. Con un cortante menor que ese mínimo pero mayor que los de a(0), la hoja dice «Se deben incrementar…» en A65 y CUMPLE en N79.

@@ -95,6 +95,16 @@ internal static class DesplazamientosHtml
 
         sb.Append("</div><div class=\"dz-acciones\">");
         Botones(sb, l is not null);
+
+        // Ronda 23: con «Extruido», de donde salen las secciones (se leen con los desplazamientos).
+        if (l is not null)
+        {
+            var m = DesplazamientosEnTresD.ModeloDe(l);
+            var texto = SeccionesDelModelo.Alinear(d.Secciones, m.Xyz, m.Barras, m.Areas).Texto(d.Secciones)
+                .Replace("lee las secciones de ETABS o SAP2000", "vuelve a leer los desplazamientos (también leen las secciones)", StringComparison.Ordinal);
+            sb.Append("</div><p class=\"dz-nota\" id=\"dz-secciones\" hidden>").Append(H(texto)).Append("</p><div>");
+        }
+
         sb.Append("</div><p class=\"dz-nota\">").Append(H("De cada caso se toma, nudo por nudo, el desplazamiento de mayor magnitud (un espectro de respuesta da la envolvente). "
             + "Lo leído va en tu copia del libro, en la parte de CadLink (Excel la conserva y no la muestra): la plantilla y las hojas no cambian.")).Append("</p></div>");
         return sb.ToString();
@@ -137,7 +147,8 @@ internal static class DesplazamientosHtml
           .Append("<button type=\"button\" class=\"dz-b\" data-dz=\"3d\" title=\"La vista 3D de ETABS (planta 225°, elevación 35°)\">3D</button>")
           .Append("<button type=\"button\" class=\"dz-b\" data-dz=\"planta\" title=\"Desde arriba\">Planta</button>")
           .Append("<button type=\"button\" class=\"dz-b\" data-dz=\"elevx\" title=\"De frente, desde −Y\">Elev. X</button>")
-          .Append("<button type=\"button\" class=\"dz-b\" data-dz=\"elevy\" title=\"De lado, desde +X\">Elev. Y</button></div>");
+          .Append("<button type=\"button\" class=\"dz-b\" data-dz=\"elevy\" title=\"De lado, desde +X\">Elev. Y</button>")
+          .Append("<span class=\"dz-sep\"></span>").Append(SolidosHtml.Botones("dz")).Append("</div>");
 
         // La tabla contra lo leido: si el mayor ∆real de la tabla no se parece al mayor desplazamiento leido en su direccion, se dice.
         var mayor = c.MayorEnSuDireccion;
@@ -199,7 +210,10 @@ internal static class DesplazamientosHtml
               .Append(",\"col\":").Append(c.DelRol!.Estado == "colapso" ? "true" : "false").Append('}');
         }
 
-        sb.Append("},\"p\":").Append(ModosHtml.Paleta(oscuro)).Append(",\"e\":[")
+        // Ronda 23, lo de «Extruido»: las medidas de cada barra y area (SolidosHtml.Datos) y lo escogido en el libro.
+        sb.Append("},\"s\":").Append(SolidosHtml.Datos(SeccionesDelModelo.Alinear(d.Secciones, m.Xyz, m.Barras, m.Areas), d.Secciones))
+          .Append(",\"es\":").Append(SolidosHtml.Escogido(d.Estilo));
+        sb.Append(",\"p\":").Append(ModosHtml.Paleta(oscuro)).Append(",\"e\":[")
           .Append(string.Join(",", ModosEnTresD.Paradas.Select(x => "[" + N(x.T) + "," + x.C.R.ToString(Inv) + "," + x.C.G.ToString(Inv) + "," + x.C.B.ToString(Inv) + "]")))
           .Append("],\"v\":{\"az\":").Append(N(ModosHtml.AzimutInicial)).Append(",\"el\":").Append(N(ModosHtml.ElevacionInicial)).Append("}}");
         return sb.ToString();
@@ -249,7 +263,7 @@ internal static class DesplazamientosHtml
 .dz-vacio p{{margin:0;}}
 .dz-vacio .macro{{align-self:flex-start;}}
 @media (max-width:760px){{.dz-par{{flex-direction:column;align-items:stretch;}}.dz-3d{{min-width:0;}}}}
-";
+" + SolidosHtml.Css("dz", oscuro) + "\n";
     }
 
     /// <summary>El script de los cuatro lienzos: va despues del de la pagina, solo si hay algo leido.</summary>
@@ -279,6 +293,9 @@ internal static class DesplazamientosHtml
   for(i=0;i<TONOS;i++){ var cc=colorDe(i/(TONOS-1)); tonos.push('rgb('+cc[0]+','+cc[1]+','+cc[2]+')'); }
   function tono(t){ return Math.round(limita(t,0,1)*(TONOS-1)); }
   function rgba(t,a){ var cc=colorDe(t); return 'rgba('+cc[0]+','+cc[1]+','+cc[2]+','+a+')'; }
+  // «Líneas / Extruido» (ronda 23, SolidosHtml): la geometria de los solidos se arma una vez para los cuatro lienzos, cada uno con su vista.
+  var CS=window.CadLinkSolidos, estilo=CS?CS.escogido(Z.es):'lineas', GEO=null, vistas={};
+  function geo(){ if(!GEO&&CS&&Z.s) GEO=CS.armar(X,B,A,Z.s.b,Z.s.a); return GEO; }
 
   function Vista(caja,rol,C){
     var lienzo=caja.querySelector('canvas'), ctx=lienzo&&lienzo.getContext?lienzo.getContext('2d'):null;
@@ -289,6 +306,8 @@ internal static class DesplazamientosHtml
     var E={az:Z.v.az,el:Z.v.el,f:C.f,fase:Math.PI,jugando:true,quieta:false,zoom:1,dx:0,dy:0};
     var W=480,H=340,dpr=1,k0=1,k=1,ox=0,oy=0,CX=0,CY=0,cam=null,porEncuadrar=true,cuadros=0,visible=true,pedido=0,ultimo=null;
     var sx0=new Float64Array(nN), sy0=new Float64Array(nN), sx=new Float64Array(nN), sy=new Float64Array(nN), pz=new Float64Array(nN);
+    var SOL=null;
+    function extruido(){ if(estilo!=='extruido') return false; if(!SOL&&geo()){ SOL=CS.Solidos(GEO,colorDe,TONOS); SOL.colores(mag); } return !!SOL; }
     function ejesDe(az,el){ var a=az*Math.PI/180, e=el*Math.PI/180, sa=Math.sin(a), ca=Math.cos(a), se=Math.sin(e), ce=Math.cos(e); return {rx:-sa,ry:ca,ux:-se*ca,uy:-se*sa,uz:ce,ex:ce*ca,ey:ce*sa,ez:se}; }
     // La caja en pantalla (sin escala) del modelo y de su deformada maxima con la amplificacion f.
     function cajaEnPantalla(cm,f){
@@ -332,6 +351,8 @@ internal static class DesplazamientosHtml
       for(var b=0;b<nB;b++){ ctx.moveTo(sx0[B[2*b]],sy0[B[2*b]]); ctx.lineTo(sx0[B[2*b+1]],sy0[B[2*b+1]]); }
       for(var r=0;r<nA;r++){ v=A[r].v; ctx.moveTo(sx0[v[0]],sy0[v[0]]); for(j=1;j<v.length;j++) ctx.lineTo(sx0[v[j]],sy0[v[j]]); ctx.lineTo(sx0[v[0]],sy0[v[0]]); }
       ctx.strokeStyle=P.original; ctx.lineWidth=1; ctx.stroke();
+      // Con «Extruido», los solidos sombreados del color de su desplazamiento (sin bordes mientras anima un modelo grande).
+      if(extruido()){ SOL.vista(cam,k); var grande=E.jugando&&SOL.visibles()>6000; SOL.dibujar(ctx,sx,sy,!grande,grande); leyenda(); ejes(); cuadros++; return; }
       // Las areas de la deformada, de la mas lejana a la mas cercana, del color de su desplazamiento.
       var orden=[]; for(r=0;r<nA;r++){ v=A[r].v; var p=0, t=0; for(j=0;j<v.length;j++){ p+=pz[v[j]]; t+=mag[v[j]]; } orden.push([p/v.length,r,t/v.length]); }
       orden.sort(function(p1,p2){ return p2[0]-p1[0]||p1[1]-p2[1]; });
@@ -401,16 +422,29 @@ internal static class DesplazamientosHtml
     medir(); anchoVisto=lienzo&&lienzo.parentNode?lienzo.parentNode.clientWidth:0; jugar(true);
     return {
       rol:rol,
-      estado:function(){ return {az:E.az,el:E.el,f:E.f,fase:E.fase,jugando:E.jugando,quieta:E.quieta,zoom:E.zoom,cuadros:cuadros,ancho:W,alto:H,max:C.max}; },
+      estado:function(){ return {az:E.az,el:E.el,f:E.f,fase:E.fase,jugando:E.jugando,quieta:E.quieta,zoom:E.zoom,cuadros:cuadros,ancho:W,alto:H,max:C.max,
+        estilo:estilo,caras:SOL?SOL.caras:0,visibles:SOL&&estilo==='extruido'?SOL.visibles():0}; },
+      pedir:function(){ pedir(); },
       fase:function(f){ E.fase=f; jugar(false); dibujar(); },
       ocupa:function(){ dibujar(); var x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity; for(var t=0;t<usados.length;t++){ var n=usados[t]; x0=Math.min(x0,sx0[n],sx[n]); x1=Math.max(x1,sx0[n],sx[n]); y0=Math.min(y0,sy0[n],sy[n]); y1=Math.max(y1,sy0[n],sy[n]); } return {x0:x0,x1:x1,y0:y0,y1:y1,ancho:W,alto:H,leyenda:LEYENDA}; },
       puntos:function(){ return {sx0:Array.prototype.slice.call(sx0),sx:Array.prototype.slice.call(sx),sy0:Array.prototype.slice.call(sy0),sy:Array.prototype.slice.call(sy)}; },
       redimensionar:function(){ medir(); dibujar(); }
     };
   }
-  var vistas={};
   var cajas=document.querySelectorAll('.dz-3d[data-rol]');
   for(var v0=0;v0<cajas.length;v0++){ var rol=cajas[v0].dataset.rol; if(Z.c[rol]) vistas[rol]=Vista(cajas[v0],rol,Z.c[rol]); }
+  // «Líneas» o «Extruido», el mismo en los cuatro: se recuerda en esta computadora y en la copia del libro (la memoria lo sigue).
+  var btEstilo=document.querySelectorAll('.dz-3d [data-estilo]'), notaSec=document.getElementById('dz-secciones');
+  function ponerEstilo(v,guardar){
+    estilo=v==='extruido'?'extruido':'lineas';
+    if(CS) CS.marcar(btEstilo,estilo);
+    if(notaSec) notaSec.hidden=estilo!=='extruido';
+    if(guardar&&CS) CS.recordar(estilo);
+    Object.keys(vistas).forEach(function(r){ vistas[r].pedir(); });
+  }
+  for(var e0=0;e0<btEstilo.length;e0++) (function(bt){ bt.onclick=function(){ ponerEstilo(bt.dataset.estilo,true); }; })(btEstilo[e0]);
+  ponerEstilo(estilo,false);
+  window.__dzEstilo=function(v){ ponerEstilo(v,true); };
   // Para las pruebas (tools/prueba-memorias/js/despl22.js).
   window.__dz=vistas;
 })();

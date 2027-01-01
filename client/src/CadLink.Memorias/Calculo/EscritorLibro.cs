@@ -142,6 +142,9 @@ internal static class EscritorLibro
             // Los desplazamientos leidos de ETABS o de SAP2000 por el boton de DESPLAZAMIENTOS HORIZONTALES, en la suya (LibroCalculo.Desplazamientos.cs).
             LibroCalculo.PonerDesplazamientosLeidos(partes, libro);
 
+            // Las secciones de las barras y los espesores de las areas para la vista «Extruido», en la suya (Calculo/SeccionesDelModelo.cs).
+            LibroCalculo.PonerSecciones(partes, libro);
+
             if (formato is not null && formato.Estilos.Cambiaron && partes.Existe("xl/styles.xml"))
             {
                 partes.Cambiar("xl/styles.xml", formato.Estilos.Xml());

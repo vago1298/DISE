@@ -73,6 +73,7 @@ internal static class Program
     private const string Titulo32 = "[32] Los modos 1, 2 y 3 deformados en 3D en 2.3.3, debajo de la tabla de modos (figuras numeradas, SVG y EMF)";
 
     private const string Titulo35 = "[35] Ronda 22: los desplazamientos de ETABS o SAP2000 en 3D junto a cada una de las cuatro tablas de DESPLAZAMIENTOS HORIZONTALES (guardados en la parte de CadLink de la copia), su foto en 2.3.6 y 2.3.7, y el modelo de los modos que llena su lienzo";
+    private const string Titulo37 = "[37] Ronda 23: «Líneas / Extruido» en la vista 3D de los modos y de DESPLAZAMIENTOS HORIZONTALES (las secciones leídas o por tipo, sólidos sombreados, lo escogido en la copia) y sus figuras de la memoria";
     private const string Titulo36 = "[36] Ronda 23: los nombres del libro escritos «[0]!ACERO» y «BASEDATOS!CONCRETO» (ESPECTRO NTC 2023 sin el aviso amarillo) y las plantillas que siguen calculando todo";
     private const string Titulo34 = "[34] Cómo se mueve el edificio: los desplazamientos de servicio y de colapso en 3D en 2.3.6 y 2.3.7, debajo de sus tablas (figuras numeradas, SVG y EMF), y el cortante basal del recuadro contra sus tres mínimos";
 
@@ -374,6 +375,20 @@ internal static class Program
                 Path.Combine(raiz, "tools", "prueba-memorias", "js"), Check);
             Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
             return Fallos.Count == 0 ? 0 : 1;
+        }
+
+        // «dotnet run -- vista23»: solo la seccion [37] («Líneas / Extruido»); «vista23-demo [CARPETA]» escribe las paginas y los SVG.
+        if (args.Length >= 1 && args[0] == "vista23")
+        {
+            Console.WriteLine(Titulo37);
+            PruebaVistaExtruida.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(Path.GetTempPath(), "prueba-memorias-vista23"), Path.Combine(raiz, "tools", "prueba-memorias", "js"), Check);
+            Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
+            return Fallos.Count == 0 ? 0 : 1;
+        }
+
+        if (args.Length >= 1 && args[0] == "vista23-demo")
+        {
+            return PruebaVistaExtruida.Demo(Path.Combine(plantillas, "Hojas"), args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "prueba-memorias", "vista23-demo"));
         }
 
         // «dotnet run -- nombres23»: solo la seccion [36] (los nombres «[0]!Nombre» y «Hoja!Nombre»).
@@ -810,6 +825,10 @@ internal static class Program
         Console.WriteLine();
         Console.WriteLine(Titulo36);
         PruebaNombresDelLibro.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "nombres23"), Check);
+
+        Console.WriteLine();
+        Console.WriteLine(Titulo37);
+        PruebaVistaExtruida.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "vista23"), Path.Combine(raiz, "tools", "prueba-memorias", "js"), Check);
 
         Console.WriteLine();
         Console.WriteLine(new string('=', 60));

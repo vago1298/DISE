@@ -134,6 +134,90 @@ internal static class PruebaDesplazamientos
         return new Corrida(copia, LibroCalculo.Abrir(copia), r.Estado, (r.Mensaje ?? string.Empty) + " " + (r.Donde ?? string.Empty), host.Mensajes);
     }
 
+    /// <summary>
+    /// Ronda 23: las secciones para la vista «Extruido» (CadLinkSecciones.bas con CreateObject("CadLink.Secciones")): al leer los
+    /// desplazamientos de ETABS y con «Leer secciones de ETABS» del libro de modos. Las columnas C40X40 (rectangulares de 60 × 30 cm
+    /// para saber que se leyeron), los muros MURO25 y las losas LOSA10; todo en m en la parte de CadLink de la copia.
+    /// </summary>
+    private static void LasSecciones(string plantilla, string plantillaModos, string salida)
+    {
+        Console.WriteLine("[desplazamientos] ronda 23: las secciones y los espesores para la vista «Extruido»");
+
+        void Secciones()
+        {
+            ModeloFalsoDeFuerzas.Secciones.Add(new ModeloFalsoDeFuerzas.SeccionFalsa("C40X40", eFramePropType.Rectangular, 60, 30, "C280"));
+            ModeloFalsoDeMuros.Reiniciar();
+            ModeloFalsoDeMuros.Secciones.Add(new ModeloFalsoDeMuros.SeccionDeArea("MURO25", true, 25, "C280"));
+            ModeloFalsoDeMuros.Secciones.Add(new ModeloFalsoDeMuros.SeccionDeArea("LOSA10", false, 10, "C280"));
+
+            foreach (var a in PruebaModos.Areas)
+            {
+                var muro = a.Nudos.Select(x => PruebaModos.Nudos.First(n => n.Nombre == x).Z).Distinct().Count() > 1;
+                ModeloFalsoDeMuros.Asignaciones[a.Nombre] = new ModeloFalsoDeMuros.Asignacion(a.Nombre, "P1", muro ? "MURO25" : "LOSA10");
+            }
+        }
+
+        bool Bien(SeccionesDelModelo? s) => s is not null && s.NumeroDeBarras == PruebaModos.Barras.Length && s.NumeroDeAreas == PruebaModos.Areas.Length
+            && Enumerable.Range(0, s.NumeroDeBarras).All(k => Math.Abs(s.Barras[(10 * k) + 6] - 0.6) < 1e-5 && Math.Abs(s.Barras[(10 * k) + 7] - 0.3) < 1e-5 && s.Barras[(10 * k) + 9] == 1)
+            && Enumerable.Range(0, s.NumeroDeAreas).All(k => Math.Abs(s.Areas[(5 * k) + 4] - 0.25) < 1e-5 || Math.Abs(s.Areas[(5 * k) + 4] - 0.10) < 1e-5);
+
+        ModeloEnEtabs(DelModelo);
+        ModeloFalsoDeAcero.DesplazamientosPorGrupo = true;
+        Secciones();
+        var e = Correr(plantilla, salida, "etabs-secciones.xlsm", MacrosDeCadLink.LeerDesplazamientosEtabs);
+        var msg = e.Mensajes.LastOrDefault() ?? string.Empty;
+        var s = e.Calculo.SeccionesLeidas();
+        Check("al leer los desplazamientos también lee las secciones (en m) y los espesores, y el cuadro lo dice",
+            e.Estado == EstadoMacro.Terminada && Bien(s) && msg.Contains("Para la vista «Extruido»: 16 de 16 barras con su sección y 4 de 4 áreas con su espesor.", StringComparison.Ordinal),
+            msg + " · " + s?.NumeroDeBarras + " " + s?.NumeroDeAreas);
+        var d = e.Calculo.DesplazamientosLeidos(Hoja)!;
+        var areas = new List<(bool, int[])>();
+
+        for (var i = 0; i + 1 < d.Areas.Length; i += 2 + d.Areas[i + 1])
+        {
+            areas.Add((d.Areas[i] == 1, d.Areas.Skip(i + 2).Take(d.Areas[i + 1]).ToArray()));
+        }
+
+        var al = SeccionesDelModelo.Alinear(s, d.Xyz.Select(v => (double)v).ToArray(), d.Barras, areas);
+        Check("las secciones corresponden, por sus coordenadas, a cada barra y área de lo leído", al.BarrasLeidas == 16 && al.AreasLeidas == 4, al.BarrasLeidas + " " + al.AreasLeidas);
+        Check("ETABS volvió a sus unidades (kgf-cm)", Simulador.Unidades == eUnits.kgf_cm_C, Simulador.Unidades.ToString());
+
+        // Sin secciones en el modelo (GetRectangle no las da): se leen los desplazamientos igual y no se guarda la parte.
+        ModeloEnEtabs(DelModelo);
+        ModeloFalsoDeAcero.DesplazamientosPorGrupo = true;
+        ModeloFalsoDeMuros.Reiniciar();
+        var e0 = Correr(plantilla, salida, "etabs-sin-secciones.xlsm", MacrosDeCadLink.LeerDesplazamientosEtabs);
+        Check("sin secciones que leer: los desplazamientos se leen igual, sin la parte de secciones ni el renglón del cuadro",
+            e0.Estado == EstadoMacro.Terminada && e0.Calculo.DesplazamientosLeidos(Hoja) is not null && e0.Calculo.SeccionesLeidas() is null
+            && !(e0.Mensajes.LastOrDefault() ?? string.Empty).Contains("Extruido", StringComparison.Ordinal), string.Join(" | ", e0.Mensajes));
+
+        // El libro de modos: «Leer secciones de ETABS» (en su vista, con «Extruido»), en Ton-m como _DATOS.
+        PruebaModos.ModeloEnEtabs(eUnits.kgf_cm_C);
+        Secciones();
+        var copia = Path.Combine(salida, "modos-secciones.xlsm");
+        File.Copy(plantillaModos, copia, overwrite: true);
+        var calc = LibroCalculo.Abrir(copia);
+        var fmt = LibroConFormato.Abrir(copia);
+        var macros = MacrosDelLibro.Leer(copia);
+        Check("el libro de modos trae CadLinkSecciones en memoria y CadLink corre «Leer secciones» completo",
+            macros.Modulos.Any(m => m.Nombre == MacrosDeCadLink.ModuloSecciones) && macros.Revisar(MacrosDeCadLink.LeerSeccionesEtabs) is null
+            && ProyectoVba.Leer(copia).Modulos.All(m => m.Nombre != MacrosDeCadLink.ModuloSecciones), macros.Revisar(MacrosDeCadLink.LeerSeccionesEtabs) ?? string.Empty);
+        var host = new Anfitrion();
+        var r = macros.Correr(MacrosDeCadLink.LeerSeccionesEtabs, calc, fmt, copia, host, "MODOS");
+        calc.Guardar(copia);
+        var sm = LibroCalculo.Abrir(copia).SeccionesLeidas();
+        Check("«Leer secciones de ETABS» las guarda en la copia (en m) y lo dice; ETABS vuelve a kgf-cm",
+            r.Estado == EstadoMacro.Terminada && Bien(sm) && host.Mensajes.LastOrDefault()?.StartsWith("Secciones leídas de ETABS", StringComparison.Ordinal) == true
+            && Simulador.Unidades == eUnits.kgf_cm_C, r.Estado + " " + r.Mensaje + " · " + string.Join(" | ", host.Mensajes));
+        Simulador.Cerrado = true;
+        host.Mensajes.Clear();
+        var r2 = macros.Correr(MacrosDeCadLink.LeerSeccionesEtabs, calc, fmt, copia, host, "MODOS");
+        Check("con ETABS cerrado lo dice y no truena", r2.Estado == EstadoMacro.Terminada && host.Mensajes.LastOrDefault()?.StartsWith("No se encontró ETABS", StringComparison.Ordinal) == true,
+            r2.Estado + " " + string.Join(" | ", host.Mensajes));
+        Simulador.Cerrado = false;
+        ModeloFalsoDeMuros.Reiniciar();
+    }
+
     public static void Todo(string hojas, string salida, Action<string, bool, string> comprobar)
     {
         _check = comprobar;
@@ -191,6 +275,8 @@ internal static class PruebaDesplazamientos
         Check("terminó y volvió a Ton-m; 13 llamadas por caso (ObjectElm)", e2.Estado == EstadoMacro.Terminada && Simulador.Unidades == eUnits.Ton_m_C
             && ModeloFalsoDeAcero.LlamadasDeDesplazamientos == 52, $"{e2.Estado} {Simulador.Unidades} {ModeloFalsoDeAcero.LlamadasDeDesplazamientos}");
         Comparar("ETABS (nudo por nudo)", e2.Calculo.DesplazamientosLeidos(Hoja), DelModelo);
+
+        LasSecciones(plantilla, Path.Combine(hojas, "MODOS DE VIBRACION.xlsm"), salida);
 
         // ------------------------------------------------------------ las variantes y lo que falta
         Console.WriteLine("[desplazamientos] los nombres: variantes, el de la vista y el que falta");

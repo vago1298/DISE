@@ -1156,6 +1156,9 @@ public sealed partial class Interprete
             case "cadlink.desplazamientos":
                 // Lo que lee de ETABS o SAP2000 el boton de DESPLAZAMIENTOS HORIZONTALES (DesplazamientosVba): se guarda en la parte de CadLink.
                 return new DesplazamientosVba(Excel as ExcelVba);
+            case "cadlink.secciones":
+                // Las secciones y los espesores del modelo para la vista «Extruido» (SeccionesVba, ronda 23): se guardan en la parte de CadLink.
+                return new SeccionesVba(Excel as ExcelVba);
         }
 
         if (Anfitrion.Crear(clase.Trim()) is { } x)

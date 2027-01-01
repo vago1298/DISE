@@ -671,8 +671,8 @@ internal static class PruebaModos
         double D(JsonElement e, string k) => e.GetProperty(k).GetDouble();
         bool B(JsonElement e, string k) => e.GetProperty(k).GetBoolean();
         var abre = r.GetProperty("alAbrir");
-        Check("node: los tres scripts de la página (datos, página y animación) cargan sin errores",
-            r.GetProperty("scripts").GetInt32() == 3 && r.GetProperty("errores").GetArrayLength() == 0 && B(r, "hay"), r.GetProperty("errores").ToString());
+        Check("node: los cuatro scripts de la página (datos, página, sólidos de «Extruido» de la ronda 23 y animación) cargan sin errores",
+            r.GetProperty("scripts").GetInt32() == 4 && r.GetProperty("errores").GetArrayLength() == 0 && B(r, "hay"), r.GetProperty("errores").ToString());
         Check("node: al abrir anima sola el modo de la hoja (2), con λ 0.1, 30 cuadros/s y la vista 3D de ETABS (225°, 35°), en un lienzo de 1000 de ancho y el alto que pide el modelo (300 a 620; ronda 22, antes 600 fijo)",
             abre.GetProperty("modo").GetInt32() == 2 && D(abre, "factor") == 0.1 && D(abre, "vel") == 30 && D(abre, "az") == 225 && D(abre, "el") == 35 && B(abre, "jugando")
             && abre.GetProperty("lienzo")[0].GetInt32() == 1000 && abre.GetProperty("lienzo")[1].GetInt32() is >= 300 and <= 620

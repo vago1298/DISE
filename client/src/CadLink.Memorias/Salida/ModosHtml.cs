@@ -3,6 +3,7 @@ using System.Net;
 using System.Text;
 using CadLink.Memorias.Calculo;
 using CadLink.Memorias.Excel;
+using CadLink.Memorias.Macros;
 
 namespace CadLink.Memorias.Salida;
 
@@ -287,7 +288,14 @@ internal static class ModosHtml
         VistaBoton(sb, "mv-elevx", "Elevación X", "De frente, desde −Y: X a la derecha");
         VistaBoton(sb, "mv-elevy", "Elevación Y", "De lado, desde +X: Y a la derecha");
         sb.Append("<span class=\"mv-num\" id=\"mv-vista\">azimut ").Append(N(AzimutInicial)).Append("° · elevación ").Append(N(ElevacionInicial))
-          .Append("°</span></div>");
+          .Append("°</span>").Append(SolidosHtml.Botones("mv", "mv-estilo")).Append("</div>");
+
+        // Ronda 23: con «Extruido», de donde salen las secciones y los botones para leerlas (los corre CadLink, como los de SAP2000).
+        sb.Append("<p class=\"mv-nota mv-secciones\" id=\"mv-secciones\" hidden><span id=\"mv-secciones-t\"></span> ")
+          .Append("<button type=\"button\" class=\"macro mv-b\" data-m=\"").Append(H(MacrosDeCadLink.LeerSeccionesEtabs))
+          .Append("\" title=\"Lee de ETABS (el modelo abierto) la sección de cada barra y el espesor de cada muro y losa; van en tu copia del libro, no en una hoja\">Leer secciones de ETABS</button> ")
+          .Append("<button type=\"button\" class=\"macro mv-b\" data-m=\"").Append(H(MacrosDeCadLink.LeerSeccionesSap2000))
+          .Append("\" title=\"Lo mismo del modelo abierto en SAP2000\">Leer secciones de SAP2000</button></p>");
 
         sb.Append("<p class=\"mv-info\" id=\"mv-info\">").Append(H(actual?.Descripcion ?? "Ningún modo trae desplazamientos: la estructura sin deformar.")).Append("</p>");
         sb.Append("<p class=\"mv-nota\" id=\"mv-escala\">").Append(H(Escala(p.Factor, p.Altura))).Append("</p>");
@@ -342,7 +350,21 @@ internal static class ModosHtml
     /// </summary>
     public static string Datos(ModosApp p, bool oscuro) =>
         "{\"d\":" + (p.Datos ?? "null") + ",\"c\":" + p.Configuracion + ",\"p\":" + Paleta(oscuro)
-        + ",\"v\":{\"az\":" + N(AzimutInicial) + ",\"el\":" + N(ElevacionInicial) + ",\"paz\":" + N(PasoDeAzimut) + ",\"pel\":" + N(PasoDeElevacion) + "}}";
+        + ",\"v\":{\"az\":" + N(AzimutInicial) + ",\"el\":" + N(ElevacionInicial) + ",\"paz\":" + N(PasoDeAzimut) + ",\"pel\":" + N(PasoDeElevacion) + "}"
+        + Extruido(p) + "}";
+
+    /// <summary>
+    /// Ronda 23, lo de «Extruido»: «s» las medidas de cada barra y area del modelo de la pagina (SolidosHtml.Datos: las leidas de ETABS o
+    /// SAP2000 o, si no, por tipo), «e» la escala de colores de la memoria (ModosEnTresD) y «es» lo escogido en el libro (o null).
+    /// </summary>
+    private static string Extruido(ModosApp p)
+    {
+        var e = ",\"e\":[" + string.Join(",", ModosEnTresD.Paradas.Select(x => "[" + N(x.T) + "," + x.C.R.ToString(Inv) + "," + x.C.G.ToString(Inv) + "," + x.C.B.ToString(Inv) + "]"))
+                + "],\"es\":" + SolidosHtml.Escogido(p.Estilo);
+        return ModosEnTresD.LeerModelo(p) is { } m
+            ? e + ",\"s\":" + SolidosHtml.Datos(SeccionesDelModelo.Alinear(p.Secciones, m.Xyz, m.Barras, m.Areas), p.Secciones)
+            : e;
+    }
 
     /// <summary>
     /// Los colores del lienzo, los de STRUCTURAL DESIGN (desktop_app/src/index.css) del tema: el fondo
@@ -398,7 +420,8 @@ internal static class ModosHtml
 .mv-nota{{color:{tenue};font-size:11.5px;margin:3px 0 0 0;}}
 .mv-aviso{{{aviso}border-radius:6px;padding:8px 10px;}}
 .mv-aviso.mv-atencion{{outline:2px solid {marca};}}
-";
+.mv-secciones .mv-b{{margin-left:4px;}}
+" + SolidosHtml.Css("mv", oscuro) + "\n";
     }
 
     private static string Cuenta(int n, string uno, string varios) =>
@@ -462,6 +485,20 @@ internal static class ModosHtml
   A.forEach(function(a,k){ for(var j=0;j<a.v.length;j++){ var p=a.v[j], q=a.v[(j+1)%a.v.length], c=p<q?p+','+q:q+','+p; (bordes[c]=bordes[c]||[]).push(k); } });
   var vecinas=new Array(nB);
   for(var b=0;b<nB;b++){ var p=B[2*b], q2=B[2*b+1]; vecinas[b]=bordes[p<q2?p+','+q2:q2+','+p]||null; }
+
+  // ---- «Líneas / Extruido» (ronda 23, SolidosHtml): los prismas y las placas se arman la primera vez que se piden; el color de
+  // cada cara es el |u| del modo en sus nudos (la escala de la memoria).
+  var CS=window.CadLinkSolidos, estilo=CS?CS.escogido(M.es):'lineas', SOL=null, magModo=null, mag=new Float64Array(nN);
+  var btEstilo=document.querySelectorAll('#mv-estilo [data-estilo]'), notaSec=$('mv-secciones'), textoSec=$('mv-secciones-t');
+  function colorDe(t){ var Es=M.e||[[0,40,70,200],[1,215,40,30]]; t=t<0?0:t>1?1:t; for(var k2=1;k2<Es.length;k2++){ if(t<=Es[k2][0]){ var f=(t-Es[k2-1][0])/(Es[k2][0]-Es[k2-1][0]); return [Math.round(Es[k2-1][1]+(Es[k2][1]-Es[k2-1][1])*f),Math.round(Es[k2-1][2]+(Es[k2][2]-Es[k2-1][2])*f),Math.round(Es[k2-1][3]+(Es[k2][3]-Es[k2-1][3])*f)]; } } var u=Es[Es.length-1]; return [u[1],u[2],u[3]]; }
+  function solidos(){ if(!SOL&&CS&&M.s) SOL=CS.Solidos(CS.armar(X,B,A,M.s.b,M.s.a),colorDe,24); return SOL; }
+  function extruido(){ return estilo==='extruido'&&!!solidos(); }
+  function colores(){
+    if(magModo===E.modo) return; magModo=E.modo;
+    var dd=E.modo!=null?D.d[E.modo]:null;
+    for(var n0=0;n0<nN;n0++){ mag[n0]=dd?Math.sqrt(dd[3*n0]*dd[3*n0]+dd[3*n0+1]*dd[3*n0+1]+dd[3*n0+2]*dd[3*n0+2])/1000:0; }
+    SOL.colores(mag);
+  }
 
   // ---- El estado: el de la hoja al abrir (o al pulsar Reiniciar).
   var E={};
@@ -537,6 +574,8 @@ internal static class ModosHtml
     }
     orden=new Array(nA+nB); for(var e=0;e<nA+nB;e++) orden[e]=e;
     orden.sort(function(p,q){ return prof[q]-prof[p]||p-q; });
+    // Con «Extruido»: los vertices de los solidos en pantalla, que caras se ven, su luz y su orden (solo cuando cambia la vista).
+    if(extruido()) SOL.vista(cam,k);
     sucia=false;
   }
 
@@ -566,6 +605,14 @@ internal static class ModosHtml
     for(var b=0;b<nB;b++){ ctx.moveTo(sx0[B[2*b]],sy0[B[2*b]]); ctx.lineTo(sx0[B[2*b+1]],sy0[B[2*b+1]]); }
     for(var a=0;a<nA;a++){ var vs=A[a].v; ctx.moveTo(sx0[vs[0]],sy0[vs[0]]); for(var j=1;j<vs.length;j++) ctx.lineTo(sx0[vs[j]],sy0[vs[j]]); ctx.lineTo(sx0[vs[0]],sy0[vs[0]]); }
     ctx.strokeStyle=P.original; ctx.lineWidth=1; ctx.stroke();
+    // Con «Extruido», la deformada son los solidos sombreados (sin bordes mientras anima un modelo grande) y su escala de colores.
+    if(extruido()){
+      colores();
+      var grande=E.jugando&&SOL.visibles()>6000; SOL.dibujar(ctx,sx,sy,!grande,grande);
+      CS.leyenda(ctx,colorDe,W-52,34,Math.min(120,H-80),'|u|',P.texto);
+      ejes(); cuadros++; tCuadro=reloj()-t0;
+      return;
+    }
     // La deformada, del mas lejano al mas cercano: las barras seguidas van en un solo trazo. Sin
     // rellenos (un modelo grande mientras anima) el orden no importa: tres trazos, losas, muros y barras.
     var enBarras=false;
@@ -678,6 +725,17 @@ internal static class ModosHtml
   function al(id,f){ var el=$(id); if(el) el.onclick=f; }
   al('mv-3d',function(){ fija(V.az,V.el); }); al('mv-planta',function(){ fija(270,90); });
   al('mv-elevx',function(){ fija(270,0); }); al('mv-elevy',function(){ fija(0,0); });
+  // «Líneas» o «Extruido»: se recuerda en esta computadora y en la copia del libro (la memoria lo sigue).
+  function ponerEstilo(v,guardar){
+    estilo=v==='extruido'?'extruido':'lineas';
+    if(CS) CS.marcar(btEstilo,estilo);
+    if(notaSec) notaSec.hidden=estilo!=='extruido';
+    if(textoSec&&M.s) textoSec.textContent=M.s.t;
+    if(guardar&&CS) CS.recordar(estilo);
+    sucia=true; pedir();
+  }
+  for(var e0=0;e0<btEstilo.length;e0++) (function(bt){ bt.onclick=function(){ ponerEstilo(bt.dataset.estilo,true); }; })(btEstilo[e0]);
+  ponerEstilo(estilo,false);
   if(selModo) selModo.onchange=function(){ modo(+selModo.value); };
   if(cajaFactor){ cajaFactor.onchange=function(){ factor(parseFloat(String(cajaFactor.value).replace(',','.'))); }; cajaFactor.oninput=cajaFactor.onchange; }
   if(cajaVel){ cajaVel.oninput=function(){ velocidad(+cajaVel.value); }; cajaVel.onchange=cajaVel.oninput; }
@@ -724,7 +782,9 @@ internal static class ModosHtml
 
   // Para las pruebas (tools/prueba-memorias/js/pagina.js) y para ver un instante del ciclo.
   window.__mv={
-    estado:function(){ return {modo:E.modo,factor:E.factor,vel:E.vel,az:E.az,el:E.el,zoom:E.zoom,fase:E.fase,jugando:E.jugando,ligero:ligero,cuadros:cuadros,ms:tCuadro,ancho:W,alto:H,k0:k0}; },
+    estado:function(){ return {modo:E.modo,factor:E.factor,vel:E.vel,az:E.az,el:E.el,zoom:E.zoom,fase:E.fase,jugando:E.jugando,ligero:ligero,cuadros:cuadros,ms:tCuadro,ancho:W,alto:H,k0:k0,
+      estilo:estilo,caras:SOL?SOL.caras:0,visibles:SOL&&estilo==='extruido'?SOL.visibles():0}; },
+    estilo:function(v){ ponerEstilo(v,true); dibujar(); },
     // Lo que ocupa el dibujo en el lienzo (la caja de la estructura sin deformar en pantalla), px.
     ocupa:function(){ if(sucia) proyectarSin(); var x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity; for(var t=0;t<usados.length;t++){ var i=usados[t]; if(sx0[i]<x0) x0=sx0[i]; if(sx0[i]>x1) x1=sx0[i]; if(sy0[i]<y0) y0=sy0[i]; if(sy0[i]>y1) y1=sy0[i]; } return {x0:x0,x1:x1,y0:y0,y1:y1,ancho:W,alto:H}; },
     fase:function(f){ E.fase=f; jugar(false); dibujar(); },

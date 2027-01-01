@@ -50,8 +50,17 @@ public sealed class DesplazamientosApp
     /// <summary>El papel de una tabla de la app, o null si no es una de las cuatro.</summary>
     public string? RolDe(TablaApp t) => RolPorFila.TryGetValue(t.Fila1, out var r) ? r : null;
 
-    /// <summary>Para la firma de la pagina: cambia si se leyo otra cosa o si cambian los nombres escritos.</summary>
-    public string Huella => (Leidos?.Huella ?? "sin") + "|" + string.Join(",", Escritos) + "|" + (Viejo is null ? "" : "viejo");
+    /// <summary>Ronda 23: las secciones leidas con los desplazamientos (la parte de CadLink de la copia), o null: la vista «Extruido».</summary>
+    public SeccionesDelModelo? Secciones { get; init; }
+
+    /// <summary>Ronda 23: lo escogido en la vista («lineas» o «extruido», el dato de CadLink de la hoja), o null si nunca se escogio.</summary>
+    public string? Estilo { get; init; }
+
+    /// <summary>
+    /// Para la firma de la pagina: cambia si se leyo otra cosa (tambien las secciones) o si cambian los nombres escritos. Lo escogido
+    /// («Líneas» o «Extruido») no: lo cambia la pagina misma.
+    /// </summary>
+    public string Huella => (Leidos?.Huella ?? "sin") + "|" + string.Join(",", Escritos) + "|" + (Viejo is null ? "" : "viejo") + (Secciones is { } s ? "|sec:" + s.Huella : string.Empty);
 }
 
 public static class DesplazamientosEnLaVista
@@ -105,6 +114,8 @@ public static class DesplazamientosEnLaVista
             Leidos = leidos,
             Viejo = leidos?.Viejo(),
             Escritos = DesplazamientosDeEtabs.Roles.Select(r => calc.Dato(hoja, r.Dato) ?? string.Empty).ToList(),
+            Secciones = calc.SeccionesLeidas(),
+            Estilo = EstiloDeVista3D.Escogido(calc, hoja),
         };
     }
 

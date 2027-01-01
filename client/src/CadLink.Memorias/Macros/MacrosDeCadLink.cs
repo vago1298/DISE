@@ -16,7 +16,9 @@ namespace CadLink.Memorias.Macros;
 //      TRABE» (la que se escoja de la lista) y «AGREGAR TRABE» (un libro nuevo para llenarlo a mano);
 //    - en la hoja MODOS de MODOS DE VIBRACION, «Conectar SAP2000» y «Extraer modos de SAP2000»: lo
 //      mismo que «Conectar ETABS» y «Extraer modos» del libro, con el modelo abierto en SAP2000, y la
-//      hoja MODOS y _DATOS quedan con la misma forma que deja la extraccion de ETABS: CadLinkModos.bas;
+//      hoja MODOS y _DATOS quedan con la misma forma que deja la extraccion de ETABS: CadLinkModos.bas; y, en la vista de los modos
+//      con «Extruido» (ronda 23), «Leer secciones de ETABS / SAP2000» (las secciones de las barras y los espesores de las areas a la
+//      parte de CadLink de la copia, CreateObject("CadLink.Secciones"); al extraer de SAP2000 tambien se leen);
 //    - en la hoja ETABS de MUROS DE CONCRETO ARMADO - NTC 2023, «LEER DE ETABS TODOS LOS MUROS DE
 //      CONCRETO» (los piers cuyas areas tienen una seccion de muro con «MURO DE CONCRETO» en sus
 //      notas, uno por piso, con sus fuerzas) y «CALCULAR TODOS LOS MUROS» (cada renglon por MURO y
@@ -103,6 +105,11 @@ public static class MacrosDeCadLink
     /// <summary>La macro de «Extraer modos de SAP2000».</summary>
     public const string ExtraerModosSap2000 = ModuloModos + ".ExtraerModosDeSap2000";
 
+    /// <summary>Ronda 23: «Leer secciones de ETABS» y «… de SAP2000», en la vista de los modos (con «Extruido»; no son botones de la hoja).</summary>
+    public const string LeerSeccionesEtabs = ModuloModos + ".LeerSeccionesDeEtabs";
+
+    public const string LeerSeccionesSap2000 = ModuloModos + ".LeerSeccionesDeSap2000";
+
     /// <summary>La hoja donde van los dos botones del libro de modos.</summary>
     public const string HojaDeModos = "MODOS";
 
@@ -173,6 +180,12 @@ public static class MacrosDeCadLink
     /// <summary>La macro de «Leer desplazamientos de SAP2000».</summary>
     public const string LeerDesplazamientosSap2000 = ModuloDesplazamientos + ".LeerDesplazamientosDeSap2000";
 
+    /// <summary>
+    /// Ronda 23: lo que comparten el libro de modos y el de sismo para la vista «Extruido»: leer las secciones de las barras y los
+    /// espesores de las areas (CadLinkSecciones.LeerSeccionesDelModelo, con CreateObject("CadLink.Secciones")).
+    /// </summary>
+    public const string ModuloSecciones = "CadLinkSecciones";
+
     /// <summary>La hoja de las tablas de desplazamientos del libro de sismo.</summary>
     public const string HojaDeDesplazamientos = "DESPLAZAMIENTOS HORIZONTALES";
 
@@ -186,7 +199,7 @@ public static class MacrosDeCadLink
 
     private const string Recurso = "CadLink.Memorias.Macros.";
 
-    private static readonly Dictionary<string, Lazy<string>> Codigos = new[] { ModuloTrabes, ModuloModos, ModuloEtabs, ModuloMuros, ModuloColumnas, ModuloZapatas, ModuloAcero, ModuloMampo, ModuloDesplazamientos }
+    private static readonly Dictionary<string, Lazy<string>> Codigos = new[] { ModuloTrabes, ModuloModos, ModuloEtabs, ModuloMuros, ModuloColumnas, ModuloZapatas, ModuloAcero, ModuloMampo, ModuloDesplazamientos, ModuloSecciones }
         .ToDictionary(m => m, m => new Lazy<string>(() => Leer(Recurso + m + ".bas")), StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
@@ -206,13 +219,13 @@ public static class MacrosDeCadLink
     {
         new LibroDeCadLink(ModuloTrabes, HojaDeLosBotones, "TRABE", EsLibroDeTrabes, new[] { ModuloTrabes }, BotonesDeTrabes),
         new LibroDeCadLink(ModuloTrabes, HojaDeTrabe, HojaDeLosBotones, EsLibroDeTrabes, new[] { ModuloTrabes }, BotonesDeDisenoEnTrabe),
-        new LibroDeCadLink(ModuloModos, HojaDeModos, "_DATOS", EsLibroDeModos, new[] { ModuloModos }, BotonesDeModos),
+        new LibroDeCadLink(ModuloModos, HojaDeModos, "_DATOS", EsLibroDeModos, new[] { ModuloModos, ModuloSecciones }, BotonesDeModos),
         new LibroDeCadLink(ModuloMuros, HojaDeLosBotones, "MURO", EsLibroDeMuros, new[] { ModuloEtabs, ModuloMuros }, BotonesDeMuros),
         new LibroDeCadLink(ModuloColumnas, HojaDeLosBotones, "COLUMNA", EsLibroDeColumnas, new[] { ModuloEtabs, ModuloColumnas }, BotonesDeColumnas),
         new LibroDeCadLink(ModuloZapatas, HojaDeLosBotones, "ZAPATA AISLADA", EsLibroDeZapatas, new[] { ModuloEtabs, ModuloZapatas }, BotonesDeZapatas),
         new LibroDeCadLink(ModuloAcero, HojaDeLosBotones, HojaDeVigasDeAcero, EsLibroDeAcero, new[] { ModuloEtabs, ModuloAcero }, BotonesDeAcero),
         new LibroDeCadLink(ModuloMampo, HojaDelPanel, HojaElemMeca, EsLibroDeMampo, new[] { ModuloEtabs, ModuloMampo }, BotonesDeMampo),
-        new LibroDeCadLink(ModuloDesplazamientos, HojaDeDesplazamientos, "CORTANTE BASAL X", EsLibroDeSismo, new[] { ModuloDesplazamientos },
+        new LibroDeCadLink(ModuloDesplazamientos, HojaDeDesplazamientos, "CORTANTE BASAL X", EsLibroDeSismo, new[] { ModuloDesplazamientos, ModuloSecciones },
             _ => Array.Empty<BotonMacro>()),
     };
 
