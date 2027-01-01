@@ -77,6 +77,7 @@ internal static class Program
     private const string Titulo37 = "[37] Ronda 23: «Se deben incrementar las fuerzas y desplazamientos» en CORTANTE BASAL X/Y: el motor contra lo que guardó Excel, el mínimo del 70 % de 3.3.6.3 con la ordenada elástica, y el recuadro con el inciso, los números y el factor";
     private const string Titulo39 = "[39] Ronda 23: «Líneas / Extruido» en la vista 3D de los modos y de DESPLAZAMIENTOS HORIZONTALES (las secciones leídas o por tipo, sólidos sombreados, lo escogido en la copia) y sus figuras de la memoria";
     private const string Titulo38 = "[38] Ronda 23: los nombres del libro escritos «[0]!ACERO» y «BASEDATOS!CONCRETO» (ESPECTRO NTC 2023 sin el aviso amarillo) y las plantillas que siguen calculando todo";
+    private const string Titulo40 = "[40] Ronda 25: las vistas del modelo en 2.1.1 y 2.2.1 («Agregar vistas del modelo»), «Figuras 3D: Líneas / Extruido» de la memoria, la torsión sin la fórmula redibujada y sin hojas en blanco";
     private const string Titulo34 = "[34] Cómo se mueve el edificio: los desplazamientos de servicio y de colapso en 3D en 2.3.6 y 2.3.7, debajo de sus tablas (figuras numeradas, SVG y EMF), y el cortante basal del recuadro contra sus tres mínimos";
 
     private const string Titulo26 = "[26] La gráfica del espectro y el mapa sísmico en 2.3.2 (sin Excel, SVG y EMF), y «Usar estos datos en la memoria»";
@@ -375,6 +376,15 @@ internal static class Program
             Console.WriteLine(Titulo35);
             PruebaDesplazamientosEnLaVista.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(Path.GetTempPath(), "prueba-memorias-despl22"),
                 Path.Combine(raiz, "tools", "prueba-memorias", "js"), Check);
+            Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
+            return Fallos.Count == 0 ? 0 : 1;
+        }
+
+        // «dotnet run -- vistas25»: solo la seccion [40] (ronda 25: las vistas del modelo, «Figuras 3D», la torsion sin formula ni hojas en blanco).
+        if (args.Length >= 1 && args[0] == "vistas25")
+        {
+            Console.WriteLine(Titulo40);
+            PruebaVistas25.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(Path.GetTempPath(), "prueba-memorias-vistas25"), Check);
             Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
             return Fallos.Count == 0 ? 0 : 1;
         }
@@ -846,6 +856,10 @@ internal static class Program
         Console.WriteLine();
         Console.WriteLine(Titulo39);
         PruebaVistaExtruida.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "vista23"), Path.Combine(raiz, "tools", "prueba-memorias", "js"), Check);
+
+        Console.WriteLine();
+        Console.WriteLine(Titulo40);
+        PruebaVistas25.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "vistas25"), Check);
 
         Console.WriteLine();
         Console.WriteLine(new string('=', 60));

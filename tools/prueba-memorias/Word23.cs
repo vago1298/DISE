@@ -503,8 +503,9 @@ internal static class PruebaWord23
         var toda = De235(armador.Armar(p, imagenes: Imagenes()));
         Check("[36.6] con toda la hoja (A1:L89) como imagen: tampoco", toda.OfType<BloqueImagenCalculo>().Count() == 2 && !toda.OfType<BloqueCroquis>().Any());
         var tabla = De235(armador.Armar(p));
-        Check("[36.6] como tabla de Word (Excel no copió nada), la fórmula sigue como croquis: es la única",
-            tabla.OfType<BloqueTabla>().Count() == 2 && tabla.OfType<BloqueCroquis>().Count(b => b.Nombre == formula) == 1);
+        // Ronda 25 («también te dije que eliminaras esa fórmula que pones tú»): como tabla de Word tampoco la redibuja CadLink.
+        Check("[36.6] como tabla de Word (Excel no copió nada), la fórmula tampoco sale como croquis (ronda 25)",
+            tabla.OfType<BloqueTabla>().Count() == 2 && !tabla.OfType<BloqueCroquis>().Any(b => b.Nombre == formula));
 
         // La regla, sola: la mitad de sus renglones o mas en el pedazo y sus columnas dentro.
         PiezaDeHoja Pz(string r) => new(Rango(r), Rango(r), new SortedSet<int>(), new SortedSet<int>());

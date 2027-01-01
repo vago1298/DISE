@@ -913,6 +913,14 @@ public sealed partial class ArmadorMemoria
                 var r = pz.Rango;
                 var esUltimo = ReferenceEquals(pz, piezas[^1]);
 
+                // Un pedazo sin nada que se vea (solo renglones en blanco, lo que sobra tras un salto de pagina de la hoja) no sale: su
+                // hoja nueva quedaba en blanco (ronda 25). Sus croquis si, si los hay.
+                if (PedazoVacio(libro, hoja, pz, ruta, vivos))
+                {
+                    PonerCroquis(doc, croquis, puestos, pz, comoImagen: false, esUltimo, Path.GetFileName(ruta), hoja.Nombre);
+                    continue;
+                }
+
                 // Como imagen de Excel: el pedazo entero o, si lleva celdas en blanco, sus partes (todas, o va como tabla).
                 var partes = PartesDeLaImagen(hoja, pz);
                 var pngs = partes.Select(x => _imagenes is not null && _imagenes.TryGetValue(ClaveImagen(ruta, hoja.Nombre, x.Parte), out var p) && File.Exists(p) ? p : null).ToList();
