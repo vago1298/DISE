@@ -53,6 +53,21 @@ public sealed partial class ArmadorMemoria
     }
 
     /// <summary>
+    /// ¿La imagen de Excel del pedazo ya trae el croquis? Range.CopyPicture copia las formas que estan encima del rango. Antes solo
+    /// contaba si el croquis cabia entero en el pedazo; uno que se salia un renglon (el cuadro de texto con la formula de Mo de MOMENTOS
+    /// TORSIONANTES DINAMICO, A87:H89, con un area que acaba en el 88) salia dos veces: en la imagen y otra vez como croquis, con la
+    /// ecuacion en un renglon («elimina esa fórmula en momentos porque ya tiene una, esa está de más», ronda 23). Ahora basta con que la
+    /// mitad de sus renglones o mas caigan en el pedazo (sus columnas, todas, como antes).
+    /// </summary>
+    public static bool LoCopioExcel(RangoCeldas c, PiezaDeHoja pz)
+    {
+        var r = pz.Rango;
+        var renglones = Math.Min(c.Fila2, r.Fila2) - Math.Max(c.Fila1, r.Fila1) + 1;
+        var columnas = c.Columna1 >= r.Columna1 && c.Columna2 <= r.Columna2 && !Enumerable.Range(c.Columna1, c.Columnas).Any(pz.ColumnasFuera.Contains);
+        return renglones > 0 && 2 * renglones >= c.Filas && columnas;
+    }
+
+    /// <summary>
     /// Pone despues de un pedazo de la hoja los croquis que empiezan en el o arriba (o todos los que quedan, si es el
     /// ultimo). Con la imagen de Excel no van los que Excel ya copio enteros en ese pedazo. «puestos»: los que ya
     /// salieron en la seccion.
@@ -70,10 +85,8 @@ public sealed partial class ArmadorMemoria
             }
 
             puestos.Add(f.Indice);
-            var copiado = comoImagen && c.Fila1 >= pz.Rango.Fila1 && c.Fila2 <= pz.Rango.Fila2 && c.Columna1 >= pz.Rango.Columna1 && c.Columna2 <= pz.Rango.Columna2
-                          && !Enumerable.Range(c.Columna1, c.Columnas).Any(pz.ColumnasFuera.Contains);
 
-            if (!copiado)
+            if (!(comoImagen && LoCopioExcel(c, pz)))
             {
                 doc.Cuerpo.Add(new BloqueCroquis(escena, libro, hoja, f.Dibujos.FirstOrDefault()?.Nombre ?? "Croquis"));
             }

@@ -73,6 +73,7 @@ internal static class Program
     private const string Titulo32 = "[32] Los modos 1, 2 y 3 deformados en 3D en 2.3.3, debajo de la tabla de modos (figuras numeradas, SVG y EMF)";
 
     private const string Titulo35 = "[35] Ronda 22: los desplazamientos de ETABS o SAP2000 en 3D junto a cada una de las cuatro tablas de DESPLAZAMIENTOS HORIZONTALES (guardados en la parte de CadLink de la copia), su foto en 2.3.6 y 2.3.7, y el modelo de los modos que llena su lienzo";
+    private const string Titulo36 = "[36] Ronda 23: la memoria en Word sin las notas de las figuras de CadLink, el sitio en el mapa sísmico, los espectros hasta 3 s, la portada del capítulo en una hoja, sin hojas en blanco entre hojas de cálculo y la fórmula de Mo una sola vez";
     private const string Titulo34 = "[34] Cómo se mueve el edificio: los desplazamientos de servicio y de colapso en 3D en 2.3.6 y 2.3.7, debajo de sus tablas (figuras numeradas, SVG y EMF), y el cortante basal del recuadro contra sus tres mínimos";
 
     private const string Titulo26 = "[26] La gráfica del espectro y el mapa sísmico en 2.3.2 (sin Excel, SVG y EMF), y «Usar estos datos en la memoria»";
@@ -796,6 +797,10 @@ internal static class Program
         PruebaDesplazamientosEnLaMemoria.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "desplazamientos"), Check);
         Console.WriteLine(Titulo35);
         PruebaDesplazamientosEnLaVista.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "despl22"), Path.Combine(raiz, "tools", "prueba-memorias", "js"), Check);
+
+        Console.WriteLine();
+        Console.WriteLine(Titulo36);
+        PruebaWord23.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "word23"), Check);
 
         Console.WriteLine();
         Console.WriteLine(new string('=', 60));
@@ -1933,12 +1938,13 @@ internal static class Program
             Check("el Word pega la imagen del cálculo centrada", xi.Contains("name=\"calculo\"") && z.Entries.Count(e => e.FullName.StartsWith("word/media/clk")) >= 2);
 
             // 600 x 900 px: al ancho de la hoja mediria 756 pt de alto; se achica a los 590 pt
-            // con que se parten las hojas, para que quepa bajo el titulo de su seccion.
+            // con que se parten las hojas, menos 14 pt (ronda 23: con su espacio y el parrafo que sigue,
+            // que no se vaya solo a otra hoja y la deje en blanco), para que quepa bajo el titulo de su seccion.
             var iCalc = xi.IndexOf("name=\"calculo\"", StringComparison.Ordinal);
             var mExt = System.Text.RegularExpressions.Regex.Match(xi[xi.LastIndexOf("<wp:extent ", iCalc, StringComparison.Ordinal)..], "cx=\"(\\d+)\" cy=\"(\\d+)\"");
             var cyCalc = long.Parse(mExt.Groups[2].Value) / 12700.0;
-            Check("una imagen de cálculo más alta que la hoja se achica a 590 pt (cabe bajo el título de su sección)",
-                Math.Abs(cyCalc - ArmadorMemoria.AltoUtilPt) < 1, $"{cyCalc:0.#} pt");
+            Check("una imagen de cálculo más alta que la hoja se achica a 576 pt (590 menos 14: cabe bajo el título de su sección y no deja hoja en blanco)",
+                Math.Abs(cyCalc - (ArmadorMemoria.AltoUtilPt - GeneradorWord.HolguraDeImagenPt)) < 1, $"{cyCalc:0.#} pt");
             // Los EMF que lleva son los de los croquis de las hojas (ver [19]), el del armado de la trabe (seccion [20]) y los de
             // los modos en 3D (seccion [31]), no los de los calculos.
             Check("sin su dibujo vectorial (EMF) el Word lleva el PNG, como antes",
@@ -1970,7 +1976,7 @@ internal static class Program
             Check("con su EMF, el Word lleva el dibujo vectorial (y su tipo en [Content_Types].xml) en lugar del PNG",
                 z.Entries.Any(e => e.FullName.StartsWith("word/media/clk") && e.FullName.EndsWith(".emf"))
                 && Texto("[Content_Types].xml").Contains("Extension=\"emf\" ContentType=\"image/x-emf\""));
-            Check("y del mismo tamaño en la hoja que el PNG", Math.Abs(long.Parse(ext.Groups[2].Value) / 12700.0 - ArmadorMemoria.AltoUtilPt) < 1,
+            Check("y del mismo tamaño en la hoja que el PNG", Math.Abs(long.Parse(ext.Groups[2].Value) / 12700.0 - (ArmadorMemoria.AltoUtilPt - GeneradorWord.HolguraDeImagenPt)) < 1,
                 ext.Value);
         }
 

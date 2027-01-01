@@ -139,6 +139,28 @@ public static class GeneradorWord
         return lista;
     }
 
+    /// <summary>Lo que se deja libre debajo de una imagen que llena la hoja, pt (su espacio de 6 pt y el parrafo minimo, con holgura).</summary>
+    public const double HolguraDeImagenPt = 14;
+
+    /// <summary>
+    /// Un parrafo que casi no mide (1 pt), para lo que Word necesita en un parrafo (un cambio de apartado, separar dos tablas)
+    /// sin que se vaya solo a otra hoja.
+    /// </summary>
+    public const string ParrafoMinimo = "<w:spacing w:before=\"0\" w:after=\"0\" w:line=\"20\" w:lineRule=\"exact\"/><w:rPr><w:sz w:val=\"2\"/><w:szCs w:val=\"2\"/></w:rPr>";
+
+    /// <summary>
+    /// Como va la portada de un capitulo en el Word con esa plantilla (o la de la empresa): los renglones en blanco, la letra de la
+    /// lista y lo que mide contra lo que cabe (ronda 23: siempre en una hoja). La vista previa la pone igual.
+    /// </summary>
+    public static DisenoMemoria.PortadaAcomodada PortadaDeCapitulo(BloqueTitulo t, string? plantilla = null)
+    {
+        ArgumentNullException.ThrowIfNull(t);
+        var partes = plantilla is not null && File.Exists(plantilla) ? LeerPaquete(plantilla) : FormatoEmpresa();
+        return partes is null
+            ? DisenoMemoria.AcomodarPortada(t.Completo, t.Contenido.Select(c => (c.Nivel, c.Texto)).ToList(), EscalaTabla.AnchoUtilCartaPt, ArmadorMemoria.AltoUtilPt)
+            : new Paquete(partes).Portada(t);
+    }
+
     /// <summary>El ancho util de la pagina del cuerpo de la plantilla, en puntos.</summary>
     public static double AnchoUtilPt(string? plantilla = null)
     {
@@ -384,7 +406,8 @@ public static class GeneradorWord
                 sb.Append("</w:p>");
             }
 
-            sb.Append("<w:p><w:pPr>").Append(SeccionCuerpo()).Append("</w:pPr></w:p>");
+            // El parrafo del cambio de apartado, minimo (ronda 23): si lo de arriba llena la hoja, no se va solo a la siguiente.
+            sb.Append("<w:p><w:pPr>").Append(ParrafoMinimo).Append(SeccionCuerpo()).Append("</w:pPr></w:p>");
         }
 
         private static string SeccionXml(XElement s)
@@ -726,19 +749,15 @@ public static class GeneradorWord
                     case BloqueTabla bt:
                         if (bt.SaltoAntes && !_hojaNueva)
                         {
-                            sb.Append("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>");
+                            HojaNuevaAntes(sb);
                         }
 
                         Tabla(sb, bt.Tabla, anchoUtilTwips);
                         _hojaNueva = false;
                         break;
                     case BloqueImagenCalculo ic:
-                        if (ic.SaltoAntes && !_hojaNueva)
-                        {
-                            sb.Append("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>");
-                        }
-
-                        ImagenCalculo(sb, ic, anchoUtilTwips);
+                        // La hoja nueva va en el parrafo de la imagen (pageBreakBefore), no en uno suelto antes (ronda 23).
+                        ImagenCalculo(sb, ic, anchoUtilTwips, ic.SaltoAntes && !_hojaNueva);
                         _hojaNueva = false;
                         break;
                     case BloqueCopia c:
@@ -755,7 +774,7 @@ public static class GeneradorWord
         /// Los calculos como imagen, como en la memoria modelo: centrada, sin pie, al ancho del
         /// rango en Excel (o al de la pagina, si es mas ancho).
         /// </summary>
-        private void ImagenCalculo(StringBuilder sb, BloqueImagenCalculo ic, double anchoUtilTwips)
+        private void ImagenCalculo(StringBuilder sb, BloqueImagenCalculo ic, double anchoUtilTwips, bool hojaNueva = false)
         {
             // El dibujo vectorial de Excel (EMF), si se guardo junto al PNG: nitido con cualquier
             // zoom y al imprimir (ImagenVectorial). Las medidas salen del PNG, que es el mismo
@@ -797,7 +816,7 @@ public static class GeneradorWord
             var parte = ic.Fraccion is > 0 and < 0.999;
             var anchoEmu = anchoUtilTwips * 635 * (parte ? ic.Fraccion : 1);
             var altoEmu = anchoEmu * py / px;
-            var maxY = Math.Min(AltoUtilTwips() * 635.0 * 0.95, ArmadorMemoria.AltoUtilPt * 12700.0);
+            var maxY = AltoMaximoDeImagenPt() * 12700.0;
 
             if (altoEmu > maxY)
             {
@@ -818,7 +837,7 @@ public static class GeneradorWord
                 _partes[parteImagen] = MedidasImagen.ConResolucion(_partes[parteImagen], px / (cx / 914400.0));
             }
 
-            sb.Append("<w:p><w:pPr><w:spacing w:before=\"60\" w:after=\"60\"/>")
+            sb.Append("<w:p><w:pPr>").Append(hojaNueva ? "<w:pageBreakBefore/>" : string.Empty).Append("<w:spacing w:before=\"60\" w:after=\"60\"/>")
               .Append(parte
                   ? $"<w:ind w:left=\"{Math.Round(ic.Margen * anchoUtilTwips).ToString(Inv)}\"/><w:jc w:val=\"left\"/>"
                   : "<w:jc w:val=\"center\"/>")
@@ -837,6 +856,23 @@ public static class GeneradorWord
         }
 
         private bool _hojaNueva;
+
+        /// <summary>
+        /// Lo mas alto que va una imagen de los calculos, pt: lo que cabe en la hoja del cuerpo
+        /// menos sus 6 pt de espacio y un renglon de holgura (ParrafoMinimo). Antes llegaba a ArmadorMemoria.AltoUtilPt justo: con su
+        /// espacio la imagen ya no cabia y el parrafo que seguia (el del salto de pagina, o el del cambio de apartado) se iba solo a
+        /// la hoja siguiente y dejaba una hoja en blanco (ronda 23: «en la revisión de cortante basal en Word no deje una hoja en
+        /// blanco entre una hoja de cálculo y otra»).
+        /// </summary>
+        public double AltoMaximoDeImagenPt() => Math.Min(AltoUtilTwips() / 20.0 * 0.95, AltoDelCuerpoPt() - HolguraDeImagenPt);
+
+        /// <summary>
+        /// Lo que sigue empieza en hoja nueva: un parrafo minimo con pageBreakBefore (el «empezar en hoja nueva» de Word, que no agrega
+        /// hoja si ya esta arriba de una). Antes era un parrafo con un salto de pagina (w:br): si lo de antes llenaba la hoja, ese parrafo
+        /// caia arriba de la siguiente y su salto dejaba esa hoja en blanco (ronda 23).
+        /// </summary>
+        private static void HojaNuevaAntes(StringBuilder sb) =>
+            sb.Append("<w:p><w:pPr><w:pageBreakBefore/>").Append(ParrafoMinimo).Append("</w:pPr></w:p>");
 
         /// <summary>
         /// El subtitulo de una copia del libro dentro de su seccion («Trabe T-2 (25 × 50 cm)»): en negritas, azul
@@ -906,34 +942,48 @@ public static class GeneradorWord
         /// <summary>
         /// La portada del capitulo, como en la memoria modelo: la barra azul a la izquierda, el
         /// titulo a media hoja y la lista escalonada de sus secciones; despues, hoja nueva.
+        /// Siempre en una sola hoja (ronda 23): cada renglon sin el espacio de despues del formato, a
+        /// interlineado sencillo (como la vista previa), pegado al siguiente (keepNext, keepLines) y,
+        /// si la lista es larga, con menos renglones en blanco y la letra mas chica
+        /// (DisenoMemoria.AcomodarPortada, contra el alto util de la hoja).
         /// </summary>
         private void PortadaDeCapitulo(StringBuilder sb, BloqueTitulo t, bool primero)
         {
-            sb.Append("<w:p>");
+            var acomodo = Portada(t);
+            const string junto = "<w:keepNext/><w:keepLines/>";
+            const string sencillo = "<w:spacing w:before=\"0\" w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/>";
+            sb.Append("<w:p><w:pPr>").Append(junto);
 
             if (!primero && !_hojaNueva)
             {
-                sb.Append("<w:pPr><w:pageBreakBefore/></w:pPr>");
+                sb.Append("<w:pageBreakBefore/>");
             }
 
-            sb.Append(BarraLateral()).Append("</w:p>");
-            sb.Append(Blancos(DisenoMemoria.BlancosCapitulo));
-            Encabezado(sb, t, 1, $"<w:ind w:firstLine=\"{DisenoMemoria.CapituloPrimeraLinea.ToString(Inv)}\"/>");
-            sb.Append("<w:p/>");
+            sb.Append(sencillo).Append("</w:pPr>").Append(BarraLateral()).Append("</w:p>");
+            sb.Append(string.Concat(Enumerable.Repeat("<w:p><w:pPr>" + junto + sencillo + "</w:pPr></w:p>", acomodo.Blancos)));
+            Encabezado(sb, t, 1, $"{junto}<w:ind w:firstLine=\"{DisenoMemoria.CapituloPrimeraLinea.ToString(Inv)}\"/>");
+            sb.Append("<w:p><w:pPr>").Append(junto).Append(sencillo).Append("</w:pPr></w:p>");
 
             var seccion = 0;
 
             foreach (var (nivel, texto, clave) in t.Contenido)
             {
                 var r = DisenoMemoria.Renglon(clave, nivel, nivel <= 2 ? seccion++ : seccion);
-                sb.Append("<w:p><w:pPr>").Append(Sangria(r.Izquierda, r.Derecha, r.PrimeraLinea, r.Colgante))
+                sb.Append("<w:p><w:pPr>").Append(junto).Append(sencillo).Append(Sangria(r.Izquierda, r.Derecha, r.PrimeraLinea, r.Colgante))
                   .Append("<w:jc w:val=\"").Append(r.Jc).Append("\"/></w:pPr>")
-                  .Append(Run(texto + ".", negrita: true, mediosPuntos: r.MediosPuntos, color: "002060")).Append("</w:p>");
+                  .Append(Run(texto + ".", negrita: true, mediosPuntos: acomodo.MediosPuntos(nivel), color: "002060")).Append("</w:p>");
             }
 
             sb.Append("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>");
             _hojaNueva = true;
         }
+
+        /// <summary>Lo que cabe a lo alto de la hoja del cuerpo, pt: el de la plantilla, sin pasar del que queda bajo el encabezado (ArmadorMemoria.AltoUtilPt).</summary>
+        public double AltoDelCuerpoPt() => Math.Min(AltoUtilTwips() / 20.0, ArmadorMemoria.AltoUtilPt);
+
+        /// <summary>Como va la portada del capitulo en esta plantilla (una sola hoja; DisenoMemoria.AcomodarPortada).</summary>
+        public DisenoMemoria.PortadaAcomodada Portada(BloqueTitulo t) =>
+            DisenoMemoria.AcomodarPortada(t.Completo, t.Contenido.Select(c => (c.Nivel, c.Texto)).ToList(), AnchoUtilTwips() / 20.0, AltoDelCuerpoPt());
 
         /// <summary>
         /// La hoja de titulo de una seccion o subseccion: barra, el renglon de arriba, barra, el
@@ -1071,8 +1121,10 @@ public static class GeneradorWord
         private string BarraRoja(Barra b) =>
             Forma(b.X, b.Y, DisenoMemoria.BarraAncho, DisenoMemoria.BarraAlto, DisenoMemoria.BarraColor, null, 0, true, "<wp:wrapNone/>");
 
+        // La barra azul, sin pasar de lo alto de la hoja del cuerpo (en la carta de la empresa mide lo suyo, 7.30 in).
         private string BarraLateral() =>
-            Forma(0, DisenoMemoria.LateralY, DisenoMemoria.LateralAncho, DisenoMemoria.LateralAlto, DisenoMemoria.LateralRelleno,
+            Forma(0, DisenoMemoria.LateralY, DisenoMemoria.LateralAncho,
+                Math.Min(DisenoMemoria.LateralAlto, (long)((AltoDelCuerpoPt() - DisenoMemoria.Pt(DisenoMemoria.LateralY) - 4) * 12700)), DisenoMemoria.LateralRelleno,
                 DisenoMemoria.LateralBorde, DisenoMemoria.LateralBordeEmu, false, "<wp:wrapSquare wrapText=\"bothSides\"/>");
 
         private static void Parrafo(StringBuilder sb, BloqueParrafo p, string? vineta)

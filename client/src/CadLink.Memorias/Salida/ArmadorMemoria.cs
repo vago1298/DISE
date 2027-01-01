@@ -494,7 +494,8 @@ public sealed partial class ArmadorMemoria
         TablaDeHoja.Piezas(libro, hoja, rango,
             caja => vivos is not null && vivos.TryGetValue(ClaveVivo(ruta, hoja.Nombre, caja), out var v) ? v : null,
             EscalaTabla.AnchoUtilCartaPt, AltoUtilPt, graficasAparte, CatalogoMemoria.FinDeHoja(Path.GetFileName(ruta), hoja.Nombre),
-            BloquesOpcionales.QueNoSalen(libro, hoja, (h, f, c) => ValorDe(libro, ruta, h, f, c, vivos)));
+            BloquesOpcionales.QueNoSalen(libro, hoja, (h, f, c) => ValorDe(libro, ruta, h, f, c, vivos)),
+            CatalogoMemoria.CorteDeTabla(Path.GetFileName(ruta), hoja.Nombre));
 
     /// <summary>Lo que dice una celda: lo que Excel tiene en pantalla si el libro esta abierto, o lo del libro.</summary>
     private static object? ValorDe(LibroConFormato libro, string ruta, string hoja, int fila, int columna,
@@ -866,7 +867,7 @@ public sealed partial class ArmadorMemoria
                     continue;
                 }
 
-                // La dibuja CadLink, con Excel y sin Excel, justo debajo de su tabla (la del espectro: hasta 5 s), con los
+                // La dibuja CadLink, con Excel y sin Excel, justo debajo de su tabla (la del espectro: hasta 3 s desde la ronda 23), con los
                 // valores de sus celdas (los de Excel en pantalla, si esta abierto). Una que CadLink no sabe dibujar (de
                 // barras, de area) sale como imagen de Excel, si la hay.
                 if (GraficaDeLaMemoria(libro, ruta, hoja, grafico, vivos) is { } escena)

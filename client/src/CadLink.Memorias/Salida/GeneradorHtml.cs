@@ -198,7 +198,13 @@ public static class GeneradorHtml
                 {
                     Nueva("cuerpo capitulo");
                     sb.Append("<div class=\"lateral\"></div>");
-                    sb.Append(Titulo(t, 1, "cap"));
+
+                    // En una sola hoja, como el Word (ronda 23): con una lista larga, menos renglones en blanco y la letra mas chica.
+                    var acomodo = DisenoMemoria.AcomodarPortada(t.Completo, t.Contenido.Select(c => (c.Nivel, c.Texto)).ToList(), anchoUtilPt, ArmadorMemoria.AltoUtilPt);
+                    var h1 = Titulo(t, 1, "cap");
+                    sb.Append(acomodo.Blancos == DisenoMemoria.BlancosCapitulo
+                        ? h1
+                        : h1.Replace("class=\"cap\"", "class=\"cap\" style=\"margin-top:" + Pt((acomodo.Blancos * 13.8) + 12) + "\"", StringComparison.Ordinal));
                     var seccion = 0;
 
                     foreach (var (nivel, texto, clave) in t.Contenido)
@@ -209,7 +215,7 @@ public static class GeneradorHtml
                           .Append(";margin-left:").Append(Pt(DisenoMemoria.TextoJuntoALaBarraPt + DisenoMemoria.PtTw(r.Izquierda - r.Colgante)))
                           .Append(";margin-right:").Append(Pt(DisenoMemoria.PtTw(r.Derecha)))
                           .Append(";text-indent:").Append(Pt(DisenoMemoria.PtTw(r.PrimeraLinea - r.Colgante)))
-                          .Append(";font-size:").Append(Pt(r.MediosPuntos / 2.0)).Append("\">").Append(H(texto)).Append(".</p>");
+                          .Append(";font-size:").Append(Pt(acomodo.MediosPuntos(nivel) / 2.0)).Append("\">").Append(H(texto)).Append(".</p>");
                     }
 
                     hojaNueva = false;

@@ -441,12 +441,7 @@ public static class ModosEnTresD
         var titulo = $"Modo {modo.Numero.ToString(Inv)}" + (modo.Periodo is { } t ? $"  ·  T = {t.ToString("0.000", Inv)} s" : string.Empty)
                      + "  ·  " + Capital(d.Texto);
         e.Primitivas.Add(new Texto(new Punto2D(Margen, 8), titulo, Negro, 13.3, AlineacionHorizontal.Izquierda, AlineacionVertical.Arriba, true) { Capa = "titulo" });
-        e.Primitivas.Add(new Texto(new Punto2D(Margen, 28), $"Vista 3D como la de ETABS (planta {Azimut.ToString("0", Inv)}°, elevación {Elevacion.ToString("0", Inv)}°).",
-            Tenue, 10.7, AlineacionHorizontal.Izquierda, AlineacionVertical.Arriba) { Capa = "subtitulo" });
-        e.Primitivas.Add(new Texto(new Punto2D(Margen, 42),
-            $"Deformada amplificada: el nudo que más se mueve, {escala}. En gris, la estructura sin deformar.",
-            Tenue, 10.7, AlineacionHorizontal.Izquierda, AlineacionVertical.Arriba) { Capa = "subtitulo" });
-
+        // Sin los renglones grises que explicaban la vista y la amplificacion (ronda 23: «ese texto que subrayé quítalo en todas las capturas»).
         // La estructura sin deformar, en gris claro, debajo de todo.
         for (var b = 0; b + 1 < m.Barras.Length; b += 2)
         {
