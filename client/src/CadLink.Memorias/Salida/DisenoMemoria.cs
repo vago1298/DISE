@@ -93,6 +93,121 @@ public static class DisenoMemoria
     /// <summary>Donde empieza el texto junto a la barra azul (su ancho mas su separacion), en puntos.</summary>
     public const double TextoJuntoALaBarraPt = 40;
 
+    // ---------------------------------------------------------------- la portada del capitulo en una sola hoja (ronda 23)
+
+    /// <summary>El alto de un renglon de Arial a interlineado sencillo, por punto de letra (el de Word: ascendente + descendente + espacio).</summary>
+    public const double RenglonArial = 1.15;
+
+    /// <summary>Lo que se deja libre abajo de la portada del capitulo, pt: que el ultimo renglon nunca se vaya a otra hoja.</summary>
+    public const double HolguraPortadaPt = 24;
+
+    /// <summary>
+    /// Como va la portada de un capitulo para que quepa en una sola hoja: los renglones en blanco antes del titulo, el tamaño de la
+    /// letra de las secciones y de las subsecciones (medios puntos, como w:sz), cuantos renglones ocupa cada una y lo que mide todo
+    /// (lo calculado y lo que hay, pt).
+    /// </summary>
+    public sealed record PortadaAcomodada(int Blancos, int MediosPuntosSeccion, int MediosPuntosSubseccion, IReadOnlyList<int> Renglones,
+        double AltoPt, double DisponiblePt)
+    {
+        /// <summary>El tamaño de la letra de un renglon de la lista (medios puntos).</summary>
+        public int MediosPuntos(int nivel) => nivel <= 2 ? MediosPuntosSeccion : MediosPuntosSubseccion;
+
+        public bool Cabe => AltoPt <= DisponiblePt;
+    }
+
+    /// <summary>
+    /// «corrige la vista del capítulo 2 en Word, solo debe ser una hoja y no 2, así como CadLink» (ronda 23). En el Word cada renglon
+    /// de la portada llevaba el espacio de despues del formato (8 pt) y la lista del capitulo 2 (2.1 a 2.3.7) pasaba a otra hoja; en la
+    /// vista previa, con los renglones pegados, cabia. Ahora los dos van igual: sin espacio entre renglones, a interlineado sencillo, y
+    /// se mide lo que ocupa (con los renglones que se parten, a lo ancho que hay junto a la barra azul) contra el alto util de la hoja
+    /// («altoUtilPt», menos HolguraPortadaPt). Si no cabe, primero se quitan renglones en blanco (hasta 2), luego se achica la letra de
+    /// la lista de dos en dos medios puntos (de 18 y 16 pt hasta 8 y 6 pt) y al final se quitan los que quedan.
+    /// </summary>
+    public static PortadaAcomodada AcomodarPortada(string titulo, IReadOnlyList<(int Nivel, string Texto)> contenido, double anchoUtilPt, double altoUtilPt)
+    {
+        ArgumentNullException.ThrowIfNull(contenido);
+        var disponible = altoUtilPt - HolguraPortadaPt;
+        var pasos = new List<(int Blancos, int Seccion, int Subseccion)>();
+
+        for (var b = BlancosCapitulo; b >= 2; b--)
+        {
+            pasos.Add((b, 36, 32));
+        }
+
+        for (var d = 2; 32 - d >= 12; d += 2)
+        {
+            pasos.Add((2, 36 - d, 32 - d));
+        }
+
+        pasos.Add((1, 16, 12));
+        pasos.Add((0, 16, 12));
+        PortadaAcomodada? ultima = null;
+
+        foreach (var (blancos, sec, sub) in pasos)
+        {
+            ultima = MedirPortada(titulo, contenido, anchoUtilPt, disponible, blancos, sec, sub);
+
+            if (ultima.Cabe)
+            {
+                return ultima;
+            }
+        }
+
+        return ultima!;
+    }
+
+    /// <summary>Lo que mide la portada con esos renglones en blanco y esas letras (ver AcomodarPortada).</summary>
+    public static PortadaAcomodada MedirPortada(string titulo, IReadOnlyList<(int Nivel, string Texto)> contenido, double anchoUtilPt, double disponiblePt,
+        int blancos, int mediosPuntosSeccion, int mediosPuntosSubseccion)
+    {
+        ArgumentNullException.ThrowIfNull(contenido);
+        const double normal = 12 * RenglonArial;
+        var textoPt = anchoUtilPt - TextoJuntoALaBarraPt;
+
+        // El renglon de la barra, los blancos, el titulo (12 pt antes, 22 pt, en mayusculas, con su sangria), el renglon de despues y,
+        // al final, el del salto de pagina.
+        var alto = normal + (blancos * normal) + 12 + (Renglones(titulo.ToUpperInvariant(), 22, true, textoPt - PtTw(CapituloPrimeraLinea)) * 22 * RenglonArial)
+                   + normal + normal;
+        var renglones = new List<int>(contenido.Count);
+        var seccion = 0;
+
+        foreach (var (nivel, texto) in contenido)
+        {
+            var r = Renglon(null, nivel, nivel <= 2 ? seccion++ : seccion);
+            var pt = (nivel <= 2 ? mediosPuntosSeccion : mediosPuntosSubseccion) / 2.0;
+            var n = Renglones(texto + ".", pt, true, textoPt - PtTw(r.Izquierda) - PtTw(r.Derecha) - PtTw(r.PrimeraLinea));
+            renglones.Add(n);
+            alto += n * pt * RenglonArial;
+        }
+
+        return new PortadaAcomodada(blancos, mediosPuntosSeccion, mediosPuntosSubseccion, renglones, alto, disponiblePt);
+    }
+
+    /// <summary>En cuantos renglones se parte un texto de Arial de «pt» puntos a «anchoPt» (con 3 % de holgura, por las letras que no son de la tabla).</summary>
+    private static int Renglones(string texto, double pt, bool negrita, double anchoPt)
+    {
+        var ancho = Math.Max(pt * 4, anchoPt) * 0.97;
+        var n = 1;
+        var renglon = string.Empty;
+
+        foreach (var p in texto.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var con = renglon.Length == 0 ? p : renglon + " " + p;
+
+            if (renglon.Length > 0 && EmfDeEscena.AnchoEnArial(con, pt, negrita) > ancho)
+            {
+                n++;
+                renglon = p;
+            }
+            else
+            {
+                renglon = con;
+            }
+        }
+
+        return n;
+    }
+
     public static Barra[] Barras(int nivel, bool pegada) =>
         nivel <= 2 ? BarrasSeccion : pegada ? BarrasSubseccionPegada : BarrasSubseccion;
 

@@ -1933,12 +1933,13 @@ internal static class Program
             Check("el Word pega la imagen del cálculo centrada", xi.Contains("name=\"calculo\"") && z.Entries.Count(e => e.FullName.StartsWith("word/media/clk")) >= 2);
 
             // 600 x 900 px: al ancho de la hoja mediria 756 pt de alto; se achica a los 590 pt
-            // con que se parten las hojas, para que quepa bajo el titulo de su seccion.
+            // con que se parten las hojas, menos 14 pt (ronda 23: con su espacio y el parrafo que sigue,
+            // que no se vaya solo a otra hoja y la deje en blanco), para que quepa bajo el titulo de su seccion.
             var iCalc = xi.IndexOf("name=\"calculo\"", StringComparison.Ordinal);
             var mExt = System.Text.RegularExpressions.Regex.Match(xi[xi.LastIndexOf("<wp:extent ", iCalc, StringComparison.Ordinal)..], "cx=\"(\\d+)\" cy=\"(\\d+)\"");
             var cyCalc = long.Parse(mExt.Groups[2].Value) / 12700.0;
-            Check("una imagen de cálculo más alta que la hoja se achica a 590 pt (cabe bajo el título de su sección)",
-                Math.Abs(cyCalc - ArmadorMemoria.AltoUtilPt) < 1, $"{cyCalc:0.#} pt");
+            Check("una imagen de cálculo más alta que la hoja se achica a 576 pt (590 menos 14: cabe bajo el título de su sección y no deja hoja en blanco)",
+                Math.Abs(cyCalc - (ArmadorMemoria.AltoUtilPt - GeneradorWord.HolguraDeImagenPt)) < 1, $"{cyCalc:0.#} pt");
             // Los EMF que lleva son los de los croquis de las hojas (ver [19]), el del armado de la trabe (seccion [20]) y los de
             // los modos en 3D (seccion [31]), no los de los calculos.
             Check("sin su dibujo vectorial (EMF) el Word lleva el PNG, como antes",
@@ -1970,7 +1971,7 @@ internal static class Program
             Check("con su EMF, el Word lleva el dibujo vectorial (y su tipo en [Content_Types].xml) en lugar del PNG",
                 z.Entries.Any(e => e.FullName.StartsWith("word/media/clk") && e.FullName.EndsWith(".emf"))
                 && Texto("[Content_Types].xml").Contains("Extension=\"emf\" ContentType=\"image/x-emf\""));
-            Check("y del mismo tamaño en la hoja que el PNG", Math.Abs(long.Parse(ext.Groups[2].Value) / 12700.0 - ArmadorMemoria.AltoUtilPt) < 1,
+            Check("y del mismo tamaño en la hoja que el PNG", Math.Abs(long.Parse(ext.Groups[2].Value) / 12700.0 - (ArmadorMemoria.AltoUtilPt - GeneradorWord.HolguraDeImagenPt)) < 1,
                 ext.Value);
         }
 
