@@ -247,7 +247,9 @@ public sealed partial class LibroCalculo
         }
 
         // Ya tiene ese valor: no se escribe (ni se recalcula).
-        if (cel.DelLibro is not null && !cel.Formula && cel.Valor is double ya && ya == valor)
+        // (Con tolerancia: el valor leido del archivo y el recalculado pueden diferir en el ultimo bit, y entonces cada vez que se abria
+        // la copia quedaba «con cambios sin guardar», y la memoria esperaba un guardado sin fin.)
+        if (cel.DelLibro is not null && !cel.Formula && cel.Valor is double ya && Math.Abs(ya - valor) <= 1e-12 * Math.Max(1, Math.Abs(valor)))
         {
             return true;
         }

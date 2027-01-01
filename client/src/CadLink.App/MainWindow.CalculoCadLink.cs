@@ -122,9 +122,25 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>
+    /// Antes de que CadLink guarde su calculo: si el Excel escondido de las imagenes de la memoria tiene el libro abierto, lo cierra SIN
+    /// guardar (lo que vale es lo de CadLink; a ese Excel solo se le piden imagenes). Con el libro abierto ahi el guardado fallaba («¿está
+    /// abierto en Excel?»), se reintentaba cada 2.5 s y la memoria, que volvia a pedir imagenes, lo volvia a abrir: el bucle de la ronda 24.
+    /// </summary>
+    private static void SoltarDelExcelEscondido(string ruta)
+    {
+        if (ExcelMotor.LoTiene(ruta))
+        {
+            ExcelMotor.Soltar(ruta, guardar: false);
+        }
+    }
+
     /// <summary>Un dato escrito en la vista de la hoja: lo calcula CadLink y se ve al momento.</summary>
     private async Task EscribirEnCadLinkAsync(string ruta, string hoja, int fila, int columna, string valor)
     {
+        // Un dato del usuario: las imagenes de la memoria vuelven a tener sus reintentos.
+        _reintentosDeImagenes = 0;
+
         // Si el Excel escondido de CadLink tenia el libro abierto (por las imagenes de la
         // memoria), se cierra guardando: asi no guarda despues encima de lo calculado aqui.
         if (ExcelMotor.LoTiene(ruta) && !TieneCalculoSinGuardar(ruta))
@@ -277,6 +293,7 @@ public partial class MainWindow
         }
 
         HojaEstadoText.Text = "Guardando lo calculado en CadLink…";
+        SoltarDelExcelEscondido(ruta);
         string? error = null;
         var guardado = false;
         var cancelado = false;
@@ -358,6 +375,7 @@ public partial class MainWindow
             return;
         }
 
+        SoltarDelExcelEscondido(ruta);
         string? error = null;
         LoGuardado? leido = null;
         Cursor = System.Windows.Input.Cursors.Wait;

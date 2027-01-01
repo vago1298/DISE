@@ -361,6 +361,8 @@ public partial class MainWindow
     {
         _timerGuardarHoja?.Stop();
 
+        var guardoExcel = false;
+
         foreach (var ruta in _hojasPorGuardar.ToList())
         {
             // Lo que se calculo en CadLink lo guarda CadLink (sin Excel), en segundo plano.
@@ -372,6 +374,7 @@ public partial class MainWindow
 
             if (ExcelMotor.Guardar(ruta))
             {
+                guardoExcel = true;
                 _hojasPorGuardar.Remove(ruta);
                 _armador?.Olvidar(ruta);
                 _armadorHojas.Olvidar(ruta);
@@ -391,7 +394,11 @@ public partial class MainWindow
             _timerGuardarHoja?.Start();
         }
 
-        ProgramarVistaSiSeVe();
+        // Solo si Excel guardo algo (lo de CadLink lo avisa Guardado): antes cada reintento de guardar, cada 2.5 s, rehacia la memoria.
+        if (guardoExcel)
+        {
+            ProgramarVistaSiSeVe();
+        }
     }
 
     /// <summary>Un libro elegido desde la memoria (puede ser uno propio, fuera del catalogo).</summary>

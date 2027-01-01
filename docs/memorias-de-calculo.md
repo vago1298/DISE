@@ -2909,3 +2909,18 @@ Seis cosas que pidió el usuario sobre la memoria (Word, PDF y vista previa). Pr
 **La fórmula de Mo una sola vez** en 2.3.5. Ver «Los croquis de las hojas en la memoria».
 
 **Qué revisar en Word.** La portada del capítulo 2 en una hoja; 2.3.4 sin hojas en blanco entre X y Y ni antes de 2.3.5; las tablas del espectro hasta 3.00 s; el marcador del sitio en el mapa; las figuras de los modos y desplazamientos sin nota ni renglones grises; 2.3.5 con una sola fórmula de Mo.
+
+### Ronda 24: el bucle que quedaba
+
+Había otras dos vueltas sin fin:
+
+- El Excel escondido que saca las imágenes dejaba el libro abierto. Así CadLink no podía guardar su cálculo («¿está abierto en Excel?»), lo reintentaba cada 2.5 s, y cada reintento rehacía la memoria, que volvía a abrir el libro en ese Excel.
+- Cada guardado que hacía CadLink contaba como un cambio tuyo y le devolvía a las imágenes sus 12 reintentos.
+
+Ahora:
+
+- Antes de guardar, CadLink cierra el libro en el Excel escondido sin guardar. Vale lo de CadLink: a ese Excel solo se le piden imágenes.
+- Los guardados de CadLink no reinician los reintentos. Solo rehacen la vista si de verdad se guardó algo.
+- Un libro que el Excel escondido tiene abierto y sin cambios ya no se lee «en vivo».
+- Un valor puesto por CadLink (FSit y FRes como PRODISIS) que difiere solo en el último decimal ya no deja la copia «con cambios sin guardar» cada vez que se abre.
+

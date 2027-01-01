@@ -269,7 +269,10 @@ internal static class ExcelMotor
     }
 
     /// <summary>Cierra el libro en el motor (guardando), para abrirlo en el Excel del usuario.</summary>
-    public static void Soltar(string ruta)
+    public static void Soltar(string ruta) => Soltar(ruta, guardar: true);
+
+    /// <summary>Cierra el libro en el motor; «guardar» false: sin guardar (CadLink va a escribir encima lo suyo).</summary>
+    public static void Soltar(string ruta, bool guardar)
     {
         var clave = ArmadorMemoria.Clave(ruta);
 
@@ -281,7 +284,7 @@ internal static class ExcelMotor
         try
         {
             dynamic libro = l;
-            libro.Close(true);
+            libro.Close(guardar);
         }
         catch (COMException)
         {

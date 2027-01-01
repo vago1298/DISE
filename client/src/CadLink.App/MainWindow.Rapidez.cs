@@ -117,9 +117,11 @@ public partial class MainWindow
     /// </summary>
     private void ProgramarVistaSiSeVe()
     {
+        // Lo guarda CadLink, no es un cambio del usuario: no reanuda la vista detenida ni le devuelve los reintentos a las imagenes
+        // (ronda 24: guardar desde la vista previa la volvia a programar «como del usuario» y la dejaba en bucle).
         if (ReferenceEquals(Sheets.SelectedItem, MemoriasTab))
         {
-            ProgramarVista();
+            ProgramarVista(delUsuario: false);
         }
     }
 

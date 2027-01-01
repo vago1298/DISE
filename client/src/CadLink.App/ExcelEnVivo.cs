@@ -77,20 +77,26 @@ internal static class ExcelEnVivo
                 continue;
             }
 
-            conectado = true;
-
+            // Un libro que el Excel escondido solo abrio para sacar las imagenes de la memoria (guardado, sin cambios) no esta «en vivo»:
+            // sus valores son los del archivo. Leerlo cada 1.5 s hacia que la memoria viera cambios que nadie hizo y se rehiciera sin fin
+            // (ronda 24). Solo cuenta si tiene cambios sin guardar (una macro que corrio ahi).
             try
             {
                 dynamic lm = libroMotor;
 
-                if (!(bool)lm.Saved)
+                if ((bool)lm.Saved)
                 {
-                    sinGuardar.Add(Path.GetFileName((string)lm.FullName));
+                    continue;
                 }
+
+                sinGuardar.Add(Path.GetFileName((string)lm.FullName));
             }
             catch (COMException)
             {
+                continue;
             }
+
+            conectado = true;
 
             foreach (var p in suyos)
             {
