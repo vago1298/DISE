@@ -282,8 +282,8 @@ internal static class PruebaVistaExtruida
         cs.Guardar(sismo);
         var antes = Dibujos(new ArmadorMemoria(carpeta).Armar(p));
         Check("Memoria: sin escoger, los modos y los desplazamientos van con líneas, como antes",
-            antes.Count >= 7 && antes.All(f => f.Figura.Escenas[0].Primitivas.All(x => x.Capa is not ("barra-extruida" or "area-extruida")))
-            && antes.Any(f => f.Figura.Escenas[0].Primitivas.Any(x => x.Capa == "barra")), string.Join(" | ", antes.Select(f => f.Pie)));
+            antes.Count >= 7 && antes.All(f => f.Figura.Escenas[0].Planas().All(x => x.Capa is not ("barra-extruida" or "area-extruida")))
+            && antes.Any(f => f.Figura.Escenas[0].Planas().Any(x => x.Capa == "barra")), string.Join(" | ", antes.Select(f => f.Pie)));
 
         cs = LibroCalculo.Abrir(sismo);
         cs.Escribir(Hoja, LibroCalculo.FilaDeDatos, 15, "extruido", out _);
@@ -295,14 +295,14 @@ internal static class PruebaVistaExtruida
         var despues = Dibujos(new ArmadorMemoria(carpeta).Armar(p));
         var modosExt = despues.Where(f => f.Figura.Huella.StartsWith("modos-3d|", StringComparison.Ordinal)).ToList();
         var despExt = despues.Where(f => f.Figura.Huella.StartsWith("desplazamientos", StringComparison.Ordinal)).ToList();
-        bool Solida(BloqueDibujo f) => f.Figura.Escenas[0].Primitivas.OfType<Poligono>().Count(x => x.Capa == "barra-extruida") > 50
-                                       && f.Figura.Escenas[0].Primitivas.All(x => x.Capa is not ("barra" or "losa" or "muro"))
-                                       && f.Figura.Escenas[0].Primitivas.Any(x => x.Capa == "sin-deformar");
+        bool Solida(BloqueDibujo f) => f.Figura.Escenas[0].Planas().OfType<Poligono>().Count(x => x.Capa == "barra-extruida") > 50
+                                       && f.Figura.Escenas[0].Planas().All(x => x.Capa is not ("barra" or "losa" or "muro"))
+                                       && f.Figura.Escenas[0].Planas().Any(x => x.Capa == "sin-deformar");
         Check("Memoria: con «Extruido» en MODOS, los modos 1, 2 y 3 de 2.3.3 van como sólidos sobre la estructura sin deformar (otra huella)",
             modosExt.Count == 3 && modosExt.All(Solida) && modosExt.All(f => f.Figura.Huella.Contains("|extruido|", StringComparison.Ordinal)));
         Check("Memoria: con «Extruido» en DESPLAZAMIENTOS HORIZONTALES, las cuatro de 2.3.6 y 2.3.7 van como sólidos con las secciones leídas",
             despExt.Count == 4 && despExt.All(Solida) && despExt.All(f => f.Figura.Huella.Contains("|extruido|" + cs.SeccionesLeidas()!.Huella, StringComparison.Ordinal)));
-        var caras = despExt[0].Figura.Escenas[0].Primitivas.OfType<Poligono>().Where(x => x.Capa.EndsWith("-extruida", StringComparison.Ordinal)).ToList();
+        var caras = despExt[0].Figura.Escenas[0].Planas().OfType<Poligono>().Where(x => x.Capa.EndsWith("-extruida", StringComparison.Ordinal)).ToList();
         Check("Memoria: las caras van de la más lejana a la más cercana (el pintor) y con varios tonos de luz",
             caras.Zip(caras.Skip(1)).All(z => z.First.Profundidad >= z.Second.Profundidad) && caras.Select(x => x.Relleno).Distinct().Count() > 20);
         Check("Memoria: los pies no cambian", despues.Select(f => f.Pie).SequenceEqual(antes.Select(f => f.Pie)));

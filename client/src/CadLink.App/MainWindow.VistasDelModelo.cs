@@ -19,6 +19,9 @@ namespace CadLink.App;
 //  cualquier cambio de la memoria). La linea de estado de la memoria dice en que va y, si algo falla (ETABS cerrado, sin modelo, un
 //  miembro de la API que no responde), por que, en español. Volver a pulsarlo reemplaza el modelo y las figuras de CadLink.
 //
+//  RONDA 26: el mismo boton lee tambien los patrones de carga, los casos y las combinaciones (CargasCsi) y los guarda junto al modelo
+//  (modelo\cargas.json): 2.1.2 los pone como las tablas de ETABS (EstadosDeCargaEnLaMemoria).
+//
 //  LA CASILLA «Figuras 3D» (solo en 2.3.3 y en 2.3.6 y 2.3.7, las secciones con figuras 3D de CadLink): como salen los modos y los
 //  desplazamientos en la memoria. «Como en la vista de su hoja» (lo de siempre), «Líneas» o «Extruido»; se guarda en la memoria
 //  (ProyectoMemoria.Figuras3D) y gana a lo escogido en la vista de la hoja.
@@ -112,6 +115,8 @@ public partial class MainWindow
             // Que la linea de estado se pinte antes de la lectura (que va en este hilo: la API de CSI es COM).
             await System.Windows.Threading.Dispatcher.Yield(DispatcherPriority.Background);
             CadLink.Memorias.Vista3D.ModeloParaVistas modelo;
+            CadLink.Memorias.Vista3D.CargasDelModelo? cargas = null;
+            var avisosDeCargas = new List<string>();
 
             using (var cx = new EtabsConnection { Destino = DestinoCsi })
             {
@@ -120,7 +125,33 @@ public partial class MainWindow
                 Estado($"Leyendo los materiales del modelo de {cx.NombreDelDestino}…");
                 await System.Windows.Threading.Dispatcher.Yield(DispatcherPriority.Background);
                 var tipos = MaterialesCsi.Tipos(cx, leido.Elementos.Select(x => x.Material));
-                modelo = EscenaDelModelo.ParaLaMemoria(leido, tipos, DateTime.Now.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture));
+                var cuando = DateTime.Now.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+                modelo = EscenaDelModelo.ParaLaMemoria(leido, tipos, cuando);
+
+                // Ronda 26: los patrones de carga, los casos y las combinaciones para 2.1.2 (CargasCsi: sin tocar las unidades). Si
+                // falla, las vistas se agregan igual y la linea de estado dice por que no hay tablas.
+                Estado($"Leyendo los estados de carga y las combinaciones de {cx.NombreDelDestino}…");
+                await System.Windows.Threading.Dispatcher.Yield(DispatcherPriority.Background);
+
+                try
+                {
+                    var l = CargasCsi.Leer(cx);
+                    avisosDeCargas.AddRange(l.Avisos);
+                    cargas = CadLink.Memorias.Vista3D.CargasDelModelo.De(cx.NombreDelDestino, cx.Modelo, cuando,
+                        l.Patrones.Select(x => (x.Nombre, x.Tipo, x.PesoPropio)), l.Casos.Select(x => (x.Nombre, x.Tipo, x.SubTipo)),
+                        l.Combinaciones.Select(x => (x.Nombre, x.Tipo, x.Terminos.Select(t => (t.Nombre, t.Factor)))));
+
+                    if (!cargas.TieneAlgo)
+                    {
+                        avisosDeCargas.Add($"El modelo de {cx.NombreDelDestino} no trae patrones, casos ni combinaciones: 2.1.2 se queda como estaba.");
+                        cargas = null;
+                    }
+                }
+                catch (Exception ex) when (ex is EtabsException or System.Runtime.InteropServices.COMException or InvalidOperationException
+                                               or System.Reflection.TargetInvocationException or InvalidCastException or ArgumentException)
+                {
+                    avisosDeCargas.Add($"No se pudieron leer los estados de carga de {cx.NombreDelDestino}: {ex.Message}");
+                }
             }
 
             if (modelo.Piezas.Count == 0)
@@ -131,7 +162,7 @@ public partial class MainWindow
 
             // Las figuras, en segundo plano (unos segundos cada una); la memoria se toca despues, aqui.
             var avance = new Progress<string>(Estado);
-            var hechas = await Task.Run(() => VistasEnLaMemoria.Hacer(carpeta, modelo, t => ((IProgress<string>)avance).Report(t)));
+            var hechas = await Task.Run(() => VistasEnLaMemoria.Hacer(carpeta, modelo, t => ((IProgress<string>)avance).Report(t), cargas));
 
             if (!ReferenceEquals(memoria, _memoria))
             {
@@ -142,7 +173,7 @@ public partial class MainWindow
             VistasEnLaMemoria.Poner(memoria, hechas);
             MostrarSeccion();
             MarcarCambio(refrescarLista: true);
-            Estado(VistasEnLaMemoria.Mensaje(modelo, hechas.Resultado));
+            Estado(VistasEnLaMemoria.Mensaje(modelo, hechas.Resultado) + (avisosDeCargas.Count > 0 ? " " + string.Join(" ", avisosDeCargas) : string.Empty));
         }
         catch (Exception ex) when (ex is EtabsException or System.Runtime.InteropServices.COMException or InvalidOperationException or MissingMethodException
                                        or System.Reflection.TargetInvocationException or IOException or UnauthorizedAccessException or ArgumentException

@@ -669,11 +669,11 @@
                                     </StackPanel>
                                 </Border>
 
-                                <!-- Ronda 25: «Agregar vistas del modelo» (MainWindow.VistasDelModelo.cs): lee el modelo de ETABS o SAP2000 y llena 2.1.1 y 2.2.1. -->
+                                <!-- Ronda 25: «Agregar vistas del modelo» (MainWindow.VistasDelModelo.cs): lee el modelo de ETABS o SAP2000 y llena 2.1.1 y 2.2.1 (ronda 26: y 2.1.2). -->
                                 <Button x:Name="MemVistasDelModeloBoton" Content="Agregar vistas del modelo" Style="{StaticResource PrimaryButtonStyle}"
                                         HorizontalAlignment="Left" Padding="10,4" Click="OnMemoriaAgregarVistasDelModelo"
-                                        ToolTip="Lee el modelo abierto en ETABS o SAP2000 (el programa que eliges en la pestaña ETABS) y pone en 2.1.1 sus vistas frontal, lateral, posterior y de la azotea (concreto, tabique, acero y madera) y en 2.2.1 los muros y las losas y las barras con el nombre de su sección. Si ya lo leíste, lo reemplaza." />
-                                <TextBlock Text="Lee ETABS o SAP2000 y llena 2.1.1 RENDERIZADO Y MODELO EN 3D y 2.2.1 IDENTIFICACIÓN DE ELEMENTOS." FontSize="11"
+                                        ToolTip="Lee el modelo abierto en ETABS o SAP2000 (el programa que eliges en la pestaña ETABS) y pone en 2.1.1 sus vistas frontal, lateral, posterior y de la azotea (concreto, tabique, acero y madera), en 2.1.2 sus patrones de carga, sus casos y sus combinaciones con sus factores (como las tablas de ETABS) y en 2.2.1 los muros y las losas y las barras con el nombre de su sección. Si ya lo leíste, lo reemplaza." />
+                                <TextBlock Text="Lee ETABS o SAP2000 y llena 2.1.1 RENDERIZADO Y MODELO EN 3D, 2.1.2 ESTADOS DE CARGA Y COMBINACIONES y 2.2.1 IDENTIFICACIÓN DE ELEMENTOS." FontSize="11"
                                            TextWrapping="Wrap" Margin="0,4,0,0" Foreground="{DynamicResource MutedTextBrush}" />
                             </StackPanel>
                         </ScrollViewer>
@@ -902,9 +902,13 @@
                                     <ComboBox x:Name="HojaPestanaCombo" Width="230" Margin="0,2,6,2" SelectionChanged="OnHojaPestanaElegida" />
                                     <!-- Solo con libros que traen espectros (SISMOX, SISMOY, ESPECTROSERVICIO). -->
                                     <StackPanel x:Name="EspectrosPanel" Orientation="Horizontal" Visibility="Collapsed" Margin="8,0,0,0">
+                                        <!-- Ronda 26: lo de los botones de DATOS (hoja que CadLink ya no muestra): «GENERAR TXT ESPECTROS» y, a la derecha, «MANDAR ESPECTROS A ETABS Y SAP2000». -->
+                                        <Button Content="TXT de espectros" Style="{StaticResource SecondaryButtonStyle}" Margin="0,2,4,2"
+                                                Click="OnGenerarTxtEspectros"
+                                                ToolTip="Lo que hacía «GENERAR TXT ESPECTROS» de la hoja DATOS: escribe SX.txt, SY.txt y SERVICIO.txt (periodo y ordenada en g) en la carpeta «espectros» junto al libro, sin mandarlos a ETABS ni a SAP2000." />
                                         <Button Content="Espectros a" Style="{StaticResource PrimaryButtonStyle}" Margin="0,2,4,2"
                                                 Click="OnEnviarEspectros"
-                                                ToolTip="Escribe SX.txt, SY.txt y SERVICIO.txt junto al libro y los carga como funciones de espectro en ETABS, en SAP2000 o en los dos (ordenadas en g). Si el modelo está bloqueado, pregunta antes de desbloquearlo. Las macros del libro no cambian." />
+                                                ToolTip="Lo que hacía «MANDAR ESPECTROS A ETABS Y SAP2000» de la hoja DATOS: escribe SX.txt, SY.txt y SERVICIO.txt junto al libro y los carga como funciones de espectro en ETABS, en SAP2000 o en los dos (ordenadas en g). Si el modelo está bloqueado, pregunta antes de desbloquearlo. Las macros del libro no cambian." />
                                         <ComboBox x:Name="EspectroDestinoCombo" Width="130" Margin="0,2,6,2" SelectedIndex="2">
                                             <ComboBoxItem Content="ETABS" />
                                             <ComboBoxItem Content="SAP2000" />

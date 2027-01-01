@@ -137,6 +137,8 @@ public partial interface cLoadPatterns
     int GetNameList(ref int NumberNames, ref string[] MyName);
 
     int GetLoadType(string Name, ref eLoadPatternType MyType);
+
+    int GetSelfWTMultiplier(string Name, ref double SelfWTMultiplier);
 }
 
 public partial interface cFrameObj
@@ -254,6 +256,12 @@ public static class ModeloFalsoDeFuerzas
 
     public static List<(string Nombre, eLoadPatternType Tipo)> Patrones { get; } = new();
 
+    /// <summary>El multiplicador de peso propio de los patrones que lo tienen (ronda 26).</summary>
+    public static Dictionary<string, double> PesoPropio { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Los patrones cuyo GetSelfWTMultiplier no responde (para el aviso, ronda 26).</summary>
+    public static HashSet<string> SinPesoPropio { get; } = new(StringComparer.Ordinal);
+
     public static List<(string Nombre, int Tipo, List<(eCNameType Tipo, string Nombre, double Factor)> Terminos)> Combinaciones { get; } = new();
 
     public static List<Renglon> Fuerzas { get; } = new();
@@ -368,6 +376,8 @@ public static class ModeloFalsoDeFuerzas
         Piers.Clear();
         Casos.Clear();
         Patrones.Clear();
+        PesoPropio.Clear();
+        SinPesoPropio.Clear();
         Combinaciones.Clear();
         Fuerzas.Clear();
         FuerzasDePiers.Clear();
@@ -739,6 +749,18 @@ public partial class wLoadPatterns : cLoadPatterns
         }
 
         MyType = p.Tipo;
+        return 0;
+    }
+
+    int cLoadPatterns.GetSelfWTMultiplier(string Name, ref double SelfWTMultiplier)
+    {
+        // Ronda 26: el multiplicador de peso propio de cada patron (el de «Define Load Patterns»); sin dato, 0.
+        if (!ModeloFalsoDeFuerzas.Patrones.Any(x => x.Nombre == Name) || ModeloFalsoDeFuerzas.SinPesoPropio.Contains(Name))
+        {
+            return 1;
+        }
+
+        SelfWTMultiplier = ModeloFalsoDeFuerzas.PesoPropio.TryGetValue(Name, out var m) ? m : 0;
         return 0;
     }
 }

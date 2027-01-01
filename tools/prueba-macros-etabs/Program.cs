@@ -225,6 +225,9 @@ if (Toca("conexion")) PruebaConexion.Todo(hojas, salida, Check);
 // forma en MODOS y _DATOS (Modos.cs).
 if (Toca("modos")) PruebaModos.Todo(hojas, salida, Check);
 
+// 2.1.2 de la memoria (ronda 26): los patrones, los casos y las combinaciones de SAP2000 (Cargas26.cs).
+if (Toca("modos")) PruebaCargas26.Todo(Check);
+
 // ---------------------------------------------------------------- desplazamientos horizontales (ronda 22)
 // «Leer desplazamientos de ETABS / SAP2000» de la vista de DESPLAZAMIENTOS HORIZONTALES: SERVICIO X/Y y SX_DIN/SY_DIN, sus
 // envolventes, los nombres, las fallas de la API y lo guardado en la parte de CadLink (Desplazamientos.cs).

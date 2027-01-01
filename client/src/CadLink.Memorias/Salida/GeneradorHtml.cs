@@ -89,7 +89,9 @@ public static class GeneradorHtml
         Cerrar(sb, encPortada, d);
 
         // ---- indice
-        Abrir(sb, encIndice, d, null);
+        // Ronda 26: las hojas del indice llevan la barra azul a la izquierda, como en la memoria modelo (en el Word va en el encabezado
+        // de ese apartado: se repite en cada hoja). Aqui va en la clase «indice» de la hoja (CSS), que la paginacion copia a cada hoja.
+        Abrir(sb, encIndice, d, "indice");
         // Como la tabla de contenido de la memoria: «CONTENIDO» con el estilo del Titulo 1; los
         // capitulos en guinda, grandes, con su pagina a la derecha; las secciones con puntos
         // hasta la pagina; las subsecciones mas chicas. Las paginas las pone la paginacion de
@@ -105,7 +107,7 @@ public static class GeneradorHtml
 
         // El indice de figuras en hoja aparte, como en la memoria.
         Cerrar(sb, encIndice, d);
-        Abrir(sb, encIndice, d, null);
+        Abrir(sb, encIndice, d, "indice");
         sb.Append("<p class=\"tit-figuras\">ÍNDICE DE FIGURAS</p>");
 
         if (doc.Figuras.Count == 0)
@@ -299,7 +301,8 @@ public static class GeneradorHtml
                     var rutaHtml = im.Ruta.EndsWith(".emf", StringComparison.OrdinalIgnoreCase) && File.Exists(Path.ChangeExtension(im.Ruta, ".svg"))
                         ? Path.ChangeExtension(im.Ruta, ".svg")
                         : im.Ruta;
-                    sb.Append("<figure id=\"f-").Append(H(im.Numero)).Append("\"><img src=\"").Append(H(new Uri(rutaHtml).AbsoluteUri)).Append('"')
+                    // Ronda 26: las del modelo, con menos margen (dos por hoja, como en el Word: DosPorHoja).
+                    sb.Append("<figure id=\"f-").Append(H(im.Numero)).Append(DosPorHoja.EsDelModelo(im.Ruta) ? "\" class=\"modelo" : string.Empty).Append("\"><img src=\"").Append(H(new Uri(rutaHtml).AbsoluteUri)).Append('"')
                       .Append(im.AnchoPt is > 0 and var anchoIm ? " style=\"width:" + Pt(Math.Min(anchoIm, anchoUtilPt)) + "\"" : string.Empty).Append(" alt=\"\">")
                       .Append("<figcaption>Fig. ").Append(H(im.Numero)).Append(' ').Append(H(im.Pie)).Append("</figcaption></figure>");
                     hojaNueva = false;
@@ -333,6 +336,11 @@ public static class GeneradorHtml
                       .Append(ic.Fraccion is > 0 and < 0.999
                           ? Pt(anchoUtilPt * ic.Fraccion) + ";margin:6pt 0 6pt " + Pt(anchoUtilPt * ic.Margen)
                           : Pt(anchoUtilPt)).Append("\" alt=\"\">");
+                    hojaNueva = false;
+                    break;
+                case BloqueTablaDelModelo tm:
+                    // Ronda 26: una tabla de ETABS de 2.1.2, como en el Word.
+                    sb.Append(EstadosDeCargaEnLaMemoria.Html(tm, anchoUtilPt));
                     hojaNueva = false;
                     break;
                 case BloqueAviso a:
@@ -381,6 +389,14 @@ public static class GeneradorHtml
     const filas=[...t.rows]; if(filas.length<2) return false;
     const copia=t.cloneNode(false); const cg=t.querySelector('colgroup'); if(cg) copia.appendChild(cg.cloneNode(true));
     destino.prepend(copia);
+    if(t.tHead && t.tBodies.length){
+      // Una tabla con encabezados (2.1.2, ronda 26): se repiten arriba en la hoja siguiente, como tblHeader en el Word.
+      copia.style.marginTop='0';
+      copia.appendChild(t.tHead.cloneNode(true)); const cu=document.createElement('tbody'); copia.appendChild(cu); const b=t.tBodies[0];
+      if(b.rows.length<2) { copia.remove(); return false; }
+      while(!cabe(c) && b.rows.length>1){ cu.insertBefore(b.rows[b.rows.length-1], cu.firstElementChild); }
+      return true;
+    }
     while(!cabe(c) && t.rows.length>1){ copia.insertBefore(t.rows[t.rows.length-1], copia.querySelector('tr')); }
     if(t.rows.length===0) t.remove();
     return true;
@@ -395,6 +411,11 @@ public static class GeneradorHtml
     let movidos=0;
     while(!cabe(c) && c.lastElementChild){
       const ult=c.lastElementChild;
+      if(ult.tagName==='TABLE' && ult.tHead && c.children.length>1 && ult.tBodies.length && ult.tBodies[0].rows.length>1){
+        // Una tabla con encabezados que empieza a media hoja: se parte aqui (como en el Word), sin dejar la hoja en blanco abajo.
+        const antes=ult.tBodies[0].rows.length;
+        if(partirTabla(ult,d,c) && ult.tBodies[0].rows.length<antes && cabe(c)){ movidos++; break; }
+      }
       if(c.children.length===1){
         if(ult.tagName==='TABLE' && partirTabla(ult,d,c)){ movidos++; break; }
         if(ult.tagName==='IMG' || ult.tagName==='FIGURE'){ const im=ult.tagName==='IMG'?ult:ult.querySelector('img'); if(im){ im.style.maxHeight=(c.clientHeight-30)+'px'; im.style.width='auto'; im.style.maxWidth='100%'; } break; }
@@ -849,9 +870,12 @@ h3.centro{{color:#002060;}}
 .toc1{{font-size:16pt;margin-top:10pt;}}
 .toc2{{font-size:13pt;margin-top:6pt;line-height:1.5;}}
 .toc3{{font-size:11pt;margin-left:12pt;}}
-.tocfig{{font-size:12pt;font-weight:normal;color:#000;text-transform:uppercase;margin-top:2pt;}}
+.tocfig{{font-family:Calibri,Carlito,'Segoe UI',Arial,sans-serif;font-size:10pt;font-weight:normal;color:#000;text-transform:uppercase;margin:0;line-height:1.22;}}
+.indice .contenido{{position:relative;padding-left:{Pt(DisenoMemoria.IndiceTextoPt)};}}
+.indice .contenido::before{{content:'';position:absolute;left:{Pt(DisenoMemoria.Pt(DisenoMemoria.IndiceLateralX))};top:0;width:{Pt(DisenoMemoria.Pt(DisenoMemoria.LateralAncho))};height:min({Pt(DisenoMemoria.Pt(DisenoMemoria.IndiceLateralAlto))},calc(100% - 4pt));background:#{DisenoMemoria.LateralRelleno};border:2.25pt solid #{DisenoMemoria.LateralBorde};box-sizing:border-box;}}
 .tocfig .lider{{border-bottom:none;}}
-.tit-figuras{{color:#002060;font-size:20pt;font-weight:bold;margin:0 0 10pt 0;}}
+.tocfig .t{{display:block;padding-left:24pt;text-indent:-24pt;}}
+.tit-figuras{{color:#002060;font-size:20pt;font-weight:bold;margin:0 0 8pt 0;}}
 .sin-figuras{{color:#8a8a8a;font-style:italic;font-size:11pt;}}
 .toc1 a,.toc2 a,.toc3 a,.tocfig a{{color:inherit;text-decoration:none;display:flex;align-items:baseline;}}
 .toc1 a:hover .t,.toc2 a:hover .t,.toc3 a:hover .t,.tocfig a:hover .t{{text-decoration:underline;}}
@@ -869,6 +893,7 @@ h3{{color:#1F3763;font-size:16pt;margin:12pt 0 4pt 0;line-height:1.5;}}
 .vin::before{{content:'•';display:inline-block;width:18pt;}}
 .cen{{text-align:center;margin:0 0 6pt 0;}}
 figure{{margin:12pt 0;text-align:center;}}
+figure.modelo{{margin:6pt 0;}}
 img.calc{{display:block;margin:6pt auto;}}
 figure img{{max-width:100%;max-height:640pt;}}
 figcaption{{font-style:italic;margin-top:4pt;}}
@@ -877,6 +902,7 @@ figcaption{{font-style:italic;margin-top:4pt;}}
 .origen{{font-size:8pt;color:#8a8a8a;margin:10pt 0 2pt 0;font-family:Segoe UI,Arial,sans-serif;}}
 .salto{{border-top:2px dashed #b9c3d6;margin:18pt 0 8pt 0;}}
 .aviso{{background:#fff4ce;border:1px solid #e0b100;color:#5c4400;padding:6pt 8pt;margin:8pt 0;font-size:10pt;font-family:Segoe UI,Arial,sans-serif;}}
+{EstadosDeCargaEnLaMemoria.Css}
 table.xl{{border-collapse:collapse;table-layout:fixed;margin:0 auto 6pt auto;}}
 table.xl td{{overflow:hidden;white-space:nowrap;padding:0 1.5pt;line-height:1.15;}}
 ";

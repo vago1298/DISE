@@ -701,7 +701,7 @@ public static class GeneradorWord
             {
                 // Despues de una tabla, todo lo que no es otra tabla empieza con un parrafo: ese la separa (ronda 25). Los avisos no
                 // escriben nada.
-                var separa = _separadorPendiente && cuerpo[i] is not (BloqueTabla or BloqueAviso);
+                var separa = _separadorPendiente && cuerpo[i] is not (BloqueTabla or BloqueTablaDelModelo or BloqueAviso);
 
                 if (separa)
                 {
@@ -784,6 +784,19 @@ public static class GeneradorWord
                         break;
                     case BloqueCopia c:
                         Copia(sb, c);
+                        break;
+                    case BloqueTablaDelModelo tm:
+                        // Ronda 26: una tabla de ETABS de 2.1.2; entre dos, un renglon en blanco.
+                        if (tm.EspacioAntes && _separadorPendiente)
+                        {
+                            sb.Append("<w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"0\"/></w:pPr></w:p>");
+                            _separadorPendiente = false;
+                        }
+
+                        SepararDeLaTabla(sb);
+                        EstadosDeCargaEnLaMemoria.Word(sb, tm, anchoUtilTwips / 20.0);
+                        _separadorPendiente = true;
+                        _hojaNueva = false;
                         break;
                     case BloqueAviso:
                         // Los avisos son para quien edita; no salen en el documento.
@@ -1240,6 +1253,13 @@ public static class GeneradorWord
 
             var anchoFijo = im.AnchoPt is > 0 and var a ? Math.Min(maxX, a * 12700.0) : 0;
             var maxY = AltoUtilTwips() * 635.0 * 0.75;
+
+            // Ronda 26: las figuras del modelo (2.1.1 y 2.2.1), del alto en que caben dos con su pie en la hoja (DosPorHoja).
+            if (DosPorHoja.EsDelModelo(im.Ruta))
+            {
+                maxY = Math.Min(maxY, DosPorHoja.AltoMaximoPt(im.Pie, AltoDelCuerpoPt(), anchoUtilTwips / 20.0) * 12700.0);
+            }
+
             var cx = anchoFijo > 0 ? anchoFijo : px * 9525.0;   // 1 px a 96 ppp = 9525 EMU
             var cy = anchoFijo > 0 ? anchoFijo * py / px : py * 9525.0;
             var k = Math.Min(1, Math.Min(maxX / cx, maxY / cy));

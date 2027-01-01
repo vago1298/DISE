@@ -78,6 +78,7 @@ internal static class Program
     private const string Titulo39 = "[39] Ronda 23: «Líneas / Extruido» en la vista 3D de los modos y de DESPLAZAMIENTOS HORIZONTALES (las secciones leídas o por tipo, sólidos sombreados, lo escogido en la copia) y sus figuras de la memoria";
     private const string Titulo38 = "[38] Ronda 23: los nombres del libro escritos «[0]!ACERO» y «BASEDATOS!CONCRETO» (ESPECTRO NTC 2023 sin el aviso amarillo) y las plantillas que siguen calculando todo";
     private const string Titulo40 = "[40] Ronda 25: las vistas del modelo en 2.1.1 y 2.2.1 («Agregar vistas del modelo»), «Figuras 3D: Líneas / Extruido» de la memoria, la torsión sin la fórmula redibujada y sin hojas en blanco";
+    private const string Titulo41 = "[41] Ronda 26: 2.1.1 sin fondo, la malla de ETABS en los modos y los desplazamientos, dos figuras por hoja, 2.1.2 con los estados de carga y las combinaciones, la barra azul del índice y DATOS y MASA PARTICIPATIVA solo en Excel";
     private const string Titulo34 = "[34] Cómo se mueve el edificio: los desplazamientos de servicio y de colapso en 3D en 2.3.6 y 2.3.7, debajo de sus tablas (figuras numeradas, SVG y EMF), y el cortante basal del recuadro contra sus tres mínimos";
 
     private const string Titulo26 = "[26] La gráfica del espectro y el mapa sísmico en 2.3.2 (sin Excel, SVG y EMF), y «Usar estos datos en la memoria»";
@@ -378,6 +379,20 @@ internal static class Program
                 Path.Combine(raiz, "tools", "prueba-memorias", "js"), Check);
             Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
             return Fallos.Count == 0 ? 0 : 1;
+        }
+
+        // «dotnet run -- ronda26»: solo la seccion [41]; «r26-demo [CARPETA]» escribe las vistas, las figuras y la memoria para mirarlas.
+        if (args.Length >= 1 && args[0] == "ronda26")
+        {
+            Console.WriteLine(Titulo41);
+            PruebaRonda26.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(Path.GetTempPath(), "prueba-memorias-ronda26"), Check);
+            Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
+            return Fallos.Count == 0 ? 0 : 1;
+        }
+
+        if (args.Length >= 1 && args[0] == "r26-demo")
+        {
+            return PruebaRonda26.Demo(Path.Combine(plantillas, "Hojas"), args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "prueba-memorias", "r26-demo"));
         }
 
         // «dotnet run -- vistas25»: solo la seccion [40] (ronda 25: las vistas del modelo, «Figuras 3D», la torsion sin formula ni hojas en blanco).
@@ -865,6 +880,10 @@ internal static class Program
         Console.WriteLine();
         Console.WriteLine(Titulo40);
         PruebaVistas25.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "vistas25"), Check);
+
+        Console.WriteLine();
+        Console.WriteLine(Titulo41);
+        PruebaRonda26.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "ronda26"), Check);
 
         Console.WriteLine();
         Console.WriteLine(new string('=', 60));
@@ -1908,8 +1927,9 @@ internal static class Program
         Check("el libro faltante da un aviso", doc.Avisos.Any(a => a.Contains("no existe.xlsx")), string.Join(" | ", doc.Avisos));
         Check("al agregar una hoja no se pone texto: solo los cálculos",
             p.Secciones.Where(x => x.Fuente is not null && x.Plantilla is not null).All(x => x.Texto.Length == 0));
+        // Ronda 26: las hojas del indice llevan la clase «indice» (su barra azul).
         Check("el índice de figuras va en su propia hoja, como en la memoria",
-            System.Text.RegularExpressions.Regex.IsMatch(GeneradorHtml.Escribir(doc), "</div>\\s*<div class=\"pagina\">.{0,4000}class=\"tit-figuras\">ÍNDICE DE FIGURAS", System.Text.RegularExpressions.RegexOptions.Singleline));
+            System.Text.RegularExpressions.Regex.IsMatch(GeneradorHtml.Escribir(doc), "</div>\\s*<div class=\"pagina(?: indice)?\">.{0,4000}class=\"tit-figuras\">ÍNDICE DE FIGURAS", System.Text.RegularExpressions.RegexOptions.Singleline));
         Check("la vista previa no lleva el renglón con el nombre del Excel", !GeneradorHtml.Escribir(doc).Contains("class=\"origen\""));
         var vieja = ArchivoMemoria.Copiar(p);
         var zc = vieja.Secciones.First(x => x.Plantilla == "zapata-corrida");

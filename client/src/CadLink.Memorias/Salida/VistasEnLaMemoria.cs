@@ -38,7 +38,11 @@ public static class VistasEnLaMemoria
     public const string Identificacion = "identificacion";
 
     /// <summary>Lo que hizo: las figuras de cada seccion, lo que tardo y lo que no se pudo.</summary>
-    public sealed record Resultado(int FigurasRender, int FigurasIdentificacion, IReadOnlyList<string> Avisos, double Segundos);
+    public sealed record Resultado(int FigurasRender, int FigurasIdentificacion, IReadOnlyList<string> Avisos, double Segundos)
+    {
+        /// <summary>Los estados de carga y combinaciones que se guardaron para 2.1.2 (ronda 26), o null si no se leyeron.</summary>
+        public CargasDelModelo? Cargas { get; init; }
+    }
 
     /// <summary>¿Es una figura que puso CadLink (en imagenes\modelo\)?</summary>
     public static bool EsDeCadLink(ImagenMemoria img) =>
@@ -48,10 +52,10 @@ public static class VistasEnLaMemoria
     /// Guarda el modelo, hace las figuras y llena 2.1.1 y 2.2.1 (ver el encabezado). «avance» dice en que va («Pintando la vista frontal…»).
     /// No guarda el proyecto: eso lo hace quien llama.
     /// </summary>
-    public static Resultado Agregar(ProyectoMemoria p, string carpeta, ModeloParaVistas modelo, Action<string>? avance = null)
+    public static Resultado Agregar(ProyectoMemoria p, string carpeta, ModeloParaVistas modelo, Action<string>? avance = null, CargasDelModelo? cargas = null)
     {
         ArgumentNullException.ThrowIfNull(p);
-        var hechas = Hacer(carpeta, modelo, avance);
+        var hechas = Hacer(carpeta, modelo, avance, cargas);
         Poner(p, hechas);
         return hechas.Resultado;
     }
@@ -63,7 +67,7 @@ public static class VistasEnLaMemoria
     /// Los pasos 1 y 2 (guardar el modelo y hacer las figuras), sin tocar la memoria: la ventana lo corre en segundo plano y luego pone
     /// las figuras (Poner) en su hilo, donde vive la memoria.
     /// </summary>
-    public static Figuras Hacer(string carpeta, ModeloParaVistas modelo, Action<string>? avance = null)
+    public static Figuras Hacer(string carpeta, ModeloParaVistas modelo, Action<string>? avance = null, CargasDelModelo? cargas = null)
     {
         ArgumentNullException.ThrowIfNull(modelo);
         var reloj = Stopwatch.StartNew();
@@ -76,6 +80,9 @@ public static class VistasEnLaMemoria
 
         avance?.Invoke("Guardando el modelo en la carpeta de la memoria…");
         modelo.Guardar(carpeta);
+
+        // Ronda 26: los estados de carga y las combinaciones, junto al modelo (modelo\cargas.json), para 2.1.2.
+        cargas?.Guardar(carpeta);
         var dir = Path.Combine(carpeta, CarpetaDeFiguras);
         Directory.CreateDirectory(dir);
 
@@ -105,7 +112,8 @@ public static class VistasEnLaMemoria
                 var pintada = VistasDelModelo.Pintar(modelo, v);
                 var nombre = $"{VistasDelModelo.Nombre(v)}-{huella}.png";
                 File.WriteAllBytes(Path.Combine(dir, nombre), pintada.Png());
-                render.Add(new ImagenMemoria { Archivo = Path.Combine(CarpetaDeFiguras, nombre).Replace('/', '\\'), Pie = VistasDelModelo.Pie(v), AnchoPt = VistasDelModelo.AnchoEnLaMemoriaPt });
+                // Ronda 26: recortada al edificio y del ancho en que caben dos con su pie en una hoja (DosPorHoja).
+                render.Add(new ImagenMemoria { Archivo = Path.Combine(CarpetaDeFiguras, nombre).Replace('/', '\\'), Pie = VistasDelModelo.Pie(v), AnchoPt = pintada.AnchoEnLaMemoria(VistasDelModelo.Pie(v)) });
             }
             catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or InvalidOperationException)
             {
@@ -140,7 +148,8 @@ public static class VistasEnLaMemoria
                     File.WriteAllText(Path.Combine(dir, nombre + ".svg"), IdentificacionDeElementos.Svg(f), new System.Text.UTF8Encoding(false));
                     identificacion.Add(new ImagenMemoria
                     {
-                        Archivo = Path.Combine(CarpetaDeFiguras, nombre + ".emf").Replace('/', '\\'), Pie = pie, AnchoPt = IdentificacionDeElementos.AnchoEnLaMemoriaPt,
+                        Archivo = Path.Combine(CarpetaDeFiguras, nombre + ".emf").Replace('/', '\\'), Pie = pie,
+                        AnchoPt = Math.Min(IdentificacionDeElementos.AnchoEnLaMemoriaPt, DosPorHoja.AnchoPt(f.Escena.Ancho, f.Escena.Alto, pie)),
                     });
                 }
                 catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or InvalidOperationException)
@@ -150,7 +159,11 @@ public static class VistasEnLaMemoria
             }
         }
 
-        return new Figuras(render, identificacion, new Resultado(render.Count, identificacion.Count, avisos, reloj.Elapsed.TotalSeconds));
+        var resultado = new Resultado(render.Count, identificacion.Count, avisos, reloj.Elapsed.TotalSeconds)
+        {
+            Cargas = cargas,
+        };
+        return new Figuras(render, identificacion, resultado);
     }
 
     /// <summary>Los pasos 3 y 4: 2.1.1 y 2.2.1 en su lugar (se crean si faltan) con sus figuras nuevas.</summary>
@@ -161,6 +174,12 @@ public static class VistasEnLaMemoria
         var (s211, s221) = Secciones(p);
         Poner(s211, hechas.Render.ToList());
         Poner(s221, hechas.Identificacion.ToList());
+
+        // Ronda 26: 2.1.2 sale con las tablas de los estados de carga (se crea si falta).
+        if (hechas.Resultado.Cargas is not null)
+        {
+            SeccionDeCargas(p).Incluir = true;
+        }
     }
 
     /// <summary>Las figuras de CadLink de la seccion, cambiadas por las nuevas en el mismo lugar (las demas se quedan).</summary>
@@ -226,8 +245,27 @@ public static class VistasEnLaMemoria
         return (s211, s221);
     }
 
+    /// <summary>2.1.2 ESTADOS DE CARGA Y COMBINACIONES, despues de 2.1.1 (se crea ahi si falta).</summary>
+    public static SeccionMemoria SeccionDeCargas(ProyectoMemoria p)
+    {
+        ArgumentNullException.ThrowIfNull(p);
+
+        if (p.Secciones.FirstOrDefault(x => x.Plantilla == EstadosDeCargaEnLaMemoria.Seccion) is { } ya)
+        {
+            return ya;
+        }
+
+        var (s211, _) = Secciones(p);
+        var s212 = new SeccionMemoria { Nivel = 3, Titulo = "ESTADOS DE CARGA Y COMBINACIONES", Plantilla = EstadosDeCargaEnLaMemoria.Seccion, Siempre = true };
+        var i = p.Secciones.IndexOf(s211);
+        p.Secciones.Insert(i + EditorMemoria.Bloque(p, i).Count, s212);
+        return s212;
+    }
+
     /// <summary>Lo que dice la linea de estado al acabar.</summary>
     public static string Mensaje(ModeloParaVistas m, Resultado r) =>
-        string.Create(CultureInfo.InvariantCulture, $"Vistas del modelo de {m.Programa} ({m.Resumen()}): {r.FigurasRender} en 2.1.1 y {r.FigurasIdentificacion} en 2.2.1, en {r.Segundos:0.0} s.")
+        string.Create(CultureInfo.InvariantCulture, $"Vistas del modelo de {m.Programa} ({m.Resumen()}): {r.FigurasRender} en 2.1.1 y {r.FigurasIdentificacion} en 2.2.1")
+        + (r.Cargas is { } c ? $"; en 2.1.2, {c.Resumen()}" : string.Empty)
+        + string.Create(CultureInfo.InvariantCulture, $"; en {r.Segundos:0.0} s.")
         + (r.Avisos.Count > 0 ? " " + string.Join(" ", r.Avisos) : string.Empty);
 }

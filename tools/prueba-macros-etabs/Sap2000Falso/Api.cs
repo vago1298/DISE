@@ -111,7 +111,7 @@ public interface cFile
     int Save(string FileName = "");
 }
 
-public interface cLoadCases
+public partial interface cLoadCases
 {
     int GetNameList(ref int NumberNames, ref string[] MyName, eLoadCaseType CaseType = 0);
 }
@@ -414,7 +414,7 @@ public class wFile : cFile
     }
 }
 
-public class wLoadCases : cLoadCases
+public partial class wLoadCases : cLoadCases
 {
     int cLoadCases.GetNameList(ref int NumberNames, ref string[] MyName, eLoadCaseType CaseType)
     {

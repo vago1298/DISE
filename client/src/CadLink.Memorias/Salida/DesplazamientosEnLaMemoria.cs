@@ -374,10 +374,13 @@ public static class DesplazamientosEnTresD
                 SolidosDelModelo.ExtruirDesplazamientos(escena, m, formas[k], amp, vista, null);
             }
 
-            var huella = "desplazamientos|" + huellaModelo + (extruido ? "|extruido|" + (m.Secciones?.Huella ?? "por-tipo") : string.Empty) + "|" + t.Estado + "|" + t.Direccion + "|" + t.Factor.ToString("R", Inv) + "|"
+            // Ronda 26: la estructura pintada con su malla y sus contornos, como una captura de ETABS (RasterDeLaMalla).
+            RasterDeLaMalla.Poner(escena, m, formas[k], amp, vista, soloXY: true, extruido, null, GrosorBarra);
+
+            var huella = "desplazamientos|malla26|" + huellaModelo + (extruido ? "|extruido|" + (m.Secciones?.Huella ?? "por-tipo") : string.Empty) + "|" + t.Estado + "|" + t.Direccion + "|" + t.Factor.ToString("R", Inv) + "|"
                          + string.Join(";", t.Entrepisos.Select(e => e.Altura.ToString("R", Inv) + "," + e.Desplazamiento.ToString("R", Inv) + ","
                                                                   + e.Distorsion.ToString("R", Inv) + "," + e.Limite.ToString("R", Inv)));
-            res.Add(new FiguraDeCadLink(Pie(t), new[] { escena }, huella));
+            res.Add(new FiguraDeCadLink(Pie(t), new[] { escena }, huella) { DosPorHoja = true });
         }
 
         return res;
@@ -491,6 +494,8 @@ public static class DesplazamientosEnTresD
                 SolidosDelModelo.ExtruirDesplazamientos(escena, m, forma, amp, vista, secciones);
             }
 
+            RasterDeLaMalla.Poner(escena, m, forma, amp, vista, soloXY: true, extruido, secciones, GrosorBarra);
+
             var fuente = $"desplazamientos del caso {c.Nombre} leídos de {d.Programa}";
             var mayor = c.MayorEnSuDireccion;
             var tabla = t.Entrepisos.Count == 0 ? 0 : t.Entrepisos.Max(e => Math.Abs(e.Desplazamiento));
@@ -502,10 +507,10 @@ public static class DesplazamientosEnTresD
                            + $"({Mm(tabla)} mm): la tabla o lo leído es de otro análisis.");
             }
 
-            var huella = "desplazamientos-leidos|" + d.Huella + (extruido ? "|extruido|" + (secciones?.Huella ?? "por-tipo") : string.Empty) + "|" + t.Estado + "|" + t.Direccion + "|" + t.Factor.ToString("R", Inv) + "|"
+            var huella = "desplazamientos-leidos|malla26|" + d.Huella + (extruido ? "|extruido|" + (secciones?.Huella ?? "por-tipo") : string.Empty) + "|" + t.Estado + "|" + t.Direccion + "|" + t.Factor.ToString("R", Inv) + "|"
                          + string.Join(";", t.Entrepisos.Select(e => e.Altura.ToString("R", Inv) + "," + e.Desplazamiento.ToString("R", Inv) + ","
                                                                   + e.Distorsion.ToString("R", Inv) + "," + e.Limite.ToString("R", Inv)));
-            res.Add(new FiguraDeCadLink(Pie(t) + "; " + fuente, new[] { escena }, huella));
+            res.Add(new FiguraDeCadLink(Pie(t) + "; " + fuente, new[] { escena }, huella) { DosPorHoja = true });
         }
 
         return res;

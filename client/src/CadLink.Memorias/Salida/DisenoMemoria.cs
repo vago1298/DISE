@@ -36,6 +36,17 @@ public static class DisenoMemoria
     public const string LateralBorde = "000099";
     public const long LateralBordeEmu = 28575;
 
+    /// <summary>
+    /// La barra azul de las hojas del indice y del indice de figuras (ronda 26), la del encabezado de ese apartado en la memoria modelo
+    /// («Shape 1427920» de header2): 31.3 × 581.5 pt, a 4.7 pt de la orilla izquierda del texto; el texto la rodea (wrapSquare, con
+    /// 9 pt de separacion), por eso el indice empieza a IndiceTextoPt del margen. Se repite en cada hoja del apartado.
+    /// </summary>
+    public const long IndiceLateralX = 59690;
+
+    public const long IndiceLateralAlto = 7385050;
+
+    public const double IndiceTextoPt = 45;
+
     /// <summary>Renglones en blanco antes del titulo del capitulo.</summary>
     public const int BlancosCapitulo = 8;
 

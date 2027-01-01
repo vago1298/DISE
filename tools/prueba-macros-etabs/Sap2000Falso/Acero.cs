@@ -105,7 +105,7 @@ public interface cPropMaterial
     int GetWeightAndMass(string Name, ref double W, ref double M, double Temp = 0);
 }
 
-public interface cCombo
+public partial interface cCombo
 {
     int GetNameList(ref int NumberNames, ref string[] MyName);
 }
@@ -402,7 +402,7 @@ public class wPropMaterial : cPropMaterial
     }
 }
 
-public class wCombo : cCombo
+public partial class wCombo : cCombo
 {
     int cCombo.GetNameList(ref int NumberNames, ref string[] MyName)
     {

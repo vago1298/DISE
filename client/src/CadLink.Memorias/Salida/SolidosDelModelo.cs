@@ -31,7 +31,11 @@ namespace CadLink.Memorias.Salida;
 internal sealed class SolidosDelModelo
 {
     /// <summary>Una cara: sus vertices (indices de Vertices), su normal hacia afuera y si es de un area.</summary>
-    internal sealed record Cara(int[] V, double Nx, double Ny, double Nz, bool DeArea);
+    internal sealed record Cara(int[] V, double Nx, double Ny, double Nz, bool DeArea)
+    {
+        /// <summary>La cara de arriba o la de abajo de una placa (la que lleva la malla, ronda 26).</summary>
+        public bool DePlaca { get; init; }
+    }
 
     /// <summary>El nudo de cada vertice.</summary>
     public int[] Nudo { get; private init; } = Array.Empty<int>();
@@ -218,8 +222,8 @@ internal sealed class SolidosDelModelo
             var (arriba, abajo) = areas[a].Muro ? (t / 2, -t / 2) : (0.0, -t);
             var sup = orden.Select(v => Vertice(v, arriba * nx, arriba * ny, arriba * nz)).ToArray();
             var inf = orden.Select(v => Vertice(v, abajo * nx, abajo * ny, abajo * nz)).ToArray();
-            caras.Add(new Cara(sup, nx, ny, nz, true));
-            caras.Add(new Cara(Enumerable.Reverse(inf).ToArray(), -nx, -ny, -nz, true));
+            caras.Add(new Cara(sup, nx, ny, nz, true) { DePlaca = true });
+            caras.Add(new Cara(Enumerable.Reverse(inf).ToArray(), -nx, -ny, -nz, true) { DePlaca = true });
 
             for (var p = 0; p < orden.Length; p++)
             {

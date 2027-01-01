@@ -733,6 +733,12 @@ public sealed partial class ArmadorMemoria
 
             AgregarImagenes(doc, s, numero, $"{numero} {titulo}", capitulo, ref figura);
 
+            // Ronda 26: 2.1.2, los estados de carga y las combinaciones leidos del modelo (modelo\cargas.json), como tablas de ETABS.
+            if (s.Plantilla == EstadosDeCargaEnLaMemoria.Seccion)
+            {
+                AgregarCargas(doc, $"{numero} {titulo}");
+            }
+
             // La primera copia de un libro que va varias veces: despues del texto y las figuras de la seccion,
             // su subtitulo, y luego sus calculos.
             if (copias.ContainsKey(s))
@@ -757,6 +763,30 @@ public sealed partial class ArmadorMemoria
         }
 
         return doc;
+    }
+
+    /// <summary>Las tablas de 2.1.2 con lo que guardo «Agregar vistas del modelo»; sin eso, nada.</summary>
+    private void AgregarCargas(MemoriaArmada doc, string donde)
+    {
+        Vista3D.CargasDelModelo? c;
+
+        try
+        {
+            c = Vista3D.CargasDelModelo.Leer(Carpeta);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            Avisar(doc, $"{donde}: no se pudieron leer los estados de carga guardados ({ex.Message}). Vuelve a pulsar «Agregar vistas del modelo».");
+            return;
+        }
+
+        // Sin leer el modelo, 2.1.2 sale como antes (con lo que el usuario le haya puesto).
+        if (c is null || !c.TieneAlgo)
+        {
+            return;
+        }
+
+        doc.Cuerpo.AddRange(EstadosDeCargaEnLaMemoria.Tablas(c));
     }
 
     /// <summary>Las figuras que se pegaron en la seccion, numeradas en su capitulo («donde»: «4.2 TRABES» para los avisos).</summary>

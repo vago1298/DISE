@@ -410,7 +410,7 @@ internal static class PruebaDesplazamientosEnLaVista
         var f1 = Figuras(doc);
         Check("con lo leído: las cuatro figuras son la foto de la vista 3D con los desplazamientos de cada nudo, y su pie dice la fuente («…; desplazamientos del caso SX_DIN leídos de ETABS»)",
             f1.Count == 4 && f1.Select(f => f.Pie).Zip(new[] { "SERVICIO X", "SERVICIO Y", "SX_DIN", "SY_DIN" }).All(z => z.First.EndsWith($"; desplazamientos del caso {z.Second} leídos de ETABS", StringComparison.Ordinal))
-            && f1.All(f => f.Figura.Huella.StartsWith("desplazamientos-leidos|" + d.Huella, StringComparison.Ordinal) && f.Figura.Notas.Count == 0),
+            && f1.All(f => f.Figura.Huella.StartsWith("desplazamientos-leidos|malla26|" + d.Huella, StringComparison.Ordinal) && f.Figura.Notas.Count == 0),
             string.Join(" | ", f1.Select(f => f.Pie)));
         Check("los pies siguen con la distorsión, el entrepiso, el límite y el desplazamiento máximo de las tablas de la hoja (como antes)",
             f1.Zip(f0).All(z => z.First.Pie.StartsWith(z.Second.Pie, StringComparison.Ordinal)), f1[0].Pie);
@@ -420,11 +420,11 @@ internal static class PruebaDesplazamientosEnLaVista
 
         // La escena: el mismo edificio de 5 pisos, la base quieta y los tonos de la escala (los mismos de la vista).
         var e = f1[0].Figura.Escenas[0];
-        var barras = e.Primitivas.OfType<Linea>().Where(l => l.Capa == "barra").ToList();
+        var barras = e.Planas().OfType<Linea>().Where(l => l.Capa == "barra").ToList();
         var colores = barras.Select(l => l.Color).Distinct().Count();
         Check($"la escena: las {d.NumeroDeBarras} barras deformadas en tramos de colores ({colores} tonos), las áreas y la escala en mm",
-            barras.Count == d.NumeroDeBarras * 4 && colores > 8 && e.Primitivas.OfType<Poligono>().Count(x => x.Capa is "losa" or "muro") == d.NumeroDeAreas
-            && e.Primitivas.OfType<Texto>().Any(t => t.Capa == "leyenda" && t.Cadena.StartsWith("(mm", StringComparison.Ordinal)));
+            barras.Count == d.NumeroDeBarras * 4 && colores > 8 && e.Planas().OfType<Poligono>().Count(x => x.Capa is "losa" or "muro") == d.NumeroDeAreas
+            && e.Planas().OfType<Texto>().Any(t => t.Capa == "leyenda" && t.Cadena.StartsWith("(mm", StringComparison.Ordinal)));
 
         var html = WebUtility.HtmlDecode(GeneradorHtml.Escribir(doc, GeneradorWord.AnchoUtilPt(), encabezados: GeneradorWord.Encabezados()));
         Check("en la vista previa, las cuatro como SVG con su pie", f1.All(f => html.Contains("<figcaption>Fig. " + f.Numero + " " + f.Pie + "</figcaption>", StringComparison.Ordinal)));

@@ -128,7 +128,7 @@ internal static class PruebaModosEnLaMemoria
         // La vista previa: tres SVG en su figura, «Fig. 2.2 Modo 1…», en orden despues de la tabla, y el indice de figuras.
         var html = WebUtility.HtmlDecode(GeneradorHtml.Escribir(doc, GeneradorWord.AnchoUtilPt(), encabezados: GeneradorWord.Encabezados()));
         File.WriteAllText(Path.Combine(carpeta, "vista.html"), html, Encoding.UTF8);
-        var posiciones = dibujos.Select(d => html.IndexOf("<figure id=\"f-" + d.Numero + "\" class=\"dibujo-cadlink\">", StringComparison.Ordinal)).ToList();
+        var posiciones = dibujos.Select(d => html.IndexOf("<figure id=\"f-" + d.Numero + "\" class=\"dibujo-cadlink", StringComparison.Ordinal)).ToList();
         var iTabla = html.LastIndexOf("RESULTADOS DEL ANÁLISIS MODAL", StringComparison.Ordinal);
         var i234 = html.IndexOf("REVISIÓN CORTANTE BASAL", Math.Max(0, posiciones[0]), StringComparison.Ordinal);
         Check("en la vista previa: las tres figuras como SVG con su pie «Fig. 2.2 Modo 1: …», en orden, después de la tabla",
@@ -143,13 +143,16 @@ internal static class PruebaModosEnLaMemoria
         GeneradorWord.Escribir(doc, docx);
         var w = Documento(docx);
         var lectores = Emfs(docx).Select(x => LectorEmf.Leer(x.Datos)).Where(x => x.Dibujos.Any(d => d.Tipo == "texto" && (d.Cadena ?? "").StartsWith("Modo ", StringComparison.Ordinal))).ToList();
-        Check("en el Word: tres EMF de los modos, que LectorEmf lee completos, con su título «Modo 1  ·  T = 0.310 s …» y sus polígonos y líneas",
-            lectores.Count == 3 && lectores.All(x => x.Bien) && lectores.All(x => x.Dibujos.Count(d => d.Tipo == "poligono") > 100 && x.Dibujos.Count(d => d.Tipo == "polilinea") > 500)
+        // Ronda 26: la estructura va como la imagen de su malla (EMR_STRETCHDIBITS); la escala, la triada y los textos, como vector.
+        Check("en el Word: tres EMF de los modos, que LectorEmf lee completos, con su título «Modo 1  ·  T = 0.310 s …», la imagen de la malla y la escala de colores",
+            lectores.Count == 3 && lectores.All(x => x.Bien) && lectores.All(x => x.Dibujos.Count(d => d.Tipo == "imagen") == 1 && x.Dibujos.Count(d => d.Tipo == "poligono") >= 30)
             && Enumerable.Range(1, 3).All(k => lectores.Any(x => x.Dibujos.Any(d => d.Tipo == "texto" && (d.Cadena ?? "").StartsWith($"Modo {k}  ·  T = ", StringComparison.Ordinal)))),
             string.Join("; ", lectores.SelectMany(x => x.Problemas).Take(4)) + " · " + lectores.Count);
         var marco = lectores.FirstOrDefault()?.Marco;
-        Check("cada EMF mide el ancho útil de la hoja (504 pt = 177.9 mm) y menos de 520 pt de alto",
-            marco is { } mc && Math.Abs(((mc.R - mc.L) / 100.0) - (GeneradorWord.AnchoUtilPt() / 72 * 25.4)) < 0.6 && (mc.B - mc.T) / 100.0 < 520 / 72.0 * 25.4, $"{marco}");
+        // Ronda 26: del alto en que caben dos figuras con su pie en una hoja (DosPorHoja), sin pasar del ancho util.
+        Check("cada EMF mide lo que deja dos figuras con su pie en una hoja, sin pasar del ancho útil (504 pt = 177.9 mm)",
+            marco is { } mc && (mc.R - mc.L) / 100.0 <= (GeneradorWord.AnchoUtilPt() / 72 * 25.4) + 0.6
+            && (mc.B - mc.T) / 100.0 <= (DosPorHoja.AltoMaximoPt(dibujos[0].Pie) / 72 * 25.4) + 0.6 && (mc.B - mc.T) / 100.0 > 150 / 72.0 * 25.4, $"{marco}");
         var dPies = dibujos.Select(d => w.IndexOf(d.Pie, StringComparison.Ordinal)).ToList();
         Check("en el Word, los pies con su número de figura (SEQ Fig) en orden, y en la tabla de figuras",
             w.Contains("SEQ Fig", StringComparison.Ordinal) && dPies.All(x => x > 0) && dPies.SequenceEqual(dPies.OrderBy(x => x)), string.Join(" ", dPies));
@@ -163,28 +166,28 @@ internal static class PruebaModosEnLaMemoria
     /// <summary>Lo que lleva cada escena de un modo.</summary>
     private static void LaEscena(Escena2D e, string cual)
     {
-        var barras = e.Primitivas.OfType<Linea>().Where(l => l.Capa == "barra").ToList();
-        var sin = e.Primitivas.Where(x => x.Capa == "sin-deformar").ToList();
-        var areas = e.Primitivas.OfType<Poligono>().Where(x => x.Capa is "losa" or "muro").ToList();
+        var barras = e.Planas().OfType<Linea>().Where(l => l.Capa == "barra").ToList();
+        var sin = e.Planas().Where(x => x.Capa == "sin-deformar").ToList();
+        var areas = e.Planas().OfType<Poligono>().Where(x => x.Capa is "losa" or "muro").ToList();
         var azul = ModosEnTresD.ColorDe(0);
         var rojo = ModosEnTresD.ColorDe(1);
         Check($"{cual}: la estructura sin deformar en gris claro y delgada, debajo de la deformada",
             sin.Count > 0 && sin.All(x => x is Linea { Grosor: < 1, Color: { R: > 170, G: > 170, B: > 170 } } or Polilinea { Grosor: < 1, Color: { R: > 170, G: > 170, B: > 170 } })
-            && e.Primitivas.FindLastIndex(x => x.Capa == "sin-deformar") < e.Primitivas.FindIndex(x => x.Capa is "barra" or "losa" or "muro"));
+            && e.Planas().FindLastIndex(x => x.Capa == "sin-deformar") < e.Planas().FindIndex(x => x.Capa is "barra" or "losa" or "muro"));
         Check($"{cual}: las barras gruesas con los colores de la escala, de azul (lo que no se mueve) a rojo (lo que más)",
             barras.Count > 0 && barras.All(l => l.Grosor >= 2) && barras.Any(l => Cerca(l.Color, azul, 40)) && barras.Any(l => Cerca(l.Color, rojo, 40)));
         Check($"{cual}: las áreas translúcidas, del color de su |u|, ordenadas de la más lejana a la más cercana, debajo de las barras",
             areas.Count == 0 || (areas.All(a => a.Relleno.A is > 60 and < 160 && a.Profundidad is not null)
                                  && areas.Zip(areas.Skip(1)).All(z => z.First.Profundidad >= z.Second.Profundidad)
-                                 && e.Primitivas.FindLastIndex(x => x.Capa is "losa" or "muro") < e.Primitivas.FindIndex(x => x.Capa == "barra")));
-        var textos = e.Primitivas.OfType<Texto>().Select(t => t.Cadena).ToList();
-        var ejes = e.Primitivas.OfType<Texto>().Where(t => t.Capa == "ejes").ToList();
+                                 && e.Planas().FindLastIndex(x => x.Capa is "losa" or "muro") < e.Planas().FindIndex(x => x.Capa == "barra")));
+        var textos = e.Planas().OfType<Texto>().Select(t => t.Cadena).ToList();
+        var ejes = e.Planas().OfType<Texto>().Where(t => t.Capa == "ejes").ToList();
         Check($"{cual}: la triada X, Y, Z en rojo, verde y azul, y la leyenda de colores (|u| / |u|máx, de 0 a 1)",
             ejes.Select(t => t.Cadena).SequenceEqual(new[] { "X", "Y", "Z" }) && ejes[0].Color.R > 180 && ejes[1].Color.G > 120 && ejes[2].Color.B > 180
             && textos.Contains("|u| / |u|máx") && textos.Contains("1.0  máx.") && textos.Contains("0  fijo")
-            && e.Primitivas.OfType<Poligono>().Count(x => x.Capa == "leyenda") >= 30, string.Join(" | ", textos));
+            && e.Planas().OfType<Poligono>().Count(x => x.Capa == "leyenda") >= 30, string.Join(" | ", textos));
         Check($"{cual}: todo cabe en el lienzo ({e.Ancho} × {e.Alto} px)",
-            e.Primitivas.All(x => Puntos(x).All(q => q.X >= -0.5 && q.Y >= -0.5 && q.X <= e.Ancho + 0.5 && q.Y <= e.Alto + 0.5)));
+            e.Planas().All(x => Puntos(x).All(q => q.X >= -0.5 && q.Y >= -0.5 && q.X <= e.Ancho + 0.5 && q.Y <= e.Alto + 0.5)));
     }
 
     private static IEnumerable<Punto2D> Puntos(Primitiva p) => p switch
@@ -254,8 +257,8 @@ internal static class PruebaModosEnLaMemoria
         // La escala: en la vista de ETABS (azimut 225°) X va en pantalla a (cos 45°, sen 45°·sen 35°) por unidad; con el
         // modo 1 (todo en +X, el piso de arriba el que mas) la deformada sale a la derecha 0.10·H·cos 45°·K, con K la escala.
         var e1 = dibujos[0].Figura.Escenas[0];
-        var sin = e1.Primitivas.Where(x => x.Capa == "sin-deformar").SelectMany(Puntos).ToList();
-        var def = e1.Primitivas.Where(x => x.Capa is "barra" or "losa").SelectMany(Puntos).ToList();
+        var sin = e1.Planas().Where(x => x.Capa == "sin-deformar").SelectMany(Puntos).ToList();
+        var def = e1.Planas().Where(x => x.Capa is "barra" or "losa").SelectMany(Puntos).ToList();
         var a = 225 * Math.PI / 180;
         var anchoModelo = e.Nudos.Max(n => (n.X * -Math.Sin(a)) + (n.Y * Math.Cos(a))) - e.Nudos.Min(n => (n.X * -Math.Sin(a)) + (n.Y * Math.Cos(a)));
         var k0 = (sin.Max(q => q.X) - sin.Min(q => q.X)) / anchoModelo;
@@ -268,12 +271,12 @@ internal static class PruebaModosEnLaMemoria
             Math.Abs(corrimiento - esperado) < 0.03 * esperado + 0.5);
         // Ronda 23: «ese texto que subrayé quítalo en todas las capturas»: sin los renglones grises de la vista y de la amplificación.
         Check("ronda 23: la figura del modo sin los renglones grises («Vista 3D como la de ETABS…», «Deformada amplificada…»); el título sigue",
-            !e1.Primitivas.OfType<Texto>().Any(t => t.Capa == "subtitulo" || t.Cadena.StartsWith("Vista 3D", StringComparison.Ordinal) || t.Cadena.StartsWith("Deformada amplificada", StringComparison.Ordinal))
-            && e1.Primitivas.OfType<Texto>().Any(t => t.Capa == "titulo" && t.Cadena.StartsWith("Modo 1", StringComparison.Ordinal)),
-            string.Join(" | ", e1.Primitivas.OfType<Texto>().Select(t => t.Cadena).Take(4)));
+            !e1.Planas().OfType<Texto>().Any(t => t.Capa == "subtitulo" || t.Cadena.StartsWith("Vista 3D", StringComparison.Ordinal) || t.Cadena.StartsWith("Deformada amplificada", StringComparison.Ordinal))
+            && e1.Planas().OfType<Texto>().Any(t => t.Capa == "titulo" && t.Cadena.StartsWith("Modo 1", StringComparison.Ordinal)),
+            string.Join(" | ", e1.Planas().OfType<Texto>().Select(t => t.Cadena).Take(4)));
 
         // Los colores: las barras de la base (que no se mueven) azules y las del piso de arriba rojas.
-        var barras = e1.Primitivas.OfType<Linea>().Where(l => l.Capa == "barra").ToList();
+        var barras = e1.Planas().OfType<Linea>().Where(l => l.Capa == "barra").ToList();
         var abajo = barras.Where(l => Math.Max(l.A.Y, l.B.Y) >= barras.Max(x => Math.Max(x.A.Y, x.B.Y)) - 3).ToList();
         Check("las barras de abajo (la base, fija) son azules y lo más rojo está arriba",
             abajo.Count > 0 && abajo.All(l => l.Color.B > l.Color.R)
@@ -282,7 +285,7 @@ internal static class PruebaModosEnLaMemoria
 
         // La torsion: las esquinas se mueven mas que el centro (rojas), el centro poco (azul).
         var e3 = dibujos[2].Figura.Escenas[0];
-        var losas3 = e3.Primitivas.OfType<Poligono>().Where(x => x.Capa == "losa").ToList();
+        var losas3 = e3.Planas().OfType<Poligono>().Where(x => x.Capa == "losa").ToList();
         Check("en la torsión, las losas de las esquinas de arriba más rojas que las del centro",
             losas3.Count == 3 * 3 * 2 && losas3.Max(x => x.Relleno.R) > 180 && losas3.Min(x => x.Relleno.R) < losas3.Max(x => x.Relleno.R) - 60);
 
