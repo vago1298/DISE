@@ -389,6 +389,11 @@ internal static class Program
             return Fallos.Count == 0 ? 0 : 1;
         }
 
+        if (args.Length >= 1 && args[0] == "vistas25-demo")
+        {
+            return PruebaVistas25.Demo(args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "prueba-memorias", "vistas25-demo"));
+        }
+
         // «dotnet run -- vista23»: solo la seccion [39] («Líneas / Extruido»); «vista23-demo [CARPETA]» escribe las paginas y los SVG.
         if (args.Length >= 1 && args[0] == "vista23")
         {

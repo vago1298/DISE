@@ -128,6 +128,12 @@ public sealed class ImagenMemoria
 
     /// <summary>El pie de la figura, sin el «Fig. 1.1», que se numera solo.</summary>
     public string Pie { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Lo que mide a lo ancho en la memoria, pt (ronda 25: las vistas del modelo, dos por hoja como en la memoria modelo). Null = lo que
+    /// da la imagen, hasta el ancho de la hoja (como siempre).
+    /// </summary>
+    public double? AnchoPt { get; set; }
 }
 
 /// <summary>Un capitulo (nivel 1), seccion (nivel 2) o subseccion (nivel 3) de la memoria.</summary>
@@ -192,6 +198,13 @@ public sealed class ProyectoMemoria
     /// (EditorMemoria.OrdenarDelCatalogo) y despues se respeta lo que se mueva con «Subir» y «Bajar».
     /// </summary>
     public bool SeccionesEnOrden { get; set; }
+
+    /// <summary>
+    /// Como salen las figuras 3D que dibuja CadLink en la memoria (los modos de 2.3.3 y los desplazamientos de 2.3.6 y 2.3.7): «lineas»
+    /// o «extruido» (EstiloDeVista3D). Null = lo que se escogio en la vista de su hoja (el dato de la copia del libro) o, si nunca se
+    /// escogio, lineas. Lo escoge el panel de la seccion («Figuras 3D: Líneas / Extruido», ronda 25).
+    /// </summary>
+    public string? Figuras3D { get; set; }
 }
 
 public static class ArchivoMemoria

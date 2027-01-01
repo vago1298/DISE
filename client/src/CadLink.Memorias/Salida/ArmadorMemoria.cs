@@ -64,7 +64,11 @@ public sealed record BloqueTabla(TablaMemoria Tabla, string Libro, bool SaltoAnt
 public abstract record BloqueFigura(string Numero, string Pie) : Bloque;
 
 /// <summary>Una figura con su numero («1.3») y su pie.</summary>
-public sealed record BloqueImagen(string Ruta, string Numero, string Pie) : BloqueFigura(Numero, Pie);
+public sealed record BloqueImagen(string Ruta, string Numero, string Pie) : BloqueFigura(Numero, Pie)
+{
+    /// <summary>Lo que mide a lo ancho, pt (ImagenMemoria.AnchoPt), o null.</summary>
+    public double? AnchoPt { get; init; }
+}
 
 /// <summary>
 /// El diagrama de interaccion 3D de una hoja con el bloque CadLink_3D (columnas y muros de concreto
@@ -594,6 +598,7 @@ public sealed partial class ArmadorMemoria
     {
         _imagenes = imagenes;
         _datos = p.Datos;
+        _figuras3D = p.Figuras3D;
         _librosDeLaMemoria = p.Secciones.Where(x => x.Incluir && x.Fuente is { Archivo.Length: > 0 }).Select(x => ArchivoMemoria.Absoluta(Carpeta, x.Fuente!.Archivo))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var portada = string.IsNullOrWhiteSpace(p.Datos.ImagenPortada) ? null : ArchivoMemoria.Absoluta(Carpeta, p.Datos.ImagenPortada);
@@ -768,7 +773,7 @@ public sealed partial class ArmadorMemoria
             }
 
             figura++;
-            var bi = new BloqueImagen(ruta, $"{capitulo}.{figura}", Campos.Sustituir(img.Pie, _datos).Trim());
+            var bi = new BloqueImagen(ruta, $"{capitulo}.{figura}", Campos.Sustituir(img.Pie, _datos).Trim()) { AnchoPt = img.AnchoPt is > 0 ? img.AnchoPt : null };
             doc.Cuerpo.Add(bi);
             doc.Figuras.Add(bi);
 

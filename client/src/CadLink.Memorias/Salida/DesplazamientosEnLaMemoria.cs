@@ -124,7 +124,7 @@ internal sealed class DesplazamientosEnLaMemoria : IDibujoDeLaMemoria
     private static string Estado(DesplazamientosDeUnaDireccion t) => t.EsColapso ? "colapso" : "servicio";
 
     /// <summary>Ronda 23: si en la vista de la hoja se escogio «Extruido» (el dato de CadLink de la copia); por omision, lineas.</summary>
-    private static bool Extruido(HojaParaDibujar hoja) => EstiloDeVista3D.EsExtruido(hoja.Calculo, hoja.Hoja.Nombre);
+    private static bool Extruido(HojaParaDibujar hoja) => EstiloDeVista3D.EsExtruido(hoja.Calculo, hoja.Hoja.Nombre, hoja.Estilo3D);
 
     /// <summary>El modelo del primer libro de modos de la memoria que lo tiene guardado, o null.</summary>
     private static (ModosEnTresD.Modelo Modelo, string Origen, string Huella)? DelModelo(HojaParaDibujar hoja)

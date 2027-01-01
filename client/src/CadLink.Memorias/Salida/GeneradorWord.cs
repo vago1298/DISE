@@ -1234,11 +1234,14 @@ public static class GeneradorWord
                 (px, py) = (576, 432);
             }
 
-            // A lo mas el ancho de la pagina y el 75 % del alto, para que el pie quepa abajo.
+            // A lo mas el ancho de la pagina y el 75 % del alto, para que el pie quepa abajo. Con su ancho (las vistas del modelo, ronda
+            // 25), a ese ancho aunque la imagen tenga mas pixeles.
             var maxX = anchoUtilTwips * 635.0;           // 1 twip = 635 EMU
+
+            var anchoFijo = im.AnchoPt is > 0 and var a ? Math.Min(maxX, a * 12700.0) : 0;
             var maxY = AltoUtilTwips() * 635.0 * 0.75;
-            double cx = px * 9525.0;                      // 1 px a 96 ppp = 9525 EMU
-            double cy = py * 9525.0;
+            var cx = anchoFijo > 0 ? anchoFijo : px * 9525.0;   // 1 px a 96 ppp = 9525 EMU
+            var cy = anchoFijo > 0 ? anchoFijo * py / px : py * 9525.0;
             var k = Math.Min(1, Math.Min(maxX / cx, maxY / cy));
             var ex = (long)(cx * k);
             var ey = (long)(cy * k);
