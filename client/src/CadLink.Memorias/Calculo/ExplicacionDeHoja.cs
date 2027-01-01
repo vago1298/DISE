@@ -1121,7 +1121,7 @@ public sealed class ExplicacionDeHoja
                     Referencia(s, r.Evaluar(_calc, c), c, celda);
                     break;
                 case NNombre nn:
-                    var arbol = _calc.ArbolDeNombre(nn.Nombre, nn.Hoja ?? c.Hoja);
+                    var arbol = _calc.ArbolDe(nn, c.Hoja);
 
                     if (arbol is NReferencia rn && rn.Evaluar(_calc, new Contexto(c.Hoja, c.Fila, c.Columna, 0, 0, false)) is Rango { EsCelda: true } celdaNombre)
                     {
@@ -1385,8 +1385,7 @@ public sealed class ExplicacionDeHoja
 
         private ulong[]? FronteraDeNombre(NNombre nn, in Contexto c)
         {
-            var hoja = nn.Hoja ?? c.Hoja;
-            var llave = hoja.Indice.ToString(CultureInfo.InvariantCulture) + "|" + nn.Nombre + "|" + c.Hoja.Indice.ToString(CultureInfo.InvariantCulture);
+            var llave = LibroCalculo.LlaveDeNombre(nn, c.Hoja) + "|" + c.Hoja.Indice.ToString(CultureInfo.InvariantCulture);
 
             if (_fronterasDeNombre.TryGetValue(llave, out var ya))
             {
@@ -1397,7 +1396,7 @@ public sealed class ExplicacionDeHoja
             _fronterasDeNombre[llave] = null;
             var acum = new Juego(_palabras);
 
-            if (_calc.ArbolDeNombre(nn.Nombre, hoja) is { } arbol)
+            if (_calc.ArbolDe(nn, c.Hoja) is { } arbol)
             {
                 Recorrer(arbol, new Contexto(c.Hoja, c.Fila, c.Columna, 0, 0, false), acum);
             }
