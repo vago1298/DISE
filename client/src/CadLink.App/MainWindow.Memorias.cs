@@ -219,7 +219,7 @@ public partial class MainWindow
     {
         var nombre = Path.GetFileName(ruta);
 
-        if (nombre.Contains(".tmp", StringComparison.OrdinalIgnoreCase) || nombre.StartsWith("v2 ", StringComparison.Ordinal))
+        if (nombre.Contains(".tmp", StringComparison.OrdinalIgnoreCase) || ImagenVectorial.EsDeCache(nombre))
         {
             return true;
         }
@@ -1935,6 +1935,7 @@ public partial class MainWindow
 
         var res = new Dictionary<string, string>(StringComparer.Ordinal);
         var carpeta = Path.Combine(CarpetaMemoria, ArchivoMemoria.CarpetaImagenes, ".calculos");
+        BorrarImagenesViejas(carpeta);
         var nuevas = 0;
         var reloj = System.Diagnostics.Stopwatch.StartNew();
         var escribiendo = presupuesto is not null && DateTime.Now - _ultimoCambioVivos < TimeSpan.FromSeconds(2);
@@ -1971,9 +1972,9 @@ public partial class MainWindow
                 }
             }
 
-            // «v2»: las imagenes de antes (PNG a 240 ppp, sin su dibujo vectorial) se rehacen una vez.
+            // «v3»: las imagenes de antes («v2»: PNG a 300 ppp, el EMF sin revisar) se rehacen una vez.
             var huella = Firma(valores);
-            var png = Path.Combine(carpeta, "v2 " + huella + ".png");
+            var png = Path.Combine(carpeta, ImagenVectorial.NombreEnCache(huella));
 
             if (!File.Exists(png))
             {
@@ -2070,6 +2071,46 @@ public partial class MainWindow
             var libros = vivos.Keys.Select(k => k.Split('|')[0]).Distinct().Count();
             MemoriaEstadoText.Text = $"● En vivo con Excel: {libros} libro(s) de esta memoria abiertos" +
                                      (sinGuardar.Count > 0 ? $" · sin guardar: {string.Join(", ", sinGuardar)}" : string.Empty);
+        }
+    }
+
+    /// <summary>Las carpetas de imagenes ya revisadas en esta sesion (BorrarImagenesViejas).</summary>
+    private readonly HashSet<string> _carpetasSinViejas = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Una vez por carpeta y sesion: borra las imagenes de Excel de una version anterior («v2 huella.png» y su
+    /// «.emf»), que ya no se usan (las de ahora llevan ImagenVectorial.PrefijoCache). Solo dentro de
+    /// «imagenes\.calculos», que es de CadLink.
+    /// </summary>
+    private void BorrarImagenesViejas(string carpeta)
+    {
+        if (!_carpetasSinViejas.Add(carpeta) || !Directory.Exists(carpeta))
+        {
+            return;
+        }
+
+        try
+        {
+            foreach (var viejo in Directory.EnumerateFiles(carpeta))
+            {
+                var ext = Path.GetExtension(viejo);
+
+                if (ImagenVectorial.EsDeCacheVieja(Path.GetFileName(viejo))
+                    && (ext.Equals(".png", StringComparison.OrdinalIgnoreCase) || ext.Equals(".emf", StringComparison.OrdinalIgnoreCase)))
+                {
+                    try
+                    {
+                        File.Delete(viejo);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        // Abierta en otro programa: se borra en otra sesion.
+                    }
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
         }
     }
 
