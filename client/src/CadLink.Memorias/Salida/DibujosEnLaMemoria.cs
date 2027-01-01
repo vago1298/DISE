@@ -51,6 +51,9 @@ public sealed record FiguraDeCadLink(string Pie, IReadOnlyList<Escena2D> Escenas
     /// de las hojas: el mapa de las zonas sismicas. False = figura numerada.
     /// </summary>
     public bool Croquis { get; init; }
+
+    /// <summary>Una figura del modelo (los modos y los desplazamientos, ronda 26): va del alto en que caben dos con su pie en una hoja (DosPorHoja).</summary>
+    public bool DosPorHoja { get; init; }
 }
 
 /// <summary>Una hoja de la memoria, calculada, para que un dibujo de CadLink la lea.</summary>
@@ -192,7 +195,8 @@ public static class DibujosDeLaMemoria
 
         var altoLienzo = Math.Max(1, y - Separacion);
         anchoLienzo = Math.Max(1, anchoLienzo);
-        var k = Math.Min(PtPorPxMaximo, Math.Min(anchoUtilPt / anchoLienzo, AltoMaximoPt / altoLienzo));
+        var altoMaximo = f.DosPorHoja ? Math.Min(AltoMaximoPt, Salida.DosPorHoja.AltoMaximoPt(f.Pie, anchoUtilPt: anchoUtilPt)) : AltoMaximoPt;
+        var k = Math.Min(PtPorPxMaximo, Math.Min(anchoUtilPt / anchoLienzo, altoMaximo / altoLienzo));
         return new DisposicionDeFigura(k, anchoLienzo, altoLienzo, lugares);
     }
 
@@ -217,7 +221,7 @@ public static class DibujosDeLaMemoria
         }
 
         var sb = new StringBuilder(256 * 1024);
-        sb.Append("<figure id=\"f-").Append(H(b.Numero)).Append("\" class=\"dibujo-cadlink\">")
+        sb.Append("<figure id=\"f-").Append(H(b.Numero)).Append(b.Figura.DosPorHoja ? "\" class=\"dibujo-cadlink modelo\">" : "\" class=\"dibujo-cadlink\">")
           .Append("<div style=\"position:relative;margin:0 auto;width:").Append(Pt(d.AnchoPt)).Append(";height:").Append(Pt(d.AltoPt)).Append("\">");
 
         for (var i = 0; i < b.Figura.Escenas.Count; i++)

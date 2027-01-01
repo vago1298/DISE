@@ -583,7 +583,8 @@ public partial class MainWindow
 
         // Las visibles, y la que se muestra aunque esté oculta (las conexiones del libro de acero
         // lo están y se abren desde el panel de la pestaña): así la lista dice dónde se está.
-        var hojas = libro.Hojas.Where(h => !h.Oculta || h.Nombre == hoja.Nombre).Select(h => h.Nombre).ToList();
+        // Ronda 26: sin las que CadLink no muestra (DATOS y MASA PARTICIPATIVA del libro de sismo; en Excel siguen).
+        var hojas = libro.Hojas.Where(h => (!h.Oculta && !CadLink.Memorias.Proyecto.CatalogoMemoria.OcultaEnCadLink(_hojaEntrada, h.Nombre)) || h.Nombre == hoja.Nombre).Select(h => h.Nombre).ToList();
         var aviso = motor.Libro.CalculaTodo
             ? null
             : "CadLink todavía no calcula todo este libro (" + LoQueNoCalcula(motor.Libro) + "): esas celdas se quedan con el valor de Excel.";

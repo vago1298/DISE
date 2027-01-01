@@ -3023,3 +3023,107 @@ Había dos causas, además de la de la ronda 23:
 - **Un pedazo sin nada** (solo renglones en blanco, por ejemplo una segunda área de impresión vacía o lo que sobra tras un salto de página de la hoja) salía en su propia hoja. Ahora no sale; sus croquis, si los tiene, sí.
 
 Se prueba con las tres hojas de torsión, como tabla y como imagen, con su área de impresión, con 70 renglones en blanco de más y con una segunda área en blanco. En el Word no puede haber dos saltos seguidos, ni un párrafo vacío entre una tabla y su hoja nueva, ni un salto suelto detrás de una tabla o una imagen.
+
+## Ronda 26: 2.1.1 sin fondo, la malla de ETABS, dos figuras por hoja, 2.1.2, el índice y DATOS solo en Excel
+
+Pruebas: `tools/prueba-memorias`, sección [41] (`Ronda26.cs`; `dotnet run -- ronda26`); `tools/prueba-fuerzas-etabs` (los estados de carga con el ETABS de prueba) y `tools/prueba-macros-etabs solo modos` (con el SAP2000 de prueba, `Cargas26.cs`). `dotnet run -- r26-demo CARPETA` escribe las cuatro vistas, las figuras de los modos y de los desplazamientos con «Líneas» y con «Extruido» (SVG) y una memoria con 2.1.2 (HTML y Word) para mirarlas.
+
+### 2.1.1 sin fondo
+
+«Me gusta cómo lo pusiste, pero quítale el fondo.»
+
+Las cuatro vistas ya no llevan cielo ni piso: van sobre el blanco del papel. Del piso solo queda la sombra del edificio, suave y cerca de él (se calcula con un sol más alto que el de la luz, para que no se alargue sobre la hoja), y se desvanece lejos de su planta. La imagen se recorta a lo que no es blanco con un margen de 2.5 % del lado mayor, así el edificio llena la figura. Código: `Salida/VistasDelModelo.cs` (`SombraEnElPiso`, `Recorte`, `CasiBlanco`, `MargenDelRecorte`).
+
+### Los modos y los desplazamientos con la malla de ETABS
+
+«Para las otras figuras de desplazamiento y modos de vibrar aplica el mismo mesh que en ETABS para que se vea profesional.»
+
+En 2.3.3, 2.3.6 y 2.3.7, con «Líneas» y con «Extruido», la estructura se pinta como una captura de ETABS de la forma deformada con contornos:
+
+- Cada muro y cada losa se parte en su malla (`Salida/MallaDeAreas.cs`). Un cuadrilátero se parte en n × m cuadritos, en forma bilineal, así que sirve aunque la deformada lo tuerza. Un triángulo se parte en k² triangulitos. Un polígono de más lados (una losa en L) se cubre con una rejilla alineada con su lado más largo, recortada con el polígono. Cada cuadrito mide unos 11 px del lienzo (unos 8 pt en el papel), con un máximo de 16 por lado.
+- El color de cada pixel se interpola de los vértices de su cuadrito, con el |u| de los nudos del área. El contorno queda suave, sin escalones de un cuadrito a otro ni de un área a otra.
+- Las líneas de la malla van delgadas y un poco más oscuras. La orilla de cada área y la de cada cara de un sólido van oscuras.
+- Los muros y las losas son opacos, como en ETABS. Lo que tapa a qué se decide pixel por pixel (z-buffer), no ordenando caras. Con «Líneas», las barras van de su grosor y de su color a lo largo, un poco adelante del muro o la losa en que están. Con «Extruido» van los prismas y las placas de siempre, con su luz.
+- La estructura sin deformar va en gris claro, debajo de todo, y el fondo es blanco.
+
+El resultado es una imagen (`ImagenRgb`, en `CadLink.Diseno/Graficos/Escena2D.cs`) de 2 pixeles por px del lienzo (unos 190 ppp). Va en el mismo lugar del dibujo; el título, la escala de colores, la tríada, el perfil de distorsiones y los textos siguen como vector encima. En el Word va dentro del EMF (`EMR_STRETCHDIBITS`, 24 bits), con cerca de 1.6 MB por figura sin comprimir. En la vista previa va dentro del SVG como PNG. Se eligió así porque, como polígonos sueltos, un modelo real daba decenas de miles de cuadritos (EMF y SVG de varios MB cada uno) y el orden de pintado fallaba donde se cruzan muros, losas y trabes. La imagen guarda, en `Origen`, los polígonos y líneas que reemplazó (para revisar el dibujo; las pruebas los leen con `Planas()`). Código: `Salida/RasterDeLaMalla.cs`, `EmfDeEscena.Imagen`, `SvgDeEscena` (`<image>`).
+
+Las vistas de la app (MODOS y DESPLAZAMIENTOS HORIZONTALES) siguen como estaban.
+
+### Dos figuras del modelo por hoja
+
+«Procura que en una hoja entren 2 imágenes para que no quede blanco debajo.»
+
+Las figuras de 2.1.1, 2.2.1, 2.3.3, 2.3.6 y 2.3.7 van del alto en que dos, cada una con su pie, caben en una hoja del cuerpo (`Salida/DosPorHoja.cs`):
+
+- El alto máximo de cada imagen es (590 − 10) / 2 − 31 − renglones del pie × 14.6 pt.
+- 590 pt es el alto útil bajo el encabezado (`ArmadorMemoria.AltoUtilPt`) y 10 pt son de holgura.
+- 31 pt son los espacios fijos: 12 pt antes de la imagen, 4 pt de su renglón, 3 pt hasta el pie y 12 pt después del pie.
+- Los renglones del pie (Calibri de 12 pt) se cuentan por su largo.
+- El ancho sale de ese alto y de la proporción de la figura, sin pasar de 504 pt.
+
+La imagen va pegada a su pie (`keepNext`) y entre dos figuras no hay saltos de hoja. En 2.1.1 y 2.2.1 el ancho se guarda en la figura (`ImagenMemoria.AnchoPt`) al pulsar «Agregar vistas del modelo», y el Word además limita el alto de las figuras de `imagenes\modelo\`. En los modos y los desplazamientos lo decide `DibujosDeLaMemoria.Disposicion` (`FiguraDeCadLink.DosPorHoja`). En la vista previa estas figuras llevan 6 pt de margen (clase `modelo`) para que también quepan dos por hoja.
+
+### 2.1.2 ESTADOS DE CARGA Y COMBINACIONES
+
+«En 2.1.2 pon mis estados de carga y combinaciones de ETABS o SAP en Word así como viene mi memoria de cálculo de ejemplo, revísalo bien.»
+
+En la memoria modelo, 2.1.2 es la tabla «TABLE:  Load Combination Definitions» que ETABS exporta a Excel, pegada como imagen (un EMF de Excel recortado). Su formato:
+
+- el título en un renglón turquesa (33CCCC);
+- los encabezados «Name» y «Load Name» en amarillo (FFFF00), en negritas y centrados;
+- el renglón de las unidades en amarillo y vacío;
+- los renglones con una rejilla gris muy clara (E0E0E0);
+- todo en Aptos Narrow de 11 pt, sin pie.
+
+**El botón.** El mismo botón «Agregar vistas del modelo» ahora también lee, con la misma conexión, lo que tiene definido el modelo (`CadLink.Etabs/CargasCsi.cs`):
+
+- los patrones de carga: `LoadPatterns.GetNameList`, `GetLoadType` y `GetSelfWTMultiplier`;
+- los casos: `LoadCases.GetNameList` y `GetTypeOAPI`, con su subtipo;
+- las combinaciones: `RespCombo.GetNameList`, `GetTypeOAPI` y `GetCaseList`, con cada término y su factor.
+
+Nada de eso tiene unidades, así que no se tocan. Lo que no responde se dice en la línea de estado y lo demás se lee igual. Si la lectura de las cargas falla, las vistas se agregan de todos modos.
+
+**Dónde se guarda.** Va junto al modelo, en `modelo\cargas.json` (`Vista3D/CargasDelModelo.cs`). Los tipos se guardan con el nombre que usa ETABS en sus tablas: Dead, Superimposed Dead, Live, Seismic…; Linear Static, Response Spectrum, Modal - Eigen…; Linear Add, Envelope, SRSS…
+
+**En la memoria.** 2.1.2 muestra tres tablas de Word con ese formato (`Salida/EstadosDeCargaEnLaMemoria.cs`):
+
+- «TABLE:  Load Pattern Definitions»: Name, Type y Self Weight Multiplier;
+- «TABLE:  Load Case Definitions»: Name y Type;
+- «TABLE:  Load Combination Definitions»: Name, Load Name, SF y Type.
+
+En la tabla de combinaciones va un renglón por término, con el nombre de la combinación repetido, como en la memoria modelo. Name y Load Name son las dos columnas de la memoria modelo; SF (el factor) y Type son columnas de ETABS que la memoria modelo ocultaba, y sin el factor la combinación no dice nada. Los tres renglones de arriba se repiten en cada hoja (`tblHeader`), ningún renglón se parte (`cantSplit`) y el título va pegado al primer renglón. La vista previa pinta las mismas tablas y, al partirlas, repite sus tres renglones de arriba. Sin `cargas.json`, 2.1.2 sale como antes. Si alguien quitó 2.1.2, el botón la vuelve a crear después de 2.1.1.
+
+### La barra azul del índice y la letra del índice de figuras
+
+«En contenido e índice de figuras no lleva el rectángulo azul a la izquierda que debería llevar, revisa cómo viene mi memoria de cálculo original y así debe quedar.» «Respeta el tipo de letra y número en el índice de figuras a como viene mi memoria original.»
+
+**La barra.** En la memoria modelo, la barra de las hojas del índice está en el encabezado del apartado del índice («Shape 1427920» de `header2.xml`):
+
+- mide 31.3 × 581.5 pt y está a 4.7 pt del margen;
+- es azul 0070C0 con borde de 2.25 pt en 000099;
+- el texto la rodea (`wrapSquare`);
+- como está en el encabezado, se repite en cada hoja del índice y del índice de figuras.
+
+El formato de la empresa de CadLink (`Formato/formato-memoria.docx`) trae ese mismo encabezado en ese apartado, y el Word de CadLink lo usa; la prueba [41.5] lo revisa. En la vista previa no estaba: ahora las hojas del índice llevan la clase `indice`, que pinta la barra a la izquierda del texto (a 45 pt) en cada hoja, también en las que agrega la paginación.
+
+**La letra.** El índice de figuras de la memoria modelo usa el estilo «Tabla de ilustraciones»: Calibri del tema, de 10 pt, en mayúsculas, sin negritas, con el número de página a la derecha sin puntos y una sangría francesa de 24 pt. El Word de CadLink ya usaba ese estilo, sin poner otra letra en los renglones. La vista previa lo tenía en Arial de 12 pt y ahora lo pinta igual que el Word. Los títulos «Contenido» e «ÍNDICE DE FIGURAS» y los renglones del índice (TDC1 a TDC3) ya coincidían con la memoria modelo.
+
+Los números de las figuras siguen siendo por capítulo («Fig. 2.1»). La memoria modelo numera todas como «Fig. 1.x», incluso las del capítulo 2.
+
+### DATOS y MASA PARTICIPATIVA solo en Excel
+
+«Oculta la pestaña de DATOS y MASA PARTICIPATIVA solo en CadLink, en Excel déjala normal.»
+
+En el libro de sismo, esas dos hojas ya no salen en las listas de CadLink:
+
+- el panel «Hojas de cálculo»;
+- el selector «Hoja»;
+- la lista de hojas de la página.
+
+Esto lo decide `CatalogoMemoria.SoloEnExcel` y `OcultaEnCadLink`. En Excel siguen visibles, la plantilla no cambia y sus cálculos corren igual. La memoria tampoco cambia, porque no las usaba.
+
+Los botones de DATOS siguen disponibles en la barra de arriba del libro, que se ve en todas sus hojas, también en ESPECTRO (ER) junto al botón ER / EPR:
+
+- «GENERAR TXT ESPECTROS» ahora es el botón **TXT de espectros**, nuevo. Escribe SX.txt, SY.txt y SERVICIO.txt en la carpeta `espectros` junto al libro.
+- «MANDAR ESPECTROS A ETABS Y SAP2000» ahora es **Espectros a** (ETABS, SAP2000 o los dos), el botón que ya existía.

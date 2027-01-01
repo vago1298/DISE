@@ -105,6 +105,14 @@ public static class SvgDeEscena
                 sb.Append('>').Append(Escapar(t.Cadena)).Append("</text>");
                 break;
 
+            case ImagenRgb im:
+                sb.Append("<image");
+                Clase(sb, p);
+                sb.Append(" x=\"").Append(N(im.Esquina.X)).Append("\" y=\"").Append(N(im.Esquina.Y)).Append("\" width=\"").Append(N(im.Ancho))
+                  .Append("\" height=\"").Append(N(im.Alto)).Append("\" preserveAspectRatio=\"none\" href=\"data:image/png;base64,")
+                  .Append(Convert.ToBase64String(im.Png)).Append("\"/>");
+                break;
+
             default:
                 // Una primitiva que este escritor no conoce: un comentario no cuenta como elemento,
                 // así que se pone un grupo vacío para que siga habiendo uno por primitiva.

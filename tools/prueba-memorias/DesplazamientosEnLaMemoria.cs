@@ -204,7 +204,7 @@ internal static class PruebaDesplazamientosEnLaMemoria
         // La vista previa: los SVG con «Fig. 2.4 …» despues de la tabla de su seccion y antes del titulo que sigue; el indice de figuras.
         var html = WebUtility.HtmlDecode(GeneradorHtml.Escribir(doc, GeneradorWord.AnchoUtilPt(), encabezados: GeneradorWord.Encabezados()));
         File.WriteAllText(Path.Combine(carpeta, "vista.html"), html, Encoding.UTF8);
-        var pos = dEls.Concat(dCol).Select(d => html.IndexOf("<figure id=\"f-" + d.Numero + "\" class=\"dibujo-cadlink\">", StringComparison.Ordinal)).ToList();
+        var pos = dEls.Concat(dCol).Select(d => html.IndexOf("<figure id=\"f-" + d.Numero + "\" class=\"dibujo-cadlink", StringComparison.Ordinal)).ToList();
         var tColapso = html.IndexOf("DESPLAZAMIENTOS (PREVENCIÓN COLAPSO)", pos[0] < 0 ? 0 : pos[0], StringComparison.Ordinal);
         Check("en la vista previa: las cuatro figuras como SVG, en orden, servicio antes del título de colapso y colapso después, con su pie",
             pos.All(x => x > 0) && pos.Zip(pos.Skip(1)).All(z => z.First < z.Second) && tColapso > pos[1] && tColapso < pos[2]
@@ -218,8 +218,8 @@ internal static class PruebaDesplazamientosEnLaMemoria
         var lectores = Emfs(docx).Select(x => LectorEmf.Leer(x.Datos))
             .Where(x => x.Dibujos.Any(d => d.Tipo == "texto" && ((d.Cadena ?? "").StartsWith("Límite de servicio", StringComparison.Ordinal)
                                                                 || (d.Cadena ?? "").StartsWith("Seguridad contra colapso", StringComparison.Ordinal)))).ToList();
-        Check("en el Word: cuatro EMF de los desplazamientos, que LectorEmf lee completos, con su título y sus líneas",
-            lectores.Count == 4 && lectores.All(x => x.Bien && x.Dibujos.Count(d => d.Tipo == "polilinea") > 300),
+        Check("en el Word: cuatro EMF de los desplazamientos, que LectorEmf lee completos, con su título, la imagen de la malla (ronda 26) y el perfil",
+            lectores.Count == 4 && lectores.All(x => x.Bien && x.Dibujos.Count(d => d.Tipo == "imagen") == 1 && x.Dibujos.Count(d => d.Tipo == "polilinea") >= 5),
             string.Join("; ", lectores.SelectMany(x => x.Problemas).Take(4)) + " · " + lectores.Count);
         var dPies = dEls.Concat(dCol).Select(d => w.IndexOf(d.Pie, StringComparison.Ordinal)).ToList();
         Check("en el Word, sus pies en orden con SEQ Fig", w.Contains("SEQ Fig", StringComparison.Ordinal) && dPies.All(x => x > 0) && dPies.SequenceEqual(dPies.OrderBy(x => x)),
@@ -241,25 +241,25 @@ internal static class PruebaDesplazamientosEnLaMemoria
     private static void LaEscena(BloqueDibujo d, string cual)
     {
         var e = d.Figura.Escenas[0];
-        var textos = e.Primitivas.OfType<Texto>().Select(t => t.Cadena).ToList();
-        var barras = e.Primitivas.OfType<Linea>().Where(l => l.Capa == "barra").ToList();
+        var textos = e.Planas().OfType<Texto>().Select(t => t.Cadena).ToList();
+        var barras = e.Planas().OfType<Linea>().Where(l => l.Capa == "barra").ToList();
         Check($"{cual}: el título del estado y la dirección y CUMPLE en verde",
             textos.Any(t => t.StartsWith(d.Pie.Contains("colapso", StringComparison.Ordinal) ? "Seguridad contra colapso (3.3.7.2)  ·  dirección " : "Límite de servicio (3.3.7.1)  ·  dirección ",
                 StringComparison.Ordinal))
-            && e.Primitivas.OfType<Texto>().Any(t => t.Cadena == "CUMPLE" && t.Color.G > t.Color.R),
+            && e.Planas().OfType<Texto>().Any(t => t.Cadena == "CUMPLE" && t.Color.G > t.Color.R),
             string.Join(" | ", textos.Take(4)));
         // Ronda 23: sin el renglon gris que explicaba la vista («Vista 3D como en ETABS (planta 225°, elevación 35°), deformada × 239; en gris, sin deformar.»).
         Check($"{cual}: ronda 23: sin el renglón gris de la vista y la amplificación; el renglón de la distorsión máxima sigue",
             !textos.Any(t => t.StartsWith("Vista 3D", StringComparison.Ordinal) || t.Contains("deformada × ", StringComparison.Ordinal))
             && textos.Any(t => t.StartsWith("Distorsión", StringComparison.Ordinal)), string.Join(" | ", textos.Take(4)));
         Check($"{cual}: la estructura sin deformar en gris debajo, las barras de la deformada de azul (la base) a naranja o rojo (arriba)",
-            e.Primitivas.FindLastIndex(x => x.Capa == "sin-deformar") < e.Primitivas.FindIndex(x => x.Capa is "barra" or "losa" or "muro")
+            e.Planas().FindLastIndex(x => x.Capa == "sin-deformar") < e.Planas().FindIndex(x => x.Capa is "barra" or "losa" or "muro")
             && barras.Any(l => Cerca(l.Color, ModosEnTresD.ColorDe(0), 40)) && barras.Any(l => l.Color.R > 200 && l.Color.B < 80 && l.Color.G < 170));
         Check($"{cual}: la escala en mm (de 0 al máximo), la tríada X, Y, Z y el perfil de distorsiones con el límite a trazos",
-            textos.Any(x => x.StartsWith("(mm", StringComparison.Ordinal)) && textos.Contains("0.00") && e.Primitivas.OfType<Texto>().Where(t => t.Capa == "ejes").Select(t => t.Cadena).SequenceEqual(new[] { "X", "Y", "Z" })
-            && e.Primitivas.OfType<Linea>().Any(l => l.Capa == "limite" && l.Punteada) && e.Primitivas.OfType<Linea>().Count(l => l.Capa == "distorsion") >= 5
+            textos.Any(x => x.StartsWith("(mm", StringComparison.Ordinal)) && textos.Contains("0.00") && e.Planas().OfType<Texto>().Where(t => t.Capa == "ejes").Select(t => t.Cadena).SequenceEqual(new[] { "X", "Y", "Z" })
+            && e.Planas().OfType<Linea>().Any(l => l.Capa == "limite" && l.Punteada) && e.Planas().OfType<Linea>().Count(l => l.Capa == "distorsion") >= 5
             && textos.Contains("Base") && textos.Contains("4to Niv"));
-        Check($"{cual}: todo cabe en el lienzo", e.Primitivas.All(x => Puntos(x).All(q => q.X >= -0.5 && q.Y >= -0.5 && q.X <= e.Ancho + 0.5 && q.Y <= e.Alto + 0.5)));
+        Check($"{cual}: todo cabe en el lienzo", e.Planas().All(x => Puntos(x).All(q => q.X >= -0.5 && q.Y >= -0.5 && q.X <= e.Ancho + 0.5 && q.Y <= e.Alto + 0.5)));
     }
 
     private static IEnumerable<Punto2D> Puntos(Primitiva p) => p switch
@@ -334,8 +334,8 @@ internal static class PruebaDesplazamientosEnLaMemoria
         Check("servicio en X: la distorsión del segundo entrepiso (0.0025) pasa del límite: el pie dice NO CUMPLE y el tramo sale en rojo",
             dEls[0].Pie == "Desplazamientos de servicio en X: distorsión máxima 0.0025 en el entrepiso PB - 1er Niv (límite 0.002); NO CUMPLE en 1 entrepiso; "
                            + "desplazamiento máximo 16.00 mm en 2do Niv"
-            && dEls[0].Figura.Escenas[0].Primitivas.OfType<Linea>().Any(x => x.Capa == "distorsion" && x.Color.R > 180 && x.Color.G < 80)
-            && dEls[0].Figura.Escenas[0].Primitivas.OfType<Texto>().Any(t => t.Cadena == "NO CUMPLE" && t.Color.R > 180), dEls[0].Pie);
+            && dEls[0].Figura.Escenas[0].Planas().OfType<Linea>().Any(x => x.Capa == "distorsion" && x.Color.R > 180 && x.Color.G < 80)
+            && dEls[0].Figura.Escenas[0].Planas().OfType<Texto>().Any(t => t.Cadena == "NO CUMPLE" && t.Color.R > 180), dEls[0].Pie);
         Check("colapso en X: Q = 4, distorsión de diseño 0.01 (límite 0.02) y desplazamiento de diseño 64 mm",
             dCol[0].Pie == "Desplazamientos para seguridad contra colapso en X: distorsión de diseño máxima 0.01 (Q = 4) en el entrepiso PB - 1er Niv (límite 0.02); "
                            + "desplazamiento máximo de diseño 64.00 mm en 2do Niv", dCol[0].Pie);
@@ -343,8 +343,8 @@ internal static class PruebaDesplazamientosEnLaMemoria
         // El corrimiento: en la vista de ETABS (225°) una traslacion en X va a la derecha cos 45° por unidad. El nivel de arriba
         // (16 mm, el que mas se mueve del estado) se dibuja a la amplificacion de los modos: max(10 % de H, 6 % del lado mayor de la planta).
         var esc = dEls[0].Figura.Escenas[0];
-        var sin = esc.Primitivas.Where(x => x.Capa == "sin-deformar").SelectMany(Puntos).ToList();
-        var def = esc.Primitivas.Where(x => x.Capa is "barra" or "losa").SelectMany(Puntos).ToList();
+        var sin = esc.Planas().Where(x => x.Capa == "sin-deformar").SelectMany(Puntos).ToList();
+        var def = esc.Planas().Where(x => x.Capa is "barra" or "losa").SelectMany(Puntos).ToList();
         var a = 225 * Math.PI / 180;
         var ancho = e.Nudos.Max(n => (n.X * -Math.Sin(a)) + (n.Y * Math.Cos(a))) - e.Nudos.Min(n => (n.X * -Math.Sin(a)) + (n.Y * Math.Cos(a)));
         var k0 = (sin.Max(q => q.X) - sin.Min(q => q.X)) / ancho;
@@ -353,11 +353,11 @@ internal static class PruebaDesplazamientosEnLaMemoria
         var corrimiento = def.Max(q => q.X) - sin.Max(q => q.X);
         Check($"la deformada de servicio en X se corre lo que toca: el nivel de arriba a la amplificación de los modos ({esperado:0.0} px; sale {corrimiento:0.0} px)",
             Math.Abs(corrimiento - esperado) < (0.03 * esperado) + 0.5, $"{corrimiento} {esperado}");
-        var defY = dEls[1].Figura.Escenas[0].Primitivas.Where(x => x.Capa is "barra" or "losa").SelectMany(Puntos).ToList();
-        var sinY = dEls[1].Figura.Escenas[0].Primitivas.Where(x => x.Capa == "sin-deformar").SelectMany(Puntos).ToList();
+        var defY = dEls[1].Figura.Escenas[0].Planas().Where(x => x.Capa is "barra" or "losa").SelectMany(Puntos).ToList();
+        var sinY = dEls[1].Figura.Escenas[0].Planas().Where(x => x.Capa == "sin-deformar").SelectMany(Puntos).ToList();
         Check("en Y (60 % de lo de X, la misma amplificación del estado) la deformada va a la izquierda y menos",
             sinY.Min(q => q.X) - defY.Min(q => q.X) is var cy && Math.Abs(cy - (0.6 * esperado)) < (0.05 * esperado) + 0.5, $"{sinY.Min(q => q.X) - defY.Min(q => q.X):0.0}");
-        var barras = esc.Primitivas.OfType<Linea>().Where(x => x.Capa == "barra").ToList();
+        var barras = esc.Planas().OfType<Linea>().Where(x => x.Capa == "barra").ToList();
         var abajo = barras.Where(x => Math.Max(x.A.Y, x.B.Y) >= barras.Max(z => Math.Max(z.A.Y, z.B.Y)) - 3).ToList();
         Check("la base no se mueve (azul) y lo más rojo está arriba",
             abajo.Count > 0 && abajo.All(x => x.Color.B > x.Color.R)
@@ -379,7 +379,7 @@ internal static class PruebaDesplazamientosEnLaMemoria
         Check("sin el libro de los modos: las cuatro figuras con una caja de 2 × 2 claros con la planta de IRREGULARIDADES (21.9 × 16.57 m), sin nota; un aviso lo dice",
             d.Count == 4 && d.All(x => x.Figura.Notas.Count == 0)
             && doc.Avisos.Any(a => a.Contains("una caja de 2 × 2 claros con la planta de IRREGULARIDADES (L = 21.9 m en X, A = 16.57 m en Y", StringComparison.Ordinal))
-            && d[0].Figura.Escenas[0].Primitivas.OfType<Poligono>().Count(x => x.Capa == "losa") == 5 * 4, string.Join(" | ", doc.Avisos));
+            && d[0].Figura.Escenas[0].Planas().OfType<Poligono>().Count(x => x.Capa == "losa") == 5 * 4, string.Join(" | ", doc.Avisos));
 
         var l = LibroCalculo.Abrir(sismo);
         l.Escribir("IRREGULARIDADES", 6, 4, string.Empty, out _);

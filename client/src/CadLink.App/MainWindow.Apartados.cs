@@ -155,7 +155,7 @@ public partial class MainWindow
     {
         var ruta = memoria.De(h.Clave).EnMemoria && CopiaDeTrabajo(h) is { } copia ? copia : Path.Combine(CarpetaHojasPlantillas, h.Archivo);
         return File.Exists(ruta) && _armadorHojas.Libro(ruta, out _) is { } libro
-            ? libro.Hojas.Select(x => (x.Nombre, x.Oculta)).ToList()
+            ? libro.Hojas.Select(x => (x.Nombre, x.Oculta || CatalogoMemoria.OcultaEnCadLink(h, x.Nombre))).ToList()
             : null;
     }
 

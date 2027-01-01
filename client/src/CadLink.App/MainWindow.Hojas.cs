@@ -529,10 +529,16 @@ public partial class MainWindow
                 return;
             }
 
-            var propuestas = CatalogoMemoria.HojasPropuestas(_hojaEntrada, libro.Hojas.Select(h => (h.Nombre, h.Oculta)).ToList());
+            var propuestas = CatalogoMemoria.HojasPropuestas(_hojaEntrada, libro.Hojas.Select(h => (h.Nombre, h.Oculta || CatalogoMemoria.OcultaEnCadLink(_hojaEntrada, h.Nombre))).ToList());
 
             foreach (var h in libro.Hojas)
             {
+                // Ronda 26: las que CadLink no muestra (DATOS y MASA PARTICIPATIVA del libro de sismo) no van en el selector; en Excel siguen.
+                if (CatalogoMemoria.OcultaEnCadLink(_hojaEntrada, h.Nombre) && !string.Equals(h.Nombre, _hojaPreferida, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
                 HojaPestanaCombo.Items.Add(new ComboBoxItem { Content = h.Oculta ? h.Nombre + "  (oculta)" : h.Nombre, Tag = h.Nombre });
             }
 
@@ -606,12 +612,7 @@ public partial class MainWindow
                 libro = alDia;
             }
 
-            var espectros = EspectrosDelLibro.Leer(libro, (hoja, rango) =>
-            {
-                var pedido = new PedidoEnVivo(ruta, hoja, rango);
-                var leidos = ExcelEnVivo.Leer(new[] { pedido }, out _, out _);
-                return leidos.TryGetValue(ArmadorMemoria.ClaveVivo(ruta, hoja, rango), out var v) ? v : null;
-            });
+            var espectros = EspectrosAlDia(ruta, libro);
 
             if (espectros.Count == 0)
             {
@@ -649,6 +650,67 @@ public partial class MainWindow
         {
             // Leer el libro o Excel no debe tirar CadLink: se informa y ya.
             HojaEstadoText.Text = "No se pudieron mandar los espectros: " + ex.Message;
+        }
+        finally
+        {
+            Cursor = null;
+        }
+    }
+
+    /// <summary>Los espectros del libro con lo que Excel tenga ahora (si esta abierto) o con lo calculado en CadLink.</summary>
+    private static List<EspectroDelLibro> EspectrosAlDia(string ruta, LibroConFormato libro) =>
+        EspectrosDelLibro.Leer(libro, (hoja, rango) =>
+        {
+            var pedido = new PedidoEnVivo(ruta, hoja, rango);
+            var leidos = ExcelEnVivo.Leer(new[] { pedido }, out _, out _);
+            return leidos.TryGetValue(ArmadorMemoria.ClaveVivo(ruta, hoja, rango), out var v) ? v : null;
+        });
+
+    /// <summary>
+    /// «TXT de espectros» (ronda 26): lo que hacia el boton «GENERAR TXT ESPECTROS» de la hoja DATOS, que CadLink ya no muestra: escribe
+    /// SX.txt, SY.txt y SERVICIO.txt (periodo, tabulador, ordenada en g) en la carpeta «espectros» junto al libro, sin mandarlos a nadie.
+    /// </summary>
+    private void OnGenerarTxtEspectros(object sender, RoutedEventArgs e)
+    {
+        var ruta = LibroMostrado();
+
+        if (ruta is null || _armadorHojas.Libro(ruta, out _) is not { } libro || !EspectrosDelLibro.TieneEspectros(libro))
+        {
+            HojaEstadoText.Text = "Este libro no trae los espectros (SISMOX, SISMOY, ESPECTROSERVICIO).";
+            return;
+        }
+
+        Cursor = System.Windows.Input.Cursors.Wait;
+
+        try
+        {
+            GuardarCalculoAhora(ruta);
+
+            if (_armadorHojas.Libro(ruta, out _) is { } alDia)
+            {
+                libro = alDia;
+            }
+
+            var espectros = EspectrosAlDia(ruta, libro);
+
+            if (espectros.Count == 0)
+            {
+                HojaEstadoText.Text = "Los espectros del libro están vacíos: abre el libro en Excel («Calcular en Excel») para que calcule.";
+                return;
+            }
+
+            var carpeta = Path.Combine(Path.GetDirectoryName(ruta)!, "espectros");
+            var archivos = EspectrosDelLibro.EscribirTxt(espectros, carpeta);
+            HojaEstadoText.Text = $"Espectros en texto (lo de «GENERAR TXT ESPECTROS»): {string.Join(", ", archivos.Select(Path.GetFileName))} en {carpeta}. Las ordenadas van en g.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            HojaEstadoText.Text = "No se pudieron escribir los archivos: " + ex.Message;
+        }
+        catch (Exception ex)
+        {
+            // Leer el libro o Excel no debe tirar CadLink: se informa y ya.
+            HojaEstadoText.Text = "No se pudieron escribir los espectros: " + ex.Message;
         }
         finally
         {

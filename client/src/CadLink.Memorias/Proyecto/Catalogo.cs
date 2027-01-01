@@ -57,6 +57,23 @@ public static class CatalogoMemoria
     /// <summary>El lugar 4.5 Diseño de placa base, que llena el libro de acero con su hoja PLACA BASE.</summary>
     public const string PlacaBase = "placa-base";
 
+    /// <summary>
+    /// Las hojas que CadLink no muestra en su lista de hojas de cada libro (el panel «Hojas de cálculo», el selector «Hoja» y la lista de
+    /// la pagina), por la clave de su libro; en Excel siguen como siempre y sus calculos corren igual (ronda 26: «oculta la pestaña de DATOS
+    /// y MASA PARTICIPATIVA solo en CadLink, en Excel déjala normal»). Lo que hacian los botones de DATOS («GENERAR TXT ESPECTROS» y
+    /// «MANDAR ESPECTROS A ETABS Y SAP2000») lo hacen los botones «TXT de espectros» y «Espectros a» de la barra de arriba del libro,
+    /// que se ven en todas sus hojas (tambien en ESPECTRO (ER), junto al boton ER / EPR). La memoria no cambia: esas hojas no van en ella.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, IReadOnlyList<string>> SoloEnExcel = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
+    {
+        ["regularidad"] = new[] { "DATOS", "MASA PARTICIPATIVA" },
+    };
+
+    /// <summary>¿CadLink no muestra esa hoja del libro de la entrada en sus listas de hojas (SoloEnExcel)?</summary>
+    public static bool OcultaEnCadLink(HojaCatalogo? entrada, string hoja) =>
+        entrada is not null && SoloEnExcel.TryGetValue(entrada.Clave, out var l)
+        && l.Any(x => string.Equals(x.Trim(), (hoja ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase));
+
     public static readonly IReadOnlyList<CapituloCatalogo> Capitulos = new[]
     {
         new CapituloCatalogo("consideraciones", 1, "CONSIDERACIONES DE PROYECTO"),

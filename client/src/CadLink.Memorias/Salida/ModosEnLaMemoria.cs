@@ -40,6 +40,10 @@ namespace CadLink.Memorias.Salida;
 //  El EMF no tiene transparencia: EmfDeEscena compone el color de cada area con lo que ya se pinto debajo
 //  (por eso llevan Profundidad), y las barras van encima de las areas en los dos formatos.
 //
+//  RONDA 26: la estructura (la deformada y la sin deformar) ya no va como esos poligonos: RasterDeLaMalla la pinta como una captura de
+//  ETABS, con los muros y las losas opacos y partidos en su malla, el color suave de cada pixel y un z-buffer (ver RasterDeLaMalla.cs);
+//  el titulo, la escala y la triada siguen como vector encima. La figura va del alto en que caben dos por hoja (DosPorHoja).
+//
 //  EL PIE: «Modo 1: T = 0.310 s, dirección predominante: traslación en Y (UY = 75.1 %)». La direccion es la
 //  de la mayor razon de masa de TBL_MODOS (UX, UY o RZ); si la tabla no la dice, la de la forma del modo: la
 //  traslacion media en X, en Y o el giro medio alrededor del centro de la planta, la mayor.
@@ -254,8 +258,11 @@ public static class ModosEnTresD
                 SolidosDelModelo.ExtruirModo(escena, m, x.U, amp, vista);
             }
 
+            // Ronda 26: la estructura pintada con su malla y sus contornos, como una captura de ETABS (RasterDeLaMalla).
+            RasterDeLaMalla.Poner(escena, m, x.U, amp, vista, soloXY: false, extruido, null, GrosorBarra);
+
             return new FiguraDeCadLink(pie, new[] { escena },
-                "modos-3d|" + app.Huella + "|" + x.Modo.Indice.ToString(Inv) + (extruido ? "|extruido|" + (app.Secciones?.Huella ?? "por-tipo") : string.Empty));
+                "modos-3d|malla26|" + app.Huella + "|" + x.Modo.Indice.ToString(Inv) + (extruido ? "|extruido|" + (app.Secciones?.Huella ?? "por-tipo") : string.Empty)) { DosPorHoja = true };
         }).ToList();
     }
 

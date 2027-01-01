@@ -191,6 +191,23 @@ public sealed record Texto(
     AlineacionHorizontal Horizontal = AlineacionHorizontal.Izquierda, AlineacionVertical Vertical = AlineacionVertical.Arriba,
     bool Negrita = false) : Primitiva;
 
+/// <summary>
+/// Una imagen de pixeles puesta en el lienzo (la vista 3D de la malla de los modos y los desplazamientos, ronda 26): sus pixeles en
+/// RGB (renglón por renglón, de arriba a abajo) para el EMF y el mismo dibujo en PNG para el SVG.
+/// </summary>
+/// <param name="Esquina">Su esquina de arriba a la izquierda en el lienzo, px.</param>
+/// <param name="Ancho">Lo que mide a lo ancho en el lienzo, px.</param>
+/// <param name="Alto">Lo que mide a lo alto en el lienzo, px.</param>
+/// <param name="AnchoPx">Sus pixeles a lo ancho.</param>
+/// <param name="AltoPx">Sus pixeles a lo alto.</param>
+/// <param name="Rgb">Los pixeles, tres bytes cada uno.</param>
+/// <param name="Png">El PNG de los mismos pixeles.</param>
+public sealed record ImagenRgb(Punto2D Esquina, double Ancho, double Alto, int AnchoPx, int AltoPx, byte[] Rgb, byte[] Png) : Primitiva
+{
+    /// <summary>Lo que dibuja la imagen, como primitivas (no se pintan: para quien revise el dibujo, como las pruebas).</summary>
+    public IReadOnlyList<Primitiva> Origen { get; init; } = Array.Empty<Primitiva>();
+}
+
 /// <summary>Un dibujo: el lienzo, su fondo y sus primitivas en el orden de pintado (la primera queda debajo).</summary>
 public sealed class Escena2D
 {

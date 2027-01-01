@@ -308,8 +308,8 @@ internal static class PruebaVistas25
         var (p, _, modos) = PruebaDesplazamientosEnLaMemoria.Memoria(carpetaHojas, carpeta, conModos: true);
         List<BloqueDibujo> Modos(ProyectoMemoria pm) => new ArmadorMemoria(carpeta).Armar(pm).Cuerpo.OfType<BloqueDibujo>()
             .Where(b => b.Figura.Huella.StartsWith("modos-3d|", StringComparison.Ordinal)).ToList();
-        bool Extruidas(List<BloqueDibujo> l) => l.Count == 3 && l.All(f => f.Figura.Escenas[0].Primitivas.Any(x => x.Capa is "barra-extruida" or "area-extruida"));
-        bool DeLineas(List<BloqueDibujo> l) => l.Count == 3 && l.All(f => f.Figura.Escenas[0].Primitivas.All(x => x.Capa is not ("barra-extruida" or "area-extruida")));
+        bool Extruidas(List<BloqueDibujo> l) => l.Count == 3 && l.All(f => f.Figura.Escenas[0].Planas().Any(x => x.Capa is "barra-extruida" or "area-extruida"));
+        bool DeLineas(List<BloqueDibujo> l) => l.Count == 3 && l.All(f => f.Figura.Escenas[0].Planas().All(x => x.Capa is not ("barra-extruida" or "area-extruida")));
 
         Check("[40.A] sin escoger nada (ni en la memoria ni en la hoja): los modos de 2.3.3 con líneas", DeLineas(Modos(p)));
         p.Figuras3D = EstiloDeVista3D.Extruido;
@@ -321,7 +321,7 @@ internal static class PruebaVistas25
             Extruidas(ext) && DeLineas(conLineas.Cuerpo.OfType<BloqueDibujo>().Where(b => b.Figura.Huella.StartsWith("modos-3d|", StringComparison.Ordinal)).ToList()));
         var desp = extruidas.Cuerpo.OfType<BloqueDibujo>().Where(b => b.Hoja == "DESPLAZAMIENTOS HORIZONTALES").ToList();
         Check("[40.A] … y los desplazamientos de 2.3.6 y 2.3.7 también", desp.Count == 4
-            && desp.All(f => f.Figura.Escenas[0].Primitivas.Any(x => x.Capa is "barra-extruida" or "area-extruida")), desp.Count.ToString(Inv));
+            && desp.All(f => f.Figura.Escenas[0].Planas().Any(x => x.Capa is "barra-extruida" or "area-extruida")), desp.Count.ToString(Inv));
 
         // La hoja con «Extruido» y la memoria con «Líneas»: gana la memoria; sin escoger en la memoria, la hoja.
         var cm = LibroCalculo.Abrir(modos!);
@@ -406,17 +406,18 @@ internal static class PruebaVistas25
             File.WriteAllBytes(Path.Combine(carpeta, VistasDelModelo.Nombre(v) + ".png"), pintadas[v].Png());
         }
 
-        Check("[40.D] cuatro vistas (frontal, lateral, posterior y azotea) de 2400 × 1860 px, en PNG con sus ppp",
-            pintadas.Count == 4 && pintadas.Values.All(x => x.Ancho == 2400 && x.Alto == 1860)
-            && pintadas.Values.All(x => x.Png() is var b && b.Length > 10_000 && MedidasImagen.Pixeles(b) == (2400, 1860) && MedidasImagen.Resolucion(b) is > 150));
+        // Ronda 26: recortadas al edificio (sin el fondo): cada una mide lo suyo, dentro de 2400 × 1860.
+        Check("[40.D] cuatro vistas (frontal, lateral, posterior y azotea) recortadas dentro de 2400 × 1860 px, en PNG con sus ppp",
+            pintadas.Count == 4 && pintadas.Values.All(x => x.Ancho is > 600 and <= 2400 && x.Alto is > 400 and <= 1860)
+            && pintadas.Values.All(x => x.Png() is var b && b.Length > 10_000 && MedidasImagen.Pixeles(b) == (x.Ancho, x.Alto) && MedidasImagen.Resolucion(b) is > 150));
         Check("[40.D] cada vista en unos segundos (menos de 20 s cada una, aquí sin tarjeta de video)", pintadas.Values.All(x => x.Milisegundos < 20_000),
             string.Join(" ", pintadas.Select(x => $"{x.Key} {x.Value.Milisegundos:0} ms")));
 
-        // Lo que se ve: el cielo arriba, el edificio en medio y cada material con su color.
+        // Lo que se ve (ronda 26: sin cielo ni piso): las esquinas en blanco, el edificio en medio y cada material con su color.
         var f = pintadas[VistaDelRender.Frontal];
-        var (cielo, _, _) = f.Pixel(f.Ancho / 2, 4) is var c0 ? ((int)c0.B - c0.R, 0, 0) : (0, 0, 0);
-        Check("[40.D] arriba, el cielo (azulado); las esquinas de abajo, el piso (claro)", cielo > 20
-            && f.Pixel(5, f.Alto - 5) is var piso && piso.R > 150 && Math.Abs(piso.R - piso.B) < 40);
+        Check("[40.D] sin fondo: las cuatro esquinas de cada vista en blanco (el papel), sin cielo azul ni piso gris",
+            pintadas.Values.All(v => new[] { v.Pixel(1, 1), v.Pixel(v.Ancho - 2, 1), v.Pixel(1, v.Alto - 2), v.Pixel(v.Ancho - 2, v.Alto - 2) }
+                .All(p => p.R >= 250 && p.G >= 250 && p.B >= 250)));
         int Cuenta(VistasDelModelo.VistaPintada v, Func<(byte R, byte G, byte B), bool> es)
         {
             var n = 0;
@@ -537,9 +538,12 @@ internal static class PruebaVistas25
             numeros.TryGetValue(s211, out var n1) && n1 == "2.1.1" && numeros.TryGetValue(s221, out var n2) && n2 == "2.2.1"
             && numeros.First(x => x.Key.Plantilla == "datos-salida").Value == "2.2" && numeros.First(x => x.Key.Plantilla == "sismo").Value == "2.3",
             string.Join(" ", numeros.Where(x => x.Key.Nivel > 1 && x.Value.StartsWith("2.", StringComparison.Ordinal)).Select(x => x.Value + " " + x.Key.Titulo)));
-        Check("[40.F] … con las cuatro vistas en 2.1.1 (PNG, 340 pt de ancho: dos por hoja) y las cuatro de 2.2.1 (EMF con su SVG, 440 pt)",
+        // Ronda 26: cada una del ancho en que caben dos con su pie en una hoja (DosPorHoja), sin pasar del ancho util ni de 440 pt en 2.2.1.
+        Check("[40.F] … con las cuatro vistas en 2.1.1 (PNG, dos por hoja) y las cuatro de 2.2.1 (EMF con su SVG, hasta 440 pt)",
             r.FigurasRender == 4 && r.FigurasIdentificacion == 4 && s211.Imagenes.Count == 4 && s221.Imagenes.Count == 4
-            && s211.Imagenes.All(i => i.Archivo.EndsWith(".png", StringComparison.Ordinal) && i.AnchoPt == 340 && File.Exists(ArchivoMemoria.Absoluta(carpeta, i.Archivo)))
+            && s211.Imagenes.All(i => i.Archivo.EndsWith(".png", StringComparison.Ordinal) && i.AnchoPt is > 200 and <= 504 && File.Exists(ArchivoMemoria.Absoluta(carpeta, i.Archivo))
+                                      && MedidasImagen.Pixeles(File.ReadAllBytes(ArchivoMemoria.Absoluta(carpeta, i.Archivo))) is var (px, py) && Math.Abs((double)i.AnchoPt! - DosPorHoja.AnchoPt(px, py, i.Pie)) < 0.01)
+            && s221.Imagenes.All(i => i.AnchoPt is > 200 and <= 440)
             && s221.Imagenes.All(i => i.Archivo.EndsWith(".emf", StringComparison.Ordinal) && File.Exists(Path.ChangeExtension(ArchivoMemoria.Absoluta(carpeta, i.Archivo), ".svg")))
             && File.Exists(ModeloParaVistas.Ruta(carpeta)) && r.Avisos.Count == 0, string.Join(" | ", r.Avisos));
         Check("[40.F] dice en qué va (el guardado, las cuatro vistas y las cuatro figuras)", pasos.Count == 9 && pasos.Any(x => x.Contains("vista frontal", StringComparison.Ordinal)), string.Join(" | ", pasos));
@@ -556,10 +560,10 @@ internal static class PruebaVistas25
             && html.Contains("Fig. 2.1 Vista frontal de la edificación en 3D", StringComparison.Ordinal), string.Join(" | ", figuras.Select(x => x.Numero + " " + x.Pie)));
         Check("[40.F] la vista previa: las de 2.2.1 con su SVG (el navegador no dibuja EMF) y cada una a su ancho",
             Regex.Matches(html, "secciones-(muros|barras)-[12]-[0-9a-f]+\\.svg").Count == 4 && !html.Contains(".emf\"", StringComparison.Ordinal)
-            && html.Contains("style=\"width:340pt\"", StringComparison.Ordinal) && html.Contains("style=\"width:440pt\"", StringComparison.Ordinal));
+            && s211.Imagenes.Concat(s221.Imagenes).All(i => html.Contains($"style=\"width:{i.AnchoPt!.Value.ToString("0.##", Inv)}pt\"", StringComparison.Ordinal)));
         var extents = Regex.Matches(w, "<wp:extent cx=\"(\\d+)\" cy=\"(\\d+)\"/>").Select(m => (long.Parse(m.Groups[1].Value, Inv) / 12700.0, long.Parse(m.Groups[2].Value, Inv) / 12700.0)).ToList();
-        Check("[40.F] en el Word: las cuatro vistas de 340 pt y las cuatro de 2.2.1 de 440 pt (EMF dentro del .docx)",
-            extents.Count(x => Math.Abs(x.Item1 - 340) < 0.5) == 4 && extents.Count(x => Math.Abs(x.Item1 - 440) < 0.5) == 4
+        Check("[40.F] en el Word: las cuatro vistas y las cuatro de 2.2.1 a su ancho (EMF dentro del .docx)",
+            s211.Imagenes.Concat(s221.Imagenes).All(i => extents.Any(x => Math.Abs(x.Item1 - i.AnchoPt!.Value) < 0.5))
             && Emfs(docx).Count >= 4 && w.Contains("Vista superior (azotea) de la edificación en 3D", StringComparison.Ordinal));
         RevisarSaltos(w, "el Word con las vistas del modelo");
 

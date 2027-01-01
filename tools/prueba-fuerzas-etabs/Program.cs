@@ -186,6 +186,34 @@ using (var cx = new EtabsConnection { Destino = EtabsConnection.ProgramaCsi.Etab
 
 Console.WriteLine();
 Console.WriteLine("=====================================================================");
+Console.WriteLine(" LOS ESTADOS DE CARGA Y LAS COMBINACIONES PARA 2.1.2 DE LA MEMORIA (CargasCsi, ronda 26)");
+Console.WriteLine("=====================================================================");
+
+Modelo();
+ModeloFalsoDeFuerzas.PesoPropio["CM"] = 1.0;
+ModeloFalsoDeFuerzas.SinPesoPropio.Add("VIENTO");
+
+using (var cx = new EtabsConnection { Destino = EtabsConnection.ProgramaCsi.Etabs })
+{
+    cx.Conectar();
+    var antes = Simulador.Unidades;
+    var c = CargasCsi.Leer(cx);
+    Check("los patrones con su tipo (eLoadPatternType) y su multiplicador de peso propio (LoadPatterns.GetLoadType y GetSelfWTMultiplier)",
+        string.Join(" ", c.Patrones.Select(p => $"{p.Nombre}:{p.Tipo}:{(p.PesoPropio is { } w ? w.ToString(CultureInfo.InvariantCulture) : "-")}")) == "CM:1:1 CV:3:0 SX:5:0 VIENTO:6:-",
+        string.Join(" ", c.Patrones.Select(p => $"{p.Nombre}:{p.Tipo}:{p.PesoPropio}")));
+    Check("los casos con su tipo (LoadCases.GetTypeOAPI: estático 1, espectro 4, modal 3, no lineal 2)",
+        string.Join(" ", c.Casos.Select(x => $"{x.Nombre}:{x.Tipo}")) == "CM:1 CV:1 SX:1 SY:4 MODAL:3 VIENTO:1 SISMO NL:2");
+    var env = c.Combinaciones.First(x => x.Nombre == "ENV");
+    Check("las combinaciones con su tipo y sus términos con su factor (RespCombo.GetTypeOAPI y GetCaseList); ENV es envolvente de combinaciones",
+        c.Combinaciones.Count == 6 && c.Combinaciones[0].Tipo == 0 && string.Join(" ", c.Combinaciones[0].Terminos.Select(t => t.Factor.ToString(CultureInfo.InvariantCulture) + "·" + t.Nombre)) == "1.3·CM 1.5·CV"
+        && env.Tipo == 1 && env.Terminos.All(t => t.EsCombinacion) && env.Terminos.Count == 3);
+    Check("lo que no responde se dice en español (el multiplicador de VIENTO) y lo demás se lee igual",
+        c.Avisos.Count == 1 && c.Avisos[0].Contains("«VIENTO»", StringComparison.Ordinal) && c.Avisos[0].Contains("GetSelfWTMultiplier", StringComparison.Ordinal), string.Join(" | ", c.Avisos));
+    Check("no cambia las unidades (no hace falta: tipos, multiplicadores y factores no tienen)", Simulador.Unidades == antes, Simulador.Unidades.ToString());
+}
+
+Console.WriteLine();
+Console.WriteLine("=====================================================================");
 Console.WriteLine(" EL MODELO CON SUS FUERZAS (Leer)");
 Console.WriteLine("=====================================================================");
 

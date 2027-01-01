@@ -64,7 +64,7 @@ internal sealed class LectorEmf
     {
         [1] = "HEADER", [14] = "EOF", [17] = "SETMAPMODE", [18] = "SETBKMODE", [19] = "SETPOLYFILLMODE", [22] = "SETTEXTALIGN", [24] = "SETTEXTCOLOR",
         [37] = "SELECTOBJECT", [38] = "CREATEPEN", [39] = "CREATEBRUSHINDIRECT", [40] = "DELETEOBJECT", [42] = "ELLIPSE", [43] = "RECTANGLE",
-        [82] = "EXTCREATEFONTINDIRECTW", [84] = "EXTTEXTOUTW", [86] = "POLYGON16", [87] = "POLYLINE16", [90] = "POLYPOLYLINE16", [70] = "COMMENT",
+        [82] = "EXTCREATEFONTINDIRECTW", [84] = "EXTTEXTOUTW", [86] = "POLYGON16", [87] = "POLYLINE16", [90] = "POLYPOLYLINE16", [70] = "COMMENT", [21] = "SETSTRETCHBLTMODE", [81] = "STRETCHDIBITS",
     };
 
     private sealed class Objeto
@@ -247,9 +247,32 @@ internal sealed class LectorEmf
                     fin = true;
                     break;
 
-                case 17 or 18 or 19:
+                case 17 or 18 or 19 or 21:
                     Mide(12);
                     break;
+
+                case 81:
+                {
+                    // EMR_STRETCHDIBITS (ronda 26): el BITMAPINFOHEADER y los pixeles dentro del registro, con sus medidas.
+                    var (offBmi, cbBmi, offBits, cbBits) = ((int)U(b, pos + 48), (int)U(b, pos + 52), (int)U(b, pos + 56), (int)U(b, pos + 60));
+
+                    if (offBmi < 80 || cbBmi < 40 || offBmi + cbBmi > t || offBits + cbBits > t || U(b, pos + offBmi) != 40)
+                    {
+                        Mal($"STRETCHDIBITS (registro {Registros}): la imagen no cabe en el registro");
+                        break;
+                    }
+
+                    var (bw, bh, bits) = (I(b, pos + offBmi + 4), I(b, pos + offBmi + 8), BitConverter.ToUInt16(b, pos + offBmi + 14));
+
+                    if (bits != 24 || bw <= 0 || bh <= 0 || cbBits != ((bw * 3) + 3) / 4 * 4 * bh)
+                    {
+                        Mal($"STRETCHDIBITS (registro {Registros}): {bw} × {bh} de {bits} bits con {cbBits} bytes");
+                    }
+
+                    var (x0, y0) = (I(b, pos + 24), I(b, pos + 28));
+                    Dibujos.Add(new DibujoEmf("imagen", new[] { (x0, y0), (x0 + I(b, pos + 72), y0 + I(b, pos + 76)) }, null, null, 0, Cadena: $"{bw}x{bh}"));
+                    break;
+                }
 
                 case 22:
                     Mide(12);

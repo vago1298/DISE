@@ -32,6 +32,8 @@ namespace CadLink.Memorias.Salida;
 //                         (TA_BASELINE) y a la izquierda, al centro o a la derecha de su punto, que
 //                         es como lo pone el SVG (SvgDeEscena con MedidasDeTexto), con Arial y el
 //                         avance de cada letra (el de Arial, que es el de Helvetica);
+//    EMR_SETSTRETCHBLTMODE, EMR_STRETCHDIBITS   una imagen de pixeles (ImagenRgb: la deformada con su malla de los modos y de los
+//                         desplazamientos, ronda 26) como DIB de 24 bits en su rectangulo, escalada con HALFTONE;
 //    EMR_EOF.
 //  Cada registro mide un multiplo de 4 bytes; el encabezado dice cuantos bytes y cuantos registros
 //  lleva el archivo y cuantas casillas de objetos usa.
@@ -73,7 +75,7 @@ public static class EmfDeEscena
     // Los registros que se escriben ([MS-EMF] 2.1.1).
     private const uint EmrHeader = 1, EmrEof = 14, EmrSetMapMode = 17, EmrSetBkMode = 18, EmrSetPolyFillMode = 19, EmrSetTextAlign = 22,
         EmrSetTextColor = 24, EmrSelectObject = 37, EmrCreatePen = 38, EmrCreateBrushIndirect = 39, EmrDeleteObject = 40, EmrEllipse = 42,
-        EmrRectangle = 43, EmrExtCreateFontIndirectW = 82, EmrExtTextOutW = 84, EmrPolygon16 = 86, EmrPolyline16 = 87, EmrPolyPolyline16 = 90;
+        EmrRectangle = 43, EmrSetStretchBltMode = 21, EmrStretchDiBits = 81, EmrExtCreateFontIndirectW = 82, EmrExtTextOutW = 84, EmrPolygon16 = 86, EmrPolyline16 = 87, EmrPolyPolyline16 = 90;
 
     // Los objetos de Windows que se seleccionan para soltar los propios ([MS-EMF] 2.1.31).
     private const uint NullBrush = 0x80000005, NullPen = 0x80000008, SystemFont = 0x8000000D;
@@ -174,6 +176,8 @@ public static class EmfDeEscena
     private sealed record PinturaCirculo(Punto2D Centro, double Radio, Rgb? Relleno, Rgb? Borde, double Grosor) : Pintura;
 
     private sealed record PinturaTexto(Texto Texto, Rgb Color) : Pintura;
+
+    private sealed record PinturaImagen(ImagenRgb Imagen) : Pintura;
 
     private static Rgb Opaco(Color32 c) => new(c.R, c.G, c.B);
 
@@ -322,6 +326,10 @@ public static class EmfDeEscena
                 case Texto t when t.Color.Visible && !string.IsNullOrEmpty(t.Cadena) && t.Tamano > 0:
                     res.Add(new PinturaTexto(t, Redondo(Sobre(t.Color, fondo))));
                     break;
+
+                case ImagenRgb im when im.AnchoPx > 0 && im.AltoPx > 0 && im.Rgb.Length >= im.AnchoPx * im.AltoPx * 3 && im.Ancho > 0 && im.Alto > 0:
+                    res.Add(new PinturaImagen(im));
+                    break;
             }
 
             if (despues.TryGetValue(i, out var luego))
@@ -441,7 +449,70 @@ public static class EmfDeEscena
             case PinturaTexto x:
                 Texto(r, dc, l, x);
                 break;
+
+            case PinturaImagen im:
+                Imagen(r, l, im.Imagen);
+                break;
         }
+    }
+
+    /// <summary>
+    /// EMR_STRETCHDIBITS: la imagen de pixeles (ronda 26) en su rectangulo, como DIB de 24 bits de abajo hacia arriba, con
+    /// EMR_SETSTRETCHBLTMODE en HALFTONE para que Word la escale bien.
+    /// </summary>
+    private static void Imagen(Registros r, Lienzo l, ImagenRgb im)
+    {
+        r.Entero(EmrSetStretchBltMode, 4);
+        var (x0, y0) = (l.X(im.Esquina.X), l.Y(im.Esquina.Y));
+        var (x1, y1) = (l.X(im.Esquina.X + im.Ancho), l.Y(im.Esquina.Y + im.Alto));
+        var (w, h) = (im.AnchoPx, im.AltoPx);
+        var renglon = ((w * 3) + 3) / 4 * 4;
+        r.Empezar(EmrStretchDiBits);
+        r.Rect(x0, y0, x1 - 1, y1 - 1);
+        r.W.Write(x0);
+        r.W.Write(y0);
+        r.W.Write(0);          // xSrc
+        r.W.Write(0);          // ySrc
+        r.W.Write(w);          // cxSrc
+        r.W.Write(h);          // cySrc
+        r.U(80);               // offBmiSrc
+        r.U(40);               // cbBmiSrc
+        r.U(120);              // offBitsSrc
+        r.U((uint)(renglon * h));
+        r.U(0);                // DIB_RGB_COLORS
+        r.U(0x00CC0020);       // SRCCOPY
+        r.W.Write(x1 - x0);    // cxDest
+        r.W.Write(y1 - y0);    // cyDest
+
+        // BITMAPINFOHEADER.
+        r.U(40);
+        r.W.Write(w);
+        r.W.Write(h);
+        r.W.Write((ushort)1);
+        r.W.Write((ushort)24);
+        r.U(0);
+        r.U((uint)(renglon * h));
+        r.W.Write(0);
+        r.W.Write(0);
+        r.U(0);
+        r.U(0);
+
+        var fila = new byte[renglon];
+
+        for (var y = h - 1; y >= 0; y--)
+        {
+            for (var x = 0; x < w; x++)
+            {
+                var k = ((y * w) + x) * 3;
+                fila[x * 3] = im.Rgb[k + 2];
+                fila[(x * 3) + 1] = im.Rgb[k + 1];
+                fila[(x * 3) + 2] = im.Rgb[k];
+            }
+
+            r.W.Write(fila);
+        }
+
+        r.Terminar();
     }
 
     /// <summary>EMR_POLYGON16 o EMR_POLYLINE16: la caja, cuantos puntos y los puntos (x, y de 16 bits).</summary>

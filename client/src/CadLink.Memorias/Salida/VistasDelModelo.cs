@@ -26,9 +26,14 @@ namespace CadLink.Memorias.Salida;
 //    5. Las texturas, en metros sobre la cara (no sobre la imagen: no se estiran): el concreto gris claro con su grano; la
 //       mamposteria de tabique rojo recocido (24 × 6 cm con juntas de 1 cm de mortero, cuatrapeado, cada tabique con su tono); el
 //       acero gris azulado metalico; la madera cafe con su veta a lo largo de la pieza.
-//    6. Las orillas de cada cara en gris oscuro, como las de ETABS (donde cambia el numero de cara), el piso gris claro con la sombra
-//       del edificio y el cielo degradado detras.
+//    6. Las orillas de cada cara en gris oscuro, como las de ETABS (donde cambia el numero de cara); hasta la ronda 25, el piso gris
+//       claro con la sombra del edificio y el cielo degradado detras.
 //  De que es cada pieza lo dice su material (ModeloParaVistas.De).
+//
+//  RONDA 26 («me gusta cómo lo pusiste, pero quítale el fondo»): sin cielo ni piso, el papel blanco; del piso solo queda la sombra
+//  del edificio, suave, de un sol mas alto que el de la luz (cerca del edificio: la de contacto), que se desvanece lejos de su planta; y
+//  la imagen recortada a lo que no es blanco con un margen de MargenDelRecorte, para que se vea mas grande en la hoja (del ancho en que
+//  caben dos con su pie en una hoja: DosPorHoja).
 //
 //  Escrito desde cero para CadLink.
 // ============================================================================
@@ -175,8 +180,14 @@ public static class VistasDelModelo
     /// <summary>Una vista pintada: sus pixeles (RGB, renglon por renglon) y cuanto tardo.</summary>
     public sealed record VistaPintada(int Ancho, int Alto, byte[] Rgb, double Milisegundos, int Caras, int Triangulos)
     {
-        /// <summary>El PNG, con los ppp de lo que mide en la memoria.</summary>
-        public byte[] Png() => Salida.Png.Rgb(Ancho, Alto, Rgb, Ancho / (AnchoEnLaMemoriaPt / 72.0));
+        /// <summary>El PNG, con los ppp de lo que mide en la memoria (AnchoEnLaMemoria).</summary>
+        public byte[] Png() => Salida.Png.Rgb(Ancho, Alto, Rgb, Ancho / (AnchoEnLaMemoria() / 72.0));
+
+        /// <summary>
+        /// Lo que mide a lo ancho en la memoria, pt (ronda 26): el ancho util de la hoja, sin pasar del alto que deja dos figuras con su pie
+        /// en una hoja (DosPorHoja).
+        /// </summary>
+        public double AnchoEnLaMemoria(string pie = "Vista superior (azotea) de la edificación en 3D") => DosPorHoja.AnchoPt(Ancho, Alto, pie);
 
         /// <summary>El color de un pixel.</summary>
         public (byte R, byte G, byte B) Pixel(int x, int y) => (Rgb[((y * Ancho) + x) * 3], Rgb[(((y * Ancho) + x) * 3) + 1], Rgb[(((y * Ancho) + x) * 3) + 2]);
@@ -245,7 +256,9 @@ public static class VistasDelModelo
 
         // 2. El mapa de sombras desde el sol (sin el piso: el no hace sombra).
         var sol = Sol(camara);
-        var sombras = new MapaDeSombras(tris.Where(t => t.Cara != piso).ToList(), sol, todos);
+        // Ronda 26: las sombras con un sol mas alto que el de la luz: sin el piso a la vista, una sombra larga sobre el papel se ve como
+        // una mancha; asi queda cerca del edificio (la de contacto), y el recorte no se alarga por ella.
+        var sombras = new MapaDeSombras(tris.Where(t => t.Cara != piso).ToList(), MallaDelModelo.Unitario(MallaDelModelo.Sumar(sol, (0, 0, 1.6))), todos);
 
         // 3. El color de cada pixel.
         var color = new float[w * h * 3];
@@ -262,7 +275,8 @@ public static class VistasDelModelo
 
                 if (cara < 0)
                 {
-                    col = Cielo(py / (double)h);
+                    // Ronda 26: sin cielo, el papel blanco («me gusta cómo lo pusiste, pero quítale el fondo»).
+                    col = (1, 1, 1);
                 }
                 else
                 {
@@ -334,7 +348,51 @@ public static class VistasDelModelo
             }
         });
 
-        return new VistaPintada(ancho, alto, rgb, reloj.Elapsed.TotalMilliseconds, caras.Count - 1, tris.Count);
+        // 6. Ronda 26: recortada al edificio y su sombra, con un margen chico (se ve mas grande en la hoja).
+        var (rx, ry, rw, rh) = Recorte(rgb, ancho, alto);
+        var recortada = new byte[rw * rh * 3];
+
+        for (var y = 0; y < rh; y++)
+        {
+            Array.Copy(rgb, (((ry + y) * ancho) + rx) * 3, recortada, y * rw * 3, rw * 3);
+        }
+
+        return new VistaPintada(rw, rh, recortada, reloj.Elapsed.TotalMilliseconds, caras.Count - 1, tris.Count);
+    }
+
+    /// <summary>Lo que no es blanco, px, por debajo de este valor en algun canal.</summary>
+    public const int CasiBlanco = 246;
+
+    /// <summary>El margen del recorte, como parte del lado mayor de lo que se ve.</summary>
+    public const double MargenDelRecorte = 0.025;
+
+    /// <summary>El rectangulo de lo que no es blanco (el edificio y su sombra), con su margen, dentro de la imagen.</summary>
+    internal static (int X, int Y, int W, int H) Recorte(byte[] rgb, int ancho, int alto)
+    {
+        int x0 = ancho, y0 = alto, x1 = -1, y1 = -1;
+
+        for (var y = 0; y < alto; y++)
+        {
+            for (var x = 0; x < ancho; x++)
+            {
+                var k = ((y * ancho) + x) * 3;
+
+                if (rgb[k] < CasiBlanco || rgb[k + 1] < CasiBlanco || rgb[k + 2] < CasiBlanco)
+                {
+                    (x0, y0, x1, y1) = (Math.Min(x0, x), Math.Min(y0, y), Math.Max(x1, x), Math.Max(y1, y));
+                }
+            }
+        }
+
+        if (x1 < 0)
+        {
+            return (0, 0, ancho, alto);
+        }
+
+        var m = (int)Math.Ceiling(MargenDelRecorte * Math.Max(x1 - x0 + 1, y1 - y0 + 1));
+        (x0, y0) = (Math.Max(0, x0 - m), Math.Max(0, y0 - m));
+        (x1, y1) = (Math.Min(ancho - 1, x1 + m), Math.Min(alto - 1, y1 + m));
+        return (x0, y0, x1 - x0 + 1, y1 - y0 + 1);
     }
 
     /// <summary>El triangulo recortado contra el plano a 0.1 m delante de la camara: uno, dos o ningun triangulo.</summary>
@@ -450,12 +508,8 @@ public static class VistasDelModelo
         return MallaDelModelo.Unitario(MallaDelModelo.Sumar(MallaDelModelo.Sumar(MallaDelModelo.Escalar(plano, 0.55), MallaDelModelo.Escalar(izquierda, 0.45)), (0, 0, 1.05)));
     }
 
-    /// <summary>El cielo detras: azul muy claro arriba, casi blanco abajo.</summary>
-    private static (double R, double G, double B) Cielo(double t)
-    {
-        var (a, b) = ((0.74, 0.84, 0.95), (0.93, 0.95, 0.97));
-        return (a.Item1 + ((b.Item1 - a.Item1) * t), a.Item2 + ((b.Item2 - a.Item2) * t), a.Item3 + ((b.Item3 - a.Item3) * t));
-    }
+    /// <summary>Que tan oscura es la sombra del edificio en el piso invisible (0 = sin sombra).</summary>
+    public const double SombraEnElPiso = 0.22;
 
     private static (double R, double G, double B) Sombrear(CaraDelModelo cara, (double X, double Y, double Z) n, (double X, double Y, double Z) p, Camara cam,
         (double X, double Y, double Z) sol, MapaDeSombras sombras, bool esPiso, double lado, (double X, double Y) centro)
@@ -475,13 +529,12 @@ public static class VistasDelModelo
 
         if (esPiso)
         {
-            // El piso: gris claro tibio que se desvanece hacia el cielo lejos del edificio.
-            var baseP = (0.86, 0.85, 0.82);
-            var f = 0.42 + (0.60 * (0.35 + (0.65 * luz)));
-            var lejos = Math.Clamp((Math.Sqrt(((p.X - centro.X) * (p.X - centro.X)) + ((p.Y - centro.Y) * (p.Y - centro.Y))) - (1.1 * lado)) / (1.6 * lado), 0, 1);
+            // Ronda 26: el piso ya no se ve (blanco, como el papel); solo queda la sombra suave del edificio sobre el, que se desvanece
+            // lejos de su planta: el edificio no flota en la hoja.
+            var lejos = Math.Clamp((Math.Sqrt(((p.X - centro.X) * (p.X - centro.X)) + ((p.Y - centro.Y) * (p.Y - centro.Y))) - (0.45 * lado)) / (0.9 * lado), 0, 1);
             lejos = lejos * lejos * (3 - (2 * lejos));
-            var (hr, hg, hb) = (0.93, 0.95, 0.97);
-            return ((baseP.Item1 * f * (1 - lejos)) + (hr * lejos), (baseP.Item2 * f * (1 - lejos)) + (hg * lejos), (baseP.Item3 * f * (1 - lejos)) + (hb * lejos));
+            var f = 1 - (SombraEnElPiso * (1 - luz) * (1 - lejos));
+            return (f, f, f);
         }
 
         var (r, g, b) = Textura(cara, n, p);
