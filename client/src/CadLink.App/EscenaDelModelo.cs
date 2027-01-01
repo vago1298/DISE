@@ -26,6 +26,31 @@ public static class EscenaDelModelo
     public static string Json(ModeloEtabs? modelo) =>
         EscenaVista3D.Json(modelo is null ? Enumerable.Empty<Pieza3D>() : modelo.Elementos.Select(Pieza));
 
+    /// <summary>
+    /// El modelo para las vistas de la memoria (2.1.1 y 2.2.1, ronda 25): las mismas piezas del visor con el tipo de su material
+    /// («tipos»: el eMatType de cada material, MaterialesCsi.Tipos). «leido»: cuando se leyo, como se dice en la memoria.
+    /// </summary>
+    public static ModeloParaVistas ParaLaMemoria(ModeloEtabs modelo, IReadOnlyDictionary<string, int> tipos, string leido)
+    {
+        ArgumentNullException.ThrowIfNull(modelo);
+        ArgumentNullException.ThrowIfNull(tipos);
+        var m = new ModeloParaVistas
+        {
+            Programa = string.IsNullOrWhiteSpace(modelo.Programa) ? "ETABS" : modelo.Programa,
+            Modelo = string.IsNullOrWhiteSpace(modelo.Archivo) ? string.Empty : System.IO.Path.GetFileName(modelo.Archivo),
+            Leido = leido,
+        };
+
+        foreach (var el in modelo.Elementos)
+        {
+            var p = Pieza(el);
+            p.TipoMaterial = tipos.TryGetValue(el.Material ?? string.Empty, out var t) ? ModeloParaVistas.NombreDelTipo(t) : string.Empty;
+            m.Piezas.Add(p);
+        }
+
+        return m;
+    }
+
     /// <summary>Un elemento del modelo como pieza del visor.</summary>
     public static Pieza3D Pieza(ElementoEtabs el)
     {
@@ -55,6 +80,8 @@ public static class EscenaDelModelo
             Peralte = el.PeralteM,
             AnguloGrados = el.AnguloGrados,
             Forma = el.Forma,
+            Material = el.Material,
+            Notas = el.Notas,
         };
 
         if (el.Vertices3D.Count >= 3 || el.Clase is ClaseElemento.Muro or ClaseElemento.Losa)

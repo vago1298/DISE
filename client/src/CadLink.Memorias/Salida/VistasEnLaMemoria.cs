@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using CadLink.Memorias.Proyecto;
 using CadLink.Memorias.Vista3D;
@@ -50,8 +51,22 @@ public static class VistasEnLaMemoria
     public static Resultado Agregar(ProyectoMemoria p, string carpeta, ModeloParaVistas modelo, Action<string>? avance = null)
     {
         ArgumentNullException.ThrowIfNull(p);
+        var hechas = Hacer(carpeta, modelo, avance);
+        Poner(p, hechas);
+        return hechas.Resultado;
+    }
+
+    /// <summary>Las figuras hechas para 2.1.1 y 2.2.1 (Hacer), listas para ponerlas en la memoria (Poner).</summary>
+    public sealed record Figuras(IReadOnlyList<ImagenMemoria> Render, IReadOnlyList<ImagenMemoria> Identificacion, Resultado Resultado);
+
+    /// <summary>
+    /// Los pasos 1 y 2 (guardar el modelo y hacer las figuras), sin tocar la memoria: la ventana lo corre en segundo plano y luego pone
+    /// las figuras (Poner) en su hilo, donde vive la memoria.
+    /// </summary>
+    public static Figuras Hacer(string carpeta, ModeloParaVistas modelo, Action<string>? avance = null)
+    {
         ArgumentNullException.ThrowIfNull(modelo);
-        var reloj = System.Diagnostics.Stopwatch.StartNew();
+        var reloj = Stopwatch.StartNew();
         var avisos = new List<string>();
 
         if (modelo.Piezas.Count == 0)
@@ -135,10 +150,17 @@ public static class VistasEnLaMemoria
             }
         }
 
+        return new Figuras(render, identificacion, new Resultado(render.Count, identificacion.Count, avisos, reloj.Elapsed.TotalSeconds));
+    }
+
+    /// <summary>Los pasos 3 y 4: 2.1.1 y 2.2.1 en su lugar (se crean si faltan) con sus figuras nuevas.</summary>
+    public static void Poner(ProyectoMemoria p, Figuras hechas)
+    {
+        ArgumentNullException.ThrowIfNull(p);
+        ArgumentNullException.ThrowIfNull(hechas);
         var (s211, s221) = Secciones(p);
-        Poner(s211, render);
-        Poner(s221, identificacion);
-        return new Resultado(render.Count, identificacion.Count, avisos, reloj.Elapsed.TotalSeconds);
+        Poner(s211, hechas.Render.ToList());
+        Poner(s221, hechas.Identificacion.ToList());
     }
 
     /// <summary>Las figuras de CadLink de la seccion, cambiadas por las nuevas en el mismo lugar (las demas se quedan).</summary>

@@ -638,7 +638,7 @@
                                     </StackPanel>
                                 </Border>
 
-                                <Border Style="{StaticResource TarjetaStyle}" Padding="8">
+                                <Border Style="{StaticResource TarjetaStyle}" Padding="8" Margin="0,0,0,8">
                                     <StackPanel>
                                         <TextBlock Text="3. Figuras (plantas, renders, capturas)" FontWeight="SemiBold" />
                                         <ListBox x:Name="MemImagenesList" MinHeight="40" MaxHeight="150" Margin="0,4,0,4"
@@ -651,8 +651,30 @@
                                             <Button Content="Desde archivo..." Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,4" Click="OnMemoriaAgregarImagen" />
                                             <Button Content="Quitar" Style="{StaticResource SecondaryButtonStyle}" Click="OnMemoriaQuitarImagen" />
                                         </WrapPanel>
+                                        <!-- Ronda 25: como salen los modos (2.3.3) y los desplazamientos (2.3.6 y 2.3.7) en la memoria. Solo en esas
+                                             secciones (MainWindow.VistasDelModelo.cs). -->
+                                        <Grid x:Name="MemFiguras3DPanel" Margin="0,6,0,0" Visibility="Collapsed">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Figuras 3D" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                            <ComboBox x:Name="MemFiguras3DCombo" Grid.Column="1" SelectedIndex="0" SelectionChanged="OnMemoriaFiguras3D"
+                                                      ToolTip="Cómo salen en la memoria las figuras 3D de CadLink (los modos de 2.3.3 y los desplazamientos de 2.3.6 y 2.3.7). Lo que escojas aquí gana a lo escogido en la vista de la hoja.">
+                                                <ComboBoxItem Content="Como en la vista de su hoja" />
+                                                <ComboBoxItem Content="Líneas" />
+                                                <ComboBoxItem Content="Extruido" />
+                                            </ComboBox>
+                                        </Grid>
                                     </StackPanel>
                                 </Border>
+
+                                <!-- Ronda 25: «Agregar vistas del modelo» (MainWindow.VistasDelModelo.cs): lee el modelo de ETABS o SAP2000 y llena 2.1.1 y 2.2.1. -->
+                                <Button x:Name="MemVistasDelModeloBoton" Content="Agregar vistas del modelo" Style="{StaticResource PrimaryButtonStyle}"
+                                        HorizontalAlignment="Left" Padding="10,4" Click="OnMemoriaAgregarVistasDelModelo"
+                                        ToolTip="Lee el modelo abierto en ETABS o SAP2000 (el programa que eliges en la pestaña ETABS) y pone en 2.1.1 sus vistas frontal, lateral, posterior y de la azotea (concreto, tabique, acero y madera) y en 2.2.1 los muros y las losas y las barras con el nombre de su sección. Si ya lo leíste, lo reemplaza." />
+                                <TextBlock Text="Lee ETABS o SAP2000 y llena 2.1.1 RENDERIZADO Y MODELO EN 3D y 2.2.1 IDENTIFICACIÓN DE ELEMENTOS." FontSize="11"
+                                           TextWrapping="Wrap" Margin="0,4,0,0" Foreground="{DynamicResource MutedTextBrush}" />
                             </StackPanel>
                         </ScrollViewer>
 

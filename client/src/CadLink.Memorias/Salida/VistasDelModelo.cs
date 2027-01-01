@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using CadLink.Memorias.Vista3D;
 
@@ -33,7 +34,7 @@ namespace CadLink.Memorias.Salida;
 // ============================================================================
 
 /// <summary>Las cuatro vistas de 2.1.1.</summary>
-public enum VistaDelModelo
+public enum VistaDelRender
 {
     Frontal,
     Lateral,
@@ -56,23 +57,23 @@ public static class VistasDelModelo
     public const double AnchoEnLaMemoriaPt = 340;
 
     /// <summary>Las cuatro, en el orden de la memoria.</summary>
-    public static readonly IReadOnlyList<VistaDelModelo> Todas = new[] { VistaDelModelo.Frontal, VistaDelModelo.Lateral, VistaDelModelo.Posterior, VistaDelModelo.Azotea };
+    public static readonly IReadOnlyList<VistaDelRender> Todas = new[] { VistaDelRender.Frontal, VistaDelRender.Lateral, VistaDelRender.Posterior, VistaDelRender.Azotea };
 
     /// <summary>El pie de cada figura (el de la memoria modelo: «Vista frontal de la edificación en 3D»).</summary>
-    public static string Pie(VistaDelModelo v) => v switch
+    public static string Pie(VistaDelRender v) => v switch
     {
-        VistaDelModelo.Frontal => "Vista frontal de la edificación en 3D",
-        VistaDelModelo.Lateral => "Vista lateral de la edificación en 3D",
-        VistaDelModelo.Posterior => "Vista posterior de la edificación en 3D",
+        VistaDelRender.Frontal => "Vista frontal de la edificación en 3D",
+        VistaDelRender.Lateral => "Vista lateral de la edificación en 3D",
+        VistaDelRender.Posterior => "Vista posterior de la edificación en 3D",
         _ => "Vista superior (azotea) de la edificación en 3D",
     };
 
     /// <summary>El nombre del archivo de cada vista («vista-frontal»).</summary>
-    public static string Nombre(VistaDelModelo v) => "vista-" + v switch
+    public static string Nombre(VistaDelRender v) => "vista-" + v switch
     {
-        VistaDelModelo.Frontal => "frontal",
-        VistaDelModelo.Lateral => "lateral",
-        VistaDelModelo.Posterior => "posterior",
+        VistaDelRender.Frontal => "frontal",
+        VistaDelRender.Lateral => "lateral",
+        VistaDelRender.Posterior => "posterior",
         _ => "azotea",
     };
 
@@ -119,16 +120,16 @@ public static class VistasDelModelo
     }
 
     /// <summary>El rumbo (desde el centro hacia el ojo, en planta, grados desde +X) y la elevacion de cada vista.</summary>
-    internal static (double Rumbo, double Elevacion) Angulos(VistaDelModelo v) => v switch
+    internal static (double Rumbo, double Elevacion) Angulos(VistaDelRender v) => v switch
     {
-        VistaDelModelo.Frontal => (-90 - 28, 20),
-        VistaDelModelo.Lateral => (0 - 28, 20),
-        VistaDelModelo.Posterior => (90 - 28, 20),
+        VistaDelRender.Frontal => (-90 - 28, 20),
+        VistaDelRender.Lateral => (0 - 28, 20),
+        VistaDelRender.Posterior => (90 - 28, 20),
         _ => (-90 - 6, 64),
     };
 
     /// <summary>La camara que encuadra los puntos desde el lado de la vista, con su margen, en una imagen de ancho × alto.</summary>
-    internal static Camara Encuadrar(IReadOnlyList<(double X, double Y, double Z)> puntos, VistaDelModelo v, int ancho, int alto, double margen = 0.06)
+    internal static Camara Encuadrar(IReadOnlyList<(double X, double Y, double Z)> puntos, VistaDelRender v, int ancho, int alto, double margen = 0.06)
     {
         double x0 = double.MaxValue, y0 = double.MaxValue, z0 = double.MaxValue, x1 = double.MinValue, y1 = double.MinValue, z1 = double.MinValue;
 
@@ -188,10 +189,10 @@ public static class VistasDelModelo
     }
 
     /// <summary>Pinta una vista del modelo (ancho × alto px). Sin piezas que dibujar, ArgumentException.</summary>
-    public static VistaPintada Pintar(ModeloParaVistas modelo, VistaDelModelo vista, int ancho = Ancho, int alto = Alto)
+    public static VistaPintada Pintar(ModeloParaVistas modelo, VistaDelRender vista, int ancho = Ancho, int alto = Alto)
     {
         ArgumentNullException.ThrowIfNull(modelo);
-        var reloj = System.Diagnostics.Stopwatch.StartNew();
+        var reloj = Stopwatch.StartNew();
         var caras = MallaDelModelo.Caras(modelo.Piezas);
 
         if (caras.Count == 0)
@@ -708,6 +709,6 @@ public static class VistasDelModelo
     }
 
     /// <summary>«Vista frontal · 2400 × 1860 px · 1.2 s» para los avisos y la prueba.</summary>
-    public static string Describir(VistaDelModelo v, VistaPintada p) =>
+    public static string Describir(VistaDelRender v, VistaPintada p) =>
         string.Create(CultureInfo.InvariantCulture, $"{Nombre(v)} · {p.Ancho} × {p.Alto} px · {p.Caras} caras, {p.Triangulos} triángulos · {p.Milisegundos / 1000:0.0} s");
 }

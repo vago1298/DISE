@@ -77,7 +77,7 @@ internal static class PruebaVistas25
         {
             var cual = conImagen ? "con imágenes de Excel" : "como tablas de Word";
             var doc = armador.Armar(p, imagenes: conImagen ? Imagenes(armador, p, carpeta) : null);
-            var b235 = De(doc, "2.3.5");
+            var b235 = Bloques(doc, "2.3.5");
             var croquis = b235.OfType<BloqueCroquis>().ToList();
             Check($"[40.B] 2.3.5 {cual}: ningún croquis de CadLink de las hojas de torsión (los cuadros de texto de Mo y de la excentricidad no se redibujan)",
                 croquis.Count == 0, string.Join(" | ", croquis.Select(c => c.Hoja + ": " + c.Nombre)));
@@ -138,7 +138,7 @@ internal static class PruebaVistas25
             {
                 var cual = (conImagen ? "con imágenes de Excel" : "como tablas de Word") + ", " + como;
                 var doc = armador.Armar(p, imagenes: conImagen ? Imagenes(armador, p, carpeta) : null);
-                var b235 = De(doc, "2.3.5");
+                var b235 = Bloques(doc, "2.3.5");
                 var tablas = b235.OfType<BloqueTabla>().ToList();
                 var imagenes = b235.OfType<BloqueImagenCalculo>().ToList();
                 Check($"[40.C] 2.3.5 {cual}: ningún pedazo sin nada que se vea (cada tabla con texto; ni una imagen de renglones en blanco)",
@@ -236,7 +236,7 @@ internal static class PruebaVistas25
             w.Length > 0 && dobles == 0 && sueltos == 0 && trasTabla == 0 && trasImagen == 0, $"{dobles} dobles, {sueltos} sueltos, {trasTabla} tras tabla, {trasImagen} tras imagen");
     }
 
-    private static List<Bloque> De(MemoriaArmada m, string numero)
+    private static List<Bloque> Bloques(MemoriaArmada m, string numero)
     {
         var i = m.Cuerpo.FindIndex(b => b is BloqueTitulo t && t.Numero == numero);
         var j = i < 0 ? -1 : m.Cuerpo.FindIndex(i + 1, b => b is BloqueTitulo);
@@ -350,24 +350,24 @@ internal static class PruebaVistas25
 
     private static void ElMaterial()
     {
-        MaterialDeVista De(string seccion, string material = "", string tipo = "", string forma = "RECT", TipoPieza3D t = TipoPieza3D.Columna) =>
+        MaterialDeVista Mat(string seccion, string material = "", string tipo = "", string forma = "RECT", TipoPieza3D t = TipoPieza3D.Columna) =>
             ModeloParaVistas.De(new Pieza3D { Tipo = t, Seccion = seccion, Material = material, TipoMaterial = tipo, Forma = forma });
         var casos = new (MaterialDeVista Sale, MaterialDeVista Debe, string Que)[]
         {
-            (De("MURO 15", "MAMPOSTERIA", t: TipoPieza3D.Muro), MaterialDeVista.Mamposteria, "material MAMPOSTERIA"),
-            (De("MURO DE TABIQUE 15CM", "CONC250", "concreto", t: TipoPieza3D.Muro), MaterialDeVista.Mamposteria, "TABIQUE en el nombre (gana al tipo)"),
-            (De("MAMPO/APLANADO INTERIOR 15 CM", t: TipoPieza3D.Muro), MaterialDeVista.Mamposteria, "MAMPO/APLANADO"),
-            (De("BLOCK 12", t: TipoPieza3D.Muro), MaterialDeVista.Mamposteria, "BLOCK"),
-            (De("IPR12X8"), MaterialDeVista.Acero, "IPR12X8"),
-            (De("C1", "A992Fy50"), MaterialDeVista.Acero, "material A992Fy50"),
-            (De("HSS 8X8X1/4"), MaterialDeVista.Acero, "HSS"),
-            (De("PTR 4X4"), MaterialDeVista.Acero, "PTR"),
-            (De("C-1", "MAT1", "acero"), MaterialDeVista.Acero, "tipo acero de ETABS"),
-            (De("W-1", forma: "I"), MaterialDeVista.Acero, "forma I"),
-            (De("VIGA MADERA 5X20"), MaterialDeVista.Madera, "MADERA"),
-            (De("K 15X20", "CONC"), MaterialDeVista.Concreto, "CONC"),
-            (De("LOSA 12", t: TipoPieza3D.Losa), MaterialDeVista.Concreto, "sin nada: concreto"),
-            (De("M1", "MAT2", "8", t: TipoPieza3D.Muro), MaterialDeVista.Mamposteria, "tipo 8 (Masonry)"),
+            (Mat("MURO 15", "MAMPOSTERIA", t: TipoPieza3D.Muro), MaterialDeVista.Mamposteria, "material MAMPOSTERIA"),
+            (Mat("MURO DE TABIQUE 15CM", "CONC250", "concreto", t: TipoPieza3D.Muro), MaterialDeVista.Mamposteria, "TABIQUE en el nombre (gana al tipo)"),
+            (Mat("MAMPO/APLANADO INTERIOR 15 CM", t: TipoPieza3D.Muro), MaterialDeVista.Mamposteria, "MAMPO/APLANADO"),
+            (Mat("BLOCK 12", t: TipoPieza3D.Muro), MaterialDeVista.Mamposteria, "BLOCK"),
+            (Mat("IPR12X8"), MaterialDeVista.Acero, "IPR12X8"),
+            (Mat("C1", "A992Fy50"), MaterialDeVista.Acero, "material A992Fy50"),
+            (Mat("HSS 8X8X1/4"), MaterialDeVista.Acero, "HSS"),
+            (Mat("PTR 4X4"), MaterialDeVista.Acero, "PTR"),
+            (Mat("C-1", "MAT1", "acero"), MaterialDeVista.Acero, "tipo acero de ETABS"),
+            (Mat("W-1", forma: "I"), MaterialDeVista.Acero, "forma I"),
+            (Mat("VIGA MADERA 5X20"), MaterialDeVista.Madera, "MADERA"),
+            (Mat("K 15X20", "CONC"), MaterialDeVista.Concreto, "CONC"),
+            (Mat("LOSA 12", t: TipoPieza3D.Losa), MaterialDeVista.Concreto, "sin nada: concreto"),
+            (Mat("M1", "MAT2", "8", t: TipoPieza3D.Muro), MaterialDeVista.Mamposteria, "tipo 8 (Masonry)"),
         };
         var mal = casos.Where(c => c.Sale != c.Debe).ToList();
         Check("[40.D] el material de cada pieza: el del modelo (nombre y tipo) o, si no dice, por el nombre de la sección; si nada, concreto",
@@ -398,7 +398,7 @@ internal static class PruebaVistas25
     {
         Directory.CreateDirectory(carpeta);
         var casa = CasaDeEjemplo();
-        var pintadas = new Dictionary<VistaDelModelo, VistasDelModelo.VistaPintada>();
+        var pintadas = new Dictionary<VistaDelRender, VistasDelModelo.VistaPintada>();
 
         foreach (var v in VistasDelModelo.Todas)
         {
@@ -413,7 +413,7 @@ internal static class PruebaVistas25
             string.Join(" ", pintadas.Select(x => $"{x.Key} {x.Value.Milisegundos:0} ms")));
 
         // Lo que se ve: el cielo arriba, el edificio en medio y cada material con su color.
-        var f = pintadas[VistaDelModelo.Frontal];
+        var f = pintadas[VistaDelRender.Frontal];
         var (cielo, _, _) = f.Pixel(f.Ancho / 2, 4) is var c0 ? ((int)c0.B - c0.R, 0, 0) : (0, 0, 0);
         Check("[40.D] arriba, el cielo (azulado); las esquinas de abajo, el piso (claro)", cielo > 20
             && f.Pixel(5, f.Alto - 5) is var piso && piso.R > 150 && Math.Abs(piso.R - piso.B) < 40);
@@ -434,7 +434,7 @@ internal static class PruebaVistas25
 
         var ladrillo = Cuenta(f, q => q.R > 90 && q.R > q.G * 1.6 && q.R > q.B * 1.8);
         var mortero = Cuenta(f, q => q.R > 150 && q.G > 140 && q.B > 120 && q.R - q.B is > 10 and < 45);
-        var acero = Cuenta(pintadas[VistaDelModelo.Lateral], q => q.B > q.R + 15 && q.B > 70 && q.G < 160 && q.R < 140);
+        var acero = Cuenta(pintadas[VistaDelRender.Lateral], q => q.B > q.R + 15 && q.B > 70 && q.G < 160 && q.R < 140);
         var madera = Cuenta(f, q => q.R > 60 && q.R > q.B * 1.6 && q.G > q.B * 1.15 && q.R < q.G * 1.6);
         var total = (f.Ancho / 3) * (f.Alto / 3);
         Check("[40.D] la vista frontal: los muros de tabique rojo (más del 10 % de la imagen), con sus juntas de mortero; la pérgola de madera; en la lateral, las columnas de acero",
@@ -446,17 +446,17 @@ internal static class PruebaVistas25
 
         // Cada vista desde su lado: las cuatro distintas y la de la azotea ve la losa de arriba más que ningún muro.
         var distintas = pintadas.Values.Select(x => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(x.Rgb))).Distinct().Count();
-        var azotea = pintadas[VistaDelModelo.Azotea];
+        var azotea = pintadas[VistaDelRender.Azotea];
         var concreto = Cuenta(azotea, q => Math.Abs(q.R - q.G) < 12 && Math.Abs(q.G - q.B) < 14 && q.R is > 150 and < 235);
         Check("[40.D] las cuatro vistas son distintas (cada una desde su lado) y la de la azotea es sobre todo losa de concreto",
             distintas == 4 && concreto > Cuenta(azotea, q => q.R > 90 && q.R > q.G * 1.6 && q.R > q.B * 1.8) * 2, $"{distintas} distintas, concreto {concreto}");
-        Check("[40.D] pintar dos veces da la misma imagen (sin azar)", VistasDelModelo.Pintar(casa, VistaDelModelo.Lateral, 600, 465).Rgb
-            .AsSpan().SequenceEqual(VistasDelModelo.Pintar(casa, VistaDelModelo.Lateral, 600, 465).Rgb));
+        Check("[40.D] pintar dos veces da la misma imagen (sin azar)", VistasDelModelo.Pintar(casa, VistaDelRender.Lateral, 600, 465).Rgb
+            .AsSpan().SequenceEqual(VistasDelModelo.Pintar(casa, VistaDelRender.Lateral, 600, 465).Rgb));
         var errorVacio = false;
 
         try
         {
-            VistasDelModelo.Pintar(new ModeloParaVistas(), VistaDelModelo.Frontal);
+            VistasDelModelo.Pintar(new ModeloParaVistas(), VistaDelRender.Frontal);
         }
         catch (ArgumentException)
         {
