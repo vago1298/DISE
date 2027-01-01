@@ -503,9 +503,97 @@
                         <!-- Derecha: la seccion elegida -->
                         <ScrollViewer Grid.Column="4" VerticalScrollBarVisibility="Auto">
                             <StackPanel x:Name="MemoriaEditorPanel" IsEnabled="False">
-                                <!-- La seccion elegida, en cuatro pasos con su numero. -->
+                                <!-- La seccion elegida, en tres pasos con su numero. -->
                                 <TextBlock x:Name="MemSeccionTitulo" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,6"
                                            Foreground="{DynamicResource BrandDarkBrush}" Text="Elige un capítulo o sección de la lista" />
+
+                                <!-- Lo que era el paso «3. Hoja de cálculo» (ronda 21: el usuario lo quito del panel): el libro de la seccion, «Usar
+                                     estos datos en la memoria», Editar en CadLink, Abrir en Excel, Cambiar libro..., las hojas que salen y su rango, los
+                                     dibujos de CadLink y como se pega. Va en una ventanita que abre este boton (MainWindow.MemoriaLibro.cs); los nombres
+                                     son los de antes, asi MainWindow.Memorias.cs no cambia. El boton se llama MemFuentePanel: se esconde en las secciones
+                                     sin libro, como se escondia el paso 3; con los datos de ejemplo de la plantilla sin «Usar estos datos» lo dice. -->
+                                <Button x:Name="MemFuentePanel" HorizontalAlignment="Left" Margin="0,0,0,8" Padding="10,3" Click="OnMemoriaHojasDelLibro"
+                                        IsVisibleChanged="OnMemoriaHojasDelLibroVisible"
+                                        ToolTip="El libro de Excel de esta sección: qué hojas salen en la memoria y con qué rango, sus datos de ejemplo, editarlo en CadLink o en Excel, o cambiarlo.">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
+                                            <Setter Property="Content" Value="Hojas y datos del libro…" />
+                                            <Style.Triggers>
+                                                <MultiDataTrigger>
+                                                    <MultiDataTrigger.Conditions>
+                                                        <Condition Binding="{Binding Visibility, ElementName=MemUsarEjemploCheck}" Value="Visible" />
+                                                        <Condition Binding="{Binding IsChecked, ElementName=MemUsarEjemploCheck}" Value="False" />
+                                                    </MultiDataTrigger.Conditions>
+                                                    <Setter Property="Content" Value="Hojas y datos del libro… · datos de ejemplo: no sale" />
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource WarningBrush}" />
+                                                </MultiDataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                                <Popup x:Name="MemLibroPopup" PlacementTarget="{Binding ElementName=MemFuentePanel}" Placement="Bottom" StaysOpen="False"
+                                       AllowsTransparency="False" PopupAnimation="None">
+                                    <Border Style="{StaticResource TarjetaStyle}" Padding="10,8" Margin="0" Width="400" Button.Click="OnMemoriaLibroPopupClick">
+                                        <ScrollViewer MaxHeight="560" VerticalScrollBarVisibility="Auto">
+                                            <StackPanel>
+                                                <TextBlock Text="Hojas y datos del libro de esta sección" FontWeight="SemiBold" />
+                                                <TextBlock x:Name="MemLibroText" TextWrapping="Wrap" FontSize="11.5" Margin="0,2,0,6"
+                                                           Foreground="{DynamicResource MutedTextBrush}" />
+                                                <!-- Solo con un libro que todavia tiene los datos de ejemplo de su plantilla (ArmadorMemoria.TieneDatosDeEjemplo). -->
+                                                <CheckBox x:Name="MemUsarEjemploCheck" Content="Usar estos datos en la memoria" Margin="0,0,0,6" Visibility="Collapsed"
+                                                          Checked="OnMemoriaUsarEjemplo" Unchecked="OnMemoriaUsarEjemplo"
+                                                          ToolTip="Los datos de este libro son los de ejemplo de la plantilla. Márcala si son a propósito los de esta obra: la sección sale en la memoria como cualquier otra." />
+                                                <WrapPanel Margin="0,0,0,6">
+                                                    <Button Content="Editar en CadLink" Style="{StaticResource PrimaryButtonStyle}" Margin="0,0,6,4"
+                                                            Click="OnMemoriaEditarEnCadLink"
+                                                            ToolTip="Escribe los datos en CadLink; Excel calcula por detrás y la memoria se actualiza sola." />
+                                                    <Button Content="Abrir en Excel" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,4"
+                                                            Click="OnMemoriaAbrirExcel"
+                                                            ToolTip="Abre el libro de esta memoria en Excel. Lo que escribas ahí se ve en la vista previa al momento." />
+                                                    <Button Content="Cambiar libro..." Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,0,4" Click="OnMemoriaCambiarLibro" />
+                                                </WrapPanel>
+                                                <TextBlock Text="Hojas que salen en la memoria" FontSize="11.5" FontWeight="SemiBold" />
+                                                <Grid Margin="0,2,0,0">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="90" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="Hoja" FontSize="10.5" Foreground="{DynamicResource MutedTextBrush}" />
+                                                    <TextBlock Grid.Column="1" Text="Rango (opcional)" FontSize="10.5" Foreground="{DynamicResource MutedTextBrush}"
+                                                               ToolTip="Vacío: el área de impresión de la hoja, o todo lo usado. Ejemplo: A1:K60." />
+                                                </Grid>
+                                                <ItemsControl x:Name="MemHojasList" Margin="0,2,0,6">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <Grid Margin="0,1">
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="*" />
+                                                                    <ColumnDefinition Width="90" />
+                                                                </Grid.ColumnDefinitions>
+                                                                <CheckBox Content="{Binding Etiqueta}" IsChecked="{Binding Incluida, Mode=TwoWay}" VerticalAlignment="Center" />
+                                                                <TextBox Grid.Column="1" Text="{Binding Rango, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                         ToolTip="Vacío: el área de impresión de la hoja. Ejemplo: A1:K60" />
+                                                            </Grid>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                                <!-- Solo con un libro que lleva dibujos de CadLink (el diagrama de interaccion 3D de columnas y muros, el refuerzo del muro). -->
+                                                <CheckBox x:Name="MemDiagramasCheck" Content="Con sus dibujos de CadLink como figuras (diagrama de interacción 3D, refuerzo del muro)" Margin="0,0,0,6" Visibility="Collapsed"
+                                                          Checked="OnMemoriaSeccionCambiada" Unchecked="OnMemoriaSeccionCambiada"
+                                                          ToolTip="Los dibujos que hace CadLink con los datos (la superficie de interacción con las demandas y el contorno Mx–My, el refuerzo del muro), como figuras numeradas después de los cálculos de su hoja. Sin marcar, la sección sale solo con sus hojas." />
+                                                <Expander Header="Cómo se pega" FontSize="11.5">
+                                                    <StackPanel Margin="4,4,0,0">
+                                                        <CheckBox x:Name="MemComoImagenCheck" Content="Como imagen de Excel (como en tu memoria)" Margin="0,0,0,4"
+                                                                  Checked="OnMemoriaSeccionCambiada" Unchecked="OnMemoriaSeccionCambiada"
+                                                                  ToolTip="Sale igual a la hoja, con su formato condicional. Sin marcar, va como tabla de Word (editable en Word)." />
+                                                        <CheckBox x:Name="MemHojaPorPaginaCheck" Content="Cada hoja en página nueva"
+                                                                  Checked="OnMemoriaSeccionCambiada" Unchecked="OnMemoriaSeccionCambiada" />
+                                                    </StackPanel>
+                                                </Expander>
+                                            </StackPanel>
+                                        </ScrollViewer>
+                                    </Border>
+                                </Popup>
 
                                 <Border Style="{StaticResource TarjetaStyle}" Padding="8" Margin="0,0,0,8">
                                     <StackPanel>
@@ -550,68 +638,9 @@
                                     </StackPanel>
                                 </Border>
 
-                                <Border x:Name="MemFuentePanel" Style="{StaticResource TarjetaStyle}" Padding="8" Margin="0,0,0,8">
-                                    <StackPanel>
-                                        <TextBlock Text="3. Hoja de cálculo" FontWeight="SemiBold" />
-                                        <TextBlock x:Name="MemLibroText" TextWrapping="Wrap" FontSize="11.5" Margin="0,2,0,6"
-                                                   Foreground="{DynamicResource MutedTextBrush}" />
-                                        <!-- Solo con un libro que todavia tiene los datos de ejemplo de su plantilla (ArmadorMemoria.TieneDatosDeEjemplo). -->
-                                        <CheckBox x:Name="MemUsarEjemploCheck" Content="Usar estos datos en la memoria" Margin="0,0,0,6" Visibility="Collapsed"
-                                                  Checked="OnMemoriaUsarEjemplo" Unchecked="OnMemoriaUsarEjemplo"
-                                                  ToolTip="Los datos de este libro son los de ejemplo de la plantilla. Márcala si son a propósito los de esta obra: la sección sale en la memoria como cualquier otra." />
-                                        <WrapPanel Margin="0,0,0,6">
-                                            <Button Content="Editar en CadLink" Style="{StaticResource PrimaryButtonStyle}" Margin="0,0,6,4"
-                                                    Click="OnMemoriaEditarEnCadLink"
-                                                    ToolTip="Escribe los datos en CadLink; Excel calcula por detrás y la memoria se actualiza sola." />
-                                            <Button Content="Abrir en Excel" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,4"
-                                                    Click="OnMemoriaAbrirExcel"
-                                                    ToolTip="Abre el libro de esta memoria en Excel. Lo que escribas ahí se ve en la vista previa al momento." />
-                                            <Button Content="Cambiar libro..." Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,0,4" Click="OnMemoriaCambiarLibro" />
-                                        </WrapPanel>
-                                        <TextBlock Text="Hojas que salen en la memoria" FontSize="11.5" FontWeight="SemiBold" />
-                                        <Grid Margin="0,2,0,0">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="90" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Text="Hoja" FontSize="10.5" Foreground="{DynamicResource MutedTextBrush}" />
-                                            <TextBlock Grid.Column="1" Text="Rango (opcional)" FontSize="10.5" Foreground="{DynamicResource MutedTextBrush}"
-                                                       ToolTip="Vacío: el área de impresión de la hoja, o todo lo usado. Ejemplo: A1:K60." />
-                                        </Grid>
-                                        <ItemsControl x:Name="MemHojasList" Margin="0,2,0,6">
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate>
-                                                    <Grid Margin="0,1">
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="*" />
-                                                            <ColumnDefinition Width="90" />
-                                                        </Grid.ColumnDefinitions>
-                                                        <CheckBox Content="{Binding Etiqueta}" IsChecked="{Binding Incluida, Mode=TwoWay}" VerticalAlignment="Center" />
-                                                        <TextBox Grid.Column="1" Text="{Binding Rango, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                                 ToolTip="Vacío: el área de impresión de la hoja. Ejemplo: A1:K60" />
-                                                    </Grid>
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
-                                        <!-- Solo con un libro que lleva dibujos de CadLink (el diagrama de interaccion 3D de columnas y muros, el refuerzo del muro). -->
-                                        <CheckBox x:Name="MemDiagramasCheck" Content="Con sus dibujos de CadLink como figuras (diagrama de interacción 3D, refuerzo del muro)" Margin="0,0,0,6" Visibility="Collapsed"
-                                                  Checked="OnMemoriaSeccionCambiada" Unchecked="OnMemoriaSeccionCambiada"
-                                                  ToolTip="Los dibujos que hace CadLink con los datos (la superficie de interacción con las demandas y el contorno Mx–My, el refuerzo del muro), como figuras numeradas después de los cálculos de su hoja. Sin marcar, la sección sale solo con sus hojas." />
-                                        <Expander Header="Cómo se pega" FontSize="11.5">
-                                            <StackPanel Margin="4,4,0,0">
-                                                <CheckBox x:Name="MemComoImagenCheck" Content="Como imagen de Excel (como en tu memoria)" Margin="0,0,0,4"
-                                                          Checked="OnMemoriaSeccionCambiada" Unchecked="OnMemoriaSeccionCambiada"
-                                                          ToolTip="Sale igual a la hoja, con su formato condicional. Sin marcar, va como tabla de Word (editable en Word)." />
-                                                <CheckBox x:Name="MemHojaPorPaginaCheck" Content="Cada hoja en página nueva"
-                                                          Checked="OnMemoriaSeccionCambiada" Unchecked="OnMemoriaSeccionCambiada" />
-                                            </StackPanel>
-                                        </Expander>
-                                    </StackPanel>
-                                </Border>
-
                                 <Border Style="{StaticResource TarjetaStyle}" Padding="8">
                                     <StackPanel>
-                                        <TextBlock Text="4. Figuras (plantas, renders, capturas)" FontWeight="SemiBold" />
+                                        <TextBlock Text="3. Figuras (plantas, renders, capturas)" FontWeight="SemiBold" />
                                         <ListBox x:Name="MemImagenesList" MinHeight="40" MaxHeight="150" Margin="0,4,0,4"
                                                  SelectionChanged="OnMemoriaImagenElegida" DisplayMemberPath="Archivo" />
                                         <TextBlock Text="Pie de la figura (el «Fig. 1.1» se pone solo)" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" />

@@ -2631,10 +2631,21 @@ Las dibuja CadLink, sin Excel y sin ETABS. En la vista previa van como SVG y en 
 
 Una sección cuyo libro todavía tiene los datos de ejemplo de su plantilla no sale en la memoria (ver «Solo lo del modelo: los libros de ejemplo no salen»). Si esos datos son a propósito los de la obra, marca **«Usar estos datos en la memoria»** en la sección: la sección sale como cualquier otra, sin aviso.
 
-- La casilla está debajo del nombre del libro, en «3. Hoja de cálculo», y solo aparece cuando el libro tiene los datos de ejemplo. Con ella marcada, ese renglón dice «van en la memoria porque marcaste…».
+- La casilla está debajo del nombre del libro, en la ventanita «Hojas y datos del libro…» de la sección (ver «El editor de la sección: tres pasos», abajo), y solo aparece cuando el libro tiene los datos de ejemplo. Con ella marcada, ese renglón dice «van en la memoria porque marcaste…». Mientras no está marcada, el botón dice «Hojas y datos del libro… · datos de ejemplo: no sale».
 - Es de cada sección. En dos trabes del mismo libro, cada una lleva la suya.
 - Se guarda en el archivo de la memoria (`UsarDatosDeEjemplo`). Una memoria hecha antes la abre apagada.
 - Si cambias de libro en la sección, se apaga.
+
+### El editor de la sección: tres pasos (ronda 21)
+
+«Elimina el punto 3. de la tabla izquierda de la memoria de cálculo, y el punto 4 conviértelo en el punto 3.» El panel de la sección elegida (pestaña Memoria) quedó con **1. Nombre y lugar**, **2. Texto (opcional)** y **3. Figuras**. Lo que estaba en el paso «3. Hoja de cálculo» no se perdió: está en el botón **«Hojas y datos del libro…»**, debajo del título de la sección (solo en las secciones con libro), que abre una ventanita con lo mismo de antes:
+
+- el nombre del libro y si tiene los datos de ejemplo de su plantilla, con «Usar estos datos en la memoria»;
+- «Editar en CadLink», «Abrir en Excel» y «Cambiar libro...» (los botones cierran la ventanita);
+- «Hojas que salen en la memoria», con su rango;
+- «Con sus dibujos de CadLink como figuras» y «Cómo se pega» (como imagen de Excel, cada hoja en página nueva).
+
+Se cierra al pulsar fuera de ella. Editar el libro también se puede desde la pestaña Hojas de cálculo (su panel de la izquierda pinta de verde las hojas que están en la memoria, pero no las pone ni las quita); escoger las hojas, sus rangos, los datos de ejemplo y cambiar el libro solo están en esa ventanita.
 
 ## FRes y FSit como PRODISIS
 
@@ -2711,6 +2722,12 @@ En ESPECTRO (EPR) no se ponen: su terreno y su zona salen de ER, y su a0r (la de
 - **«2» no es «II» para la hoja.** La hoja compara el texto tal cual (C6 = "II" y la tabla de Ta, Tb, FSit y FRes por zona y terreno). Escribir «2» (en la vista como hoja la celda es una caja de texto) lo guardaba como número y dejaba la hoja en #N/A; «Tipo II» dejaba el espectro en #N/A. Ahora «2», «Tipo II», « ii » o «terreno tipo I» se escriben como los pide la hoja («II», «I»…, el texto de su lista), y lo que no es I, II ni III (por ejemplo «IV») no se escribe y se dice por qué, como la validación de datos de Excel.
 - **Con el libro abierto en Excel** (o en la vista de Excel de CadLink), lo escribe Excel: R16 y S16 de la copia son números que puso CadLink, así que Excel se quedaba con los del terreno de antes. Ahora, al cambiar el terreno o la a0r desde la vista de CadLink, también se escriben en Excel los de PRODISIS. Si cambias C6 directamente en Excel, FSit y FRes se corrigen al volver a abrir la copia en CadLink.
 - **El botón queda pulsado al momento.** Antes esperaba la respuesta de CadLink y, si CadLink seguía calculando lo anterior, el clic se perdía sin decir nada; ahora lo dice («CadLink todavía está calculando lo anterior: vuelve a pulsar»).
+
+### Lo que sale dos veces se queda igual (ronda 21)
+
+«Corrige que para que cualquiera de los dos que presione el otro se actualice en automático.» En ESPECTRO (ER) el terreno está en los botones I, II, III de la ficha «Sitio» y en la lista «Tipo de suelo» de «Sitio y suelo»; la zona, en la leyenda del mapa, en la ficha y en la lista «Zona sísmica»; la a0r y la Tr, en el recuadro y en sus cajas de «Sitio y suelo». Ahora lo que se pulsa, se escoge o se escribe en un lugar se pone en el otro **al momento**, sin esperar a CadLink, y lo que contesta CadLink se pone en los dos.
+
+Lo que fallaba: una lista se queda con el foco después de escogerla (así es Chromium, el de la vista), y la página no le ponía lo que mandaba CadLink a la caja que tenía el foco, para no pisar lo que se está escribiendo. Así, después de escoger B en «Zona sísmica» y pulsar C en el mapa (que no toma el foco), la leyenda y la ficha decían C y la lista se quedaba en B. Además, cada lugar esperaba la respuesta de CadLink para cambiar. Ahora a una lista siempre se le pone lo que manda CadLink (no se escribe a medias), y a una caja con el foco también, si no tiene algo escrito sin mandar. Pruebas: sección [31.4] de `tools/prueba-memorias` (con node, `js/sismo21.js`).
 
 ### FSit y FRes de ESPECTRO (EPR) (ronda 19)
 
