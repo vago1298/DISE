@@ -593,6 +593,8 @@ public sealed partial class ArmadorMemoria
     {
         _imagenes = imagenes;
         _datos = p.Datos;
+        _librosDeLaMemoria = p.Secciones.Where(x => x.Incluir && x.Fuente is { Archivo.Length: > 0 }).Select(x => ArchivoMemoria.Absoluta(Carpeta, x.Fuente!.Archivo))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var portada = string.IsNullOrWhiteSpace(p.Datos.ImagenPortada) ? null : ArchivoMemoria.Absoluta(Carpeta, p.Datos.ImagenPortada);
         var doc = new MemoriaArmada { Datos = p.Datos, ImagenPortada = portada is not null && File.Exists(portada) ? portada : null };
 
@@ -823,7 +825,12 @@ public sealed partial class ArmadorMemoria
             if (f.Diagramas && libro.Hoja(hojas[i].Nombre) is { } hd
                 && i == hojas.FindLastIndex(x => ReferenceEquals(libro.Hoja(x.Nombre), hd)))
             {
-                AgregarDibujos(doc, ruta, libro, hd, vivos, numero, titulo, siguienteFigura);
+                // Las partes de la hoja que lleva esta seccion (sin rango, toda): los desplazamientos dibujan solo las suyas.
+                var entradas = hojas.Where(x => x.Grafico is null && ReferenceEquals(libro.Hoja(x.Nombre), hd)).ToList();
+                var rangos = entradas.Count == 0 || entradas.Any(x => string.IsNullOrWhiteSpace(x.Rango))
+                    ? null
+                    : entradas.SelectMany(x => TablaDeHoja.Rangos(libro, hd, x.Rango)).ToList();
+                AgregarDibujos(doc, ruta, libro, hd, vivos, numero, titulo, siguienteFigura, rangos);
             }
 
             // La nota de la a0r y la c de PRODISIS (capturadas por el usuario), despues de la hoja de espectro, con o sin los dibujos.
@@ -1198,6 +1205,10 @@ public sealed partial class ArmadorMemoria
 
     // Los datos de la memoria que se esta armando (los campos de los pies de las figuras).
     private DatosMemoria _datos = new();
+
+    // Los libros de las secciones de la memoria que se arma (rutas completas): un dibujo de una hoja puede usar otro (los desplazamientos,
+    // el modelo del libro de los modos).
+    private List<string> _librosDeLaMemoria = new();
 
     public static string ClaveVivo(string ruta, string hoja, RangoCeldas r) => $"{Clave(ruta)}|{hoja}|{r}";
 

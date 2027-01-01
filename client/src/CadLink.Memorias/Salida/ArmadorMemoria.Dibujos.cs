@@ -29,7 +29,7 @@ public sealed partial class ArmadorMemoria
 
     private void AgregarDibujos(MemoriaArmada doc, string ruta, LibroConFormato libro, HojaConFormato hoja,
         IReadOnlyDictionary<string, IReadOnlyDictionary<(int Fila, int Columna), object?>>? vivos, string numero, string titulo,
-        Func<string> siguienteFigura)
+        Func<string> siguienteFigura, IReadOnlyList<RangoCeldas>? rangos = null)
     {
         var dibujos = DibujosDeLaMemoria.Registrados.Where(d => d.PuedeLlevar(libro, hoja.Nombre)).ToList();
 
@@ -39,12 +39,21 @@ public sealed partial class ArmadorMemoria
         }
 
         string firma;
+        var otros = _librosDeLaMemoria.Where(x => !string.Equals(Clave(x), Clave(ruta), StringComparison.Ordinal)).ToList();
 
         try
         {
             var fi = new FileInfo(ruta);
             firma = fi.LastWriteTimeUtc.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|"
                     + fi.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|" + Huella(DatosEnVivo(ruta, vivos));
+
+            // Un dibujo que usa los otros libros de la memoria (los desplazamientos, el modelo de los modos) se rehace si cambian.
+            if (dibujos.Any(d => d is DesplazamientosEnLaMemoria))
+            {
+                firma += "|" + string.Join(";", otros.Select(x => File.Exists(x)
+                    ? x + "@" + new FileInfo(x).LastWriteTimeUtc.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture) + "," + new FileInfo(x).Length.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    : x));
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -52,7 +61,7 @@ public sealed partial class ArmadorMemoria
             return;
         }
 
-        var cual = Clave(ruta) + "|" + hoja.Nombre;
+        var cual = Clave(ruta) + "|" + hoja.Nombre + (rangos is null ? string.Empty : "|" + string.Join(",", rangos));
         (string Firma, List<FiguraDeCadLink> Figuras, List<string> Avisos) hechas;
 
         lock (_candado)
@@ -72,7 +81,12 @@ public sealed partial class ArmadorMemoria
             }
             else
             {
-                var hd = new HojaParaDibujar(ruta, libro, hoja, calc);
+                var hd = new HojaParaDibujar(ruta, libro, hoja, calc)
+                {
+                    Rangos = rangos,
+                    OtrosLibros = otros,
+                    AbrirLibro = r => Libro(r, out _),
+                };
 
                 foreach (var d in dibujos)
                 {

@@ -72,6 +72,8 @@ internal static class Program
 
     private const string Titulo32 = "[32] Los modos 1, 2 y 3 deformados en 3D en 2.3.3, debajo de la tabla de modos (figuras numeradas, SVG y EMF)";
 
+    private const string Titulo34 = "[34] Cómo se mueve el edificio: los desplazamientos de servicio y de colapso en 3D en 2.3.6 y 2.3.7, debajo de sus tablas (figuras numeradas, SVG y EMF), y el cortante basal del recuadro contra sus tres mínimos";
+
     private const string Titulo26 = "[26] La gráfica del espectro y el mapa sísmico en 2.3.2 (sin Excel, SVG y EMF), y «Usar estos datos en la memoria»";
 
     private static int Main(string[] args)
@@ -349,6 +351,21 @@ internal static class Program
             PruebaModosEnLaMemoria.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(Path.GetTempPath(), "prueba-memorias-modos3d"), Check);
             Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
             return Fallos.Count == 0 ? 0 : 1;
+        }
+
+        // «dotnet run -- desplazamientos»: solo la seccion [33] (los desplazamientos de servicio y de colapso en 3D en 2.3.6 y 2.3.7);
+        // «desplazamientos-demo [CARPETA]» escribe sus SVG y EMF, la vista previa y el Word.
+        if (args.Length >= 1 && args[0] == "desplazamientos")
+        {
+            Console.WriteLine(Titulo34);
+            PruebaDesplazamientosEnLaMemoria.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(Path.GetTempPath(), "prueba-memorias-desplazamientos"), Check);
+            Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
+            return Fallos.Count == 0 ? 0 : 1;
+        }
+
+        if (args.Length >= 1 && args[0] == "desplazamientos-demo")
+        {
+            return PruebaDesplazamientosEnLaMemoria.Demo(Path.Combine(plantillas, "Hojas"), args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "prueba-memorias", "desplazamientos-demo"));
         }
 
         if (args.Length >= 1 && args[0] == "modos3d-demo")
@@ -756,6 +773,10 @@ internal static class Program
         Console.WriteLine();
         Console.WriteLine(Titulo33);
         PruebaImagenesNitidas.Todo(Path.Combine(salida, "imagenes21"), Check);
+
+        Console.WriteLine();
+        Console.WriteLine(Titulo34);
+        PruebaDesplazamientosEnLaMemoria.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "desplazamientos"), Check);
 
         Console.WriteLine();
         Console.WriteLine(new string('=', 60));
@@ -1813,10 +1834,12 @@ internal static class Program
             doc.Cuerpo.OfType<BloqueParrafo>().Any(b => b.Texto.Contains("PROYECTO DE CASA HABITACIÓN DE PRUEBA LOCALIZADO EN OAXACA DE JUÁREZ")));
         // Ademas de la imagen, la hoja TRABE lleva el armado de su trabe como figura de su capitulo (seccion [20]), y la hoja MODOS
         // los modos 1, 2 y 3 deformados en 3D en 2.3.3 (seccion [31]).
-        Check("la figura se numera 1.1 (y los modos 1, 2 y 3 en el capítulo 2 y el armado de la trabe en el suyo)",
+        // Y la hoja DESPLAZAMIENTOS HORIZONTALES, como se mueve el edificio en servicio y en colapso, X y Y (seccion [33]).
+        Check("la figura se numera 1.1 (y los modos 1, 2 y 3 y los desplazamientos en el capítulo 2 y el armado de la trabe en el suyo)",
             doc.Figuras.OfType<BloqueImagen>().Count() == 1 && doc.Figuras[0].Numero == "1.1"
-            && doc.Figuras.OfType<BloqueDibujo>().Select(f => f.Numero).SequenceEqual(new[] { "2.1", "2.2", "2.3" })
-            && doc.Figuras.OfType<BloqueDibujoDeTrabe>().Count() == 1 && doc.Figuras.Count == 5 && doc.Figuras[4].Numero.StartsWith("4.", StringComparison.Ordinal),
+            && doc.Figuras.OfType<BloqueDibujo>().Select(f => f.Numero).SequenceEqual(new[] { "2.1", "2.2", "2.3", "2.4", "2.5", "2.6", "2.7" })
+            && doc.Figuras.OfType<BloqueDibujo>().Skip(3).All(f => f.Hoja == "DESPLAZAMIENTOS HORIZONTALES")
+            && doc.Figuras.OfType<BloqueDibujoDeTrabe>().Count() == 1 && doc.Figuras.Count == 9 && doc.Figuras[8].Numero.StartsWith("4.", StringComparison.Ordinal),
             string.Join(", ", doc.Figuras.Select(f => f.Numero)));
 
         // Valores en vivo: lo que Excel tiene en pantalla gana sobre lo guardado.
@@ -2292,7 +2315,7 @@ internal static class Program
         Check($"{nombre}: la sección sin contenido va arriba de su primera subsección (2.3 + 2.3.1)",
             System.Text.RegularExpressions.Regex.IsMatch(documento, ">2\\.3 ANÁLISIS SÍSMICO DINÁMICO MODAL-ESPECTRAL<.{0,4000}>2\\.3\\.1 CONDICIONES DE REGULARIDAD<", System.Text.RegularExpressions.RegexOptions.Singleline));
         Check($"{nombre}: la introducción trae su hoja de presentación (salto de página tras la fecha)",
-            System.Text.RegularExpressions.Regex.IsMatch(documento, "DICIEMBRE 2026</w:t></w:r></w:p><w:p><w:r><w:br w:type=\"page\"/>"));
+            System.Text.RegularExpressions.Regex.IsMatch(documento, "(ENERO|FEBRERO|MARZO|ABRIL|MAYO|JUNIO|JULIO|AGOSTO|SEPTIEMBRE|OCTUBRE|NOVIEMBRE|DICIEMBRE) \\d{4}</w:t></w:r></w:p><w:p><w:r><w:br w:type=\"page\"/>"));
 
         // Los apartados como en la memoria: el indice y el cuerpo reinician la numeracion en 1,
         // y solo el pie del cuerpo lleva el numero de pagina.

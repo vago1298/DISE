@@ -684,8 +684,9 @@ internal static class PruebaFiguraEnLaMemoria
         var trabes = encendida.Cuerpo.OfType<BloqueDibujoDeTrabe>().Count();
 
         // Y la hoja MODOS, los modos 1, 2 y 3 deformados en 3D (seccion [31]): tambien se quitan para comparar.
-        static bool EsModo3D(Bloque b) => b is BloqueDibujo { Hoja: "MODOS" };
-        var modos3d = encendida.Cuerpo.Count(EsModo3D);
+        // Y la hoja DESPLAZAMIENTOS HORIZONTALES, como se mueve el edificio (seccion [33]).
+        static bool EsModo3D(Bloque b) => b is BloqueDibujo { Hoja: "MODOS" or "DESPLAZAMIENTOS HORIZONTALES" };
+        var modos3d = encendida.Cuerpo.Count(EsModo3D); // los 3 modos y los 4 desplazamientos
         var sinTrabe = new MemoriaArmada { Datos = encendida.Datos, ImagenPortada = encendida.ImagenPortada };
         sinTrabe.Indice.AddRange(encendida.Indice);
         sinTrabe.Figuras.AddRange(encendida.Figuras.Where(x => x is not BloqueDibujoDeTrabe && !EsModo3D(x)));
@@ -707,8 +708,8 @@ internal static class PruebaFiguraEnLaMemoria
         static bool EsGrafica(Bloque b) => b is BloqueCroquis { Nombre: var n } && n.StartsWith("Gráfico", StringComparison.Ordinal);
         var graficas = apagadaEmpresa.Cuerpo.Count(EsGrafica);
         var croquisEmpresa = encendida.Cuerpo.OfType<BloqueCroquis>().Count(x => !EsGrafica(x));
-        Check($"los {libros} libros de la empresa no traen el bloque: con «Diagramas» encendido o apagado la memoria es la misma salvo sus {croquisEmpresa} croquis, la figura del armado de la trabe y las de los modos 1, 2 y 3, y apagada el Word no lleva croquis",
-            libros == 13 && trabes == 1 && modos3d == 3 && Diagramas(encendida).Count == 0 && !encendida.Cuerpo.OfType<BloqueDibujo>().Any()
+        Check($"los {libros} libros de la empresa no traen el bloque: con «Diagramas» encendido o apagado la memoria es la misma salvo sus {croquisEmpresa} croquis, la figura del armado de la trabe, las de los modos 1, 2 y 3 y las de los desplazamientos, y apagada el Word no lleva croquis",
+            libros == 13 && trabes == 1 && modos3d == 3 + 4 && Diagramas(encendida).Count == 0 && !encendida.Cuerpo.OfType<BloqueDibujo>().Any()
             && Firma(encendida.Cuerpo.Where(x => x is not BloqueCroquis || EsGrafica(x))) == Firma(apagadaEmpresa.Cuerpo)
             && !apagadaEmpresa.Cuerpo.OfType<BloqueCroquis>().Any(x => !EsGrafica(x)) && graficas == encendida.Cuerpo.Count(EsGrafica)
             && encendida.Avisos.SequenceEqual(apagadaEmpresa.Avisos) && croquisEmpresa > 0

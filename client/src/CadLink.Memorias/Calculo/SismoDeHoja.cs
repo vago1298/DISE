@@ -581,6 +581,17 @@ public static class SismoDeHoja
             }
         }
 
+        // La revision de la hoja («CUMPLE» de N79/O79) solo compara el actuante con los minimos de a(0); el de 0.7·a(Te0)·WT/(Q'·R·ρ)
+        // (3.3.6.3) lo dice aparte, en el texto de arriba. Si el actuante no llega a alguno de los minimos, aqui no cumple (y se dice).
+        if (estado == "CUMPLE" && actuante is > 0 && minimos.Where(m => m.Valor > actuante.Value * (1 + 1e-9)).ToList() is { Count: > 0 } faltan)
+        {
+            estado = "NO CUMPLE";
+            var m0 = faltan.MaxBy(m => m.Valor)!;
+            conclusiones.Add($"El cortante basal actuante ({Numero(actuante.Value, 2)} t) es menor que el mínimo {m0.Nombre} = {Numero(m0.Valor, 2)} t "
+                             + $"({m0.Celda}): no cumple 3.3.6.3 y hay que escalar las fuerzas y los desplazamientos por {Numero(m0.Valor / actuante.Value, 3)}, "
+                             + "aunque la revisión de la hoja diga CUMPLE (solo compara contra los mínimos de a(0)).");
+        }
+
         var seccion = Rotulo(v, t => t.StartsWith("seccion ", StringComparison.Ordinal), 6) is { } rs ? (v[rs] as string)?.Trim() : null;
         return new CortanteSismo(dir, hoja, actuante, cActuante is { } ca ? Celda(hoja, ca) : null, peso, minimos, estado, conclusiones, seccion);
     }
