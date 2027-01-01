@@ -22,7 +22,7 @@ namespace CadLink.Memorias.Salida;
 //      claros con la planta L × A de IRREGULARIDADES (condiciones 2 y 3: L en X) y las alturas de entrepiso de la
 //      tabla. Sin nada de eso no sale la figura: un aviso dice por que.
 //  Si las unidades del modelo no son metros (la altura del modelo es 1000, 100 o 3.28 veces la de la tabla), se
-//  toman en cuenta; si la altura no coincide con la de la tabla, se dice en la nota.
+//  toman en cuenta; si la altura no coincide con la de la tabla, lo dice un aviso de la vista previa (no la memoria impresa).
 //
 //  UNA FIGURA POR TABLA (servicio X y Y en 2.3.6, colapso X y Y en 2.3.7), numerada, despues de la tabla de la hoja
 //  en su subseccion (de la entrada de la hoja en esa seccion: la de servicio es B1:J35 y la de colapso B36:K69;
@@ -110,6 +110,9 @@ internal sealed class DesplazamientosEnLaMemoria : IDibujoDeLaMemoria
 
         if (Caja(hoja.Calculo, alturas) is { } caja)
         {
+            // Ronda 23: sin nota debajo de la figura; que no es el modelo lo dice un aviso de la vista previa.
+            avisos.Add($"cómo se mueve el edificio se dibuja sobre {caja.Origen}: la memoria no trae el libro MODOS DE VIBRACION con el modelo guardado "
+                       + "(pulsa «Extraer Modos»).");
             return DesplazamientosEnTresD.Figuras(conDatos, caja.Modelo, caja.Origen, caja.Huella, avisos);
         }
 
@@ -336,18 +339,13 @@ public static class DesplazamientosEnTresD
 
         var alturaTabla = tablas[0].Entrepisos.Sum(e => e.Altura);
         var alturaModelo = zMax - zMin;
-        var (unidad, nombreUnidad) = Unidad(alturaModelo, alturaTabla);
-        var nota = $"Dibujo de CadLink, no captura de ETABS: los desplazamientos de cada nivel son los de la hoja «{tablas[0].Hoja.Trim()}» (los de ETABS, Story Drifts), "
-                   + $"aplicados a {origen}; cada nivel se traslada entero (diafragma rígido) y entre niveles se interpola por su elevación.";
-
+        var (unidad, _) = Unidad(alturaModelo, alturaTabla);
+        // Sin nota debajo de la figura (ronda 23: «ese texto que subrayé quítalo en todas las capturas»): lo que importa, que la altura del
+        // modelo no es la de la tabla, va en los avisos de la vista previa, no en la memoria impresa.
         if (alturaTabla > 0 && Math.Abs((alturaModelo / unidad) - alturaTabla) > 0.05 * alturaTabla)
         {
-            nota += $" La altura del modelo ({(alturaModelo / unidad).ToString("0.##", Inv)} m) no es la de la tabla ({alturaTabla.ToString("0.##", Inv)} m): "
-                    + "arriba del último nivel de la tabla se toma su desplazamiento.";
-        }
-        else if (nombreUnidad is not null)
-        {
-            nota += $" El modelo está en {nombreUnidad}.";
+            avisos.Add($"cómo se mueve el edificio: la altura del modelo de {origen} ({(alturaModelo / unidad).ToString("0.##", Inv)} m) no es la de la tabla "
+                       + $"({alturaTabla.ToString("0.##", Inv)} m): arriba del último nivel de la tabla se toma su desplazamiento.");
         }
 
         // La amplificacion, como en los modos: el nudo que mas se mueve a 10 % de la altura (o 6 % del lado mayor de la planta).
@@ -369,7 +367,7 @@ public static class DesplazamientosEnTresD
             var huella = "desplazamientos|" + huellaModelo + "|" + t.Estado + "|" + t.Direccion + "|" + t.Factor.ToString("R", Inv) + "|"
                          + string.Join(";", t.Entrepisos.Select(e => e.Altura.ToString("R", Inv) + "," + e.Desplazamiento.ToString("R", Inv) + ","
                                                                   + e.Distorsion.ToString("R", Inv) + "," + e.Limite.ToString("R", Inv)));
-            res.Add(new FiguraDeCadLink(Pie(t), new[] { escena }, huella) { Notas = new[] { nota } });
+            res.Add(new FiguraDeCadLink(Pie(t), new[] { escena }, huella));
         }
 
         return res;
@@ -462,7 +460,6 @@ public static class DesplazamientosEnTresD
         var usadas = tablas.Select(t => formas[d.Caso(t.Estado, t.Direccion)!.Rol].Forma).ToList();
         var vista = ModosEnTresD.VistaDelModelo.De(m, usadas, amp, Margen, ArribaDibujo, AnchoVista - Margen, AltoPx - ArribaDibujo - Margen - 18);
         var res = new List<FiguraDeCadLink>();
-        var cuando = d.Leido.Length >= 10 ? d.Leido[..10] : d.Leido;
 
         if (d.Viejo() is { } viejo)
         {
@@ -473,27 +470,24 @@ public static class DesplazamientosEnTresD
         {
             var t = tablas[k];
             var c = d.Caso(t.Estado, t.Direccion)!;
-            var (forma, umax, q) = formas[c.Rol];
+            var (forma, umax, _) = formas[c.Rol];
             var escala = umax > 0 ? amp * 1000 / umax : 0;
             var escena = Escena(m, t, forma, amp, umax, escala, vista);
             var fuente = $"desplazamientos del caso {c.Nombre} leídos de {d.Programa}";
-            var nota = $"Foto de la vista 3D de CadLink (la de la hoja «{t.Hoja.Trim()}», la misma vista, colores y amplificación): {fuente} "
-                       + (d.Version.Length > 0 ? $"{d.Version} " : string.Empty) + (d.ArchivoCorto.Length > 0 ? $"(modelo «{d.ArchivoCorto}»" + (cuando.Length > 0 ? $", leídos el {cuando}" : string.Empty) + ")" : string.Empty)
-                       + $", nudo por nudo ({d.Nudos.ToString(Inv)} nudos; {(c.EsCombinacion ? "combinación" : "caso")}{(c.EsEnvolvente ? ", envolvente: el máximo de cada nudo" : string.Empty)})"
-                       + (t.EsColapso ? $"; como en la hoja, por Q = {Q(q)} (desplazamientos de diseño)." : ".");
             var mayor = c.MayorEnSuDireccion;
             var tabla = t.Entrepisos.Count == 0 ? 0 : t.Entrepisos.Max(e => Math.Abs(e.Desplazamiento));
 
             if (tabla > 0 && mayor > 0 && Math.Abs(mayor - tabla) > 0.15 * Math.Max(mayor, tabla))
             {
-                nota += $" Ojo: el mayor desplazamiento en {t.Direccion} leído de {d.Programa} ({Mm(mayor)} mm) no es el ∆real mayor de la tabla ({Mm(tabla)} mm): "
-                        + "la tabla o lo leído es de otro análisis.";
+                // Un aviso de la vista previa, no una nota de la memoria impresa (ronda 23).
+                avisos.Add($"el mayor desplazamiento en {t.Direccion} leído de {d.Programa} ({Mm(mayor)} mm) no es el ∆real mayor de la tabla de {(t.EsColapso ? "colapso" : "servicio")} "
+                           + $"({Mm(tabla)} mm): la tabla o lo leído es de otro análisis.");
             }
 
             var huella = "desplazamientos-leidos|" + d.Huella + "|" + t.Estado + "|" + t.Direccion + "|" + t.Factor.ToString("R", Inv) + "|"
                          + string.Join(";", t.Entrepisos.Select(e => e.Altura.ToString("R", Inv) + "," + e.Desplazamiento.ToString("R", Inv) + ","
                                                                   + e.Distorsion.ToString("R", Inv) + "," + e.Limite.ToString("R", Inv)));
-            res.Add(new FiguraDeCadLink(Pie(t) + "; " + fuente, new[] { escena }, huella) { Notas = new[] { nota } });
+            res.Add(new FiguraDeCadLink(Pie(t) + "; " + fuente, new[] { escena }, huella));
         }
 
         return res;
@@ -641,12 +635,7 @@ public static class DesplazamientosEnTresD
                 AlineacionHorizontal.Derecha, AlineacionVertical.Arriba, true) { Capa = "revision" });
         }
 
-        e.Primitivas.Add(new Texto(new Punto2D(Margen, 46),
-            $"Vista 3D como en ETABS (planta {ModosEnTresD.Azimut.ToString("0", Inv)}°, elevación {ModosEnTresD.Elevacion.ToString("0", Inv)}°), "
-            + $"deformada × {escala.ToString(escala >= 10 ? "0" : "0.#", Inv)}; en gris, sin deformar"
-            + (t.EsColapso ? "; desplazamientos de diseño = Δreal × Q." : "."),
-            Tenue, 10.7, AlineacionHorizontal.Izquierda, AlineacionVertical.Arriba) { Capa = "subtitulo" });
-
+        // Sin el renglon gris que explicaba la vista y la amplificacion (ronda 23): el titulo, lo que gobierna, la escala y el perfil se quedan.
         // La estructura sin deformar, en gris claro, debajo de todo.
         for (var b = 0; b + 1 < m.Barras.Length; b += 2)
         {

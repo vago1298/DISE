@@ -399,7 +399,7 @@ internal static class PruebaDesplazamientosEnLaVista
         var antes = new ArmadorMemoria(carpeta).Armar(p);
         var f0 = Figuras(antes);
         Check("sin leer de ETABS, 2.3.6 y 2.3.7 llevan las figuras de la ronda 21 (la hoja como diafragma rígido sobre el modelo de los modos)",
-            f0.Count == 4 && f0.All(f => f.Figura.Notas[0].StartsWith("Dibujo de CadLink, no captura de ETABS", StringComparison.Ordinal) && !f.Pie.Contains("leídos de", StringComparison.Ordinal)),
+            f0.Count == 4 && f0.All(f => f.Figura.Notas.Count == 0 && !f.Pie.Contains("leídos de", StringComparison.Ordinal)),
             string.Join(" | ", f0.Select(f => f.Pie)));
 
         var calc = LibroCalculo.Abrir(sismo);
@@ -410,12 +410,13 @@ internal static class PruebaDesplazamientosEnLaVista
         var f1 = Figuras(doc);
         Check("con lo leído: las cuatro figuras son la foto de la vista 3D con los desplazamientos de cada nudo, y su pie dice la fuente («…; desplazamientos del caso SX_DIN leídos de ETABS»)",
             f1.Count == 4 && f1.Select(f => f.Pie).Zip(new[] { "SERVICIO X", "SERVICIO Y", "SX_DIN", "SY_DIN" }).All(z => z.First.EndsWith($"; desplazamientos del caso {z.Second} leídos de ETABS", StringComparison.Ordinal))
-            && f1.All(f => f.Figura.Huella.StartsWith("desplazamientos-leidos|" + d.Huella, StringComparison.Ordinal) && f.Figura.Notas[0].StartsWith("Foto de la vista 3D de CadLink", StringComparison.Ordinal)),
+            && f1.All(f => f.Figura.Huella.StartsWith("desplazamientos-leidos|" + d.Huella, StringComparison.Ordinal) && f.Figura.Notas.Count == 0),
             string.Join(" | ", f1.Select(f => f.Pie)));
         Check("los pies siguen con la distorsión, el entrepiso, el límite y el desplazamiento máximo de las tablas de la hoja (como antes)",
             f1.Zip(f0).All(z => z.First.Pie.StartsWith(z.Second.Pie, StringComparison.Ordinal)), f1[0].Pie);
-        Check("la nota dice el programa, la versión y que en colapso va por Q, como la hoja",
-            f1[0].Figura.Notas[0].Contains("ETABS 22.1.0", StringComparison.Ordinal) && f1[2].Figura.Notas[0].Contains("por Q = 4", StringComparison.Ordinal), f1[2].Figura.Notas[0]);
+        // Ronda 23: sin la nota «Foto de la vista 3D de CadLink…» debajo (la fuente va en el pie).
+        Check("ronda 23: sin nota debajo de las fotos de lo leído (ni «Foto de la vista 3D de CadLink…»)", f1.All(f => f.Figura.Notas.Count == 0),
+            string.Join(" | ", f1.SelectMany(f => f.Figura.Notas)));
 
         // La escena: el mismo edificio de 5 pisos, la base quieta y los tonos de la escala (los mismos de la vista).
         var e = f1[0].Figura.Escenas[0];

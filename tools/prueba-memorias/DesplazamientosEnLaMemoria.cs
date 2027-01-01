@@ -184,10 +184,9 @@ internal static class PruebaDesplazamientosEnLaMemoria
                            + $"desplazamiento máximo de diseño {(4 * 8.61457).ToString("0.00", Inv)} mm en 4to Niv"
             && dCol[1].Pie.StartsWith("Desplazamientos para seguridad contra colapso en Y: distorsión de diseño máxima 0.002836 (Q = 4) en el entrepiso PB - 1er Niv (límite 0.02)",
                 StringComparison.Ordinal), dCol[0].Pie + " || " + dCol[1].Pie);
-        Check("la nota de cada figura dice que es un dibujo de CadLink con los desplazamientos de la hoja y la geometría del modelo de los modos",
-            dEls.Concat(dCol).All(d => d.Figura.Notas.Count == 1 && d.Figura.Notas[0].StartsWith("Dibujo de CadLink, no captura de ETABS", StringComparison.Ordinal)
-                                       && d.Figura.Notas[0].Contains("MODOS DE VIBRACION", StringComparison.Ordinal)),
-            dEls[0].Figura.Notas.FirstOrDefault() ?? string.Empty);
+        // Ronda 23: «ese texto que subrayé quítalo en todas las capturas»: sin la nota «Dibujo de CadLink, no captura de ETABS…» debajo.
+        Check("ronda 23: ninguna figura lleva nota debajo del pie (ni «Dibujo de CadLink, no captura de ETABS…»)",
+            dEls.Concat(dCol).All(d => d.Figura.Notas.Count == 0), string.Join(" | ", dEls.Concat(dCol).SelectMany(d => d.Figura.Notas)));
 
         // La numeracion: los modos de 2.3.3 son 2.1 a 2.3; los desplazamientos siguen (2.4 a 2.7), en el orden del documento.
         var numeros = doc.Figuras.Select(f => f.Numero).ToList();
@@ -244,11 +243,15 @@ internal static class PruebaDesplazamientosEnLaMemoria
         var e = d.Figura.Escenas[0];
         var textos = e.Primitivas.OfType<Texto>().Select(t => t.Cadena).ToList();
         var barras = e.Primitivas.OfType<Linea>().Where(l => l.Capa == "barra").ToList();
-        Check($"{cual}: el título del estado y la dirección, CUMPLE en verde, y la escala de la deformada",
+        Check($"{cual}: el título del estado y la dirección y CUMPLE en verde",
             textos.Any(t => t.StartsWith(d.Pie.Contains("colapso", StringComparison.Ordinal) ? "Seguridad contra colapso (3.3.7.2)  ·  dirección " : "Límite de servicio (3.3.7.1)  ·  dirección ",
                 StringComparison.Ordinal))
-            && e.Primitivas.OfType<Texto>().Any(t => t.Cadena == "CUMPLE" && t.Color.G > t.Color.R) && textos.Any(t => t.Contains("deformada × ", StringComparison.Ordinal)),
+            && e.Primitivas.OfType<Texto>().Any(t => t.Cadena == "CUMPLE" && t.Color.G > t.Color.R),
             string.Join(" | ", textos.Take(4)));
+        // Ronda 23: sin el renglon gris que explicaba la vista («Vista 3D como en ETABS (planta 225°, elevación 35°), deformada × 239; en gris, sin deformar.»).
+        Check($"{cual}: ronda 23: sin el renglón gris de la vista y la amplificación; el renglón de la distorsión máxima sigue",
+            !textos.Any(t => t.StartsWith("Vista 3D", StringComparison.Ordinal) || t.Contains("deformada × ", StringComparison.Ordinal))
+            && textos.Any(t => t.StartsWith("Distorsión", StringComparison.Ordinal)), string.Join(" | ", textos.Take(4)));
         Check($"{cual}: la estructura sin deformar en gris debajo, las barras de la deformada de azul (la base) a naranja o rojo (arriba)",
             e.Primitivas.FindLastIndex(x => x.Capa == "sin-deformar") < e.Primitivas.FindIndex(x => x.Capa is "barra" or "losa" or "muro")
             && barras.Any(l => Cerca(l.Color, ModosEnTresD.ColorDe(0), 40)) && barras.Any(l => l.Color.R > 200 && l.Color.B < 80 && l.Color.G < 170));
@@ -372,10 +375,11 @@ internal static class PruebaDesplazamientosEnLaMemoria
         var armador = new ArmadorMemoria(carpeta);
         var doc = armador.Armar(p);
         var d = De(doc, "desplazamientos-els").OfType<BloqueDibujo>().Concat(De(doc, "desplazamientos-colapso").OfType<BloqueDibujo>()).ToList();
-        Check("sin el libro de los modos: las cuatro figuras con una caja de 2 × 2 claros con la planta de IRREGULARIDADES (21.9 × 16.57 m), y la nota lo dice",
-            d.Count == 4 && d.All(x => x.Figura.Notas[0].Contains("una caja de 2 × 2 claros con la planta de IRREGULARIDADES (L = 21.9 m en X, A = 16.57 m en Y",
-                StringComparison.Ordinal))
-            && d[0].Figura.Escenas[0].Primitivas.OfType<Poligono>().Count(x => x.Capa == "losa") == 5 * 4, d.FirstOrDefault()?.Figura.Notas[0] ?? Lista(De(doc, "desplazamientos-els")));
+        // Ronda 23: sin nota debajo de la figura; que es una caja lo dice un aviso de la vista previa.
+        Check("sin el libro de los modos: las cuatro figuras con una caja de 2 × 2 claros con la planta de IRREGULARIDADES (21.9 × 16.57 m), sin nota; un aviso lo dice",
+            d.Count == 4 && d.All(x => x.Figura.Notas.Count == 0)
+            && doc.Avisos.Any(a => a.Contains("una caja de 2 × 2 claros con la planta de IRREGULARIDADES (L = 21.9 m en X, A = 16.57 m en Y", StringComparison.Ordinal))
+            && d[0].Figura.Escenas[0].Primitivas.OfType<Poligono>().Count(x => x.Capa == "losa") == 5 * 4, string.Join(" | ", doc.Avisos));
 
         var l = LibroCalculo.Abrir(sismo);
         l.Escribir("IRREGULARIDADES", 6, 4, string.Empty, out _);

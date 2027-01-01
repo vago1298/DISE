@@ -265,8 +265,12 @@ internal static class PruebaModosEnLaMemoria
         var esperado = amp * Math.Cos(Math.PI / 4) * k0;
         var corrimiento = def.Max(q => q.X) - sin.Max(q => q.X);
         Check($"la deformada del modo 1 va escalada: el nudo que más se mueve, a 6 % del lado mayor de la planta, que es más que el 10 % de la altura ({esperado:0.0} px a la derecha en la vista; sale {corrimiento:0.0} px)",
-            Math.Abs(corrimiento - esperado) < 0.03 * esperado + 0.5
-            && e1.Primitivas.OfType<Texto>().Any(t => t.Cadena.Contains("a 6 % del lado mayor de la planta", StringComparison.Ordinal)));
+            Math.Abs(corrimiento - esperado) < 0.03 * esperado + 0.5);
+        // Ronda 23: «ese texto que subrayé quítalo en todas las capturas»: sin los renglones grises de la vista y de la amplificación.
+        Check("ronda 23: la figura del modo sin los renglones grises («Vista 3D como la de ETABS…», «Deformada amplificada…»); el título sigue",
+            !e1.Primitivas.OfType<Texto>().Any(t => t.Capa == "subtitulo" || t.Cadena.StartsWith("Vista 3D", StringComparison.Ordinal) || t.Cadena.StartsWith("Deformada amplificada", StringComparison.Ordinal))
+            && e1.Primitivas.OfType<Texto>().Any(t => t.Capa == "titulo" && t.Cadena.StartsWith("Modo 1", StringComparison.Ordinal)),
+            string.Join(" | ", e1.Primitivas.OfType<Texto>().Select(t => t.Cadena).Take(4)));
 
         // Los colores: las barras de la base (que no se mueven) azules y las del piso de arriba rojas.
         var barras = e1.Primitivas.OfType<Linea>().Where(l => l.Capa == "barra").ToList();
