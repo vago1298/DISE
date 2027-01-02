@@ -439,6 +439,61 @@ public sealed partial class ArmadorMemoria
     public const double AltoUtilPt = 590;
 
     /// <summary>
+    /// Ronda 28: lo que se achican la grafica de una hoja y los dibujos de CadLink que la siguen (la grafica del espectro y el mapa de
+    /// las zonas sismicas) para que quepan en una hoja con su nota. «haz que todo eso entre en una sola hoja, haz más pequeño las dos
+    /// cosas para que entre el texto debajo del mapa de México».
+    /// </summary>
+    public const double EscalaDeLaGraficaConSuMapa = 0.8;
+
+    /// <summary>
+    /// El alto que se cuenta para la grafica, el mapa y la nota juntos (pt): el alto util de la hoja de la vista previa (el del Word,
+    /// AltoUtilPt, menos lo que ocupa alli de mas el encabezado), con aire.
+    /// </summary>
+    public const double AltoParaJuntarPt = 540;
+
+    /// <summary>
+    /// Ronda 28: si despues de la grafica de una hoja («desde») vinieron otros croquis de CadLink (el mapa de las zonas sismicas) y, al
+    /// final, su nota (la de PRODISIS), van juntos en una hoja: los croquis al 80 % (o menos, si aun no caben con la nota en
+    /// AltoParaJuntarPt) y con «conservar con el siguiente», asi que si no caben debajo de la tabla pasan juntos a la hoja siguiente.
+    /// Con un solo croquis (sin el mapa) o con otra cosa en medio, se quedan como estaban.
+    /// </summary>
+    internal static void JuntarEnUnaHoja(MemoriaArmada doc, int desde, double anchoUtilPt = EscalaTabla.AnchoUtilCartaPt)
+    {
+        if (desde < 0 || desde >= doc.Cuerpo.Count)
+        {
+            return;
+        }
+
+        var partes = doc.Cuerpo.GetRange(desde, doc.Cuerpo.Count - desde);
+        var croquis = partes.TakeWhile(b => b is BloqueCroquis).Cast<BloqueCroquis>().ToList();
+        var resto = partes.Skip(croquis.Count).ToList();
+
+        if (croquis.Count < 2 || resto.Count > 1 || resto.Count == 1 && resto[0] is not BloqueParrafo { Tipo: TipoParrafo.Normal })
+        {
+            return;
+        }
+
+        var nota = resto.Count == 1 ? AltoDeParrafoPt(((BloqueParrafo)resto[0]).Texto, anchoUtilPt) : 0;
+        var altos = croquis.Sum(c => CroquisEnLaMemoria.Tamano(c, anchoUtilPt).Alto);
+        var aire = croquis.Count * 12.0;
+        var escala = Math.Min(EscalaDeLaGraficaConSuMapa, altos <= 0 ? 1 : (AltoParaJuntarPt - aire - nota) / altos);
+        escala = Math.Max(0.5, escala);
+
+        for (var i = 0; i < croquis.Count; i++)
+        {
+            doc.Cuerpo[desde + i] = croquis[i] with { Escala = escala, ConLaSiguiente = i < croquis.Count - 1 || resto.Count == 1 };
+        }
+    }
+
+    /// <summary>Lo que mide un parrafo normal de la memoria (Arial de 12 pt, renglones de 13.8 pt, 8 pt despues), pt; a lo largo, con aire.</summary>
+    public static double AltoDeParrafoPt(string texto, double anchoUtilPt)
+    {
+        var ancho = Math.Max(100, anchoUtilPt - 40);
+        var renglones = Math.Max(1, Math.Ceiling(EmfDeEscena.AnchoEnArial(texto ?? string.Empty, 12, false) * 1.05 / ancho));
+        return (renglones * 13.8) + 8;
+    }
+
+    /// <summary>
     /// Los pedazos que van como imagen de Excel (secciones con «ComoImagen»), cada uno con lo que
     /// se oculta al copiarlo. «vivos»: lo que Excel tiene ahora (para saber que renglones no
     /// salen); puede ser null.
@@ -915,6 +970,8 @@ public sealed partial class ArmadorMemoria
                 // La dibuja CadLink, con Excel y sin Excel, justo debajo de su tabla (la del espectro: hasta 3 s desde la ronda 23), con los
                 // valores de sus celdas (los de Excel en pantalla, si esta abierto). Una que CadLink no sabe dibujar (de
                 // barras, de area) sale como imagen de Excel, si la hay.
+                var desdeLaGrafica = doc.Cuerpo.Count;
+
                 if (GraficaDeLaMemoria(libro, ruta, hoja, grafico, vivos) is { } escena)
                 {
                     doc.Cuerpo.Add(new BloqueCroquis(escena, Path.GetFileName(ruta), hoja.Nombre, grafico));
@@ -932,6 +989,9 @@ public sealed partial class ArmadorMemoria
 
                 // Lo que va despues de la ultima entrada de la hoja (el mapa sismico, despues de la grafica del espectro).
                 DiagramaDespues(indice);
+
+                // Ronda 28: la grafica, el mapa y la nota de PRODISIS, en una sola hoja.
+                JuntarEnUnaHoja(doc, desdeLaGrafica);
                 continue;
             }
 

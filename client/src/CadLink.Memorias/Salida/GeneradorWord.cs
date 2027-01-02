@@ -1295,13 +1295,15 @@ public static class GeneradorWord
         /// <summary>Un croquis de la hoja (formas de Excel): un EMF centrado, a su tamaño o al ancho de la hoja, sin pie.</summary>
         private void Croquis(StringBuilder sb, BloqueCroquis cq, double anchoUtilTwips)
         {
-            var k = CroquisEnLaMemoria.PtPorPx(cq.Escena, anchoUtilTwips / 20.0);
+            var k = CroquisEnLaMemoria.PtPorPx(cq, anchoUtilTwips / 20.0);
             var anchoPt = cq.Escena.Ancho * k;
             var emf = EmfDeEscena.Escribir(new[] { new EscenaEnLienzo(cq.Escena, 0, 0) }, cq.Escena.Ancho, cq.Escena.Alto, anchoPt, $"{cq.Hoja}: {cq.Nombre}");
             var rid = RegistrarDatos(emf, "emf");
             var dib = _dibujo++;
             var (ex, ey) = ((long)Math.Round(anchoPt * 12700), (long)Math.Round(cq.Escena.Alto * k * 12700));
-            sb.Append("<w:p><w:pPr><w:spacing w:before=\"60\" w:after=\"60\"/><w:jc w:val=\"center\"/></w:pPr><w:r><w:drawing>")
+            // Ronda 28: «conservar con el siguiente» si va en la misma hoja que lo que sigue (la grafica del espectro, el mapa y la nota).
+            sb.Append("<w:p><w:pPr>").Append(cq.ConLaSiguiente ? "<w:keepNext/>" : string.Empty)
+              .Append("<w:spacing w:before=\"60\" w:after=\"60\"/><w:jc w:val=\"center\"/></w:pPr><w:r><w:drawing>")
               .Append("<wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\">")
               .Append("<wp:extent cx=\"").Append(ex.ToString(Inv)).Append("\" cy=\"").Append(ey.ToString(Inv)).Append("\"/>")
               .Append("<wp:effectExtent l=\"0\" t=\"0\" r=\"0\" b=\"0\"/>")

@@ -408,6 +408,11 @@ internal static class Program
             return Fallos.Count == 0 ? 0 : 1;
         }
 
+        if (args.Length >= 1 && args[0] == "ui28-mapa")
+        {
+            return PruebaUi28.DemoDelMapa(Path.Combine(plantillas, "Hojas"), args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "prueba-memorias", "ui28-mapa"));
+        }
+
         // «dotnet run -- ui28»: solo la seccion [44] (ronda 28: la hoja en que se esta, los paneles que se ajustan, una sola seccion de cargas).
         if (args.Length >= 1 && args[0] == "ui28")
         {

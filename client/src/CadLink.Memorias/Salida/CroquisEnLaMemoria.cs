@@ -30,7 +30,20 @@ namespace CadLink.Memorias.Salida;
 // ============================================================================
 
 /// <summary>Un croquis de la hoja (formas de Excel dibujadas por CadLink), sin numero, despues del pedazo de su hoja.</summary>
-public sealed record BloqueCroquis(Escena2D Escena, string Libro, string Hoja, string Nombre) : Bloque;
+public sealed record BloqueCroquis(Escena2D Escena, string Libro, string Hoja, string Nombre) : Bloque
+{
+    /// <summary>
+    /// Ronda 28: lo que se achica (1 = a su tamaño). La grafica del espectro y el mapa de las zonas sismicas van al 80 % (o menos)
+    /// para caber en una hoja con la nota de PRODISIS (ArmadorMemoria.JuntarEnUnaHoja).
+    /// </summary>
+    public double Escala { get; init; } = 1;
+
+    /// <summary>
+    /// Ronda 28: va en la misma hoja que lo que sigue (en el Word, «conservar con el siguiente»; en la vista previa, en un mismo
+    /// bloque que la paginacion no parte).
+    /// </summary>
+    public bool ConLaSiguiente { get; init; }
+}
 
 /// <summary>Lo que mide un croquis en la memoria.</summary>
 public static class CroquisEnLaMemoria
@@ -40,6 +53,20 @@ public static class CroquisEnLaMemoria
     {
         ArgumentNullException.ThrowIfNull(e);
         return Math.Min(0.75, Math.Min(anchoUtilPt / Math.Max(1, e.Ancho), ArmadorMemoria.AltoUtilPt * 0.9 / Math.Max(1, e.Alto)));
+    }
+
+    /// <summary>Puntos del papel por px de la escena de un croquis de la memoria, con lo que se achica (Escala).</summary>
+    public static double PtPorPx(BloqueCroquis cq, double anchoUtilPt)
+    {
+        ArgumentNullException.ThrowIfNull(cq);
+        return PtPorPx(cq.Escena, anchoUtilPt) * Math.Clamp(cq.Escala, 0.05, 1);
+    }
+
+    /// <summary>Lo que mide en la hoja (pt), con su escala.</summary>
+    public static (double Ancho, double Alto) Tamano(BloqueCroquis cq, double anchoUtilPt)
+    {
+        var k = PtPorPx(cq, anchoUtilPt);
+        return (cq.Escena.Ancho * k, cq.Escena.Alto * k);
     }
 }
 

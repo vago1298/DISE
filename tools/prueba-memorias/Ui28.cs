@@ -45,6 +45,118 @@ internal static class PruebaUi28
         ElLetrero(carpetaHojas, salida, Path.Combine(raiz, "tools", "prueba-memorias", "js", "hoja28.js"));
         LosPaneles(raiz, salida);
         UnaSolaSeccion(carpetaHojas, salida);
+        ElEspectroEnUnaHoja(carpetaHojas, salida);
+    }
+
+    // ------------------------------------------------------------------------------------ 4
+
+    /// <summary>
+    /// «y haz que todo eso entre en una sola hoja, haz más pequeño las dos cosas para que entre el texto debajo del mapa de México»: la
+    /// gráfica del espectro y el mapa de las zonas sísmicas al 80 %, con la nota de PRODISIS, juntos en una hoja.
+    /// </summary>
+    private static void ElEspectroEnUnaHoja(string carpetaHojas, string salida)
+    {
+        var carpeta = Path.Combine(salida, "espectro");
+        var (p, _) = MemoriaDelEspectro(carpetaHojas, carpeta);
+        var doc = new ArmadorMemoria(carpeta).Armar(p);
+        var i = doc.Cuerpo.FindIndex(b => b is BloqueTitulo { Numero: "2.3.2" });
+        var j = doc.Cuerpo.FindIndex(i + 1, b => b is BloqueTitulo);
+        var b232 = doc.Cuerpo.GetRange(i + 1, (j < 0 ? doc.Cuerpo.Count : j) - i - 1);
+        var cq = b232.OfType<BloqueCroquis>().ToList();
+        var ancho = GeneradorWord.AnchoUtilPt();
+        var nota = b232.LastOrDefault() as BloqueParrafo;
+        Check("[44.9] 2.3.2: la gráfica del espectro y el mapa, al 80 % los dos, y «conservar con el siguiente» hasta la nota de PRODISIS",
+            cq.Count == 2 && cq.All(c => Math.Abs(c.Escala - ArmadorMemoria.EscalaDeLaGraficaConSuMapa) < 1e-9 && c.ConLaSiguiente)
+            && nota is not null && nota.Texto.StartsWith(RespuestaEnRocaDeHoja.Nota, StringComparison.Ordinal) && b232.IndexOf(cq[1]) == b232.Count - 2,
+            string.Join(" | ", b232.Select(x => x is BloqueCroquis c ? $"{c.Nombre} {c.Escala} {c.ConLaSiguiente}" : x.GetType().Name)));
+        var altos = cq.Sum(c => CroquisEnLaMemoria.Tamano(c, ancho).Alto) + (cq.Count * 12) + (nota is null ? 0 : ArmadorMemoria.AltoDeParrafoPt(nota.Texto, ancho));
+        Check($"[44.9] los tres juntos miden {altos:0} pt: caben en una hoja ({ArmadorMemoria.AltoParaJuntarPt:0} pt, el alto útil es {ArmadorMemoria.AltoUtilPt:0})",
+            altos <= ArmadorMemoria.AltoParaJuntarPt && cq.All(c => CroquisEnLaMemoria.Tamano(c, ancho).Ancho <= ancho * 0.81));
+
+        var html = GeneradorHtml.Escribir(doc, ancho, encabezados: GeneradorWord.Encabezados());
+        var k = html.IndexOf("<div class=\"juntos\">", StringComparison.Ordinal);
+        var resto = k < 0 ? string.Empty : html[k..];
+        var fin = resto.IndexOf(RespuestaEnRocaDeHoja.Nota, StringComparison.Ordinal);
+        Check("[44.9] en la vista previa van en un solo bloque («juntos»: la paginación lo pasa entero a la hoja siguiente si no cabe), con la nota dentro y a 403 pt de ancho",
+            Regex.Matches(html, "<div class=\"juntos\">").Count == 1 && fin > 0 && Regex.Matches(resto[..fin], "class=\"croquis\"").Count == 2
+            && resto[..fin].Contains("width:403.2pt", StringComparison.Ordinal) && resto.IndexOf("</p></div>", fin, StringComparison.Ordinal) > fin);
+
+        var docx = Path.Combine(carpeta, "memoria.docx");
+        GeneradorWord.Escribir(doc, docx);
+        string w;
+
+        using (var z = System.IO.Compression.ZipFile.OpenRead(docx))
+        {
+            w = new StreamReader(z.GetEntry("word/document.xml")!.Open()).ReadToEnd();
+        }
+
+        var n = w.IndexOf(RespuestaEnRocaDeHoja.Nota, StringComparison.Ordinal);
+        var antes = n < 0 ? string.Empty : w[..n];
+        var ultimos = Regex.Matches(antes, "<w:p><w:pPr>(<w:keepNext/>)?<w:spacing w:before=\"60\" w:after=\"60\"/><w:jc w:val=\"center\"/></w:pPr><w:r><w:drawing>").Cast<Match>().TakeLast(2).ToList();
+        Check("[44.9] en el Word: los dos con «conservar con el siguiente» (keepNext) y al 80 % (403.2 pt de ancho)",
+            ultimos.Count == 2 && ultimos.All(x => x.Groups[1].Success) && antes.Contains("cx=\"" + Math.Round(403.2 * 12700).ToString(System.Globalization.CultureInfo.InvariantCulture) + "\"", StringComparison.Ordinal));
+        Check("[44.9] los demás croquis no cambian (ninguno más con keepNext)", Regex.Matches(w, "<w:keepNext/><w:spacing w:before=\"60\" w:after=\"60\"/><w:jc w:val=\"center\"/></w:pPr><w:r><w:drawing>").Count == 2);
+
+        // Sin la nota ni el mapa (la casilla de los dibujos apagada): la gráfica sola, como antes.
+        var sec = p.Secciones.First(x => x.Plantilla == "espectro");
+        sec.Fuente!.Diagramas = false;
+        var sin = new ArmadorMemoria(carpeta).Armar(p).Cuerpo.OfType<BloqueCroquis>().ToList();
+        Check("[44.9] sin el mapa, la gráfica del espectro se queda a su tamaño", sin.Count > 0 && sin.All(c => c.Escala == 1 && !c.ConLaSiguiente));
+        sec.Fuente.Diagramas = true;
+    }
+
+    /// <summary>
+    /// La memoria de 2.3.2 con el espectro de Oaxaca (a0r, c y el sitio): la tabla, la gráfica, el mapa con su marcador y la nota
+    /// de PRODISIS. Con la hoja de ER de la plantilla.
+    /// </summary>
+    internal static (ProyectoMemoria P, string Carpeta) MemoriaDelEspectro(string carpetaHojas, string carpeta)
+    {
+        Directory.CreateDirectory(carpeta);
+        var p = EditorMemoria.Nueva(new DatosMemoria { Proyecto = "SISMO EN UNA HOJA" });
+        var entrada = CatalogoMemoria.Buscar("regularidad")!;
+        var rel = ExportadorExcel.CopiarPlantilla(Path.Combine(carpetaHojas, entrada.Archivo), carpeta);
+        var ruta = ArchivoMemoria.Absoluta(carpeta, rel);
+        var libro = LibroConFormato.Abrir(ruta);
+        EditorMemoria.AgregarHoja(p, entrada, rel, CatalogoMemoria.HojasPropuestas(entrada, libro.Hojas.Select(h => (h.Nombre, h.Oculta)).ToList()), entrada.Titulo, entrada.Capitulo);
+        const string er = "ESPECTRO (ER) MOC 2015";
+        var calc = LibroCalculo.Abrir(ruta);
+        LibroConFormato.Referencia("V8", out var f, out var c);
+        calc.Escribir(er, f, c, "220.59", out _);
+        calc.Escribir(er, LibroCalculo.FilaDeDatos, 1, "614.91", out _);
+        calc.Escribir(er, LibroCalculo.FilaDeDatos, 5, "-96.7242", out _);
+        calc.Escribir(er, LibroCalculo.FilaDeDatos, 6, "17.0646", out _);
+        calc.Guardar(ruta);
+        return (p, carpeta);
+    }
+
+    /// <summary>«dotnet run -- ui28-mapa [CARPETA]»: la vista previa de 2.3.2 (la gráfica, el mapa y la nota) y lo que mide cada croquis.</summary>
+    public static int DemoDelMapa(string carpetaHojas, string carpeta)
+    {
+        if (Directory.Exists(carpeta))
+        {
+            Directory.Delete(carpeta, true);
+        }
+
+        var (p, _) = MemoriaDelEspectro(carpetaHojas, carpeta);
+        var doc = new ArmadorMemoria(carpeta).Armar(p);
+        var i = doc.Cuerpo.FindIndex(b => b is BloqueTitulo { Numero: "2.3.2" });
+        var j = doc.Cuerpo.FindIndex(i + 1, b => b is BloqueTitulo);
+
+        foreach (var b in doc.Cuerpo.GetRange(i + 1, (j < 0 ? doc.Cuerpo.Count : j) - i - 1))
+        {
+            Console.WriteLine(b switch
+            {
+                BloqueCroquis cq => $"croquis «{cq.Nombre}» {cq.Escena.Ancho:0}×{cq.Escena.Alto:0} px → {CroquisEnLaMemoria.Tamano(cq, GeneradorWord.AnchoUtilPt()).Ancho:0.#}×{CroquisEnLaMemoria.Tamano(cq, GeneradorWord.AnchoUtilPt()).Alto:0.#} pt (escala {cq.Escala:0.##}{(cq.ConLaSiguiente ? ", con la siguiente" : string.Empty)})",
+                BloqueParrafo bp => "¶ " + bp.Tipo + ": " + bp.Texto,
+                _ => b.GetType().Name,
+            });
+        }
+
+        var html = Path.Combine(carpeta, "vista-previa.html");
+        File.WriteAllText(html, GeneradorHtml.Escribir(doc, GeneradorWord.AnchoUtilPt(), encabezados: GeneradorWord.Encabezados()));
+        GeneradorWord.Escribir(doc, Path.Combine(carpeta, "memoria.docx"));
+        Console.WriteLine(html);
+        return 0;
     }
 
     private static string Raiz()

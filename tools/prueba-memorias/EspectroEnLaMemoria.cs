@@ -138,8 +138,9 @@ internal static class PruebaEspectroEnLaMemoria
             Check("el EMF de la gráfica: las cuatro curvas (más de 100 puntos) con los colores de la serie, la leyenda, los títulos de los ejes, los números y la rejilla punteada",
                 completo, lineas.Count + " curvas; " + string.Join(" | ", textos.Take(12)));
             var marco = emfGrafica.Marco;
-            Check("el EMF de la gráfica mide el ancho útil de la hoja (504 pt = 177.9 mm)",
-                Math.Abs(((marco.R - marco.L) / 100.0) - (GeneradorWord.AnchoUtilPt() / 72 * 25.4)) < 0.6, $"{marco}");
+            // Ronda 28: con el mapa debajo, la gráfica va al 80 % para que la gráfica, el mapa y la nota quepan en una hoja.
+            Check("el EMF de la gráfica mide el 80 % del ancho útil de la hoja (403.2 pt = 142.2 mm; ronda 28: va con el mapa en una hoja)",
+                Math.Abs(((marco.R - marco.L) / 100.0) - (GeneradorWord.AnchoUtilPt() * ArmadorMemoria.EscalaDeLaGraficaConSuMapa / 72 * 25.4)) < 0.6, $"{marco}");
         }
 
         if (emfMapa is not null)

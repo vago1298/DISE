@@ -151,8 +151,26 @@ public static class GeneradorHtml
 
         var cuerpo = doc.Cuerpo;
 
+        // Ronda 28: los croquis que van con lo que sigue (la grafica del espectro, el mapa y la nota de PRODISIS) en un solo bloque,
+        // que la paginacion pasa entero a la hoja siguiente si no cabe (en el Word, «conservar con el siguiente»). Lo que sigue entra
+        // al bloque si es un parrafo que no abre hoja; si no, el bloque se cierra antes.
+        var juntos = false;
+
         for (var i = 0; i < cuerpo.Count; i++)
         {
+            if (juntos && cuerpo[i - 1] is not BloqueCroquis { ConLaSiguiente: true }
+                || juntos && cuerpo[i] is not (BloqueCroquis or BloqueParrafo { Tipo: TipoParrafo.Normal or TipoParrafo.Centrado or TipoParrafo.Sangria or TipoParrafo.Vineta or TipoParrafo.Derecha }))
+            {
+                sb.Append("</div>");
+                juntos = false;
+            }
+
+            if (!juntos && cuerpo[i] is BloqueCroquis { ConLaSiguiente: true })
+            {
+                sb.Append("<div class=\"juntos\">");
+                juntos = true;
+            }
+
             // Una copia del libro dentro de la seccion: su subtitulo, sin numero; la segunda y las que siguen,
             // en hoja nueva (como en el Word).
             if (cuerpo[i] is BloqueCopia copia)
@@ -357,6 +375,11 @@ public static class GeneradorHtml
             }
         }
 
+        if (juntos)
+        {
+            sb.Append("</div>");
+        }
+
         if (!abierta)
         {
             Abrir(sb, encCuerpo, d, "cuerpo");
@@ -375,7 +398,7 @@ public static class GeneradorHtml
     /// <summary>Un croquis de la hoja a su tamaño (como Excel al 100 %), sin pasar del ancho de la hoja; centrado.</summary>
     private static string CroquisHtml(BloqueCroquis cq, double anchoUtilPt)
     {
-        var k = CroquisEnLaMemoria.PtPorPx(cq.Escena, anchoUtilPt);
+        var k = CroquisEnLaMemoria.PtPorPx(cq, anchoUtilPt);
         var svg = CadLink.Diseno.Graficos.SvgDeEscena.Escribir(cq.Escena);
         svg = System.Text.RegularExpressions.Regex.Replace(svg, "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"[^\"]*\" height=\"[^\"]*\"",
             "<svg xmlns=\"http://www.w3.org/2000/svg\" role=\"img\" aria-label=\"" + H(cq.Nombre) + "\" width=\"100%\" height=\"100%\"")

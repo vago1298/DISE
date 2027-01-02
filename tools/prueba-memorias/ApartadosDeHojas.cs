@@ -104,9 +104,9 @@ internal static class PruebaApartados
         Check("ronda 27: la losa maciza de la empresa no sale en el panel pero sigue en el catálogo (las memorias que la traen la abren)",
             CatalogoMemoria.FueraDelPanel.SetEquals(new[] { "losa-maciza" }) && !porClave.ContainsKey("losa-maciza") && CatalogoMemoria.Buscar("losa-maciza") is not null);
         var repetidos = porClave.Where(kv => kv.Value > 1 && kv.Key != "acero" && kv.Key != "regularidad" && kv.Key != "cargas").Select(kv => kv.Key).ToList();
-        Check("cada uno en un solo lugar; el de acero en varios (una hoja por elemento), el de sismo en dos (MOC 2015 y NTC 2023) y el lugar de cargas en dos (el libro nuevo y el de antes)",
-            repetidos.Count == 0 && porClave.GetValueOrDefault("acero") == 11 && porClave.GetValueOrDefault("regularidad") == 2 && porClave.GetValueOrDefault("cargas") == 2,
-            $"repetidos: {string.Join(", ", repetidos)}; acero en {porClave.GetValueOrDefault("acero")}; sismo en {porClave.GetValueOrDefault("regularidad")}");
+        Check("cada uno en un solo lugar; el de acero en varios (una hoja por elemento), el de sismo en dos (MOC 2015 y NTC 2023) y el de cargas en uno (ronda 28: el de antes ya no sale en el panel)",
+            repetidos.Count == 0 && porClave.GetValueOrDefault("acero") == 11 && porClave.GetValueOrDefault("regularidad") == 2 && porClave.GetValueOrDefault("cargas") == 1,
+            $"repetidos: {string.Join(", ", repetidos)}; acero en {porClave.GetValueOrDefault("acero")}; sismo en {porClave.GetValueOrDefault("regularidad")}; cargas en {porClave.GetValueOrDefault("cargas")}");
         Check("los elementos de acero llevan sus hojas (van a la primera); los demás, las del libro (el de sismo, las de su tramo)",
             panel.Elementos.Where(e => e.Entrada?.Clave == "acero").All(e => e.Hojas is { Count: > 0 })
             && panel.Elementos.Where(e => e.Entrada is { } x && x.Clave != "acero").All(e => e.Hojas is null)

@@ -3162,7 +3162,7 @@ Los botones de DATOS siguen disponibles en la barra de arriba del libro, que se 
 
 ## Ronda 27: el análisis de cargas hecho desde cero («2. ANALISIS DE CARGAS - NTC 2023.xlsx»)
 
-«rediséñame por completo el análisis de carga tanto para CadLink como para Excel, siento que no es tan sencillo de entender, crea uno desde 0 para ambos y que se vea en la memoria bien claro». El libro nuevo lo escribe `tools/hojas_ntc/analisis_cargas.py` (un .xlsx sin macros); después `tools/recalcular-libro` guarda los resultados del motor de CadLink (dice LISTO: todas las fórmulas las calcula el motor y, vuelto a abrir, da lo mismo). El libro de antes, «2. ANALISIS DE CARGAS.xlsm» (con sus macros de los Load Sets de ETABS), no cambió ni un byte: sigue en Plantillas/Hojas, se abre desde el apartado «Análisis» («cargas:anterior», `CatalogoMemoria.CargasAnterior`) y las memorias que lo traen salen como antes. El catálogo (1.3 ANÁLISIS DE CARGAS) propone el nuevo.
+«rediséñame por completo el análisis de carga tanto para CadLink como para Excel, siento que no es tan sencillo de entender, crea uno desde 0 para ambos y que se vea en la memoria bien claro». El libro nuevo lo escribe `tools/hojas_ntc/analisis_cargas.py` (un .xlsx sin macros); después `tools/recalcular-libro` guarda los resultados del motor de CadLink (dice LISTO: todas las fórmulas las calcula el motor y, vuelto a abrir, da lo mismo). El libro de antes, «2. ANALISIS DE CARGAS.xlsm» (con sus macros de los Load Sets de ETABS), no cambió ni un byte: sigue en Plantillas/Hojas, se abría desde el apartado «Análisis» («cargas:anterior», `CatalogoMemoria.CargasAnterior`; desde la ronda 28 ya no sale en el panel) y las memorias que lo traen salen como antes. El catálogo (1.3 ANÁLISIS DE CARGAS) propone el nuevo.
 
 ### Las hojas
 
@@ -3205,3 +3205,66 @@ NOMBRE_<CLAVE>    el nombre que escribió el usuario
 `Salida/ArmadorMemoria.Cargas.cs` y `Salida/CargasEnLaMemoria.cs`: por cada sistema que el proyecto tiene, en su hoja, su subtítulo, el corte compacto (figura numerada, sin los renglones que ya dice la tabla) y su tabla (capas, Σ, adicionales de 5.1.2, CM total, peso propio, CM sin peso propio, cargas vivas, wu); después los equipos y el RESUMEN (CM total, CM sin peso propio, CV máx, CV media, CV inst. y wu por sistema; los muros con su carga lineal). El corte va del alto en que caben dos por hoja y, además, del que deja su tabla en la misma hoja (`AltoDelCorte`), y cada sistema empieza hoja: nunca queda un subtítulo suelto ni el corte separado de su tabla. En Word los cortes son EMF y las tablas, tablas de Word; a Excel no se le piden imágenes de esas hojas.
 
 Pruebas: `tools/prueba-memorias` [43] (`dotnet run -- cargas27`; `cargas27-demo [CARPETA]` escribe las vistas, los cortes y la memoria), con la memoria de punta a punta junto a la losa en dos direcciones leída de ETABS ([43.10]).
+
+## Ronda 28: «Hoja 12 de 63», los paneles que se ajustan, un solo análisis de cargas y el espectro con su mapa en una hoja
+
+### En qué hoja estás y cuántas lleva la memoria
+
+- En la vista previa de la memoria sale un letrero fijo abajo a la derecha: «Hoja 12 de 63 · pág. 9».
+  - «Hoja 12 de 63» cuenta todas las hojas de la vista previa, con la portada y el índice. La vista previa reparte las hojas con las mismas reglas que el Word.
+  - «pág. 9» es el número que lleva el pie de esa hoja (el cuerpo se numera desde 1, como en el Word). En la portada y el índice dice «portada» o «índice».
+  - La hoja en que estás es la que más se ve en la ventana. Se vuelve a medir al desplazarte o al cambiar el tamaño, una vez por cuadro.
+  - Al imprimir o hacer el PDF de la vista previa, el letrero no sale.
+- La barra de abajo de la vista previa, en CadLink, repite lo mismo: la página se lo manda a CadLink cada vez que cambia.
+- Código: `GeneradorHtml.IndicadorDeHoja` (el script) y `GeneradorHtml.TextoDeLaHoja` (el texto de la barra); `MainWindow.Paneles.cs` (`OnMemoriaVistaMensaje`).
+
+### Los paneles de los lados se ajustan
+
+- En «Memorias de cálculo», la lista de la izquierda y el panel de la derecha tienen una barra junto a la vista previa. Arrástrala para cambiar el ancho. La vista previa toma lo que queda y se ajusta mientras arrastras.
+- En «Hojas de cálculo», el panel de los apartados también tiene su barra.
+- Cada panel tiene un mínimo y un máximo: izquierda de la memoria 200 a 720, derecha 260 a 820, apartados 220 a 760. La vista previa no baja de 320 y la hoja de 360.
+- El ancho se recuerda al soltar la barra, en `%LOCALAPPDATA%\CadLink\paneles.json` (como el tema, es de tu PC y no del proyecto). Doble clic en una barra: vuelve al ancho de siempre.
+- Código: `MainWindow.xaml` (las `GridSplitter`), `MainWindow.Paneles.cs` y `AnchosDePaneles.cs`.
+
+### Un solo análisis de cargas
+
+- En «Hojas de cálculo», ANÁLISIS DE LA ESTRUCTURA tiene un solo análisis de cargas: el de las NTC 2023. «Análisis de cargas anterior (Load Sets de ETABS)» ya no sale. Ese apartado queda con 5 cálculos.
+- La lista «Agregar una hoja de cálculo» de la memoria ya ofrecía solo el nuevo.
+- Las memorias que traen el libro de antes («2. ANALISIS DE CARGAS.xlsm») siguen igual: se abren desde el mismo renglón del panel, se calculan y se imprimen como antes. El libro sigue en Plantillas/Hojas sin cambiar.
+- En una memoria con el libro de antes en 1.3, al agregar el nuevo se cambia el libro de esa misma sección. No se crea una segunda sección, y el libro de antes se queda en la carpeta.
+- Si una memoria de todos modos trae las dos secciones, la del libro de antes no sale en el documento ni toma número (en la lista se ve gris). Si la del libro nuevo se pone en «Nunca», la de antes vuelve a salir.
+- Código: `Proyecto/Apartados.cs`, `CatalogoMemoria.AnteriorDe` y `EsElLibro`, `EditorMemoria.LugarDelOtroLibro` y `TapadaPorElLibroDeAhora`.
+
+### «SINCRONIZAR CON ETABS» en el libro nuevo
+
+El libro de antes tenía un botón que el nuevo no tenía: «SINCRONIZAR CON ETABS», que escribía los Shell Uniform Load Sets en ETABS. Para no perderlo, CadLink le pone ese botón a la hoja RESUMEN del libro nuevo (y a su vista), a la derecha de la tabla de las losas y fuera del área de impresión. El libro no cambia: sigue siendo un .xlsx sin macros, y en Excel no sale el botón.
+
+- Va un Load Set por cada sistema de piso que dice SI en «¿Lo tiene el proyecto?» y tiene carga. El Load Set se llama con la clave del sistema: ENTREPISO, BANOS, ESCALERA, AZOTEA, AZOTEA_TINACO, VIGUETA o LOSACERO. Es el mismo nombre que busca el diseño de las losas desde ETABS.
+- Cada Load Set lleva tres renglones, en kgf/m²: PERMANENTE = `CM_` (sin el peso propio, que lo pone ETABS con su Dead), VIVAMAX = `CVMAX_` y VIVAINST = `CVINST_`. Son los patrones del libro de antes. Si falta alguno en el modelo, se crea: PERMANENTE como Super Dead y los otros dos como Live.
+- Lee la tabla «Shell Uniform Load Sets» y la compara. Un cuadro dice qué se crea, qué cambia y qué ya está igual.
+  - Con «Aceptar» escribe la tabla, la aplica y la vuelve a leer para confirmar. Los demás Load Sets del modelo se quedan como están.
+  - Con «Cancelar» no toca ETABS.
+- Si el modelo está analizado, pregunta antes de desbloquearlo. Al terminar, ETABS vuelve a sus unidades.
+- Lo que no se trajo: importar a la hoja los Load Sets que solo están en ETABS, y «ASIGNAR LOAD SET» a las losas seleccionadas. Asígnalos en ETABS con Assign > Shell Loads > Uniform Load Sets.
+- Código: `Macros/CadLinkCargas.bas` y `MacrosDeCadLink` (`EsLibroDeCargas`, `BotonesDeCargas`).
+
+### La gráfica del espectro, el mapa y la nota de PRODISIS en una hoja
+
+«haz que todo eso entre en una sola hoja, haz más pequeño las dos cosas para que entre el texto debajo del mapa de México».
+
+- En 2.3.2, la gráfica del espectro y el mapa de las zonas sísmicas van al 80 % (403 pt de ancho). Si con eso todavía no cupieran con la nota, se achican un poco más.
+- Los tres van juntos en la misma hoja. En el Word, los dos dibujos llevan «conservar con el siguiente». En la vista previa van en un solo bloque que la paginación pasa entero a la hoja siguiente si no cabe debajo de la tabla.
+- Sin el mapa (la casilla de los dibujos apagada), la gráfica sale a su tamaño, como antes.
+- Código: `ArmadorMemoria.JuntarEnUnaHoja`; `BloqueCroquis.Escala` y `ConLaSiguiente`.
+
+### Pruebas
+
+- `tools/prueba-memorias`, sección [44] (`dotnet run -- ui28`), con `js/hoja28.js` para el letrero con node. `dotnet run -- ui28-mapa [CARPETA]` escribe la vista previa de 2.3.2 para verla.
+- `tools/prueba-macros-etabs`: `Cargas28.cs`, con la sección «cargas» (o sola con `solo cargas28`), contra el ETABS de prueba.
+
+### Qué verificar en Windows
+
+- Que las barras se arrastran, que el WebView2 se ajusta y que el ancho se recuerda al volver a abrir CadLink.
+- Que «Hoja N de M» cambia al desplazarte, abajo de la vista previa y en su letrero.
+- «SINCRONIZAR CON ETABS» con un modelo real: el nombre y los campos de la tabla «Shell Uniform Load Sets» en tu versión de ETABS, y que los valores queden en kgf/m².
+- En Word, que la gráfica, el mapa y la nota queden en una hoja.

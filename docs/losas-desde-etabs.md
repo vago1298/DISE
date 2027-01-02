@@ -83,6 +83,8 @@ PP_<SISTEMA>      peso propio (solo informativo)
 
 aparece en la vista con sus valores (los guardados en el libro: `Calculo/SistemasDeCargas.cs`). Para cada Shell Uniform Load Set se escoge «por sus patrones» o «sistema X»; si el conjunto se llama como el sistema (ENTREPISO ↔ CM_ENTREPISO), se propone solo. La carpeta de plantillas no cuenta. La memoria usa los libros de la memoria.
 
+Ronda 28: los Shell Uniform Load Sets con esos nombres se pueden crear desde el análisis de cargas: el botón «SINCRONIZAR CON ETABS» de la hoja RESUMEN del libro de cargas de las NTC 2023 (`Macros/CadLinkCargas.bas`) escribe uno por sistema (ENTREPISO, AZOTEA…) con PERMANENTE = `CM_`, VIVAMAX = `CVMAX_` y VIVAINST = `CVINST_`. Ver `docs/memorias-de-calculo.md`, ronda 28.
+
 El libro que los da es «2. ANALISIS DE CARGAS - NTC 2023.xlsx» (ronda 27, `docs/memorias-de-calculo.md`, «el análisis de cargas hecho desde cero»): sus siete sistemas (ENTREPISO, BANOS, ESCALERA, AZOTEA, AZOTEA_TINACO, VIGUETA, LOSACERO) con CM_ sin el peso propio (y CMT_ con él, que no se usa aquí).
 
 ## 4. El diseño por lotes
