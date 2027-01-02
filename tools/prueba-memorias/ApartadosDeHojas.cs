@@ -64,8 +64,8 @@ internal static class PruebaApartados
             panel.LibrosNuevos.Count == 0, string.Join(", ", panel.LibrosNuevos.Select(l => l.Archivo)));
 
         string Claves(string apartado) => string.Join(" ", panel.Apartados.First(a => a.Clave == apartado).Elementos.Select(e => e.Clave));
-        Check("análisis: cargas, viento (MDOC), sismo dinámico del MDOC CFE 2015 y el de las NTC 2023 (el mismo libro, separados) y modos de vibrar",
-            Claves("analisis") == "cargas viento regularidad " + ApartadosDeHojas.ClaveSismoNtc + " modos", Claves("analisis"));
+        Check("análisis: cargas (el de las NTC 2023 y, ronda 27, el de antes con sus Load Sets), viento (MDOC), sismo dinámico del MDOC CFE 2015 y el de las NTC 2023 (el mismo libro, separados) y modos de vibrar",
+            Claves("analisis") == "cargas " + ApartadosDeHojas.ClaveCargasAnterior + " viento regularidad " + ApartadosDeHojas.ClaveSismoNtc + " modos", Claves("analisis"));
         Check("sistema de piso: las tres losas macizas, la losa nervada en el lugar de la aligerada, los pendientes (vigueta y bovedilla, losacero) y la losa de escalera",
             Claves("piso") == "losa-maciza losa-una-direccion losa-dos-direcciones losa-nervada pendiente:vigueta-bovedilla pendiente:losacero escalera",
             Claves("piso"));
@@ -99,9 +99,9 @@ internal static class PruebaApartados
         var porClave = panel.Elementos.Where(e => e.Entrada is not null).GroupBy(e => e.Entrada!.Clave).ToDictionary(g => g.Key, g => g.Count());
         var faltan = CatalogoMemoria.Hojas.Where(h => !porClave.ContainsKey(h.Clave)).Select(h => h.Clave).ToList();
         Check($"los {CatalogoMemoria.Hojas.Count} libros del catálogo tienen su lugar en algún apartado", faltan.Count == 0, string.Join(", ", faltan));
-        var repetidos = porClave.Where(kv => kv.Value > 1 && kv.Key != "acero" && kv.Key != "regularidad").Select(kv => kv.Key).ToList();
-        Check("cada uno en un solo lugar; el de acero en varios (una hoja por elemento) y el de sismo en dos (MOC 2015 y NTC 2023)",
-            repetidos.Count == 0 && porClave.GetValueOrDefault("acero") == 11 && porClave.GetValueOrDefault("regularidad") == 2,
+        var repetidos = porClave.Where(kv => kv.Value > 1 && kv.Key != "acero" && kv.Key != "regularidad" && kv.Key != "cargas").Select(kv => kv.Key).ToList();
+        Check("cada uno en un solo lugar; el de acero en varios (una hoja por elemento), el de sismo en dos (MOC 2015 y NTC 2023) y el lugar de cargas en dos (el libro nuevo y el de antes)",
+            repetidos.Count == 0 && porClave.GetValueOrDefault("acero") == 11 && porClave.GetValueOrDefault("regularidad") == 2 && porClave.GetValueOrDefault("cargas") == 2,
             $"repetidos: {string.Join(", ", repetidos)}; acero en {porClave.GetValueOrDefault("acero")}; sismo en {porClave.GetValueOrDefault("regularidad")}");
         Check("los elementos de acero llevan sus hojas (van a la primera); los demás, las del libro (el de sismo, las de su tramo)",
             panel.Elementos.Where(e => e.Entrada?.Clave == "acero").All(e => e.Hojas is { Count: > 0 })

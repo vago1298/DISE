@@ -661,7 +661,7 @@ internal static class PruebaFiguraEnLaMemoria
         var p = EditorMemoria.Nueva(new DatosMemoria { Proyecto = "CASA DE PRUEBA" });
         var libros = 0;
 
-        foreach (var entrada in CatalogoMemoria.Hojas.Where(h => h.Archivo.Length > 0 && !Program.EsLibroNuevo(h.Archivo)))
+        foreach (var entrada in Program.LibrosDeLaEmpresa())
         {
             var rel = ExportadorExcel.CopiarPlantilla(Path.Combine(carpetaHojas, entrada.Archivo), carpeta);
             var libro = LibroConFormato.Abrir(ArchivoMemoria.Absoluta(carpeta, rel));

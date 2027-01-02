@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using CadLink.Memorias.Calculo;
+using CadLink.Memorias.Excel;
 
 namespace CadLink.Memorias.Proyecto;
 
@@ -36,6 +37,11 @@ namespace CadLink.Memorias.Proyecto;
 //         quedan con el suyo. Lo que borres en Excel solo se borra de ese libro: CadLink no se entera.
 //     Se reconoce un material por su nombre, sin espacios a los lados y sin distinguir mayusculas (como el
 //     BUSCARV de ANALISIS). Los renglones de la NTC no se guardan: son los del libro.
+//
+//  3. EL LIBRO DE CARGAS DE LAS NTC 2023 (ronda 27, CargasNtc2023). Sus materiales estan en una sola tabla, en la hoja
+//     MATERIALES (el catalogo de la empresa, las tablas de la NTC y, al final, TUS MATERIALES), con las mismas columnas que BASE
+//     DE MATERIALES (B a I y N). Sus renglones se conocen por el nombre MAT_TUYOS del libro (no hay un titulo «TUS MATERIALES»
+//     entre ellos: la tabla es la lista de cada capa). Todo lo de arriba vale igual; no tiene ANALISIS que poner al dia.
 //
 //  2. LAS FORMULAS DE ANALISIS. Las de Peso vol., Carga y Tipo de cada capa buscan el material en MATERIALES,
 //     en TUS MATERIALES y en la NTC. Las macros del libro, al traer un Load Set de ETABS o hacer uno nuevo
@@ -114,7 +120,7 @@ public sealed record UnionDeMateriales(
 
         if (AlLibro.Count > 0)
         {
-            partes.Add($"se pusieron {AlLibro.Count} de tus materiales en BASE DE MATERIALES ({Lista(AlLibro)})");
+            partes.Add($"se pusieron {AlLibro.Count} de tus materiales en TUS MATERIALES ({Lista(AlLibro)})");
         }
 
         if (AlArchivo.Count > 0)
@@ -158,16 +164,52 @@ public static class BaseDeMateriales
     private const int CValor = 9;
     private const int CNota = 14;
 
-    /// <summary>El libro de cargas con su base: tiene CARGAS, ANALISIS, MATERIALES y BASE DE MATERIALES.</summary>
+    /// <summary>El nombre del libro de cargas de las NTC 2023 con los renglones de TUS MATERIALES (ronda 27).</summary>
+    public const string NombreTuyos = "MAT_TUYOS";
+
+    /// <summary>El de toda su tabla de materiales (catalogo, NTC y tuyos).</summary>
+    public const string NombreTodos = "MAT_TODOS";
+
+    /// <summary>El libro de cargas con su base: el de antes (CARGAS, ANALISIS, MATERIALES y BASE DE MATERIALES) o el de las NTC 2023 (MAT_TUYOS).</summary>
     public static bool EsLibroDeCargas(LibroCalculo libro) =>
-        libro.Hoja(Hoja) is not null && libro.Hoja(Analisis) is not null && libro.Hoja("CARGAS") is not null && libro.Hoja("MATERIALES") is not null;
+        (libro.Hoja(Hoja) is not null && libro.Hoja(Analisis) is not null && libro.Hoja("CARGAS") is not null && libro.Hoja("MATERIALES") is not null)
+        || EnLaTabla(libro) is not null;
+
+    /// <summary>¿Trae una base de materiales (la hoja BASE DE MATERIALES, o el nombre MAT_TUYOS del libro de las NTC 2023)? Sin calcular.</summary>
+    public static bool TieneBase(LibroConFormato libro) =>
+        libro.Hoja(Hoja) is not null || libro.Nombres.ContainsKey(NombreTuyos);
+
+    /// <summary>La hoja de la base del libro: BASE DE MATERIALES, o MATERIALES en el de las NTC 2023.</summary>
+    public static string HojaDe(LibroCalculo libro) => EnLaTabla(libro)?.Hoja ?? Hoja;
+
+    /// <summary>El libro de las NTC 2023: la hoja y los renglones de TUS MATERIALES (MAT_TUYOS), o null.</summary>
+    private static (string Hoja, int Primera, int Ultima)? EnLaTabla(LibroCalculo libro) =>
+        libro.RangoDelNombre(NombreTuyos) is { } r && libro.Hoja(r.Hoja) is not null ? (r.Hoja, r.Rango.Fila1, r.Rango.Fila2) : null;
 
     /// <summary>Los renglones de la NTC (los que siguen al encabezado de su título), con su material.</summary>
-    public static IReadOnlyList<(int Fila, MaterialDeBase Material)> DeLaNorma(LibroCalculo libro) =>
-        Renglones(libro, TituloNorma).Where(r => r.Material is not null).Select(r => (r.Fila, r.Material!)).ToList();
+    public static IReadOnlyList<(int Fila, MaterialDeBase Material)> DeLaNorma(LibroCalculo libro)
+    {
+        // El de las NTC 2023: los renglones de su tabla cuya fuente (M) es la NTC.
+        if (EnLaTabla(libro) is { } t && libro.RangoDelNombre(NombreTodos) is { } todos)
+        {
+            return Enumerable.Range(todos.Rango.Fila1, Math.Max(0, t.Primera - todos.Rango.Fila1))
+                .Where(f => Convert.ToString(libro.Valor(t.Hoja, f, 13), CultureInfo.InvariantCulture)?.StartsWith("NTC", StringComparison.Ordinal) == true)
+                .Select(f => (f, Leer(libro, f))).Where(x => x.Item2 is not null).Select(x => (x.f, x.Item2!)).ToList();
+        }
+
+        return Renglones(libro, TituloNorma).Where(r => r.Material is not null).Select(r => (r.Fila, r.Material!)).ToList();
+    }
 
     /// <summary>Los renglones de TUS MATERIALES (todos, con null los vacíos).</summary>
-    public static IReadOnlyList<(int Fila, MaterialDeBase? Material)> RenglonesTuyos(LibroCalculo libro) => Renglones(libro, TituloTuyos);
+    public static IReadOnlyList<(int Fila, MaterialDeBase? Material)> RenglonesTuyos(LibroCalculo libro)
+    {
+        if (EnLaTabla(libro) is { } t)
+        {
+            return Enumerable.Range(t.Primera, t.Ultima - t.Primera + 1).Where(f => libro.EsFormula(t.Hoja, f, CValor)).Select(f => (f, Leer(libro, f))).ToList();
+        }
+
+        return Renglones(libro, TituloTuyos);
+    }
 
     /// <summary>Tus materiales del libro (los renglones con nombre).</summary>
     public static IReadOnlyList<MaterialDeBase> Tuyos(LibroCalculo libro) =>
@@ -179,14 +221,16 @@ public static class BaseDeMateriales
     /// <summary>El material de ese renglón de la hoja (null si no tiene nombre).</summary>
     public static MaterialDeBase? Leer(LibroCalculo libro, int fila)
     {
-        string T(int c) => libro.Valor(Hoja, fila, c) switch
+        var hoja = HojaDe(libro);
+
+        string T(int c) => libro.Valor(hoja, fila, c) switch
         {
             null => string.Empty,
             double d => d.ToString("R", CultureInfo.InvariantCulture),
             var v => Convert.ToString(v, CultureInfo.InvariantCulture)?.Trim() ?? string.Empty,
         };
 
-        double? N(int c) => libro.Valor(Hoja, fila, c) switch
+        double? N(int c) => libro.Valor(hoja, fila, c) switch
         {
             double d => d,
             string s when LibroCalculo.NumeroEscrito(s.Trim()) is { } x => x,
@@ -250,7 +294,7 @@ public static class BaseDeMateriales
     /// <summary>Escribe un material en un renglón de la hoja (null lo vacía).</summary>
     public static void Escribir(LibroCalculo libro, int fila, MaterialDeBase? m)
     {
-        var h = libro.Hoja(Hoja) ?? throw new InvalidOperationException($"El libro no tiene la hoja «{Hoja}».");
+        var h = libro.Hoja(HojaDe(libro)) ?? throw new InvalidOperationException($"El libro no tiene la hoja «{HojaDe(libro)}».");
         object? Limpio(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
         object? Numero(double? x) => x;
 

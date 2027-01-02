@@ -90,6 +90,12 @@ public static class GeneradorApp
             sb.Append(ModosHtml.Css(oscuro));
         }
 
+        // Y lo de los dibujos de las capas del libro de cargas (ronda 27).
+        if (app.Capas.Any())
+        {
+            sb.Append(CssCapas);
+        }
+
         // Y lo del refuerzo del muro (RefuerzoHtml).
         if (app.Refuerzo is not null)
         {
@@ -248,6 +254,12 @@ public static class GeneradorApp
                     case DibujoApp d:
                         Dibujo(sb, d);
                         break;
+                    case CapasApp capas:
+                        // El corte de las capas del sistema (CargasNtc2023.Dibujo), sobre papel blanco como los dibujos.
+                        sb.Append("<div class=\"capas\" id=\"capas-").Append(H(capas.Clave)).Append("\">")
+                          .Append(CadLink.Diseno.Graficos.SvgDeEscena.Escribir(capas.Escena).Trim().Replace(" id=\"fondo\"", string.Empty, StringComparison.Ordinal)
+                              .Replace(" id=\"primitivas\"", string.Empty, StringComparison.Ordinal)).Append("</div>");
+                        break;
                     case FiguraInteraccionApp f:
                         sb.Append("<div class=\"figura3d\" id=\"").Append(FiguraInteraccionHtml.Id).Append("\">")
                           .Append(FiguraInteraccionHtml.Contenido(f, oscuro)).Append("</div>");
@@ -401,6 +413,11 @@ public static class GeneradorApp
 
         sb.Append("</div>");
     }
+
+    /// <summary>El corte de las capas de un sistema del libro de cargas: a su tamaño sin pasar del ancho de la tarjeta, sobre papel blanco.</summary>
+    private const string CssCapas =
+        ".capas{margin:4px 0 12px;padding:8px 10px;background:#fff;border:1px solid #d6dde6;border-radius:8px;overflow-x:auto}" +
+        ".capas svg{display:block;max-width:100%;height:auto}";
 
     /// <summary>
     /// Un dibujo de la hoja (DibujosDeHoja): su SVG en la pagina, a su tamaño (4/3 de punto por

@@ -190,7 +190,7 @@ public sealed class BloqueApp
     /// <summary>0, o 1 en el panel derecho de las hojas con dos columnas de calculo.</summary>
     public int Panel { get; init; }
 
-    /// <summary>En orden: RenglonApp, TablaApp, GraficaApp, DibujoApp, FiguraInteraccionApp, ModosApp, RefuerzoMuroApp, SismoApp, GraficaDelSismoApp, DesplazamientosApp o string (una nota).</summary>
+    /// <summary>En orden: RenglonApp, TablaApp, GraficaApp, DibujoApp, FiguraInteraccionApp, ModosApp, RefuerzoMuroApp, SismoApp, GraficaDelSismoApp, DesplazamientosApp, CapasApp o string (una nota).</summary>
     public List<object> Partes { get; } = new();
 
     /// <summary>Los botones de macro que estan en este apartado de la hoja (los corre Excel, como siempre).</summary>
@@ -236,6 +236,9 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
     /// <summary>El dibujo del refuerzo del muro (Rev. Muros y MUROS DE CONCRETO ARMADO: RefuerzoDeHoja), o null si no lo trae.</summary>
     public RefuerzoMuroApp? Refuerzo => Bloques.SelectMany(b => b.Partes).OfType<RefuerzoMuroApp>().FirstOrDefault();
 
+    /// <summary>Los dibujos de las capas de cada sistema (el libro de cargas de las NTC 2023: CargasNtc2023, ronda 27), en el orden de la pagina.</summary>
+    public IEnumerable<CapasApp> Capas => Bloques.SelectMany(b => b.Partes).OfType<CapasApp>();
+
     /// <summary>Las tablas de DESPLAZAMIENTOS HORIZONTALES con su modelo 3D (DesplazamientosEnLaVista), o null si la hoja no es esa.</summary>
     public DesplazamientosApp? Desplazamientos => Bloques.SelectMany(b => b.Partes).OfType<DesplazamientosApp>().FirstOrDefault();
 
@@ -266,6 +269,8 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
                            + (Sismo is not null ? "|sismo" : string.Empty)
                            // Lo leido de ETABS o SAP2000 para DESPLAZAMIENTOS HORIZONTALES va con la pagina: al leer otra vez, se rehace.
                            + (Desplazamientos is { } dz ? "|despl:" + dz.Huella : string.Empty)
+                           // Las capas de los sistemas del libro de cargas (ronda 27): si cambia una capa, la pagina se rehace con su dibujo.
+                           + (Capas.Any() ? "|capas:" + string.Join(",", Capas.Select(c => c.Huella)) : string.Empty)
                            // Forzar o volver a automatico cambia lo que explica la pagina («¿de dónde sale?» y lo que mueve cada dato).
                            + (Celdas.Any(c => c.Forzada) ? "|fz:" + string.Join(",", Celdas.Where(c => c.Forzada).Select(c => $"{c.Fila}.{c.Columna}")) : string.Empty);
 
@@ -533,6 +538,10 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
         }
 
         PonerEnSuApartado(lector.Bloques, libro, hf.Nombre);
+
+        // El libro de cargas de las NTC 2023 (ronda 27): el dibujo de las capas de cada sistema en su tarjeta.
+        CargasNtc2023.Poner(lector.Bloques, CargasNtc2023.DeLaHoja(calc, hf.Nombre));
+        Marca("capas");
 
         // DESPLAZAMIENTOS HORIZONTALES del libro de sismo: cada tabla con su modelo 3D a un lado (DesplazamientosEnLaVista, ronda 22).
         DesplazamientosEnLaVista.Poner(lector.Bloques, DesplazamientosEnLaVista.Leer(calc, hf.Nombre, lector.Bloques));

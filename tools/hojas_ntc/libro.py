@@ -305,7 +305,16 @@ class Hoja:
         """Una lista para elegir (validacion de datos), como «MAMPOSTERIA,CONCRETO»."""
         if any("," in o or '"' in o for o in opciones):
             raise ValueError("Las opciones de una lista no llevan comas ni comillas")
-        self.listas.append((ref(fila, col), ",".join(opciones)))
+        self.listas.append((ref(fila, col), '"' + ",".join(opciones) + '"', None))
+
+    def lista_de_rango(self, fila, col, formula, aviso=None):
+        """
+        Una lista para elegir que sale de un rango o de un nombre del libro («MAT_LISTA», «DATOS!$B$5:$B$17»).
+        «aviso»: (titulo, texto) para que Excel solo avise (errorStyle="warning") si se escribe algo que no esta.
+        """
+        if formula.startswith("="):
+            formula = formula[1:]
+        self.listas.append((ref(fila, col), formula, aviso))
 
     def condicional_cumple(self, f1, c1, f2, c2):
         """«CUMPLE» en verde, «NO CUMPLE» en rojo, «REVISAR» en amarillo y «N/A» en gris."""
@@ -375,8 +384,10 @@ class Hoja:
                 prioridad += 1
         if self.listas:
             partes.append(f'<dataValidations count="{len(self.listas)}">'
-                          + "".join(f'<dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="1" sqref="{r}">'
-                                    f'<formula1>"{esc(o)}"</formula1></dataValidation>' for r, o in self.listas)
+                          + "".join((f'<dataValidation type="list" errorStyle="warning" allowBlank="1" showInputMessage="1" showErrorMessage="1" '
+                                     f'errorTitle="{esc(a[0])}" error="{esc(a[1])}" sqref="{r}">' if a else
+                                     f'<dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="1" sqref="{r}">')
+                                    + f'<formula1>{html.escape(o, quote=False)}</formula1></dataValidation>' for r, o, a in self.listas)
                           + "</dataValidations>")
         partes.append('<pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/>'
                       f'<pageSetup paperSize="1" orientation="{"landscape" if self.horizontal else "portrait"}" fitToWidth="1" fitToHeight="0"/>')

@@ -78,6 +78,8 @@ internal static class Program
     private const string Titulo39 = "[39] Ronda 23: «Líneas / Extruido» en la vista 3D de los modos y de DESPLAZAMIENTOS HORIZONTALES (las secciones leídas o por tipo, sólidos sombreados, lo escogido en la copia) y sus figuras de la memoria";
     private const string Titulo38 = "[38] Ronda 23: los nombres del libro escritos «[0]!ACERO» y «BASEDATOS!CONCRETO» (ESPECTRO NTC 2023 sin el aviso amarillo) y las plantillas que siguen calculando todo";
     private const string Titulo40 = "[40] Ronda 25: las vistas del modelo en 2.1.1 y 2.2.1 («Agregar vistas del modelo»), «Figuras 3D: Líneas / Extruido» de la memoria, la torsión sin la fórmula redibujada y sin hojas en blanco";
+    private const string Titulo42 = "[42] Ronda 27: el análisis de cargas hecho desde cero («2. ANALISIS DE CARGAS - NTC 2023.xlsx»): el libro, sus cuentas, sus nombres para otros programas, TUS MATERIALES, la vista con el corte de las capas, el catálogo y 1.3 en la memoria";
+
     private const string Titulo41 = "[41] Ronda 26: 2.1.1 sin fondo, la malla de ETABS en los modos y los desplazamientos, dos figuras por hoja, 2.1.2 con los estados de carga y las combinaciones, la barra azul del índice y DATOS y MASA PARTICIPATIVA solo en Excel";
     private const string Titulo34 = "[34] Cómo se mueve el edificio: los desplazamientos de servicio y de colapso en 3D en 2.3.6 y 2.3.7, debajo de sus tablas (figuras numeradas, SVG y EMF), y el cortante basal del recuadro contra sus tres mínimos";
 
@@ -388,6 +390,20 @@ internal static class Program
             PruebaRonda26.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(Path.GetTempPath(), "prueba-memorias-ronda26"), Check);
             Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
             return Fallos.Count == 0 ? 0 : 1;
+        }
+
+        // «dotnet run -- cargas27»: solo la seccion [42] (ronda 27: el analisis de cargas nuevo).
+        if (args.Length >= 1 && args[0] == "cargas27")
+        {
+            Console.WriteLine(Titulo42);
+            PruebaCargas27.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(Path.GetTempPath(), "prueba-memorias-cargas27"), Check);
+            Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
+            return Fallos.Count == 0 ? 0 : 1;
+        }
+
+        if (args.Length >= 1 && args[0] == "cargas27-demo")
+        {
+            return PruebaCargas27.Demo(Path.Combine(plantillas, "Hojas"), args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "prueba-memorias", "cargas27-demo"));
         }
 
         if (args.Length >= 1 && args[0] == "r26-demo")
@@ -884,6 +900,10 @@ internal static class Program
         Console.WriteLine();
         Console.WriteLine(Titulo41);
         PruebaRonda26.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "ronda26"), Check);
+
+        Console.WriteLine();
+        Console.WriteLine(Titulo42);
+        PruebaCargas27.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "cargas27"), Check);
 
         Console.WriteLine();
         Console.WriteLine(new string('=', 60));
@@ -1423,8 +1443,10 @@ internal static class Program
         var archivos = Directory.GetFiles(carpeta).Where(f => f.EndsWith(".xlsx") || f.EndsWith(".xlsm")).OrderBy(f => f).ToList();
         // Los de la empresa y los nuevos adaptados de STRUCTURAL DESIGN («... - NTC 2023.xlsx», tools/hojas_ntc).
         var nuevos = archivos.Count(EsLibroNuevo);
-        Check("hay los 13 libros de la empresa (con la losa nervada y la viga HSS que subió el usuario en la ronda 7)",
-            archivos.Count - nuevos == 13, (archivos.Count - nuevos).ToString());
+        // Ronda 27: y el de cargas de las NTC 2023 (el de 1.3; el de antes sigue entre los de la empresa).
+        var cargas = archivos.Count(a => Path.GetFileName(a) == CadLink.Memorias.Calculo.CargasNtc2023.Archivo);
+        Check("hay los 13 libros de la empresa (con la losa nervada y la viga HSS que subió el usuario en la ronda 7) y el de cargas de las NTC 2023",
+            archivos.Count - nuevos - cargas == 13 && cargas == 1, (archivos.Count - nuevos).ToString());
         Check("y los 8 nuevos de las NTC 2023 (los adaptados de STRUCTURAL DESIGN y la losa en dos direcciones)", nuevos == 8, nuevos.ToString());
 
         foreach (var entrada in CatalogoMemoria.Hojas.Where(h => h.Archivo.Length > 0))
@@ -1838,7 +1860,7 @@ internal static class Program
 
         // La memoria modelo de la empresa con sus 13 libros (los nuevos de las NTC 2023 van aparte, en
         // MemoriaConLibrosNuevos: aqui se revisa la numeracion de la memoria modelo, 4.4 viga de acero...).
-        foreach (var entrada in CatalogoMemoria.Hojas.Where(h => h.Archivo.Length > 0 && !EsLibroNuevo(h.Archivo)))
+        foreach (var entrada in LibrosDeLaEmpresa())
         {
             var rel = ExportadorExcel.CopiarPlantilla(Path.Combine(carpetaHojas, entrada.Archivo), carpeta);
             var libro = LibroConFormato.Abrir(ArchivoMemoria.Absoluta(carpeta, rel));
@@ -2168,9 +2190,19 @@ internal static class Program
     /// también termina en « - NTC 2023.xlsx», pero es un libro del usuario, guardado por Excel: va con los
     /// de la empresa.
     /// </summary>
+    /// <summary>
+    /// Las entradas de los 13 libros de la empresa, como en la memoria modelo: sin los nuevos de las NTC 2023 y, en el lugar de cargas, el
+    /// libro de la empresa (CargasAnterior; ronda 27: el de 1.3 es ahora el de las NTC 2023, con su prueba [42]).
+    /// </summary>
+    internal static IEnumerable<HojaCatalogo> LibrosDeLaEmpresa() =>
+        CatalogoMemoria.Hojas.Where(h => h.Archivo.Length > 0 && !EsLibroNuevo(h.Archivo))
+            .Select(h => h.Archivo == CadLink.Memorias.Calculo.CargasNtc2023.Archivo ? CatalogoMemoria.CargasAnterior : h);
+
     internal static bool EsLibroNuevo(string archivo) =>
         Path.GetFileName(archivo).EndsWith(" - NTC 2023.xlsx", StringComparison.Ordinal)
-        && Path.GetFileName(archivo) != "LOSA NERVADA 2D SIN CAPITEL - NTC 2023.xlsx";
+        && Path.GetFileName(archivo) != "LOSA NERVADA 2D SIN CAPITEL - NTC 2023.xlsx"
+        // El de cargas de la ronda 27 tambien: lo escribe tools/hojas_ntc, pero es el de 1.3, con su propia prueba ([42]).
+        && Path.GetFileName(archivo) != CadLink.Memorias.Calculo.CargasNtc2023.Archivo;
 
     /// <summary>
     /// Los 8 libros nuevos en una memoria: cada uno va al final de su capitulo (sus claves no tienen

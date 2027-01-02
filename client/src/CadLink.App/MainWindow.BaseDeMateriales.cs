@@ -11,7 +11,7 @@ namespace CadLink.App;
 /// <remarks>
 /// <para>
 /// El libro «2. ANALISIS DE CARGAS» trae la hoja BASE DE MATERIALES (las tablas 1.A y 1.B de la NTC-CyA 2023 y,
-/// abajo, TUS MATERIALES). Lo que agregas ahí vive en el libro de ese proyecto; para que te sirva en los
+/// abajo, TUS MATERIALES); el de las NTC 2023 (ronda 27) los trae al final de su hoja MATERIALES (nombre MAT_TUYOS). Lo que agregas ahí vive en el libro de ese proyecto; para que te sirva en los
 /// siguientes, CadLink lo guarda en tu archivo (LocalApplicationData\CadLink\materiales-cargas.json) y lo pone en
 /// cada libro de cargas que abre. Las reglas y la lógica están en CadLink.Memorias/Proyecto/BaseDeMateriales.cs;
 /// aquí solo se llaman:
@@ -47,7 +47,8 @@ public partial class MainWindow
             return false;
         }
 
-        return _armadorHojas.Libro(ruta, out _)?.Hoja(BaseDeMateriales.Hoja) is not null;
+        // La hoja BASE DE MATERIALES del libro de antes, o TUS MATERIALES de la hoja MATERIALES del de las NTC 2023 (ronda 27).
+        return _armadorHojas.Libro(ruta, out _) is { } libro && BaseDeMateriales.TieneBase(libro);
     }
 
     /// <summary>
@@ -128,38 +129,29 @@ public partial class MainWindow
             await PonerTusMaterialesAsync(ruta);
         }
 
-        if (!esCopia || !string.Equals(hoja, BaseDeMateriales.Hoja, StringComparison.OrdinalIgnoreCase))
+        var motor = esCopia ? await MotorAsync(ruta) : null;
+
+        if (!esCopia || motor is null || !string.Equals(hoja, BaseDeMateriales.HojaDe(motor.Libro), StringComparison.OrdinalIgnoreCase))
         {
             await EscribirEnCadLinkAsync(ruta, hoja, fila, columna, valor);
             return;
         }
 
-        var motor = await MotorAsync(ruta);
-        MaterialDeBase? antes = null;
-
-        if (motor is not null)
+        var antes = await Task.Run(() =>
         {
-            antes = await Task.Run(() =>
-            {
-                motor.Turno.Wait();
+            motor.Turno.Wait();
 
-                try
-                {
-                    return BaseDeMateriales.Leer(motor.Libro, fila);
-                }
-                finally
-                {
-                    motor.Turno.Release();
-                }
-            });
-        }
+            try
+            {
+                return BaseDeMateriales.Leer(motor.Libro, fila);
+            }
+            finally
+            {
+                motor.Turno.Release();
+            }
+        });
 
         await EscribirEnCadLinkAsync(ruta, hoja, fila, columna, valor);
-
-        if (motor is null)
-        {
-            return;
-        }
 
         var texto = await Task.Run(() =>
         {
