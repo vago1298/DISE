@@ -79,6 +79,7 @@ internal static class Program
     private const string Titulo38 = "[38] Ronda 23: los nombres del libro escritos «[0]!ACERO» y «BASEDATOS!CONCRETO» (ESPECTRO NTC 2023 sin el aviso amarillo) y las plantillas que siguen calculando todo";
     private const string Titulo40 = "[40] Ronda 25: las vistas del modelo en 2.1.1 y 2.2.1 («Agregar vistas del modelo»), «Figuras 3D: Líneas / Extruido» de la memoria, la torsión sin la fórmula redibujada y sin hojas en blanco";
     private const string Titulo42 = "[42] Ronda 27: los tableros de losa maciza y de losa nervada leídos de ETABS o SAP2000, diseñados de una vez, en la vista y en la memoria (planta, tableros y resultados), el análisis de cargas de la memoria y una sola losa en dos direcciones en el panel";
+    private const string Titulo44 = "[44] Ronda 28: las losas leídas de ETABS o SAP2000 sin las escaleras (ESCALERA en el nombre o en las notas de su propiedad) ni la losacero, los momentos del modelo comparados con los coeficientes (se diseña con el mayor) y en la memoria la planta de cada piso, el más crítico de cada piso fuera del índice, dos por hoja, y las tablas de Word";
     private const string Titulo43 = "[43] Ronda 27: el análisis de cargas hecho desde cero («2. ANALISIS DE CARGAS - NTC 2023.xlsx»): el libro, sus cuentas, sus nombres para otros programas, TUS MATERIALES, la vista con el corte de las capas, el catálogo y 1.3 en la memoria";
 
     private const string Titulo41 = "[41] Ronda 26: 2.1.1 sin fondo, la malla de ETABS en los modos y los desplazamientos, dos figuras por hoja, 2.1.2 con los estados de carga y las combinaciones, la barra azul del índice y DATOS y MASA PARTICIPATIVA solo en Excel";
@@ -391,6 +392,20 @@ internal static class Program
             PruebaLosas27.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(Path.GetTempPath(), "prueba-memorias-losas27"), Check);
             Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
             return Fallos.Count == 0 ? 0 : 1;
+        }
+
+        // «dotnet run -- losas28»: solo la seccion [44]; «losas28-demo [CARPETA]» escribe la memoria y las figuras para mirarlas.
+        if (args.Length >= 1 && args[0] == "losas28")
+        {
+            Console.WriteLine(Titulo44);
+            PruebaLosas28.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(Path.GetTempPath(), "prueba-memorias-losas28"), Check);
+            Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
+            return Fallos.Count == 0 ? 0 : 1;
+        }
+
+        if (args.Length >= 1 && args[0] == "losas28-demo")
+        {
+            return PruebaLosas28.Demo(Path.Combine(plantillas, "Hojas"), args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "prueba-memorias", "losas28-demo"));
         }
 
         if (args.Length >= 1 && args[0] == "losas27-demo")
@@ -923,6 +938,10 @@ internal static class Program
         Console.WriteLine();
         Console.WriteLine(Titulo43);
         PruebaCargas27.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "cargas27"), Check);
+
+        Console.WriteLine();
+        Console.WriteLine(Titulo44);
+        PruebaLosas28.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "losas28"), Check);
 
         Console.WriteLine();
         Console.WriteLine(new string('=', 60));

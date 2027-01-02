@@ -46,7 +46,13 @@ public sealed record AreaLeida(string Nombre, string Etiqueta, string Piso, stri
 /// 1 ábaco, 2 rigidizador, 3 nervada, 4 reticular, 5 losa de cimentación, 6 zapata). Medidas en m; f'c en kg/cm² (0 si no).
 /// </summary>
 public sealed record PropiedadLeida(string Nombre, string Tipo, double Espesor, string Material = "", double Fc = 0,
-    double Peralte = 0, double Firme = 0, double NervaduraArriba = 0, double NervaduraAbajo = 0, double Separacion1 = 0, double Separacion2 = 0);
+    double Peralte = 0, double Firme = 0, double NervaduraArriba = 0, double NervaduraAbajo = 0, double Separacion1 = 0, double Separacion2 = 0, string Notas = "");
+
+/// <summary>
+/// Ronda 28: un resultado de AreaForceShell de una losa con la combinación de CadLink: el punto (m, en planta) y los momentos por unidad
+/// de ancho en los ejes globales (kgf·m/m; Mxx arma en X, Myy en Y; positivo = tensión abajo), ya girados desde los ejes locales del área.
+/// </summary>
+public sealed record MomentoLeido(string Area, double X, double Y, double Mxx, double Myy, double Mxy);
 
 /// <summary>Un patrón de carga: su nombre, el tipo de la API (eLoadPatternType: 1 muerta, 2 sobremuerta, 3 viva, 4 viva reducible...) y su multiplicador de peso propio.</summary>
 public sealed record PatronLeido(string Nombre, int Tipo, double PesoPropio);
@@ -98,6 +104,18 @@ public sealed class LosasDelModelo
 
     public List<ApoyoLeido> Apoyos { get; init; } = new();
 
+    /// <summary>Ronda 28: los momentos de las losas con la combinación de CadLink (AreaForceShell), o vacío si no se leyeron.</summary>
+    public List<MomentoLeido> Momentos { get; init; } = new();
+
+    /// <summary>Ronda 28: la combinación con que se leyeron («CADLINK_LOSAS = 1.3 (Dead + SCM) + 1.5 (CV)»), o vacío.</summary>
+    public string Combinacion { get; init; } = string.Empty;
+
+    /// <summary>
+    /// Ronda 28: qué pasó con los momentos del modelo: «leidos», «sin-analisis» (el modelo no está analizado y no se pidió correr el
+    /// análisis), «sin-patrones», «apagado» o el texto de la falla; vacío = lectura de antes de la ronda 28.
+    /// </summary>
+    public string EstadoDeMomentos { get; init; } = string.Empty;
+
     /// <summary>«ETABS 22.1.0».</summary>
     [JsonIgnore]
     public string ProgramaYVersion => Version.Length > 0 ? Programa + " " + Version : Programa;
@@ -108,7 +126,8 @@ public sealed class LosasDelModelo
 
     /// <summary>Lo que cambia la vista (para la firma de la pagina).</summary>
     [JsonIgnore]
-    public string Huella => Programa + "|" + Leido + "|" + Areas.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|" + Cargas.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    public string Huella => Programa + "|" + Leido + "|" + Areas.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|" + Cargas.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                           + "|" + Momentos.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|" + EstadoDeMomentos;
 
     public PropiedadLeida? Propiedad(string nombre) => Propiedades.FirstOrDefault(p => string.Equals(p.Nombre, nombre, StringComparison.Ordinal));
 

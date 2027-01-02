@@ -38,9 +38,22 @@ public static class DosPorHoja
     public static int Renglones(string pie, double anchoPt = AnchoUtilPt) =>
         Math.Max(1, (int)Math.Ceiling(("Fig. 2.10 ".Length + (pie ?? string.Empty).Length) * LetraDelPiePt / Math.Max(72, anchoPt)));
 
-    /// <summary>Lo mas alto que va la imagen de una figura con ese pie para que quepan dos en la hoja, pt.</summary>
-    public static double AltoMaximoPt(string pie, double altoUtilPt = ArmadorMemoria.AltoUtilPt, double anchoUtilPt = AnchoUtilPt) =>
-        Math.Max(72, ((altoUtilPt - HolguraPt) / 2) - FijoPorFiguraPt - (Renglones(pie, anchoUtilPt) * RenglonDelPiePt));
+    /// <summary>Ronda 28: lo que mide un renglon de las notas de debajo del pie (letra de 8 pt con 2 pt despues de cada parrafo), pt.</summary>
+    public const double RenglonDeNotaPt = 10.5;
+
+    /// <summary>Lo que mide en promedio una letra de las notas (8 pt), pt.</summary>
+    public const double LetraDeNotaPt = 4.1;
+
+    /// <summary>Ronda 28: lo que miden a lo alto las notas de debajo del pie (cada una en su parrafo), pt.</summary>
+    public static double AltoDeNotas(IReadOnlyList<string>? notas, double anchoPt = AnchoUtilPt) =>
+        (notas ?? Array.Empty<string>()).Sum(n => (Math.Max(1, Math.Ceiling((n ?? string.Empty).Length * LetraDeNotaPt / Math.Max(72, anchoPt))) * RenglonDeNotaPt) + 2);
+
+    /// <summary>
+    /// Lo mas alto que va la imagen de una figura con ese pie para que quepan dos en la hoja, pt. Ronda 28: con las notas que lleva debajo
+    /// (el texto corto de cada tablero), para que dos figuras con su pie y sus notas quepan en la hoja.
+    /// </summary>
+    public static double AltoMaximoPt(string pie, double altoUtilPt = ArmadorMemoria.AltoUtilPt, double anchoUtilPt = AnchoUtilPt, IReadOnlyList<string>? notas = null) =>
+        Math.Max(72, ((altoUtilPt - HolguraPt) / 2) - FijoPorFiguraPt - (Renglones(pie, anchoUtilPt) * RenglonDelPiePt) - AltoDeNotas(notas, anchoUtilPt));
 
     /// <summary>El ancho de una figura de ancho × alto (px o lo que sea) con ese pie: dos por hoja y sin pasar del ancho util, pt.</summary>
     public static double AnchoPt(double ancho, double alto, string pie = "", double altoUtilPt = ArmadorMemoria.AltoUtilPt, double anchoUtilPt = AnchoUtilPt)

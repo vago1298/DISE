@@ -60,6 +60,24 @@ public sealed record FiguraDeCadLink(string Pie, IReadOnlyList<Escena2D> Escenas
     /// su subtitulo, el corte con su pie y su tabla quepan juntos en una hoja.
     /// </summary>
     public double? AltoMaximoPt { get; init; }
+
+    /// <summary>
+    /// Ronda 28: va numerada y en el indice de figuras (lo de siempre). False: su pie va sin numero ni campo SEQ, asi que no entra al
+    /// indice ni gasta numero («en el índice, las figuras de los tableros no las pongas»).
+    /// </summary>
+    public bool EnElIndice { get; init; } = true;
+
+    /// <summary>
+    /// Ronda 28: una tabla de la memoria (una tabla de Word, no una imagen) que va en lugar de las escenas: el pie va arriba de ella y se
+    /// queda con ella (keepNext). Las notas van debajo de la tabla.
+    /// </summary>
+    public Excel.TablaMemoria? Tabla { get; init; }
+
+    /// <summary>
+    /// Ronda 28: empieza hoja (pageBreakBefore en el Word, hoja nueva en la vista previa) si no va ya al principio de una: las plantas y los
+    /// tableros de las losas, para que cada par (PISO 1 y PISO 2) quede en su hoja.
+    /// </summary>
+    public bool HojaNueva { get; init; }
 }
 
 /// <summary>Una hoja de la memoria, calculada, para que un dibujo de CadLink la lea.</summary>
@@ -203,7 +221,7 @@ public static class DibujosDeLaMemoria
 
         var altoLienzo = Math.Max(1, y - Separacion);
         anchoLienzo = Math.Max(1, anchoLienzo);
-        var altoMaximo = f.DosPorHoja ? Math.Min(AltoMaximoPt, Salida.DosPorHoja.AltoMaximoPt(f.Pie, anchoUtilPt: anchoUtilPt)) : AltoMaximoPt;
+        var altoMaximo = f.DosPorHoja ? Math.Min(AltoMaximoPt, Salida.DosPorHoja.AltoMaximoPt(f.Pie, anchoUtilPt: anchoUtilPt, notas: f.Notas)) : AltoMaximoPt;
 
         if (f.AltoMaximoPt is > 0 and var propio)
         {
@@ -234,7 +252,14 @@ public static class DibujosDeLaMemoria
         }
 
         var sb = new StringBuilder(256 * 1024);
-        sb.Append("<figure id=\"f-").Append(H(b.Numero)).Append(b.Figura.DosPorHoja ? "\" class=\"dibujo-cadlink modelo\">" : "\" class=\"dibujo-cadlink\">")
+
+        // Ronda 28: una tabla (de la memoria, no un dibujo): su pie arriba; la tabla la pone el armador enseguida (BloqueTabla).
+        if (b.Figura.Escenas.Count == 0)
+        {
+            return "<p class=\"pie-tabla junto\"" + (b.Numero.Length > 0 ? " id=\"f-" + H(b.Numero) + "\"" : string.Empty) + ">" + (b.Numero.Length > 0 ? "Fig. " + H(b.Numero) + " " : string.Empty) + H(b.Pie) + "</p>";
+        }
+
+        sb.Append("<figure").Append(b.Numero.Length > 0 ? " id=\"f-" + H(b.Numero) + "\"" : string.Empty).Append(b.Figura.DosPorHoja ? " class=\"dibujo-cadlink modelo\">" : " class=\"dibujo-cadlink\">")
           .Append("<div style=\"position:relative;margin:0 auto;width:").Append(Pt(d.AnchoPt)).Append(";height:").Append(Pt(d.AltoPt)).Append("\">");
 
         for (var i = 0; i < b.Figura.Escenas.Count; i++)
@@ -249,7 +274,7 @@ public static class DibujosDeLaMemoria
               .Append(svg.TrimEnd()).Append("</div>");
         }
 
-        sb.Append("</div><figcaption>Fig. ").Append(H(b.Numero)).Append(' ').Append(H(b.Pie)).Append("</figcaption>");
+        sb.Append("</div><figcaption>").Append(b.Numero.Length > 0 ? "Fig. " + H(b.Numero) + " " : string.Empty).Append(H(b.Pie)).Append("</figcaption>");
 
         foreach (var n in b.Figura.Notas)
         {

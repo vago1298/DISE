@@ -23,6 +23,14 @@ Attribute VB_Name = "CadLinkLosas"
 '           (su Shell Uniform Load Set);
 '         - en ETABS, la tabla «Shell Uniform Load Sets» (conjunto, patrón y valor) y, si GetLoadUniformLoadSet no contesta,
 '           la tabla «Area Load Assignments - Uniform Load Sets» (DatabaseTables.GetTableForDisplayArray).
+'         - ronda 28: las notas de cada propiedad («Property Notes» de GetSlab, GetShell_1, GetWall) y, si no es losa ni muro,
+'           PropArea.GetDeck (losacero, que no se diseña); CadLink no diseña las que dicen ESCALERA;
+'         - ronda 28, LOS MOMENTOS DEL MODELO: la combinación CADLINK_LOSAS (RespCombo.Delete, Add y SetCaseList: 1.3 CM + 1.5 CV máx
+'           en el grupo B, 1.5 CM + 1.7 CV máx en el grupo A, con lo que es CM y CV en la vista); si el modelo no está analizado
+'           (GetModelIsLocked) solo corre el análisis (Analyze.RunAnalysis) si en la vista se prendió «Correr el análisis»; si no,
+'           lo dice y los momentos van por coeficientes. Con resultados: Results.Setup (solo CADLINK_LOSAS), Results.AreaForceShell
+'           de cada losa (M11, M22 y M12 en cada nudo de su malla), AreaObj.GetLocalAxes (el ángulo de sus ejes locales) y
+'           PointElm.GetCoordCartesian (dónde queda cada nudo). Una falla aquí no tumba la lectura: se dice y se sigue.
 '       Al terminar, pase lo que pase, el programa vuelve a sus unidades. Lo leído va a la parte de CadLink de la copia del
 '       libro (LosasVba), nunca a una celda; lo que es CM o CV y los bordes los decide CadLink en la vista.
 '
@@ -108,6 +116,9 @@ Private Sub Leer(ByVal deSap As Boolean)
 
     Application.StatusBar = prog & ": leyendo las cargas..."
     LeerCargas sm, l, deSap
+
+    Application.StatusBar = prog & ": leyendo los momentos de las losas (CADLINK_LOSAS)..."
+    LeerMomentos sm, l, prog
 
     msg = l.Guardar()
     If Len(msg) = 0 Then
@@ -198,7 +209,7 @@ End Sub
 
 Private Sub LeerPropiedades(sm As Object, l As Object, ByVal deSap As Boolean)
     Dim lista As Variant, k As Long, prop As String, ret As Long
-    Dim tipoLosa As Long, tipoCapa As Long, tipoMuro As Long, mat As String, esp As Double, color As Long, notas As String, guid As String
+    Dim tipoLosa As Long, tipoCapa As Long, tipoMuro As Long, tipoDeck As Long, mat As String, esp As Double, color As Long, notas As String, guid As String
     Dim drill As Boolean, angMat As Double, flexion As Double
     Dim peralte As Double, firme As Double, arriba As Double, abajo As Double, sep1 As Double, sep2 As Double, paralelas As Long
     Dim fc As Double, ligero As Boolean, fcs As Double, ss As Long, ssh As Long, eFc As Double, eU As Double, pend As Double, fric As Double, dil As Double
@@ -210,13 +221,13 @@ Private Sub LeerPropiedades(sm As Object, l As Object, ByVal deSap As Boolean)
         If deSap Then
             esp = 0: mat = "": ret = -1
             ret = sm.PropArea.GetShell_1(prop, tipoCapa, drill, mat, angMat, esp, flexion, color, notas, guid)
-            If Err.Number = 0 And ret = 0 Then l.Shell prop, esp, mat
+            If Err.Number = 0 And ret = 0 Then l.Shell prop, esp, mat, notas
             Err.Clear
         Else
-            esp = 0: mat = "": tipoLosa = 0: ret = -1
+            esp = 0: mat = "": tipoLosa = 0: notas = "": ret = -1
             ret = sm.PropArea.GetSlab(prop, tipoLosa, tipoCapa, mat, esp, color, notas, guid)
             If Err.Number = 0 And ret = 0 Then
-                l.Losa prop, tipoLosa, esp, mat
+                l.Losa prop, tipoLosa, esp, mat, notas
                 If tipoLosa = 3 Then
                     ret = -1
                     ret = sm.PropArea.GetSlabRibbed(prop, peralte, firme, arriba, abajo, sep1, paralelas)
@@ -232,7 +243,15 @@ Private Sub LeerPropiedades(sm As Object, l As Object, ByVal deSap As Boolean)
                 Err.Clear
                 esp = 0: ret = -1
                 ret = sm.PropArea.GetWall(prop, tipoMuro, tipoCapa, mat, esp, color, notas, guid)
-                If Err.Number = 0 And ret = 0 Then l.Muro prop, esp
+                If Err.Number = 0 And ret = 0 Then
+                    l.Muro prop, esp
+                Else
+                    ' Ronda 28: la losacero (Deck): no se diseña, pero se sabe que lo es (y no pasa por losa maciza).
+                    Err.Clear
+                    esp = 0: mat = "": notas = "": ret = -1
+                    ret = sm.PropArea.GetDeck(prop, tipoDeck, tipoCapa, mat, esp, color, notas, guid)
+                    If Err.Number = 0 And ret = 0 Then l.Losacero prop, esp, mat, notas
+                End If
             End If
             Err.Clear
         End If
@@ -325,6 +344,110 @@ Private Sub LeerCargas(sm As Object, l As Object, ByVal deSap As Boolean)
             Err.Clear
         End If
     End If
+    On Error GoTo 0
+End Sub
+
+' Ronda 28: los momentos de las losas con CADLINK_LOSAS (ver el encabezado). Lo que falte se dice con l.EstadoMomentos.
+Private Sub LeerMomentos(sm As Object, l As Object, ByVal prog As String)
+    Dim combo As String, lista As Variant, k As Long, ret As Long, bloqueado As Boolean, tipoC As Long, nc As Long
+    Dim n As Long, obj() As String, elm() As String, pe() As String, lc() As String, st() As String, sn() As Double
+    Dim f11() As Double, f22() As Double, f12() As Double, fmx() As Double, fmn() As Double, fan() As Double, fvm() As Double
+    Dim m11() As Double, m22() As Double, m12() As Double, mmx() As Double, mmn() As Double, man() As Double
+    Dim v13() As Double, v23() As Double, vmx() As Double, van() As Double
+    Dim ang As Double, avanzado As Boolean, x As Double, y As Double, z As Double
+
+    If Not l.ConMomentos Then
+        l.EstadoMomentos "apagado"
+        Exit Sub
+    End If
+
+    lista = l.PorLeer("combinacion")
+    nc = 0
+    For k = LBound(lista) To UBound(lista)
+        nc = nc + 1
+    Next k
+    If nc = 0 Then
+        l.EstadoMomentos "sin-patrones"
+        Exit Sub
+    End If
+
+    On Error Resume Next
+    bloqueado = False
+    bloqueado = sm.GetModelIsLocked()
+    If Err.Number <> 0 Then Err.Clear: bloqueado = False
+
+    If Not bloqueado And Not l.CorrerAnalisis Then
+        l.EstadoMomentos "sin-analisis"
+        On Error GoTo 0
+        Exit Sub
+    End If
+
+    ' La combinación: se rehace cada vez (los patrones y los factores de la vista pudieron cambiar).
+    combo = l.Combinacion
+    ret = sm.RespCombo.Delete(combo)
+    Err.Clear
+    ret = -1
+    ret = sm.RespCombo.Add(combo, 0)
+    If Err.Number <> 0 Or ret <> 0 Then
+        Err.Clear
+        l.EstadoMomentos "RespCombo.Add no creó la combinación " & combo
+        On Error GoTo 0
+        Exit Sub
+    End If
+    For k = LBound(lista) To UBound(lista)
+        tipoC = 0: ret = -1
+        ret = sm.RespCombo.SetCaseList(combo, tipoC, CStr(lista(k)), l.Factor(CStr(lista(k))))
+        If Err.Number <> 0 Or ret <> 0 Then
+            Err.Clear
+            l.Aviso "La combinación " & combo & " no tomó el caso «" & CStr(lista(k)) & "» (¿el patrón no tiene un caso del mismo nombre?)."
+        End If
+    Next k
+
+    If Not bloqueado Then
+        Application.StatusBar = prog & ": corriendo el análisis..."
+        ret = -1
+        ret = sm.Analyze.RunAnalysis
+        If Err.Number <> 0 Or ret <> 0 Then
+            Err.Clear
+            l.EstadoMomentos "el análisis no corrió (Analyze.RunAnalysis)"
+            On Error GoTo 0
+            Exit Sub
+        End If
+    End If
+
+    ret = sm.Results.Setup.DeselectAllCasesAndCombosForOutput
+    ret = -1
+    ret = sm.Results.Setup.SetComboSelectedForOutput(combo, True)
+    If Err.Number <> 0 Or ret <> 0 Then
+        Err.Clear
+        l.EstadoMomentos "no se pudo escoger " & combo & " para los resultados"
+        On Error GoTo 0
+        Exit Sub
+    End If
+
+    lista = l.PorLeer("momentos")
+    For k = LBound(lista) To UBound(lista)
+        n = 0: ret = -1
+        ret = sm.Results.AreaForceShell(CStr(lista(k)), 0, n, obj, elm, pe, lc, st, sn, f11, f22, f12, fmx, fmn, fan, fvm, m11, m22, m12, mmx, mmn, man, v13, v23, vmx, van)
+        If Err.Number = 0 And ret = 0 And n > 0 Then
+            l.Momentos CStr(lista(k)), n, pe, m11, m22, m12
+            ang = 0: ret = -1
+            ret = sm.AreaObj.GetLocalAxes(CStr(lista(k)), ang, avanzado)
+            If Err.Number = 0 And ret = 0 Then l.Angulo CStr(lista(k)), ang
+        End If
+        Err.Clear
+        If k Mod 200 = 199 Then Application.StatusBar = prog & ": momentos del área " & (k + 1) & "..."
+    Next k
+
+    lista = l.PorLeer("puntos")
+    For k = LBound(lista) To UBound(lista)
+        x = 0: y = 0: z = 0: ret = -1
+        ret = sm.PointElm.GetCoordCartesian(CStr(lista(k)), x, y, z)
+        If Err.Number = 0 And ret = 0 Then l.PuntoElm CStr(lista(k)), x, y, z
+        Err.Clear
+    Next k
+
+    l.EstadoMomentos "leidos"
     On Error GoTo 0
 End Sub
 

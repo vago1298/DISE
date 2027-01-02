@@ -23,6 +23,10 @@ namespace CadLink.Memorias.Salida;
 //    - LA PLANTA de cada piso con los tableros numerados y pintados por su estado;
 //    - LA TABLA: un renglón por tablero (D/C, estado, armado) y, al abrirlo, sus revisiones, sus avisos y lo que se le puede
 //      cambiar solo a él (espesor, cargas, f'c, recubrimiento y cada borde).
+//  Ronda 28: en «3. Parámetros», «Comparar con los momentos del modelo» (la combinación CADLINK_LOSAS de la macro; por omisión sí) y
+//  «Correr el análisis» si el modelo no tiene resultados (por omisión no: correrlo bloquea el modelo); arriba, cuántas losas no se
+//  diseñaron (escaleras, losacero) y por qué, y qué pasó con los momentos del modelo; en la planta, las escaleras rayadas; al abrir un
+//  renglón, la comparación de momentos (tabla 3.4.2.1 | modelo | diseño).
 //  Todo lo cambiado va en un solo dato de CadLink (AjustesDeLosas, renglón 0, columna 16): la página lo manda y CadLink vuelve a
 //  diseñar todos los tableros y rehace la página. Los renglones abiertos se recuerdan (localStorage).
 // ============================================================================
@@ -96,7 +100,7 @@ internal static class LosasHtml
             var no = elegidos.Count(t => !t.Cumple);
             sb.Append(H($"Leído de {l.ProgramaYVersion}" + (l.ArchivoCorto.Length > 0 ? $" («{l.ArchivoCorto}»)" : string.Empty) + (l.Leido.Length > 0 ? " el " + l.Leido.Replace('T', ' ') : string.Empty)
                         + $": {app.Tableros.Count} tableros de {sistema} en {app.Pisos.Count} {(app.Pisos.Count == 1 ? "piso" : "pisos")}; se diseñan {elegidos.Count}: "
-                        + $"{elegidos.Count - no} cumplen y {no} no cumplen" + (elegidos.Any(t => t.RequiereFlecha) ? $"; {elegidos.Count(t => t.RequiereFlecha)} piden revisar la flecha" + (app.Nervada ? " (espesor menor que el de la tabla 6.7.3.1.1)" : " (hoja FLECHAS)") : string.Empty) + "."));
+                        + $"{elegidos.Count - no} cumplen y {no} no cumplen" + (app.Excluidas.Count > 0 ? $"; {app.Excluidas.Count} {(app.Excluidas.Count == 1 ? "losa no se diseña" : "losas no se diseñan")} (escaleras o losacero: ver abajo)" : string.Empty) + (elegidos.Any(t => t.RequiereFlecha) ? $"; {elegidos.Count(t => t.RequiereFlecha)} piden revisar la flecha" + (app.Nervada ? " (espesor menor que el de la tabla 6.7.3.1.1)" : " (hoja FLECHAS)") : string.Empty) + "."));
         }
 
         sb.Append("</p>");
@@ -266,7 +270,18 @@ internal static class LosasHtml
             Campo(sb, "Varillas por nervadura", "n", g.VarillasPorNervadura, "las necesarias");
         }
 
-        sb.Append("</div><p class=\"ls-nota\">Vacío = lo del modelo o lo de siempre. Lo de un tablero se cambia al abrir su renglón.</p></details>");
+        if (!app.Nervada)
+        {
+            var a = app.Ajustes;
+            sb.Append("<label title=\"Con la combinación CADLINK_LOSAS (1.3 CM + 1.5 CV máx, grupo B; 1.5 CM + 1.7 CV máx, grupo A) que la lectura arma en el modelo: en cada lugar se diseña con el mayor de los coeficientes y el modelo\">Comparar con los momentos del modelo <input type=\"checkbox\" data-ls=\"modelo\"")
+              .Append(a.MomentosDelModelo ? " checked" : string.Empty).Append("></label>");
+            sb.Append("<label title=\"Solo si el modelo no tiene resultados. Correr el análisis cambia el modelo (lo bloquea) y puede tardar; por omisión no se corre: CadLink avisa y usa solo los coeficientes\">Correr el análisis en ETABS / SAP2000 al leer <input type=\"checkbox\" data-ls=\"correr\"")
+              .Append(a.CorrerAnalisis ? " checked" : string.Empty).Append("></label>");
+        }
+
+        sb.Append("</div><p class=\"ls-nota\">Vacío = lo del modelo o lo de siempre. Lo de un tablero se cambia al abrir su renglón.")
+          .Append(app.Nervada ? string.Empty : " Los momentos del modelo se leen al pulsar «Leer de ETABS / SAP2000»: si cambias qué es CM o CV o el grupo, vuelve a leer para rehacer la combinación.")
+          .Append("</p></details>");
     }
 
     private static void Plantas(StringBuilder sb, LosasApp app)
@@ -282,12 +297,27 @@ internal static class LosasHtml
                 continue;
             }
 
-            var (x0, y0, x1, y1) = (ts.Min(t => t.Planta.X0), ts.Min(t => t.Planta.Y0), ts.Max(t => t.Planta.X1), ts.Max(t => t.Planta.Y1));
+            var fuera = app.Excluidas.Where(x => x.Piso == piso).ToList();
+            var (x0, y0, x1, y1) = (Math.Min(ts.Min(t => t.Planta.X0), fuera.Select(x => x.X0).DefaultIfEmpty(double.MaxValue).Min()),
+                Math.Min(ts.Min(t => t.Planta.Y0), fuera.Select(x => x.Y0).DefaultIfEmpty(double.MaxValue).Min()),
+                Math.Max(ts.Max(t => t.Planta.X1), fuera.Select(x => x.X1).DefaultIfEmpty(double.MinValue).Max()),
+                Math.Max(ts.Max(t => t.Planta.Y1), fuera.Select(x => x.Y1).DefaultIfEmpty(double.MinValue).Max()));
             var k = Math.Min(420 / Math.Max(x1 - x0, 0.1), 300 / Math.Max(y1 - y0, 0.1));
             var w = ((x1 - x0) * k) + 20;
             var h = ((y1 - y0) * k) + 20;
             sb.Append("<div class=\"ls-planta\"><div><b>").Append(H(piso)).Append("</b></div><svg width=\"").Append(N(w, "0")).Append("\" height=\"").Append(N(h, "0")).Append("\" viewBox=\"0 0 ")
               .Append(N(w, "0")).Append(' ').Append(N(h, "0")).Append("\">");
+
+            // Ronda 28: las que no se diseñan (escaleras, losacero), en gris rayado.
+            foreach (var x in fuera)
+            {
+                var (rx, ry) = (10 + ((x.X0 - x0) * k), 10 + ((y1 - x.Y1) * k));
+                sb.Append("<rect class=\"fuera\" x=\"").Append(N(rx, "0.#")).Append("\" y=\"").Append(N(ry, "0.#")).Append("\" width=\"").Append(N((x.X1 - x.X0) * k, "0.#"))
+                  .Append("\" height=\"").Append(N((x.Y1 - x.Y0) * k, "0.#")).Append("\" fill=\"#eceef0\" stroke=\"#969aa0\" stroke-dasharray=\"4 3\"><title>")
+                  .Append(H($"Área {x.Area} ({x.Propiedad}): no se diseña, {x.Motivo}")).Append("</title></rect>")
+                  .Append("<text x=\"").Append(N(rx + ((x.X1 - x.X0) * k / 2), "0.#")).Append("\" y=\"").Append(N(ry + ((x.Y1 - x.Y0) * k / 2) + 4, "0.#"))
+                  .Append("\" text-anchor=\"middle\" font-size=\"9\" fill=\"#6b7078\">").Append(x.Motivo.StartsWith("losacero", StringComparison.Ordinal) ? "LOSACERO" : "ESCALERA").Append("</text>");
+            }
 
             foreach (var t in ts)
             {
@@ -366,6 +396,21 @@ internal static class LosasHtml
                 sb.Append("<p class=\"ls-aviso\">").Append(H(a)).Append("</p>");
             }
 
+            // Ronda 28: la comparación de momentos.
+            if (t.Comparacion.Count > 0)
+            {
+                var prog = app.Leidas?.Programa ?? "modelo";
+                sb.Append("<table class=\"ls-comp\"><tr><th>Momento (kg·m/m)</th><th>Tabla 3.4.2.1</th><th>").Append(H(prog)).Append("</th><th>Diseño (el mayor)</th></tr>");
+
+                foreach (var c in t.Comparacion)
+                {
+                    sb.Append("<tr><td>").Append(H(c.Lugar)).Append("</td><td>").Append(N(c.Tabla, "0")).Append("</td><td>").Append(c.Modelo is double mv ? N(mv, "0") : "—")
+                      .Append("</td><td>").Append(c.GobiernaElModelo ? "<b>" : string.Empty).Append(N(c.Diseno, "0")).Append(c.GobiernaElModelo ? " (" + H(prog) + ")</b>" : string.Empty).Append("</td></tr>");
+                }
+
+                sb.Append("</table>");
+            }
+
             sb.Append("<ul class=\"ls-rev\">");
 
             if (t.Maciza is { } mz)
@@ -414,7 +459,7 @@ internal static class LosasHtml
   }
   document.querySelectorAll('#ls [data-lg]').forEach(function(x){ x.addEventListener('change',function(){ var v=valor(x); if(v===null) delete A.g[x.dataset.lg]; else A.g[x.dataset.lg]=v; mandar(); }); });
   document.querySelectorAll('#ls [data-ls]').forEach(function(x){ x.addEventListener('change',function(){
-    var k=x.dataset.ls; if(k==='agrupar'||k==='partir') A[k]=x.checked; else A.sel[k]=x.value; mandar(); }); });
+    var k=x.dataset.ls; if(k==='agrupar'||k==='partir'||k==='modelo'||k==='correr') A[k]=x.checked; else A.sel[k]=x.value; mandar(); }); });
   document.querySelectorAll('#ls [data-map]').forEach(function(x){ x.addEventListener('change',function(){ A.map[x.dataset.map]=x.value; mandar(); }); });
   function deT(k){ return A.t[k]=A.t[k]||{}; }
   function limpiar(k){ var o=A.t[k]; if(!o) return; if(o.bordes&&Object.keys(o.bordes).length===0) delete o.bordes; if(Object.keys(o).length===0) delete A.t[k]; }

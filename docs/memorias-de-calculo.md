@@ -3205,3 +3205,16 @@ NOMBRE_<CLAVE>    el nombre que escribió el usuario
 `Salida/ArmadorMemoria.Cargas.cs` y `Salida/CargasEnLaMemoria.cs`: por cada sistema que el proyecto tiene, en su hoja, su subtítulo, el corte compacto (figura numerada, sin los renglones que ya dice la tabla) y su tabla (capas, Σ, adicionales de 5.1.2, CM total, peso propio, CM sin peso propio, cargas vivas, wu); después los equipos y el RESUMEN (CM total, CM sin peso propio, CV máx, CV media, CV inst. y wu por sistema; los muros con su carga lineal). El corte va del alto en que caben dos por hoja y, además, del que deja su tabla en la misma hoja (`AltoDelCorte`), y cada sistema empieza hoja: nunca queda un subtítulo suelto ni el corte separado de su tabla. En Word los cortes son EMF y las tablas, tablas de Word; a Excel no se le piden imágenes de esas hojas.
 
 Pruebas: `tools/prueba-memorias` [43] (`dotnet run -- cargas27`; `cargas27-demo [CARPETA]` escribe las vistas, los cortes y la memoria), con la memoria de punta a punta junto a la losa en dos direcciones leída de ETABS ([43.10]).
+
+## Ronda 28: la gráfica del espectro, el mapa y su texto en una hoja; las losas más cortas
+
+**El espectro.** Pedido del usuario: «haz que todo eso entre en una sola hoja, haz más pequeño las dos cosas para que entre el texto debajo del mapa de México».
+
+Después de una hoja de espectro van la gráfica del espectro, el mapa de las zonas sísmicas y el texto que va debajo del mapa (la nota de PRODISIS). Ahora caben juntos en una hoja del cuerpo (`ArmadorMemoria.EspectroMapaYNotaEnUnaHoja`):
+
+- si sus altos naturales no caben con el texto, la gráfica y el mapa se achican en la misma proporción (`BloqueCroquis.AltoMaximoPt`);
+- en el Word se quedan juntos (`keepNext`, `BloqueCroquis.JuntoAlSiguiente`); en la vista previa, la gráfica se va con el mapa a la hoja siguiente si no caben.
+
+Prueba: `tools/prueba-memorias` [26] (`dotnet run -- espectro`).
+
+**Las losas.** La planta de cada piso, el tablero más crítico de cada piso fuera del índice de figuras (dos por hoja con su texto), su análisis y el resumen como tablas de Word, sin las escaleras, y los momentos de ETABS / SAP2000 comparados con los coeficientes. Ver `docs/losas-desde-etabs.md`, apartado 9.

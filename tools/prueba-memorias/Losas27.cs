@@ -306,9 +306,12 @@ internal static class PruebaLosas27
         Check("la planta de PISO 1 y la de PISO 2, numeradas, en el capítulo 3",
             plantas.Count == 2 && plantas[0].Pie.StartsWith("Planta de PISO 1", StringComparison.Ordinal) && plantas.All(x => x.Numero.StartsWith("3.", StringComparison.Ordinal)),
             string.Join(" | ", f.Select(x => x.Numero + " " + x.Pie)));
-        Check("un dibujo por tipo de tablero (13 tipos: 12 dibujados, el tope) con sus iguales en el pie (los 9 interiores de PISO 1 en el TIPO 5)",
-            tableros.Count == LosasEnLaMemoria.TablerosMaximos && tableros.Any(x => x.Pie.Contains("TIPO 5: T-7, T-8, T-9, T-12, T-13, T-14, T-17, T-18, T-19", StringComparison.Ordinal)), string.Join(" | ", tableros.Select(x => x.Pie)));
-        Check("la tabla de resultados: 13 renglones en una tabla, con sus notas", tablas.Count == 1 && tablas[0].Figura.Notas.Count >= 2);
+        // Ronda 28: un tablero por piso (el más crítico), sin número (fuera del índice), y el resumen como tabla de Word.
+        Check("un dibujo por piso (el tablero más crítico de PISO 1 y el de PISO 2), sin número ni lugar en el índice",
+            tableros.Count == 2 && tableros.All(x => x.Numero.Length == 0 && !doc.Figuras.Contains(x)) && tableros[0].Pie.Contains("el más crítico de PISO 1", StringComparison.Ordinal),
+            string.Join(" | ", tableros.Select(x => x.Pie)));
+        Check("la tabla de resultados: una tabla de Word con los 29 tableros (y su encabezado), con sus notas",
+            tablas.Count == 1 && tablas[0].Figura.Tabla?.Filas.Count == 30 && tablas[0].Figura.Notas.Count >= 2 && tablas[0].Figura.Escenas.Count == 0);
         Check("la planta y los tableros del tamaño de dos por hoja; la tabla a todo lo ancho",
             plantas.Concat(tableros).All(x => x.Figura.DosPorHoja) && !tablas[0].Figura.DosPorHoja);
         var i = doc.Cuerpo.FindIndex(b => b is BloqueDibujo bd && bd == plantas[0]);
@@ -316,21 +319,25 @@ internal static class PruebaLosas27
 
         var html = WebUtility.HtmlDecode(GeneradorHtml.Escribir(doc, GeneradorWord.AnchoUtilPt(), encabezados: GeneradorWord.Encabezados()));
         File.WriteAllText(Path.Combine(carpeta, "memoria.html"), GeneradorHtml.Escribir(doc, GeneradorWord.AnchoUtilPt(), encabezados: GeneradorWord.Encabezados()));
-        Check("en la vista previa: las figuras con su pie", f.All(x => html.Contains("Fig. " + x.Numero + " " + x.Pie, StringComparison.Ordinal)));
+        Check("en la vista previa: las figuras con su pie (los tableros, sin «Fig.»)",
+            f.All(x => html.Contains((x.Numero.Length > 0 ? "Fig. " + x.Numero + " " : ">") + x.Pie, StringComparison.Ordinal)));
         var docx = Path.Combine(carpeta, "memoria.docx");
         GeneradorWord.Escribir(doc, docx);
         using var z = ZipFile.OpenRead(docx);
         var w = new StreamReader(z.GetEntry("word/document.xml")!.Open()).ReadToEnd();
         var extents = Regex.Matches(w, "<wp:extent cx=\"(\\d+)\" cy=\"(\\d+)\"/>(?:(?!</w:p>).)*?name=\"Figura ([0-9.]+)\"", RegexOptions.Singleline)
             .ToDictionary(m => m.Groups[3].Value, m => (long.Parse(m.Groups[1].Value, Inv) / 12700.0, long.Parse(m.Groups[2].Value, Inv) / 12700.0));
-        var malas = plantas.Concat(tableros).Where(x => !extents.TryGetValue(x.Numero, out var e) || e.Item2 > DosPorHoja.AltoMaximoPt(x.Pie) + 0.5 || e.Item1 > DosPorHoja.AnchoUtilPt + 0.5).ToList();
-        Check("en el Word: cada figura como imagen, la planta y los tableros del alto en que caben dos por hoja",
-            f.All(x => extents.ContainsKey(x.Numero)) && malas.Count == 0, string.Join(" | ", malas.Select(x => x.Numero + (extents.TryGetValue(x.Numero, out var e) ? $" {e.Item1:0}×{e.Item2:0}" : " sin"))));
+        var malas = plantas.Where(x => !extents.TryGetValue(x.Numero, out var e) || e.Item2 > DosPorHoja.AltoMaximoPt(x.Pie) + 0.5 || e.Item1 > DosPorHoja.AnchoUtilPt + 0.5).ToList();
+        var sinNumero = Regex.Matches(w, "<wp:extent cx=\"(\\d+)\" cy=\"(\\d+)\"/>(?:(?!</w:p>).)*?name=\"Figura sin número", RegexOptions.Singleline).Select(m => long.Parse(m.Groups[2].Value, Inv) / 12700.0).ToList();
+        Check("en el Word: cada planta como imagen numerada y los tableros sin número, todos del alto en que caben dos por hoja (con su pie y su texto)",
+            plantas.All(x => extents.ContainsKey(x.Numero)) && malas.Count == 0 && sinNumero.Count == 2
+            && sinNumero.Zip(tableros).All(x => x.First <= DosPorHoja.AltoMaximoPt(x.Second.Pie, notas: x.Second.Figura.Notas) + 0.5),
+            string.Join(" | ", malas.Select(x => x.Numero + (extents.TryGetValue(x.Numero, out var e) ? $" {e.Item1:0}×{e.Item2:0}" : " sin"))) + " · " + string.Join(", ", sinNumero.Select(v => v.ToString("0", Inv))));
 
         // Las escenas para mirarlas (la demo las pasa a PNG).
-        foreach (var x in f.Take(4).Concat(tablas))
+        foreach (var x in f.Where(x => x.Figura.Escenas.Count > 0).Take(4))
         {
-            File.WriteAllText(Path.Combine(carpeta, "figura-" + x.Numero + ".svg"), SvgDeEscena.Escribir(x.Figura.Escenas[0]));
+            File.WriteAllText(Path.Combine(carpeta, "figura-" + (x.Numero.Length > 0 ? x.Numero : "tablero-" + x.Figura.Huella.Split('|')[^1].Replace('/', '_')) + ".svg"), SvgDeEscena.Escribir(x.Figura.Escenas[0]));
         }
 
         var dib = tableros[0].Figura.Escenas[0];

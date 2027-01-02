@@ -94,6 +94,18 @@ internal static class PruebaEspectroEnLaMemoria
         Check("ninguno de los dos es figura numerada (no van en el índice de figuras)",
             doc.Figuras.All(f => f is BloqueDibujo { Hoja: "DESPLAZAMIENTOS HORIZONTALES" }) && !b.OfType<BloqueFigura>().Any());
 
+        // Ronda 28: «haz que todo eso entre en una sola hoja, haz más pequeño las dos cosas para que entre el texto debajo del mapa de México».
+        var iM = doc.Cuerpo.FindIndex(x => x is BloqueCroquis { Nombre: MapaSismico.Titulo, Hoja: Er });
+        var (cg, cm) = (iM > 0 ? doc.Cuerpo[iM - 1] as BloqueCroquis : null, iM >= 0 ? doc.Cuerpo[iM] as BloqueCroquis : null);
+        var notaMapa = iM >= 0 && iM + 1 < doc.Cuerpo.Count ? doc.Cuerpo[iM + 1] as BloqueParrafo : null;
+        double AltoCroquis(BloqueCroquis c) => c.Escena.Alto * CroquisEnLaMemoria.PtPorPx(c, DosPorHoja.AnchoUtilPt);
+        var juntos = cg is null || cm is null ? double.NaN
+            : AltoCroquis(cg) + AltoCroquis(cm) + 20 + (notaMapa is null ? 0 : ArmadorMemoria.AltoDelTexto(notaMapa.Texto));
+        Check("ronda 28: la gráfica del espectro, el mapa y el texto de debajo del mapa caben en una hoja (la gráfica y el mapa más chicos) y se quedan juntos",
+            cg is { Nombre: "Gráfico 2", JuntoAlSiguiente: true } && cm is not null && (notaMapa is null || cm.JuntoAlSiguiente)
+            && juntos <= ArmadorMemoria.AltoUtilPt - ArmadorMemoria.HolguraDelEspectroPt + 0.5,
+            $"{juntos:0.0} pt de {ArmadorMemoria.AltoUtilPt - ArmadorMemoria.HolguraDelEspectroPt:0} · nota: {notaMapa?.Texto ?? "ninguna"}");
+
         // Los valores con que se arma la memoria: los del libro (o los que calcula CadLink, si el libro pide recalcular al abrir).
         var libro = armador.Libro(ruta, out _)!;
         var hoja = libro.Hoja(Er)!;
@@ -138,8 +150,10 @@ internal static class PruebaEspectroEnLaMemoria
             Check("el EMF de la gráfica: las cuatro curvas (más de 100 puntos) con los colores de la serie, la leyenda, los títulos de los ejes, los números y la rejilla punteada",
                 completo, lineas.Count + " curvas; " + string.Join(" | ", textos.Take(12)));
             var marco = emfGrafica.Marco;
-            Check("el EMF de la gráfica mide el ancho útil de la hoja (504 pt = 177.9 mm)",
-                Math.Abs(((marco.R - marco.L) / 100.0) - (GeneradorWord.AnchoUtilPt() / 72 * 25.4)) < 0.6, $"{marco}");
+            // Ronda 28: a lo más el ancho útil; más chica si hace falta para que la gráfica, el mapa y su texto quepan en una hoja.
+            var anchoGrafica = cg is null ? GeneradorWord.AnchoUtilPt() : cg.Escena.Ancho * CroquisEnLaMemoria.PtPorPx(cg, GeneradorWord.AnchoUtilPt());
+            Check("el EMF de la gráfica mide lo que va en la hoja (el ancho útil, 504 pt = 177.9 mm, o menos para que quepa con el mapa y su texto)",
+                Math.Abs(((marco.R - marco.L) / 100.0) - (anchoGrafica / 72 * 25.4)) < 0.6 && anchoGrafica <= GeneradorWord.AnchoUtilPt() + 0.01, $"{marco} · {anchoGrafica:0.0} pt");
         }
 
         if (emfMapa is not null)

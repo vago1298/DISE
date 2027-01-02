@@ -170,6 +170,12 @@ public static class GeneradorHtml
             // Un dibujo de CadLink (el refuerzo del muro) o un croquis de la hoja: la misma escena que el EMF del Word.
             if (cuerpo[i] is BloqueDibujo dibujo)
             {
+                // Ronda 28: las plantas y los tableros de las losas empiezan hoja (de dos en dos).
+                if (dibujo.Figura.HojaNueva && !hojaNueva)
+                {
+                    Nueva();
+                }
+
                 sb.Append(DibujosDeLaMemoria.Html(dibujo, anchoUtilPt));
                 hojaNueva = false;
                 continue;
@@ -374,12 +380,13 @@ public static class GeneradorHtml
     /// <summary>Un croquis de la hoja a su tamaño (como Excel al 100 %), sin pasar del ancho de la hoja; centrado.</summary>
     private static string CroquisHtml(BloqueCroquis cq, double anchoUtilPt)
     {
-        var k = CroquisEnLaMemoria.PtPorPx(cq.Escena, anchoUtilPt);
+        var k = CroquisEnLaMemoria.PtPorPx(cq, anchoUtilPt);
         var svg = CadLink.Diseno.Graficos.SvgDeEscena.Escribir(cq.Escena);
         svg = System.Text.RegularExpressions.Regex.Replace(svg, "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"[^\"]*\" height=\"[^\"]*\"",
             "<svg xmlns=\"http://www.w3.org/2000/svg\" role=\"img\" aria-label=\"" + H(cq.Nombre) + "\" width=\"100%\" height=\"100%\"")
             .Replace(" id=\"fondo\"", string.Empty, StringComparison.Ordinal).Replace(" id=\"primitivas\"", string.Empty, StringComparison.Ordinal);
-        return "<div class=\"croquis\" style=\"width:" + Pt(cq.Escena.Ancho * k) + ";height:" + Pt(cq.Escena.Alto * k) + "\">" + svg.TrimEnd() + "</div>";
+        // Ronda 28: la grafica del espectro y el mapa se van juntos a la hoja siguiente si no caben (p.junto, como keepNext en el Word).
+        return "<div class=\"croquis" + (cq.JuntoAlSiguiente ? " junto" : string.Empty) + "\" style=\"width:" + Pt(cq.Escena.Ancho * k) + ";height:" + Pt(cq.Escena.Alto * k) + "\">" + svg.TrimEnd() + "</div>";
     }
 
     /// <summary>
@@ -424,6 +431,10 @@ public static class GeneradorHtml
         const antes=ult.tBodies[0].rows.length;
         if(partirTabla(ult,d,c) && ult.tBodies[0].rows.length<antes && cabe(c)){ movidos++; break; }
       }
+      // Ronda 28: una tabla sola en la hoja con su pie arriba (p.junto): se parte aqui, con el pie y sus primeros renglones en esta hoja.
+      if(c.children.length===2 && ult.tagName==='TABLE' && ult.previousElementSibling && ult.previousElementSibling.classList.contains('junto')){
+        if(partirTabla(ult,d,c)){ movidos++; break; }
+      }
       if(c.children.length===1){
         if(ult.tagName==='TABLE' && partirTabla(ult,d,c)){ movidos++; break; }
         if(ult.tagName==='IMG' || ult.tagName==='FIGURE'){ const im=ult.tagName==='IMG'?ult:ult.querySelector('img'); if(im){ im.style.maxHeight=(c.clientHeight-30)+'px'; im.style.width='auto'; im.style.maxWidth='100%'; } break; }
@@ -431,6 +442,8 @@ public static class GeneradorHtml
       }
       d.prepend(ult); movidos++;
     }
+    // Ronda 28: el pie de una tabla (p.junto) no se queda solo al pie de la hoja: se va con su tabla.
+    while(movidos>0 && c.children.length>1 && c.lastElementChild && c.lastElementChild.classList.contains('junto')){ d.prepend(c.lastElementChild); }
     if(movidos===0 && !d.children.length) sig.remove();
     i++;
   }
@@ -905,6 +918,7 @@ figure.modelo{{margin:6pt 0;}}
 img.calc{{display:block;margin:6pt auto;}}
 figure img{{max-width:100%;max-height:640pt;}}
 figcaption{{font-style:italic;margin-top:4pt;}}
+p.pie-tabla{{font-style:italic;text-align:center;margin:10pt 0 3pt 0;}}
 .croquis{{margin:6pt auto;}}
 .nota-dibujo{{font-size:8pt;text-align:left;margin:2pt 0 0 0;line-height:1.2;}}
 .origen{{font-size:8pt;color:#8a8a8a;margin:10pt 0 2pt 0;font-family:Segoe UI,Arial,sans-serif;}}

@@ -1295,13 +1295,13 @@ public static class GeneradorWord
         /// <summary>Un croquis de la hoja (formas de Excel): un EMF centrado, a su tamaño o al ancho de la hoja, sin pie.</summary>
         private void Croquis(StringBuilder sb, BloqueCroquis cq, double anchoUtilTwips)
         {
-            var k = CroquisEnLaMemoria.PtPorPx(cq.Escena, anchoUtilTwips / 20.0);
+            var k = CroquisEnLaMemoria.PtPorPx(cq, anchoUtilTwips / 20.0);
             var anchoPt = cq.Escena.Ancho * k;
             var emf = EmfDeEscena.Escribir(new[] { new EscenaEnLienzo(cq.Escena, 0, 0) }, cq.Escena.Ancho, cq.Escena.Alto, anchoPt, $"{cq.Hoja}: {cq.Nombre}");
             var rid = RegistrarDatos(emf, "emf");
             var dib = _dibujo++;
             var (ex, ey) = ((long)Math.Round(anchoPt * 12700), (long)Math.Round(cq.Escena.Alto * k * 12700));
-            sb.Append("<w:p><w:pPr><w:spacing w:before=\"60\" w:after=\"60\"/><w:jc w:val=\"center\"/></w:pPr><w:r><w:drawing>")
+            sb.Append("<w:p><w:pPr>").Append(cq.JuntoAlSiguiente ? "<w:keepNext/>" : string.Empty).Append("<w:spacing w:before=\"60\" w:after=\"60\"/><w:jc w:val=\"center\"/></w:pPr><w:r><w:drawing>")
               .Append("<wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\">")
               .Append("<wp:extent cx=\"").Append(ex.ToString(Inv)).Append("\" cy=\"").Append(ey.ToString(Inv)).Append("\"/>")
               .Append("<wp:effectExtent l=\"0\" t=\"0\" r=\"0\" b=\"0\"/>")
@@ -1348,19 +1348,28 @@ public static class GeneradorWord
         /// <summary>Un dibujo de CadLink (el refuerzo del muro): un EMF con sus escenas, su pie y sus notas en letra chica.</summary>
         private void Dibujo(StringBuilder sb, BloqueDibujo db, string? estiloPie, double anchoUtilTwips)
         {
+            // Ronda 28: una tabla de la memoria (la pone el armador enseguida, como BloqueTabla): aqui solo su pie, arriba y pegado a ella.
             if (db.Figura.Escenas.Count == 0)
             {
+                if (db.Figura.Tabla is not null)
+                {
+                    PieDeFigura(sb, db.Numero, db.Pie, estiloPie, juntoAlSiguiente: true, despues: 60);
+                }
+
                 return;
             }
 
             var d = DibujosDeLaMemoria.Disposicion(db.Figura, anchoUtilTwips / 20.0);
             var rid = RegistrarDatos(DibujosDeLaMemoria.Emf(db, d), "emf");
-            FiguraEnLinea(sb, rid, (long)Math.Round(d.AnchoPt * 12700), (long)Math.Round(d.AltoPt * 12700), db.Numero, $"dibujo {db.Numero}.emf");
-            PieDeFigura(sb, db.Numero, db.Pie, estiloPie);
+            FiguraEnLinea(sb, rid, (long)Math.Round(d.AnchoPt * 12700), (long)Math.Round(d.AltoPt * 12700), db.Numero.Length > 0 ? db.Numero : "sin número " + _dibujo.ToString(Inv), $"dibujo {db.Numero}.emf",
+                hojaNueva: db.Figura.HojaNueva && !_hojaNueva);
+            // Ronda 28: la figura, su pie y sus notas juntos en la hoja (keepNext hasta la ultima nota).
+            PieDeFigura(sb, db.Numero, db.Pie, estiloPie, juntoAlSiguiente: db.Figura.Notas.Count > 0);
 
-            foreach (var n in db.Figura.Notas)
+            for (var i = 0; i < db.Figura.Notas.Count; i++)
             {
-                sb.Append("<w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"40\"/></w:pPr>").Append(Run(n, mediosPuntos: 16)).Append("</w:p>");
+                sb.Append("<w:p><w:pPr>").Append(i < db.Figura.Notas.Count - 1 ? "<w:keepNext/>" : string.Empty).Append("<w:spacing w:before=\"0\" w:after=\"40\"/></w:pPr>")
+                  .Append(Run(db.Figura.Notas[i], mediosPuntos: 16)).Append("</w:p>");
             }
         }
 
@@ -1374,11 +1383,11 @@ public static class GeneradorWord
         }
 
         /// <summary>El parrafo centrado de una figura con su dibujo en linea (se queda con su pie: keepNext). «ex», «ey»: EMU.</summary>
-        private void FiguraEnLinea(StringBuilder sb, string rid, long ex, long ey, string numero, string archivo)
+        private void FiguraEnLinea(StringBuilder sb, string rid, long ex, long ey, string numero, string archivo, bool hojaNueva = false)
         {
             var dib = _dibujo++;
 
-            sb.Append("<w:p><w:pPr><w:keepNext/><w:spacing w:before=\"240\" w:after=\"60\"/><w:jc w:val=\"center\"/></w:pPr><w:r><w:drawing>")
+            sb.Append("<w:p><w:pPr><w:keepNext/>").Append(hojaNueva ? "<w:pageBreakBefore/>" : string.Empty).Append("<w:spacing w:before=\"240\" w:after=\"60\"/><w:jc w:val=\"center\"/></w:pPr><w:r><w:drawing>")
               .Append("<wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\">")
               .Append("<wp:extent cx=\"").Append(ex.ToString(Inv)).Append("\" cy=\"").Append(ey.ToString(Inv)).Append("\"/>")
               .Append("<wp:effectExtent l=\"0\" t=\"0\" r=\"0\" b=\"0\"/>")
@@ -1396,14 +1405,22 @@ public static class GeneradorWord
         /// El pie: «Fig. 2.» + el campo SEQ Fig, que reinicia en cada Titulo 1. El indice de figuras
         /// (TOC \c "Fig") junta los parrafos que traen ese campo.
         /// </summary>
-        private static void PieDeFigura(StringBuilder sb, string numero, string pie, string? estiloPie)
+        private static void PieDeFigura(StringBuilder sb, string numero, string pie, string? estiloPie, bool juntoAlSiguiente = false, int despues = 240)
         {
+            // Ronda 28: sin numero (los tableros de las losas): el pie sin «Fig.» ni campo SEQ, asi que no entra al indice de figuras.
+            if (numero.Length == 0)
+            {
+                sb.Append("<w:p><w:pPr>").Append(estiloPie is null ? string.Empty : $"<w:pStyle w:val=\"{A(estiloPie)}\"/>").Append(juntoAlSiguiente ? "<w:keepNext/>" : string.Empty)
+                  .Append("<w:spacing w:after=\"").Append(despues.ToString(Inv)).Append("\"/><w:jc w:val=\"center\"/></w:pPr>").Append(Run(pie, cursiva: estiloPie is null)).Append("</w:p>");
+                return;
+            }
+
             var partes = numero.Split('.');
             var cap = partes.Length > 1 ? string.Join(".", partes[..^1]) : "1";
             var n = partes[^1];
 
-            sb.Append("<w:p><w:pPr>").Append(estiloPie is null ? string.Empty : $"<w:pStyle w:val=\"{A(estiloPie)}\"/>")
-              .Append("<w:spacing w:after=\"240\"/><w:jc w:val=\"center\"/></w:pPr>")
+            sb.Append("<w:p><w:pPr>").Append(estiloPie is null ? string.Empty : $"<w:pStyle w:val=\"{A(estiloPie)}\"/>").Append(juntoAlSiguiente ? "<w:keepNext/>" : string.Empty)
+              .Append("<w:spacing w:after=\"").Append(despues.ToString(Inv)).Append("\"/><w:jc w:val=\"center\"/></w:pPr>")
               .Append(Run($"Fig. {cap}.", cursiva: estiloPie is null))
               .Append("<w:fldSimple w:instr=\" SEQ Fig \\* ARABIC \\s 1 \">").Append(Run(n, cursiva: estiloPie is null)).Append("</w:fldSimple>")
               .Append(Run(" " + pie, cursiva: estiloPie is null)).Append("</w:p>");

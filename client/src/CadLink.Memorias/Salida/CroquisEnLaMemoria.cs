@@ -30,7 +30,17 @@ namespace CadLink.Memorias.Salida;
 // ============================================================================
 
 /// <summary>Un croquis de la hoja (formas de Excel dibujadas por CadLink), sin numero, despues del pedazo de su hoja.</summary>
-public sealed record BloqueCroquis(Escena2D Escena, string Libro, string Hoja, string Nombre) : Bloque;
+public sealed record BloqueCroquis(Escena2D Escena, string Libro, string Hoja, string Nombre) : Bloque
+{
+    /// <summary>
+    /// Lo mas alto que va, pt, o null (el de siempre). Ronda 28: la grafica del espectro y el mapa de las zonas sismicas, mas chicos para
+    /// que los dos y el texto de debajo del mapa quepan en una hoja (ArmadorMemoria.EspectroMapaYNotaEnUnaHoja).
+    /// </summary>
+    public double? AltoMaximoPt { get; init; }
+
+    /// <summary>Ronda 28: se queda en la hoja de lo que sigue (keepNext en el Word): la grafica con el mapa y el mapa con su texto.</summary>
+    public bool JuntoAlSiguiente { get; init; }
+}
 
 /// <summary>Lo que mide un croquis en la memoria.</summary>
 public static class CroquisEnLaMemoria
@@ -40,6 +50,14 @@ public static class CroquisEnLaMemoria
     {
         ArgumentNullException.ThrowIfNull(e);
         return Math.Min(0.75, Math.Min(anchoUtilPt / Math.Max(1, e.Ancho), ArmadorMemoria.AltoUtilPt * 0.9 / Math.Max(1, e.Alto)));
+    }
+
+    /// <summary>El de un croquis de la memoria: el de su escena, sin pasar de su alto maximo (si lo trae).</summary>
+    public static double PtPorPx(BloqueCroquis cq, double anchoUtilPt)
+    {
+        ArgumentNullException.ThrowIfNull(cq);
+        var k = PtPorPx(cq.Escena, anchoUtilPt);
+        return cq.AltoMaximoPt is > 0 and var alto ? Math.Min(k, alto / Math.Max(1, cq.Escena.Alto)) : k;
     }
 }
 

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 using CadLink.Diseno;
 using CadLink.Diseno.Concreto.Losas;
@@ -34,6 +35,22 @@ namespace CadLink.Memorias.Calculo;
 //
 //  Las flechas no se tocan: la hoja FLECHAS del libro las calcula; un tablero con h menor que el de la tabla dice
 //  «revisar flecha» y no cuenta como NO CUMPLE aquí.
+//
+//  RONDA 28:
+//    - «NO DISEÑES LOS QUE EN PROPERTY NOTES DIGA LA PALABRA ESCALERA»: las losas cuya propiedad dice ESCALERA (o ESCALERAS, sin
+//      importar mayúsculas ni acentos) en su nombre o en sus notas (PropArea.GetSlab / GetShell_1 / GetDeck, «Notes») no se diseñan,
+//      no van en los resultados y, para la continuidad, no cuentan como vecinos: el borde de un tablero junto a una escalera es
+//      discontinuo. Se dicen en la vista (cuántas y por qué). Si el usuario escoge a mano el papel de esa propiedad, manda lo suyo.
+//    - La losacero (PropArea.GetDeck) no se diseña aquí: se dice que no aplica.
+//    - «los momentos calcúlalos con las fórmulas y aparte sácalos de ETABS y SAP con las combinaciones 1.3 CM + 1.5 CVMAX para grupo B y
+//      1.5 CM + 1.7 CVMAX para grupo A […] y te quedes con el mayor para el diseño»: con los momentos que leyó la macro (AreaForceShell
+//      con la combinación CADLINK_LOSAS, LosasDelModelo.Momentos, en ejes globales) cada tablero de losa maciza toma, de los puntos de
+//      sus áreas dentro de su rectángulo: el positivo mayor de cada dirección en la franja central (la mitad de en medio en las dos
+//      direcciones) y el negativo mayor de cada borde (a lo más a 1/10 del claro del borde, en la mitad de en medio del borde), con el
+//      momento que arma perpendicular al borde. En cada lugar se diseña con el mayor de la tabla 3.4.2.1 (ya distribuida entre
+//      vecinos) y el del modelo (DisenoDeLosaPerimetral.EnvolventeConElModelo); la comparación va en la vista y en la memoria (Comparacion).
+//      Sin momentos del modelo (no se leyeron, el modelo no estaba analizado o se apagó), solo los coeficientes, y se dice.
+//    - El tablero más crítico de cada piso (Criticos): el de mayor D/C; si empatan, el de mayor claro.
 // ============================================================================
 
 /// <summary>Las cargas de un tablero, kg/m² sin factorizar, y de dónde salieron.</summary>
@@ -87,6 +104,44 @@ public sealed class TableroDeLaVista
 
     public double Espesor => Maciza?.Tablero.Espesor ?? DatosNervada?.Peralte ?? Planta.Espesor;
 
+    /// <summary>El claro mayor, m (para el desempate del más crítico).</summary>
+    public double ClaroMayor => Math.Max(Planta.LadoX, Planta.LadoY);
+
+    /// <summary>
+    /// Ronda 28: los momentos de la losa maciza en cada lugar, kg·m/m: los de la tabla (con la distribución entre vecinos), los del
+    /// modelo y los de diseño (el mayor). Vacío en la nervada.
+    /// </summary>
+    public IReadOnlyList<ComparacionDeMomento> Comparacion
+    {
+        get
+        {
+            if (Maciza is not { } m)
+            {
+                return Array.Empty<ComparacionDeMomento>();
+            }
+
+            var tabla = m.MomentosDeLaTabla ?? m.Resultado.Momentos;
+            var modelo = m.MomentosDelModelo;
+            var dis = m.Resultado.Momentos;
+            var largoEnX = Planta.LargoEnX;
+            var res = new List<ComparacionDeMomento>
+            {
+                new("M+ claro corto (franja central)", tabla.PositivoCorto / 100, modelo is null ? null : modelo.PositivoCorto / 100, dis.PositivoCorto / 100),
+                new("M+ claro largo (franja central)", tabla.PositivoLargo / 100, modelo is null ? null : modelo.PositivoLargo / 100, dis.PositivoLargo / 100),
+            };
+
+            foreach (var lado in new[] { LadoEnPlanta.Norte, LadoEnPlanta.Sur, LadoEnPlanta.Oeste, LadoEnPlanta.Este })
+            {
+                var b = GeometriaDeTableros.Borde(largoEnX, lado);
+                var nombre = lado switch { LadoEnPlanta.Sur => "sur", LadoEnPlanta.Norte => "norte", LadoEnPlanta.Oeste => "oeste", _ => "este" };
+                res.Add(new ComparacionDeMomento($"M− borde {nombre} ({(Bordes[lado].Discontinuo ? "discontinuo" : "continuo")})",
+                    tabla.Negativo(b) / 100, modelo is null ? null : modelo.Negativo(b) / 100, dis.Negativo(b) / 100));
+            }
+
+            return res;
+        }
+    }
+
     /// <summary>El armado en una línea.</summary>
     public string Armado => Maciza is { } m ? DisenoDeTableros.ArmadoCorto(m.Resultado.Armado) : DatosNervada is { } n ? ArmadoNervado(n) : string.Empty;
 
@@ -94,6 +149,16 @@ public sealed class TableroDeLaVista
         $"X: col. {n.NColumnaNegX}#{n.VarillaSuperiorX:0.#} sup / {n.NColumnaPosX}#{n.VarillaInferiorX:0.#} inf, centr. {n.NCentralNegX}#{n.VarillaSuperiorX:0.#} / {n.NCentralPosX}#{n.VarillaInferiorX:0.#}, maciza {n.NMacizaX}#{n.VarillaSuperiorX:0.#} · "
         + $"Y: col. {n.NColumnaNegY}#{n.VarillaSuperiorY:0.#} / {n.NColumnaPosY}#{n.VarillaInferiorY:0.#}, centr. {n.NCentralNegY}#{n.VarillaSuperiorY:0.#} / {n.NCentralPosY}#{n.VarillaInferiorY:0.#}, maciza {n.NMacizaY}#{n.VarillaSuperiorY:0.#}");
 }
+
+/// <summary>Ronda 28: un momento de un tablero en la comparación, kg·m/m: el de la tabla 3.4.2.1, el del modelo (null si no se leyó) y el de diseño.</summary>
+public sealed record ComparacionDeMomento(string Lugar, double Tabla, double? Modelo, double Diseno)
+{
+    /// <summary>¿Gobernó el del modelo?</summary>
+    public bool GobiernaElModelo => Modelo is double m && m > Tabla + 0.05;
+}
+
+/// <summary>Ronda 28: una losa del modelo que no se diseña (una escalera o una losacero), con su rectángulo en planta (m) y el motivo.</summary>
+public sealed record LosaExcluida(string Piso, string Area, string Propiedad, string Motivo, double X0, double Y0, double X1, double Y1);
 
 /// <summary>Un borde del tablero en la vista: discontinuo, si lo dio la geometría (y no el usuario) y con quién comparte el borde.</summary>
 public sealed record BordeDeLaVista(bool Discontinuo, bool DelModelo, string? Vecino);
@@ -133,7 +198,23 @@ public sealed class LosasApp
 
     public List<string> Avisos { get; } = new();
 
+    /// <summary>Ronda 28: las losas del modelo que no se diseñan (escaleras y losacero), con su motivo.</summary>
+    public IReadOnlyList<LosaExcluida> Excluidas { get; init; } = Array.Empty<LosaExcluida>();
+
+    /// <summary>Ronda 28: ¿se compararon los momentos con los del modelo? (se leyeron y el ajuste «modelo» está prendido).</summary>
+    public bool ConMomentosDelModelo { get; init; }
+
     public IEnumerable<TableroDeLaVista> Elegidos => Tableros.Where(t => t.Elegido);
+
+    /// <summary>
+    /// Ronda 28: el tablero más crítico de cada piso (de los escogidos), en el orden de los pisos: el de mayor D/C; si empatan, el de
+    /// mayor claro; si también, el primero de la planta.
+    /// </summary>
+    public IReadOnlyList<TableroDeLaVista> Criticos => Pisos
+        .Select(p => Elegidos.Where(t => t.Planta.Piso == p).Select((t, i) => (t, i))
+            .OrderByDescending(x => Math.Round(Math.Min(x.t.DemandaCapacidad, 99), 3)).ThenByDescending(x => Math.Round(x.t.ClaroMayor, 3)).ThenBy(x => x.i)
+            .Select(x => x.t).FirstOrDefault())
+        .OfType<TableroDeLaVista>().ToList();
 
     /// <summary>Para la firma de la página: cambia con lo leído y con los ajustes.</summary>
     public string Huella => (Leidas?.Huella ?? "sin") + "|" + AjustesJson.GetHashCode(StringComparison.Ordinal).ToString(CultureInfo.InvariantCulture)
@@ -179,6 +260,18 @@ public static class LosasEnLaVista
 
         return new[] { HojaNervada, "DATOS", "GEOMETRIA", "FLEXION", "CORTANTE" }.All(Tiene) ? HojaNervada : null;
     }
+
+    /// <summary>Los factores de carga del grupo (NTC-Criterios): A = 1.5 CM + 1.7 CV máx; B (o nada) = 1.3 CM + 1.5 CV máx.</summary>
+    public static (double CM, double CV) FactoresDelGrupo(string? grupo) =>
+        string.Equals(grupo?.Trim(), "A", StringComparison.OrdinalIgnoreCase) ? (1.5, 1.7) : (1.3, 1.5);
+
+    /// <summary>Ronda 28: ¿es una escalera? Su nombre o sus notas dicen ESCALERA (o ESCALERAS), sin importar mayúsculas ni acentos.</summary>
+    public static bool EsEscalera(string? nombre, string? notas) =>
+        SinAcentos(nombre).Contains("ESCALERA", StringComparison.Ordinal) || SinAcentos(notas).Contains("ESCALERA", StringComparison.Ordinal);
+
+    private static string SinAcentos(string? s) =>
+        new string((s ?? string.Empty).Normalize(NormalizationForm.FormD)
+            .Where(ch => CharUnicodeInfo.GetUnicodeCategory(ch) != UnicodeCategory.NonSpacingMark).ToArray()).ToUpperInvariant();
 
     /// <summary>Lo que CadLink propone para un patrón (ver el encabezado, 3).</summary>
     public static string CategoriaPorOmision(PatronLeido p)
@@ -250,7 +343,9 @@ public static class LosasEnLaVista
         var props = leidas.Areas.Select(x => x.Propiedad).Distinct(StringComparer.Ordinal).Select(n =>
         {
             var p = leidas.Propiedad(n);
-            return (Nombre: n, Tipo: p?.Tipo ?? "sin leer", Papel: Papel(p, a, n), EspesorCm: (p?.Espesor ?? 0) * 100);
+            var escalera = !a.Mapeo.ContainsKey("prop:" + n) && EsEscalera(n, p?.Notas);
+            return (Nombre: n, Tipo: (p?.Tipo ?? "sin leer") + (escalera ? " · ESCALERA: no se diseña" : string.Empty) + (p is { Notas.Length: > 0 } pn ? $" (notas: «{pn.Notas}»)" : string.Empty),
+                Papel: escalera ? PapelNinguno : Papel(p, a, n), EspesorCm: (p?.Espesor ?? 0) * 100);
         }).ToList();
 
         // 3. Las cargas: los patrones y los conjuntos con lo que son.
@@ -339,18 +434,37 @@ public static class LosasEnLaVista
         // 2. Los tableros de todas las losas (de los dos sistemas: los vecinos cuentan para los bordes).
         var apoyos = leidas.Apoyos;
         var todos = new List<(TableroEnPlanta T, AreaLeida Area, string Papel)>();
+        var excluidas = new List<LosaExcluida>();
 
         foreach (var area in leidas.Areas)
         {
             var pr = props.First(p => p.Nombre == area.Propiedad);
+            var poli = area.Xs.Select((x, i) => new PuntoEnPlanta(x, area.Ys[i])).ToList();
+            var (x0, y0, x1, y1, rect) = GeometriaDeTableros.Rectangulo(poli);
+            var laProp = leidas.Propiedad(area.Propiedad);
+
+            // Ronda 28: las escaleras (ESCALERA en el nombre o en las notas de su propiedad) y la losacero no se diseñan ni son vecinos.
+            if (!a.Mapeo.ContainsKey("prop:" + area.Propiedad))
+            {
+                if (EsEscalera(area.Propiedad, laProp?.Notas))
+                {
+                    excluidas.Add(new LosaExcluida(area.Piso, area.Nombre, area.Propiedad,
+                        EsEscalera(area.Propiedad, null) ? "ESCALERA en el nombre de la propiedad" : "ESCALERA en las notas de la propiedad (Property Notes)", x0, y0, x1, y1));
+                    continue;
+                }
+
+                if (laProp?.Tipo == "losacero")
+                {
+                    excluidas.Add(new LosaExcluida(area.Piso, area.Nombre, area.Propiedad, "losacero (no aplica el método de coeficientes)", x0, y0, x1, y1));
+                    continue;
+                }
+            }
 
             if (pr.Papel == PapelNinguno)
             {
                 continue;
             }
 
-            var poli = area.Xs.Select((x, i) => new PuntoEnPlanta(x, area.Ys[i])).ToList();
-            var (x0, y0, x1, y1, rect) = GeometriaDeTableros.Rectangulo(poli);
             var z = area.Zs.Length > 0 ? area.Zs.Average() : 0;
             var prop = leidas.Propiedad(area.Propiedad);
             var t = new TableroEnPlanta
@@ -445,13 +559,15 @@ public static class LosasEnLaVista
             vista.Add(tv);
         }
 
+        var conModelo = a.MomentosDelModelo && leidas.Momentos.Count > 0 && !nervada;
+
         if (nervada)
         {
             DisenarNervadas(vista, a, leidas);
         }
         else
         {
-            DisenarMacizas(vista, a, leidas);
+            DisenarMacizas(vista, a, leidas, conModelo);
         }
 
         // Los iguales.
@@ -496,8 +612,32 @@ public static class LosasEnLaVista
             Propiedades = props,
             Sistemas = sistemas,
             Pisos = pisos,
+            Excluidas = excluidas,
+            ConMomentosDelModelo = conModelo,
         };
         app.Avisos.AddRange(leidas.Avisos);
+
+        foreach (var g in excluidas.GroupBy(x => (x.Propiedad, x.Motivo)))
+        {
+            var areas = g.Select(x => x.Area).ToList();
+            app.Avisos.Add(g.Key.Motivo.StartsWith("losacero", StringComparison.Ordinal)
+                ? $"{areas.Count} {(areas.Count == 1 ? "losa" : "losas")} de losacero (propiedad «{g.Key.Propiedad}»: {Lista(areas)}) no se diseñan aquí: no aplica el método de coeficientes."
+                : $"Se excluyeron {areas.Count} {(areas.Count == 1 ? "losa" : "losas")} (propiedad «{g.Key.Propiedad}»: {Lista(areas)}) por {g.Key.Motivo}: no se diseñan, no van en los resultados y, para la continuidad, el borde de un tablero junto a ellas cuenta como discontinuo.");
+        }
+
+        if (!nervada)
+        {
+            var estado = MomentosDelModeloTexto(leidas, a);
+
+            if (estado.Length > 0)
+            {
+                app.Avisos.Add(estado);
+            }
+        }
+        else if (leidas.Momentos.Count > 0)
+        {
+            app.Avisos.Add("En la losa nervada los momentos son los del método directo (franjas de columna y centrales); los del modelo no se comparan aquí.");
+        }
 
         if (vista.Count == 0)
         {
@@ -518,6 +658,74 @@ public static class LosasEnLaVista
 
     private static string Normal(string s) => Regex.Replace(s.ToUpperInvariant(), @"[^A-Z0-9]", string.Empty);
 
+    private static string Lista(IReadOnlyList<string> xs) => xs.Count <= 8 ? string.Join(", ", xs) : string.Join(", ", xs.Take(8)) + $" y {xs.Count - 8} más";
+
+    /// <summary>Ronda 28: lo que se dice de los momentos del modelo (con qué combinación se leyeron, o por qué no).</summary>
+    public static string MomentosDelModeloTexto(LosasDelModelo leidas, AjustesDeLosas a)
+    {
+        ArgumentNullException.ThrowIfNull(leidas);
+        ArgumentNullException.ThrowIfNull(a);
+
+        if (!a.MomentosDelModelo)
+        {
+            return "La comparación con los momentos del modelo está apagada: los momentos van solo por coeficientes (tabla 3.4.2.1).";
+        }
+
+        if (leidas.Momentos.Count > 0)
+        {
+            return $"Momentos del modelo: {leidas.Momentos.Count.ToString(Inv)} resultados de {leidas.ProgramaYVersion} con la combinación {leidas.Combinacion} (AreaForceShell). "
+                   + "En cada tablero se comparan con los de la tabla 3.4.2.1 y se diseña con el mayor en cada lugar.";
+        }
+
+        return Macros.LosasVba.EstadoLegible(leidas.EstadoDeMomentos) is { Length: > 0 } e
+            ? e
+            : "No hay momentos del modelo (la lectura es de antes o no trajo resultados): los momentos van solo por coeficientes. Vuelve a leer con el modelo analizado para compararlos.";
+    }
+
+    /// <summary>
+    /// Ronda 28: los momentos del modelo de un tablero (ver el encabezado), kg-cm/m, con los bordes como en TableroDelLote.Tablero(), o
+    /// null si ningún punto de sus áreas cae en su rectángulo.
+    /// </summary>
+    public static MomentosDeTablero? MomentosDelModelo(TableroEnPlanta t, IReadOnlyList<MomentoLeido> momentos, string origen)
+    {
+        ArgumentNullException.ThrowIfNull(t);
+        ArgumentNullException.ThrowIfNull(momentos);
+        const double tol = 0.01;
+        var areas = t.Areas.ToHashSet(StringComparer.Ordinal);
+        var pts = momentos.Where(m => areas.Contains(m.Area) && m.X >= t.X0 - tol && m.X <= t.X1 + tol && m.Y >= t.Y0 - tol && m.Y <= t.Y1 + tol).ToList();
+
+        if (pts.Count == 0)
+        {
+            return null;
+        }
+
+        var (xc, yc) = (t.Centro.X, t.Centro.Y);
+        var largoEnX = t.LargoEnX;
+        var centro = pts.Where(m => Math.Abs(m.X - xc) <= (t.LadoX / 4) + tol && Math.Abs(m.Y - yc) <= (t.LadoY / 4) + tol).ToList();
+        double Positivo(Func<MomentoLeido, double> f) => centro.Count == 0 ? 0 : Math.Max(0, centro.Max(f));
+        var corto = largoEnX ? (Func<MomentoLeido, double>)(m => m.Myy) : m => m.Mxx;
+        var largo = largoEnX ? (Func<MomentoLeido, double>)(m => m.Mxx) : m => m.Myy;
+
+        double Negativo(LadoEnPlanta lado)
+        {
+            var enX = lado is LadoEnPlanta.Oeste or LadoEnPlanta.Este;
+            var claro = enX ? t.LadoX : t.LadoY;
+            var borde = lado switch { LadoEnPlanta.Oeste => t.X0, LadoEnPlanta.Este => t.X1, LadoEnPlanta.Sur => t.Y0, _ => t.Y1 };
+            var cerca = pts.Where(m => Math.Abs((enX ? m.X : m.Y) - borde) <= Math.Max(0.02, claro / 10) + tol
+                                       && Math.Abs(enX ? m.Y - yc : m.X - xc) <= ((enX ? t.LadoY : t.LadoX) / 4) + tol).ToList();
+            return cerca.Count == 0 ? 0 : Math.Max(0, -cerca.Min(m => enX ? m.Mxx : m.Myy));
+        }
+
+        var r = new MomentosDeTablero { PositivoCorto = Positivo(corto) * 100, PositivoLargo = Positivo(largo) * 100, CargaUltima = 0, Origen = origen };
+
+        foreach (var lado in Enum.GetValues<LadoEnPlanta>())
+        {
+            r = r.ConNegativo(GeometriaDeTableros.Borde(largoEnX, lado), Negativo(lado) * 100);
+        }
+
+        return r;
+    }
+
     private static string ClaveDeGrupo(TableroDeLaVista t) => t.Maciza is { } m
         ? m.Datos.Clave + "#" + DisenoDeTableros.Armado(m.Resultado.Armado)
         : t.DatosNervada is { } n ? (n with { Nombre = string.Empty }).ToString() : t.Clave;
@@ -526,7 +734,7 @@ public static class LosasEnLaVista
 
     private static ParametrosDeTableros ParametrosMacizos(ParametrosDeLaVista p, PropiedadLeida? prop)
     {
-        var grupoA = string.Equals(p.Grupo, "A", StringComparison.OrdinalIgnoreCase);
+        var (fcm, fcv) = FactoresDelGrupo(p.Grupo);
         return new ParametrosDeTableros
         {
             Fc = p.Fc ?? (prop is { Fc: > 0 } pf ? pf.Fc : 250),
@@ -537,14 +745,15 @@ public static class LosasEnLaVista
             Monolitico = p.Monolitico ?? true,
             AlfaFm = p.AlfaFm ?? 2.5,
             PesoDelConcreto = p.PesoDelConcreto ?? 2400,
-            FactorCM = grupoA ? 1.5 : 1.3,
-            FactorCV = grupoA ? 1.7 : 1.5,
+            FactorCM = fcm,
+            FactorCV = fcv,
             Espesor = p.Espesor,
         };
     }
 
-    private static void DisenarMacizas(List<TableroDeLaVista> vista, AjustesDeLosas a, LosasDelModelo leidas)
+    private static void DisenarMacizas(List<TableroDeLaVista> vista, AjustesDeLosas a, LosasDelModelo leidas, bool conModelo)
     {
+        var origen = leidas.Programa + (leidas.Combinacion.Length > 0 ? " (" + leidas.Combinacion.Split('=')[0].Trim() + ")" : string.Empty);
         var porClave = vista.ToDictionary(v => v.Clave, StringComparer.Ordinal);
         var lote = vista.Select(v =>
         {
@@ -559,6 +768,7 @@ public static class LosasEnLaVista
                 Discontinuos = v.Bordes.Where(b => b.Value.Discontinuo).Select(b => b.Key).ToHashSet(),
                 Vecinos = vecinos,
                 Parametros = ParametrosMacizos(aj, leidas.Propiedad(v.Planta.Propiedad)),
+                MomentosDelModelo = conModelo ? MomentosDelModelo(v.Planta, leidas.Momentos, origen) : null,
             };
         }).ToList();
 

@@ -252,16 +252,21 @@ public static class DisenoDeLosaPerimetral
 
     /// <summary>Propone las mallas de menos acero y revisa el tablero.</summary>
     /// <param name="momentos">Momentos de un análisis externo; null: la tabla 3.4.2.1.</param>
-    public static ResultadoDeLosaPerimetral Disenar(TableroPerimetral t, MomentosDeTablero? momentos = null, IReadOnlyList<VarillaCorrugada>? varillas = null)
+    /// <param name="minimos">
+    /// Ronda 28: los momentos de un análisis del modelo (ETABS o SAP2000) para compararlos: en cada lugar se diseña con el mayor de los
+    /// de la tabla (ya con la distribución entre vecinos) y estos; null = solo la tabla (o «momentos»).
+    /// </param>
+    public static ResultadoDeLosaPerimetral Disenar(TableroPerimetral t, MomentosDeTablero? momentos = null, IReadOnlyList<VarillaCorrugada>? varillas = null,
+        MomentosDeTablero? minimos = null)
     {
         if (ClarosInvertidos(t))
         {
             // Con a1 > a2 no hay mallas que proponer: Revisar dice qué falta en los datos.
             var m5 = new MallaDeLosa(CatalogoVarillas.Numero(5), ReglasDeLosas.SeparacionMinima);
-            return Revisar(t, new ArmadoDeLosaPerimetral { InferiorCorto = m5, InferiorLargo = m5 }, momentos);
+            return Revisar(t, new ArmadoDeLosaPerimetral { InferiorCorto = m5, InferiorLargo = m5 }, momentos, minimos);
         }
 
-        var mom = ConVecinos(t, momentos ?? CoeficientesDeTablero.Momentos(t), null);
+        var mom = EnvolventeConElModelo(ConVecinos(t, momentos ?? CoeficientesDeTablero.Momentos(t), null), minimos);
         var h = t.Espesor;
         var rec = t.Recubrimiento;
         var c = t.Concreto;
@@ -319,12 +324,13 @@ public static class DisenoDeLosaPerimetral
             EsquinaSuperior = esqSup,
             EsquinaInferiorAdicional = esqInf
         };
-        return Revisar(t, armado, momentos);
+        return Revisar(t, armado, momentos, minimos);
     }
 
     /// <summary>Revisa el tablero con su armado.</summary>
     /// <param name="momentos">Momentos de un análisis externo; null: la tabla 3.4.2.1.</param>
-    public static ResultadoDeLosaPerimetral Revisar(TableroPerimetral t, ArmadoDeLosaPerimetral armado, MomentosDeTablero? momentos = null)
+    /// <param name="minimos">Ronda 28: los del modelo; en cada lugar, el mayor (ver Disenar).</param>
+    public static ResultadoDeLosaPerimetral Revisar(TableroPerimetral t, ArmadoDeLosaPerimetral armado, MomentosDeTablero? momentos = null, MomentosDeTablero? minimos = null)
     {
         if (ClarosInvertidos(t))
         {
@@ -351,7 +357,7 @@ public static class DisenoDeLosaPerimetral
         var deTabla = momentos is null;
         var mom0 = momentos ?? CoeficientesDeTablero.Momentos(t);
         var revisionesDeVecinos = new List<Revision>();
-        var mom = ConVecinos(t, mom0, revisionesDeVecinos);
+        var mom = EnvolventeConElModelo(ConVecinos(t, mom0, revisionesDeVecinos), minimos);
 
         var dbC = armado.InferiorCorto.Varilla.DiametroCm;
         var dCortoInf = h - rec - (dbC / 2);
@@ -522,6 +528,61 @@ public static class DisenoDeLosaPerimetral
     /// 3.4.2.1 c) y 3.4.3.1 con los vecinos: el negativo de cada borde común queda en el mayor de los
     /// dos ya distribuidos.
     /// </summary>
+    /// <summary>Los momentos de la tabla 3.4.2.1 con la distribución entre los vecinos del tablero (3.4.3.1), kg-cm/m.</summary>
+    public static MomentosDeTablero MomentosConVecinos(TableroPerimetral t)
+    {
+        ArgumentNullException.ThrowIfNull(t);
+        return ConVecinos(t, CoeficientesDeTablero.Momentos(t), null);
+    }
+
+    /// <summary>
+    /// Ronda 28: en cada lugar (positivos corto y largo, negativo de cada borde) el mayor de «mom» y de los del modelo; sin los del
+    /// modelo, «mom» tal cual. Un valor del modelo en 0 (no se leyó ahí) no cambia nada.
+    /// </summary>
+    public static MomentosDeTablero EnvolventeConElModelo(MomentosDeTablero mom, MomentosDeTablero? delModelo)
+    {
+        ArgumentNullException.ThrowIfNull(mom);
+
+        if (delModelo is null)
+        {
+            return mom;
+        }
+
+        var r = mom with
+        {
+            PositivoCorto = Math.Max(mom.PositivoCorto, delModelo.PositivoCorto),
+            PositivoLargo = Math.Max(mom.PositivoLargo, delModelo.PositivoLargo),
+        };
+        var cambiados = new List<string>();
+
+        if (delModelo.PositivoCorto > mom.PositivoCorto)
+        {
+            cambiados.Add("positivo corto");
+        }
+
+        if (delModelo.PositivoLargo > mom.PositivoLargo)
+        {
+            cambiados.Add("positivo largo");
+        }
+
+        foreach (var b in Bordes)
+        {
+            if (delModelo.Negativo(b) > mom.Negativo(b))
+            {
+                r = r.ConNegativo(b, delModelo.Negativo(b));
+                cambiados.Add("negativo " + Nombre(b));
+            }
+        }
+
+        return r with
+        {
+            Origen = mom.Origen + "; comparados con los de " + delModelo.Origen + " (se diseña con el mayor en cada lugar)",
+            Avisos = mom.Avisos.Append(cambiados.Count == 0
+                ? $"Los momentos de {delModelo.Origen} no pasan de los de la tabla en ningún lugar: se diseña con los de la tabla."
+                : $"Los momentos de {delModelo.Origen} son mayores en: {string.Join(", ", cambiados)}; ahí se diseña con ellos.").ToList(),
+        };
+    }
+
     private static MomentosDeTablero ConVecinos(TableroPerimetral t, MomentosDeTablero mom, List<Revision>? revisiones)
     {
         var d = t.Espesor - t.Recubrimiento - 0.635;

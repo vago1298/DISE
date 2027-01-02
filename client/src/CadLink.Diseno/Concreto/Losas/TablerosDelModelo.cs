@@ -425,6 +425,12 @@ public sealed record TableroDelLote
     /// <summary>El vecino de cada lado continuo (de la geometría).</summary>
     public IReadOnlyDictionary<LadoEnPlanta, string> Vecinos { get; init; } = new Dictionary<LadoEnPlanta, string>();
 
+    /// <summary>
+    /// Ronda 28: los momentos del análisis del modelo (ETABS o SAP2000, con la combinación de CadLink), kg-cm/m, con los bordes del
+    /// tablero (el claro corto y el largo como en Tablero()); en cada lugar se diseña con el mayor de estos y los de la tabla. Null = solo la tabla.
+    /// </summary>
+    public MomentosDeTablero? MomentosDelModelo { get; init; }
+
     /// <summary>El espesor de diseño, cm: el del tablero, el del lote o el del modelo (o 10 cm si no se supo).</summary>
     public double Espesor => Parametros.Espesor ?? (Planta.Espesor > 0 ? Planta.Espesor : 10);
 
@@ -480,6 +486,12 @@ public sealed class TableroDisenado
     public required TableroPerimetral Tablero { get; init; }
 
     public required ResultadoDeLosaPerimetral Resultado { get; init; }
+
+    /// <summary>Ronda 28: los de la tabla 3.4.2.1 con la distribución entre vecinos (sin los del modelo), kg-cm/m.</summary>
+    public MomentosDeTablero? MomentosDeLaTabla { get; init; }
+
+    /// <summary>Ronda 28: los del modelo con que se comparó (Datos.MomentosDelModelo), o null.</summary>
+    public MomentosDeTablero? MomentosDelModelo => Datos.MomentosDelModelo;
 
     /// <summary>Las revisiones que cuentan para el estado del lote: todas menos la flecha (la calcula la hoja FLECHAS).</summary>
     public IReadOnlyList<Revision> Revisiones => Resultado.Revisiones.Where(r => !EsDeFlecha(r)).ToList();
@@ -554,8 +566,9 @@ public static class DisenoDeTableros
             }
 
             var con = t with { Vecinos = vecinos };
-            var r = DisenoDeLosaPerimetral.Disenar(con, null, d.Parametros.VarillasDelCatalogo);
-            res.Add(new TableroDisenado { Datos = d, Tablero = con, Resultado = r });
+            var r = DisenoDeLosaPerimetral.Disenar(con, null, d.Parametros.VarillasDelCatalogo, d.MomentosDelModelo);
+            var tabla = con.ClaroCorto > 0 && con.ClaroLargo > 0 && con.ClaroCorto <= con.ClaroLargo ? DisenoDeLosaPerimetral.MomentosConVecinos(con) : r.Momentos;
+            res.Add(new TableroDisenado { Datos = d, Tablero = con, Resultado = r, MomentosDeLaTabla = tabla });
         }
 
         return res;
