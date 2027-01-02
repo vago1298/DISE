@@ -163,7 +163,7 @@ public static class DibujoDeLosas
         var ly = margenArriba + 6;
         foreach (var (rel, bor, texto) in new[]
                  {
-                     (VerdeClaro, Verde, "Cumple"), (AmbarClaro, Ambar, "Revisar flecha (hoja FLECHAS)"), (RojoClaro, Rojo, "No cumple"), (GrisClaro, Gris, "No escogido"),
+                     (VerdeClaro, Verde, "Cumple"), (AmbarClaro, Ambar, app.Nervada ? "Revisar flecha (tabla 6.7.3.1.1)" : "Revisar flecha (hoja FLECHAS)"), (RojoClaro, Rojo, "No cumple"), (GrisClaro, Gris, "No escogido"),
                  })
         {
             R(e, lx, ly, lx + 22, ly + 16, rel, bor, 1.2, "leyenda");

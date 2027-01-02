@@ -96,7 +96,7 @@ internal static class LosasHtml
             var no = elegidos.Count(t => !t.Cumple);
             sb.Append(H($"Leído de {l.ProgramaYVersion}" + (l.ArchivoCorto.Length > 0 ? $" («{l.ArchivoCorto}»)" : string.Empty) + (l.Leido.Length > 0 ? " el " + l.Leido.Replace('T', ' ') : string.Empty)
                         + $": {app.Tableros.Count} tableros de {sistema} en {app.Pisos.Count} {(app.Pisos.Count == 1 ? "piso" : "pisos")}; se diseñan {elegidos.Count}: "
-                        + $"{elegidos.Count - no} cumplen y {no} no cumplen" + (elegidos.Any(t => t.RequiereFlecha) ? $"; {elegidos.Count(t => t.RequiereFlecha)} piden revisar la flecha (hoja FLECHAS)" : string.Empty) + "."));
+                        + $"{elegidos.Count - no} cumplen y {no} no cumplen" + (elegidos.Any(t => t.RequiereFlecha) ? $"; {elegidos.Count(t => t.RequiereFlecha)} piden revisar la flecha" + (app.Nervada ? " (espesor menor que el de la tabla 6.7.3.1.1)" : " (hoja FLECHAS)") : string.Empty) + "."));
         }
 
         sb.Append("</p>");
