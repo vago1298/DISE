@@ -443,6 +443,15 @@ LOSAS = [
      [("Impermeabilizante", 0.005), ("Pendiente con concreto fluido", 0.02), ("Losa de concreto", 0.10), ("Aplanado de yeso", 0.02),
       ("Instalaciones", None)],
      "EQUIPO 1", "SI", "SI"),
+    # Los dos sistemas de piso del libro de antes que no son losa maciza (vigueta y bovedilla, losacero), con sus capas de siempre.
+    ("VIGUETA", "LOSA DE VIGUETA Y BOVEDILLA", "Entrepiso de vigueta y bovedilla", DESTINOS[0][0],
+     [("Loseta", 0.015), ("Mortero", 0.015), ("Capa de compresión", 0.05), ("Bovedilla de Tepezil", None), ("Aplanado de yeso", 0.015),
+      ("Instalaciones", None)],
+     "NINGUNO", "SI", "SI"),
+    ("LOSACERO", "LOSACERO", "Entrepiso de losacero", DESTINOS[0][0],
+     [("Durock", None), ("Loseta", 0.02), ("Mortero", 0.02), ("Concreto en losacero", 0.05), ("Lámina de losacero", None), ("Plafón", None),
+      ("Instalaciones", None)],
+     "NINGUNO", "SI", "SI"),
 ]
 ALTO_LOSA = 27
 L0 = 4
@@ -544,11 +553,12 @@ for i, (clave, titulo, nom, dest, capas, equipo, colada, mortero) in enumerate(L
     hl.alto(fm, 17)
     nombre(f"ADIC_{clave}", LOS, fa, 2, fm, 5)
     fc = fm + 1
-    renglon_resultado(hl, fc, "CARGA MUERTA, CM =", f"E{f}+E{fe}+E{fa}+E{fm}", nota="Σ capas + equipo + adicionales", total=True)
+    renglon_resultado(hl, fc, "CARGA MUERTA TOTAL, CM =", f"E{f}+E{fe}+E{fa}+E{fm}", nota="Σ capas + equipo + adicionales (con el peso propio)", total=True)
     fp = fc + 1
     renglon_resultado(hl, fp, "Peso propio de la losa (lo calcula ETABS) =", f'SUMIF(F{a}:F{b},"SI",E{a}:E{b})', nota="Las capas con Peso propio = SI")
     fs = fp + 1
-    renglon_resultado(hl, fs, "Carga muerta sin el peso propio (PERMANENTE en ETABS) =", f"E{fc}-E{fp}", nota="La que se asigna en ETABS como carga muerta")
+    renglon_resultado(hl, fs, "CARGA MUERTA SIN EL PESO PROPIO (ETABS y losas) =", f"E{fc}-E{fp}",
+                      nota="CM_ del RESUMEN: la que se asigna en ETABS y la que usa el diseño de las losas", total=True)
     fw = fs + 1
     renglon_resultado(hl, fw, "Carga viva máxima, Wm =", f"IFERROR(VLOOKUP(C{r + 3},CV_TABLA,4,FALSE),0)", nota="NTC-CyA 2023, tabla 6.1.1", total=True)
     fi = fw + 1
@@ -578,13 +588,13 @@ for c, w in ((1, 2), (2, 44), (3, 12), (4, 14), (5, 16), (6, 4), (7, 40), (8, 2)
     hw.ancho(c, w)
 cabeza(hw, "MUROS: PESO POR METRO CUADRADO Y CARGA LINEAL",
        "Un bloque por tipo de muro. Escribe sus capas de una cara a la otra (aplanado, muro, aplanado), con el material de la lista y su "
-       "espesor; un muro que la NTC da en kg/m² (bloque de concreto) va sin espesor. Con la altura sale la carga por metro lineal que "
+       "espesor; un muro que la NTC da en kg/m² (bloque de concreto) pesa lo de la tabla: su espesor solo cuenta para el espesor total. Con la altura sale la carga por metro lineal que "
        "baja a la trabe, la dala o la cimentación.", 7)
 MUROS = [
     ("MURO1", "MURO DE TABIQUE ROJO RECOCIDO", "Muro de tabique de 14 cm",
      [("Aplanado de mortero", 0.015), ("Tabique rojo recocido", 0.14), ("Aplanado de mortero", 0.015)], 2.50),
     ("MURO2", "MURO DE BLOQUE DE CONCRETO", "Muro de block de 15 cm",
-     [("Aplanado de mortero", 0.015), ("Muro de bloque de concreto de 15 cm, 1 680 kg/m3, sin refuerzo", None), ("Aplanado de yeso", 0.015)], 2.50),
+     [("Aplanado de mortero", 0.015), ("Muro de bloque de concreto de 15 cm, 1 680 kg/m3, sin refuerzo", 0.15), ("Aplanado de yeso", 0.015)], 2.50),
 ]
 CAPAS_MURO = 5
 ALTO_MURO = 16
@@ -608,7 +618,7 @@ for i, (clave, titulo, nom, capas, alto) in enumerate(MUROS):
     renglon_resultado(hw, f, "Peso del muro por m², w =", f"SUM(E{a}:E{b})", nota="Suma de la columna Carga", total=True)
     ft = f + 1
     renglon_resultado(hw, ft, "Espesor del muro con sus aplanados, t =", f"SUM(C{a}:C{b})", unidad="m", formato="0.000",
-                      nota="Sin las capas en kg/m² (no tienen espesor)")
+                      nota="Σ de los espesores escritos (en las capas en kg/m² no cambia su peso)")
     fh = ft + 1
     hw.poner(fh, 2, "Altura del muro, h =", estilo=S_ETIQUETA)
     hw.poner(fh, 3, alto, estilo=s_dato("0.00", "m"))
@@ -629,12 +639,13 @@ for c, w in ((1, 2), (2, 16), (3, 32), (4, 13), (5, 13), (6, 15), (7, 13), (8, 1
     hr.ancho(c, w)
 cabeza(hr, "RESUMEN DE CARGAS",
        "Las cargas que usan ETABS (carga muerta sin el peso propio, carga viva máxima e instantánea) y el diseño de las losas "
-       "(wu). Otros libros y CadLink las leen por su NOMBRE DEFINIDO (apartado 4): CM_ENTREPISO, CVMAX_AZOTEA... Los nombres no "
-       "cambian aunque cambies el nombre del sistema.", 10)
+       "(wu). Otros libros y CadLink las leen por su NOMBRE DEFINIDO (apartado 4): CM_ENTREPISO (carga muerta sin el peso propio), "
+       "CVMAX_AZOTEA... El diseño de las losas desde ETABS de CadLink toma CM_, CVMAX_, CVMED_ y CVINST_. Los nombres no cambian aunque "
+       "cambies el nombre del sistema.", 10)
 apartado(hr, 4, "1. LOSAS (kg/m²)", 10)
 R_ENC = 5
-for i, e in enumerate(["Clave", "Sistema", "CM", "Peso propio (ETABS)", "CM sin peso propio (ETABS)", "Wm (máxima)", "Wa (instantánea)",
-                       "W (media)", "wu (diseño)"]):
+for i, e in enumerate(["Clave", "Sistema", "CM total", "Peso propio (ETABS)", "CM sin peso propio (ETABS y losas)", "CV máx, Wm",
+                       "CV inst., Wa", "CV media, W", "wu (diseño)"]):
     hr.poner(R_ENC, 2 + i, e, estilo=S_ENC)
 hr.alto(R_ENC, 30)
 s_clave = es.xf(9, True, borde="fino", horizontal="center")
@@ -647,8 +658,8 @@ for i, (clave, *_r) in enumerate(LOSAS):
     hr.poner(f, 2, clave, estilo=s_clave)
     hr.poner(f, 3, formula=f"LOSAS!C{b['nombre']}", estilo=s_rtxt)
     nombre(f"NOMBRE_{clave}", RES, f, 3)
-    for col, key, pref, que in ((4, "cm", "CM", "carga muerta total"), (5, "pp", "PP", "peso propio de la losa (lo calcula ETABS)"),
-                                (6, "sp", "CMSP", "carga muerta sin el peso propio (PERMANENTE en ETABS)"), (7, "wm", "CVMAX", "carga viva máxima, Wm"),
+    for col, key, pref, que in ((4, "cm", "CMT", "carga muerta total, con el peso propio"), (5, "pp", "PP", "peso propio de la losa (lo calcula ETABS)"),
+                                (6, "sp", "CM", "carga muerta sin el peso propio (ETABS y el diseño de las losas)"), (7, "wm", "CVMAX", "carga viva máxima, Wm"),
                                 (8, "wa", "CVINST", "carga viva instantánea, Wa"), (9, "w", "CVMED", "carga viva media, W"),
                                 (10, "wu", "WU", "carga de diseño, wu = FcM·CM + FcV·Wm")):
         hr.poner(f, col, formula=f"LOSAS!E{b[key]}", estilo=s_rn)
@@ -700,8 +711,8 @@ hr.area_impresion = [(1, 1, RE, 11)]
 r4 = RE + 2
 apartado(hr, r4, "4. NOMBRES PARA OTROS PROGRAMAS", 10)
 hr.poner(r4 + 1, 2, "En otro libro de Excel: ='2. ANALISIS DE CARGAS - NTC 2023.xlsx'!CM_ENTREPISO. En CadLink y en los libros que lo leen, "
-                    "por el nombre. Cada sistema de LOSAS tiene CM_, PP_, CMSP_, CVMAX_, CVINST_, CVMED_ y WU_ con su clave (ENTREPISO, "
-                    "BANOS, ESCALERA, AZOTEA, AZOTEA_TINACO); los muros PESO_, ALTURA_ y CARGA_ (MURO1, MURO2); los equipos P_ y W_ "
+                    "por el nombre. Cada sistema de LOSAS tiene CM_ (sin el peso propio), CMT_ (total), PP_, CVMAX_, CVINST_, CVMED_ y WU_ con su "
+                    "clave (ENTREPISO, BANOS, ESCALERA, AZOTEA, AZOTEA_TINACO, VIGUETA, LOSACERO), en kg/m²; los muros PESO_, ALTURA_ y CARGA_ (MURO1, MURO2); los equipos P_ y W_ "
                     "(EQUIPO1 a EQUIPO4). NOMBRE_ con la clave da el nombre que escribiste.", estilo=S_GUIA)
 hr.combinar(r4 + 1, 2, r4 + 1, 10)
 hr.alto(r4 + 1, 40)

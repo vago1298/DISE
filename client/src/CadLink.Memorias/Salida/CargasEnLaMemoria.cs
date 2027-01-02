@@ -165,12 +165,12 @@ public static class CargasEnLaMemoria
             r.Add((Renglon.Normal, new[] { x.Nota.Length > 0 ? $"{x.Texto} ({x.Nota})" : x.Texto, Kg(x.Carga) }));
         }
 
-        r.Add((Renglon.Total, new[] { "CARGA MUERTA, CM", Kg(s.CM) }));
+        r.Add((Renglon.Total, new[] { s.PesoPropio > 0 ? "CARGA MUERTA TOTAL, CM" : "CARGA MUERTA, CM", Kg(s.CM) }));
 
         if (s.PesoPropio > 0)
         {
             r.Add((Renglon.Normal, new[] { "Peso propio de la losa (lo calcula ETABS)", Kg(s.PesoPropio) }));
-            r.Add((Renglon.Subtotal, new[] { "Carga muerta sin el peso propio (PERMANENTE en ETABS)", Kg(s.SinPesoPropio) }));
+            r.Add((Renglon.Total, new[] { "CARGA MUERTA SIN EL PESO PROPIO (ETABS y diseño de losas)", Kg(s.SinPesoPropio) }));
         }
 
         r.Add((Renglon.Seccion, new[] { $"Carga viva (NTC-CyA 2023, tabla 6.1.1): {s.Destino}" }));
@@ -249,13 +249,13 @@ public static class CargasEnLaMemoria
 
         var r = new List<(Renglon, IReadOnlyList<string>)>
         {
-            (Renglon.Encabezado, new[] { "Sistema", "CM", "CM sin peso propio (ETABS)", "Wm (máxima)", "Wa (instantánea)", "W (media)", "wu (diseño)" }),
+            (Renglon.Encabezado, new[] { "Sistema", "CM total", "CM sin peso propio (ETABS y losas)", "CV máx, Wm", "CV media, W", "CV inst., Wa", "wu (diseño)" }),
         };
         r.AddRange(losas.Select(s => (Renglon.Normal, (IReadOnlyList<string>)new[]
         {
-            s.Nombre, Kg(s.CM), Kg(s.SinPesoPropio), Kg(s.Wm), Kg(s.Wa), Kg(s.W), Kg(s.Wu),
+            s.Nombre, Kg(s.CM), Kg(s.SinPesoPropio), Kg(s.Wm), Kg(s.W), Kg(s.Wa), Kg(s.Wu),
         })));
-        return Tabla(CargasNtc2023.HojaResumen, new[] { 140.0, 56, 66, 56, 62, 52, 56 }, r);
+        return Tabla(CargasNtc2023.HojaResumen, new[] { 168.0, 52, 72, 52, 54, 50, 54 }, r);
     }
 
     /// <summary>El resumen de los muros que salen en la memoria.</summary>
@@ -298,6 +298,17 @@ public static class CargasEnLaMemoria
     }
 
     private static string F(double v) => v.ToString("0.0#", Inv);
+
+    /// <summary>Lo que mide un renglon de las tablas de capas en la hoja (medido en la vista previa: 336 pt las 21 de la losa de entrepiso), pt.</summary>
+    public const double RenglonDeTablaPt = 16;
+
+    /// <summary>
+    /// Lo mas alto que va el corte de un sistema para que su subtitulo (30 pt), el corte con su pie (DosPorHoja) y su tabla de «filas»
+    /// renglones quepan en una hoja (ArmadorMemoria.AltoUtilPt), sin bajar de 120 pt.
+    /// </summary>
+    public static double AltoDelCorte(string pie, int filas) =>
+        Math.Max(120, ArmadorMemoria.AltoUtilPt - DosPorHoja.HolguraPt - 30 - DosPorHoja.FijoPorFiguraPt - (DosPorHoja.Renglones(pie) * DosPorHoja.RenglonDelPiePt)
+                      - ((filas + 1) * RenglonDeTablaPt) - 20);
 
     /// <summary>El pie del corte de un sistema.</summary>
     public static string Pie(SistemaDelLibroDeCargas s) =>

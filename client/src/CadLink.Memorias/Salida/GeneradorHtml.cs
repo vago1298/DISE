@@ -280,6 +280,14 @@ public static class GeneradorHtml
                         case TipoParrafo.Vacio:
                             sb.Append("<p class=\"vacio\">&nbsp;</p>");
                             break;
+                        case TipoParrafo.SubtituloEnHojaNueva:
+                            if (!hojaNueva)
+                            {
+                                Nueva();
+                            }
+
+                            sb.Append("<p class=\"sub\">").Append(H(p.Texto)).Append("</p>");
+                            break;
                         default:
                             var clase = p.Tipo switch
                             {

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using CadLink.Diseno.Graficos;
 using CadLink.Memorias.Excel;
 
@@ -14,7 +15,10 @@ namespace CadLink.Memorias.Calculo;
 //
 //  Aqui no se busca nada por renglon: todo sale de los NOMBRES DEFINIDOS del libro, que no cambian aunque el
 //  libro cambie de forma. Los de los otros programas (los lee el diseño de la losa) estan en RESUMEN:
-//    CM_k, PP_k, CMSP_k, CVMAX_k, CVINST_k, CVMED_k, WU_k y NOMBRE_k    k = ENTREPISO, BANOS, ESCALERA, AZOTEA, AZOTEA_TINACO
+//    CM_k, CMT_k, PP_k, CVMAX_k, CVINST_k, CVMED_k, WU_k y NOMBRE_k    k = ENTREPISO, BANOS, ESCALERA, AZOTEA, AZOTEA_TINACO,
+//                                                                      VIGUETA, LOSACERO
+//    (CM_k es la carga muerta SIN el peso propio de la losa, en kg/m²: el contrato de SistemasDeCargas, que lee el diseño
+//    de las losas desde ETABS; CMT_k es la total, con el peso propio PP_k)
 //    PESO_m, ALTURA_m, CARGA_m y NOMBRE_m                               m = MURO1, MURO2
 //    P_e, W_e y NOMBRE_e                                                e = EQUIPO1 a EQUIPO4
 //  y los de cada bloque, para leer sus capas: TITULO_k, BLQ_NOMBRE_k, DESTINO_k, CAPAS_k, SUMA_k, EQUIPO_k y ADIC_k.
@@ -109,7 +113,7 @@ public sealed record EquipoDeCarga(string Clave, string Nombre, double Cantidad,
 public sealed record CargasDelLibro(IReadOnlyList<SistemaDelLibroDeCargas> Losas, IReadOnlyList<SistemaDelLibroDeCargas> Muros, IReadOnlyList<EquipoDeCarga> Equipos,
     string Proyecto, string Grupo, (double Cm, double Cv, double Acc) Factores, double AdicionalLosa, double AdicionalMortero)
 {
-    public IEnumerable<SistemaDelLibroDeCargas> Sistemas => Losas.Concat(Muros);
+    public IEnumerable<SistemaDelLibroDeCargas> Sistemas => Enumerable.Concat(Losas, Muros);
 }
 
 /// <summary>El dibujo de las capas de un sistema en la vista de la hoja: va en la tarjeta de su bloque.</summary>
@@ -134,7 +138,7 @@ public static class CargasNtc2023
     public const string HojaMateriales = "MATERIALES";
 
     /// <summary>Las claves de los sistemas de piso (el sufijo de sus nombres: CM_ENTREPISO...).</summary>
-    public static readonly IReadOnlyList<string> ClavesDeLosas = new[] { "ENTREPISO", "BANOS", "ESCALERA", "AZOTEA", "AZOTEA_TINACO" };
+    public static readonly IReadOnlyList<string> ClavesDeLosas = new[] { "ENTREPISO", "BANOS", "ESCALERA", "AZOTEA", "AZOTEA_TINACO", "VIGUETA", "LOSACERO" };
 
     public static readonly IReadOnlyList<string> ClavesDeMuros = new[] { "MURO1", "MURO2" };
 
@@ -143,9 +147,9 @@ public static class CargasNtc2023
     /// <summary>Los prefijos de los nombres de RESUMEN de cada sistema de piso, con lo que son (kg/m²).</summary>
     public static readonly IReadOnlyList<(string Prefijo, string Que)> NombresDeLosas = new[]
     {
-        ("CM", "carga muerta total"),
+        ("CMT", "carga muerta total, con el peso propio"),
         ("PP", "peso propio de la losa (lo calcula ETABS)"),
-        ("CMSP", "carga muerta sin el peso propio (PERMANENTE en ETABS)"),
+        ("CM", "carga muerta sin el peso propio (ETABS y el diseño de las losas)"),
         ("CVMAX", "carga viva máxima, Wm"),
         ("CVINST", "carga viva instantánea, Wa"),
         ("CVMED", "carga viva media, W"),
@@ -230,14 +234,14 @@ public static class CargasNtc2023
             Txt(calc, "BLQ_NOMBRE_" + k), Txt(calc, "DESTINO_" + k), Capas(calc, capas.Hoja, capas.Rango, conPesoPropio: true), extras)
         {
             Suma = Num(calc, "SUMA_" + k, 0),
-            CM = Num(calc, "CM_" + k, 0),
+            CM = Num(calc, "CMT_" + k, 0),
             PesoPropio = Num(calc, "PP_" + k, 0),
-            SinPesoPropio = Num(calc, "CMSP_" + k, 0),
+            SinPesoPropio = Num(calc, "CM_" + k, 0),
             Wm = Num(calc, "CVMAX_" + k, 0),
             Wa = Num(calc, "CVINST_" + k, 0),
             W = Num(calc, "CVMED_" + k, 0),
             Wu = Num(calc, "WU_" + k, 0),
-            ConSismo = factores.Item3 * (Num(calc, "CM_" + k, 0) + Num(calc, "CVINST_" + k, 0)),
+            ConSismo = factores.Item3 * (Num(calc, "CMT_" + k, 0) + Num(calc, "CVINST_" + k, 0)),
             Factores = factores,
             Usar = Usa(calc, k),
         };
@@ -339,7 +343,19 @@ public static class CargasNtc2023
             .Select(s => new CapasApp(s.Clave, s.FilaTitulo, Dibujo(s), s.Huella)).ToList();
     }
 
-    /// <summary>Pone cada dibujo en la tarjeta de su bloque (la que empieza en el renglon de su titulo), antes de su tabla de capas.</summary>
+    /// <summary>Los renglones de cada tarjeta que son totales (en el libro, con el relleno azul claro): la pagina los resalta.</summary>
+    private static readonly string[] Totales =
+    {
+        "CARGA MUERTA TOTAL", "CARGA MUERTA SIN EL PESO PROPIO", "Carga viva máxima, Wm", "Carga de diseño, wu", "Peso del muro por m²", "Carga lineal del muro",
+    };
+
+    /// <summary>¿Es uno de los totales de una tarjeta del libro de cargas?</summary>
+    public static bool EsTotal(string etiqueta) => Totales.Any(t => etiqueta.StartsWith(t, StringComparison.Ordinal));
+
+    /// <summary>
+    /// Pone cada dibujo en la tarjeta de su bloque (la que empieza en el renglon de su titulo), antes de su tabla de capas, y marca los
+    /// totales de la tarjeta (RenglonApp.Total) para que la pagina los resalte.
+    /// </summary>
     internal static void Poner(List<BloqueApp> bloques, IReadOnlyList<CapasApp> capas)
     {
         foreach (var c in capas)
@@ -353,6 +369,14 @@ public static class CargasNtc2023
 
             var i = destino.Partes.FindIndex(p => p is TablaApp);
             destino.Partes.Insert(i < 0 ? 0 : i, c);
+
+            for (var k = 0; k < destino.Partes.Count; k++)
+            {
+                if (destino.Partes[k] is RenglonApp r && EsTotal(r.Etiqueta))
+                {
+                    destino.Partes[k] = r with { Total = true };
+                }
+            }
         }
     }
 
@@ -391,7 +415,7 @@ public static class CargasNtc2023
 
     private static string Sin(string s)
     {
-        var d = s.Normalize(System.Text.NormalizationForm.FormD);
+        var d = s.Normalize(NormalizationForm.FormD);
         var sb = new System.Text.StringBuilder(d.Length);
 
         foreach (var ch in d)
@@ -412,21 +436,26 @@ public static class CargasNtc2023
             : $"{c.Material} · {Kg(c.Carga)} kg/m²";
 
     /// <summary>El corte de un sistema (ver el encabezado del archivo).</summary>
-    public static Escena2D Dibujo(SistemaDelLibroDeCargas s)
+    /// <summary>
+    /// El corte de un sistema. «compacto» (la memoria): las capas mas bajas y sin los renglones de la carga muerta debajo (los dice la
+    /// tabla que va junto), para que el corte, su pie y la tabla quepan en una hoja con letra legible.
+    /// </summary>
+    public static Escena2D Dibujo(SistemaDelLibroDeCargas s, bool compacto = false)
     {
         ArgumentNullException.ThrowIfNull(s);
-        return s.Tipo == TipoDeSistema.Muro ? DibujoDeMuro(s) : DibujoDeLosa(s);
+        return s.Tipo == TipoDeSistema.Muro ? DibujoDeMuro(s) : DibujoDeLosa(s, compacto);
     }
 
     private const double Letra = 11;
     private const double Margen = 14;
 
-    private static Escena2D DibujoDeLosa(SistemaDelLibroDeCargas s)
+    private static Escena2D DibujoDeLosa(SistemaDelLibroDeCargas s, bool compacto)
     {
-        // Las capas a escala: el espesor total entre 110 y 170 px, y ninguna de menos de 12 px; las que no tienen espesor, 9 px punteadas.
+        // Las capas a escala: el espesor total entre 110 y 170 px (compacto, la mitad), y ninguna de menos de 12 px (10); las que no
+        // tienen espesor, 9 px punteadas.
         var total = s.Capas.Sum(c => c.Espesor ?? 0);
-        var k = total > 0 ? Math.Clamp(150 / total, 250, 900) : 900;
-        var altos = s.Capas.Select(c => c.Espesor is > 0 ? Math.Max(12, c.Espesor.Value * k) : 9).ToList();
+        var k = total > 0 ? Math.Clamp((compacto ? 80 : 150) / total, compacto ? 160 : 250, compacto ? 500 : 900) : (compacto ? 500 : 900);
+        var altos = s.Capas.Select(c => c.Espesor is > 0 ? Math.Max(compacto ? 10 : 12, c.Espesor.Value * k) : 9).ToList();
         var rotulos = s.Capas.Select(Rotulo).ToList();
         const double x0 = Margen;
         const double ancho = 230;
@@ -454,7 +483,7 @@ public static class CargasNtc2023
         }
 
         var bajo = Math.Max(fondo, yr.Length > 0 ? yr[^1] + (sep / 2) : fondo);
-        var renglonesAbajo = 2 + s.Extras.Count;
+        var renglonesAbajo = compacto ? 1 : 2 + s.Extras.Count;
         var alto = bajo + 14 + (renglonesAbajo * sep) + Margen;
         var e = new Escena2D(Math.Ceiling(xr + anchoRotulo + Margen), Math.Ceiling(alto));
 
@@ -499,13 +528,20 @@ public static class CargasNtc2023
         // El espesor total a la izquierda no cabe: se dice abajo, con la carga muerta.
         var yt = bajo + 14;
 
-        foreach (var x in s.Extras)
+        foreach (var x in compacto ? Array.Empty<RenglonDeCarga>() : s.Extras)
         {
             e.Primitivas.Add(new Texto(new Punto2D(x0, yt), $"+ {x.Texto}: {Kg(x.Carga)} kg/m²", Tinta, Letra) { Capa = "rotulos" });
             yt += sep;
         }
 
-        e.Primitivas.Add(new Texto(new Punto2D(x0, yt), $"Carga muerta, CM = {Kg(s.CM)} kg/m²" + (s.PesoPropio > 0 ? $" (sin el peso propio: {Kg(s.SinPesoPropio)} kg/m²)" : string.Empty),
+        if (compacto)
+        {
+            e.Primitivas.Add(new Texto(new Punto2D(x0, yt), $"Espesor de las capas: {(total * 100).ToString("0.#", Inv)} cm · en gris, el peso propio (lo calcula ETABS)",
+                Gris, Letra - 1) { Capa = "rotulos" });
+            return e;
+        }
+
+        e.Primitivas.Add(new Texto(new Punto2D(x0, yt), (s.PesoPropio > 0 ? $"Carga muerta total, CM = {Kg(s.CM)} kg/m² · sin el peso propio (ETABS y losas) = {Kg(s.SinPesoPropio)} kg/m²" : $"Carga muerta, CM = {Kg(s.CM)} kg/m²"),
             Azul, Letra + 1, Negrita: true) { Capa = "rotulos" });
         yt += sep;
         e.Primitivas.Add(new Texto(new Punto2D(x0, yt), $"Espesor de las capas: {(total * 100).ToString("0.#", Inv)} cm · en gris, el peso propio (lo calcula ETABS)",

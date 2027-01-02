@@ -54,7 +54,11 @@ public sealed record CampoApp(int Fila, int Columna, bool EsDato, string Texto, 
 /// que van entre sus valores, por columna («B menor =» entre dos datos).
 /// </summary>
 public sealed record RenglonApp(int Fila, string Etiqueta, IReadOnlyList<CampoApp> Valores, string? Unidad, string? Nota,
-    IReadOnlyDictionary<int, string>? Entre = null);
+    IReadOnlyDictionary<int, string>? Entre = null)
+{
+    /// <summary>Un total que la pagina resalta (ronda 27: las cargas muertas, la viva maxima y la de diseño del libro de cargas).</summary>
+    public bool Total { get; init; }
+}
 
 /// <summary>
 /// Una tabla de la hoja. Encabezados por columna (con «\n» si vienen de dos renglones); cada

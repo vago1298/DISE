@@ -386,7 +386,8 @@ public static class GeneradorApp
         }
 
         var revision = r.Valores.Count > 1 && !r.Valores[^1].EsDato && r.Valores[^1].Estado.Length > 0;
-        sb.Append("<div class=\"renglon\"><div class=\"etiqueta\">").Append(H(r.Etiqueta)).Append("</div><div class=\"valores\">");
+        sb.Append(r.Total ? "<div class=\"renglon total\"><div class=\"etiqueta\">" : "<div class=\"renglon\"><div class=\"etiqueta\">").Append(H(r.Etiqueta))
+          .Append("</div><div class=\"valores\">");
 
         for (var i = 0; i < r.Valores.Count; i++)
         {
@@ -434,7 +435,10 @@ public static class GeneradorApp
     /// <summary>El corte de las capas de un sistema del libro de cargas: a su tamaño sin pasar del ancho de la tarjeta, sobre papel blanco.</summary>
     private const string CssCapas =
         ".capas{margin:4px 0 12px;padding:8px 10px;background:#fff;border:1px solid #d6dde6;border-radius:8px;overflow-x:auto}" +
-        ".capas svg{display:block;max-width:100%;height:auto}";
+        ".capas svg{display:block;max-width:100%;height:auto}" +
+        // Los totales de la tarjeta (RenglonApp.Total): la franja azul de la izquierda y el relleno del libro (DDEBF7), tambien en oscuro.
+        ".renglon.total{background:rgba(91,155,213,.16);border-left:4px solid #2E75B6;border-radius:4px;padding-left:8px}" +
+        ".renglon.total .etiqueta{font-weight:700}.renglon.total .resultado{font-weight:700;font-size:1.06em}";
 
     /// <summary>
     /// Un dibujo de la hoja (DibujosDeHoja): su SVG en la pagina, a su tamaño (4/3 de punto por

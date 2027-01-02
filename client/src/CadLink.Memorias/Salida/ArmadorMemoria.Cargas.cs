@@ -58,10 +58,11 @@ public sealed partial class ArmadorMemoria
         var archivo = Path.GetFileName(ruta);
         var otras = new List<HojaIncluida>();
         var primera = true;
+        var sistemas = 0;
 
-        void Subtitulo(string texto)
+        void Subtitulo(string texto, bool hojaNueva = false)
         {
-            doc.Cuerpo.Add(new BloqueParrafo(texto, TipoParrafo.Subtitulo));
+            doc.Cuerpo.Add(new BloqueParrafo(texto, hojaNueva ? TipoParrafo.SubtituloEnHojaNueva : TipoParrafo.Subtitulo));
         }
 
         void Tabla(TablaMemoria t)
@@ -72,18 +73,27 @@ public sealed partial class ArmadorMemoria
 
         void Sistema(SistemaDelLibroDeCargas sis)
         {
-            Subtitulo(CargasEnLaMemoria.Subtitulo(sis));
+            // Un sistema por hoja: su subtitulo, su corte con el pie y su tabla juntos (sin subtitulos sueltos al pie de la hoja
+            // ni el corte en una hoja y su tabla en la siguiente).
+            Subtitulo(CargasEnLaMemoria.Subtitulo(sis), sistemas++ > 0);
+            var tabla = sis.Tipo == TipoDeSistema.Muro ? CargasEnLaMemoria.DeMuro(sis) : CargasEnLaMemoria.DeLosa(sis);
 
-            // El corte de las capas, como figura numerada (con la casilla de los dibujos de CadLink).
+            // El corte de las capas, como figura numerada (con la casilla de los dibujos de CadLink), del alto en que caben dos por
+            // hoja (DosPorHoja) y, si su tabla es larga, del que deja la tabla en la misma hoja (CargasEnLaMemoria.AltoDelCorte).
             if (f.Diagramas)
             {
-                var figura = new FiguraDeCadLink(CargasEnLaMemoria.Pie(sis), new[] { CargasNtc2023.Dibujo(sis) }, "cargas|" + sis.Huella);
+                var pie = CargasEnLaMemoria.Pie(sis);
+                var figura = new FiguraDeCadLink(pie, new[] { CargasNtc2023.Dibujo(sis, compacto: true) }, "cargas|compacto|" + sis.Huella)
+                {
+                    DosPorHoja = true,
+                    AltoMaximoPt = CargasEnLaMemoria.AltoDelCorte(pie, tabla.Filas.Count),
+                };
                 var bloque = new BloqueDibujo(figura, siguienteFigura(), figura.Pie, archivo, sis.Hoja);
                 doc.Cuerpo.Add(bloque);
                 doc.Figuras.Add(bloque);
             }
 
-            Tabla(sis.Tipo == TipoDeSistema.Muro ? CargasEnLaMemoria.DeMuro(sis) : CargasEnLaMemoria.DeLosa(sis));
+            Tabla(tabla);
         }
 
         foreach (var h in f.Hojas.Where(x => Cumple(libro, x.SoloSi)))
@@ -119,7 +129,7 @@ public sealed partial class ArmadorMemoria
             {
                 if (CargasEnLaMemoria.DeEquipos(cargas) is { } t)
                 {
-                    Subtitulo("Tinacos y equipos");
+                    Subtitulo("Tinacos y equipos", sistemas++ > 0);
                     Tabla(t);
                 }
             }

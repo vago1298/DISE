@@ -53,6 +53,9 @@ public enum TipoParrafo
     Derecha,
     Vacio,
     SaltoDePagina,
+
+    /// <summary>Un subtitulo que empieza hoja (ronda 27: cada sistema del analisis de cargas), si no esta ya al principio de una.</summary>
+    SubtituloEnHojaNueva,
 }
 
 public sealed record BloqueParrafo(string Texto, TipoParrafo Tipo) : Bloque;

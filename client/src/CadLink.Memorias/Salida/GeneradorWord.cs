@@ -732,7 +732,7 @@ public static class GeneradorWord
                         primero = false;
                         break;
                     case BloqueParrafo p:
-                        Parrafo(sb, p, vineta);
+                        Parrafo(sb, p, vineta, _hojaNueva);
                         _hojaNueva = p.Tipo == TipoParrafo.SaltoDePagina;
                         break;
                     case BloqueImagen im:
@@ -1189,13 +1189,19 @@ public static class GeneradorWord
                 Math.Min(DisenoMemoria.LateralAlto, (long)((AltoDelCuerpoPt() - DisenoMemoria.Pt(DisenoMemoria.LateralY) - 4) * 12700)), DisenoMemoria.LateralRelleno,
                 DisenoMemoria.LateralBorde, DisenoMemoria.LateralBordeEmu, false, "<wp:wrapSquare wrapText=\"bothSides\"/>");
 
-        private static void Parrafo(StringBuilder sb, BloqueParrafo p, string? vineta)
+        private static void Parrafo(StringBuilder sb, BloqueParrafo p, string? vineta, bool hojaNueva = false)
         {
             switch (p.Tipo)
             {
                 case TipoParrafo.Subtitulo:
                     sb.Append("<w:p><w:pPr><w:keepNext/><w:spacing w:before=\"240\" w:after=\"120\"/></w:pPr>")
                       .Append(Run(p.Texto, negrita: true)).Append("</w:p>");
+                    break;
+                case TipoParrafo.SubtituloEnHojaNueva:
+                    // El salto va en el mismo subtitulo (pageBreakBefore, en el orden del esquema: keepNext, pageBreakBefore, spacing),
+                    // sin un parrafo vacio entre la tabla de antes y la hoja nueva; al principio de una hoja, sin salto.
+                    sb.Append(hojaNueva ? "<w:p><w:pPr><w:keepNext/>" : "<w:p><w:pPr><w:keepNext/><w:pageBreakBefore/>")
+                      .Append("<w:spacing w:before=\"240\" w:after=\"120\"/></w:pPr>").Append(Run(p.Texto, negrita: true)).Append("</w:p>");
                     break;
                 case TipoParrafo.Vineta:
                     sb.Append("<w:p><w:pPr>")

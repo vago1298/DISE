@@ -17720,7 +17720,14 @@ def v34_hojas_ntc() -> None:
     # Los libros que sube el usuario a su repositorio de libros también pueden terminar en « - NTC 2023.xlsx»
     # (la losa nervada, ronda 7): son suyos, guardados por Excel, y no de tools/hojas_ntc.
     del_usuario = {"LOSA NERVADA 2D SIN CAPITEL - NTC 2023.xlsx"}
-    en_disco = sorted(f for f in os.listdir(hojas) if f.endswith(" - NTC 2023.xlsx") and f not in del_usuario)
+    # Ronda 27: el análisis de cargas nuevo también es de tools/hojas_ntc, pero no es de STRUCTURAL DESIGN: lo revisa
+    # tools/prueba-memorias [43] (Cargas27.cs), no tools/prueba-hojas-ntc.
+    de_cargas = {"2. ANALISIS DE CARGAS - NTC 2023.xlsx": ("analisis_cargas.py", "Cargas27.cs")}
+    for libro_c, (py_c, cs_c) in de_cargas.items():
+        check(f"«{libro_c}» está en Plantillas/Hojas, con su generador tools/hojas_ntc/{py_c} y su prueba tools/prueba-memorias/{cs_c}",
+              os.path.isfile(os.path.join(hojas, libro_c)) and os.path.isfile(os.path.join(scripts, py_c))
+              and os.path.isfile(ruta("tools/prueba-memorias/" + cs_c)))
+    en_disco = sorted(f for f in os.listdir(hojas) if f.endswith(" - NTC 2023.xlsx") and f not in del_usuario and f not in de_cargas)
     check(f"están los {len(LIBROS_NTC)} libros en Plantillas/Hojas, y ninguno más con ese nombre (los del usuario aparte)",
           en_disco == sorted(LIBROS_NTC), ", ".join(en_disco))
 

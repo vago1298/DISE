@@ -106,7 +106,7 @@ internal static class PruebaLosas27
     }
 
     /// <summary>Una copia del libro con lo leído y, si se dan, los ajustes (el dato del renglón 0, como lo manda la página).</summary>
-    private static (string Ruta, LibroCalculo Calc) Copia(string carpetaHojas, string carpeta, string nombre, LosasDelModelo? modelo, string? ajustes = null, string libro = Libro)
+    internal static (string Ruta, LibroCalculo Calc) Copia(string carpetaHojas, string carpeta, string nombre, LosasDelModelo? modelo, string? ajustes = null, string libro = Libro)
     {
         Directory.CreateDirectory(carpeta);
         var ruta = Path.Combine(carpeta, nombre);
