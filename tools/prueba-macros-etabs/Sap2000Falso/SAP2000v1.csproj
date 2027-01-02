@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Un SAP2000 DE PRUEBA para tools/prueba-macros-etabs: una libreria que se llama igual que la de
+       la API de SAP2000 (SAP2000v1) y tiene las mismas interfaces, metodos y nombres de parametros
+       que usa CadLink para conectarse (cHelper, cOAPI, cFile) y que usan las macros del libro MODOS DE
+       VIBRACION con un SapModel de SAP2000 (cSapModel, cLoadCases, cDatabaseTables, cPointObj,
+       cFrameObj, cAreaObj, eUnits, eLoadCaseType), con las firmas de la API publica de SAP2000 v20 en
+       adelante. No trae nada de CSI.
+
+       Como el ETABS de prueba (tools/prueba-espectros-etabs/EtabsFalso), las clases implementan las
+       interfaces de forma explicita: solo se pueden llamar por la interfaz. Las tablas dan los campos
+       con los nombres de SAP2000 (OutputCase, StepNum, Joint, U1, U2, U3), que no son los de ETABS.
+
+       Por omision SAP2000 esta CERRADO (SimuladorSap.Abierto = false): las pruebas de las macros del
+       libro de sismo, que tambien buscan SAP2000, siguen viendo lo de siempre. -->
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>SAP2000v1</AssemblyName>
+    <RootNamespace>SAP2000v1</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+</Project>

@@ -47,77 +47,95 @@ public static class Tema
     public static bool Oscuro { get; private set; }
 
     /// <summary>
-    /// Colores del tema <b>claro</b>. Son los que el programa tuvo siempre.
-    /// </summary>
-    /// <remarks>
-    /// Están aquí y no solo en el XAML porque hay que poder <b>volver</b> a ellos: una
-    /// vez que se muta la brocha, el valor original del XAML se pierde.
-    /// </remarks>
-    private static readonly Dictionary<string, string> Claro = new()
-    {
-        ["WindowBrush"] = "#FFF2F5F9",
-        ["SurfaceBrush"] = "#FFFFFFFF",
-        ["CardBrush"] = "#FFFAFCFE",
-        ["TotalesBrush"] = "#FFEEF3F9",
-
-        ["TabStripBrush"] = "#FFE8EEF5",
-        ["TabInactiveBrush"] = "#FFF5F8FB",
-        ["TabHoverBrush"] = "#FFE0E8F1",
-
-        ["BorderBrush"] = "#FFD7DFE9",
-        ["TextBrush"] = "#FF11202D",
-        ["GridTextBrush"] = "#FF11202D",
-        ["MutedTextBrush"] = "#FF64748B",
-        ["DisabledTextBrush"] = "#FFA7B3C0",
-        ["ToolbarPressedBrush"] = "#FFD5DFEA",
-
-        ["SelectionBrush"] = "#FFD6E8F7",
-        ["FocoBrush"] = "#FF15679F",
-        ["SombraBrush"] = "#FF0A2F4C",
-
-        ["BrandBrush"] = "#FF15679F",
-        ["BrandDarkBrush"] = "#FF0A2F4C",
-        ["AccentBrush"] = "#FFF2A32C",
-
-        ["DangerBrush"] = "#FFC0392B",
-        ["WarningBrush"] = "#FFB07908",
-        ["SuccessBrush"] = "#FF1B7A33",
-
-        ["GridRowBrush"] = "#FFFFFFFF",
-        ["GridAltRowBrush"] = "#FFF8FBFD",
-        ["GridLineBrush"] = "#FFE6EDF4",
-        ["HeaderBrush"] = "#FFE5ECF4",
-
-        ["NoticeFondoBrush"] = "#FFFFF6DC",
-        ["NoticeBordeBrush"] = "#FFE6C97A",
-        ["NoticeTextoBrush"] = "#FF7A5B00",
-    };
-
-    /// <summary>
-    /// Colores del tema <b>oscuro</b>.
+    /// Colores del tema <b>claro</b>. Adaptados de <c>desktop_app/src/index.css</c> de STRUCTURAL
+    /// DESIGN (Luis Maldonado de la Torre, licencia MIT; ver AGRADECIMIENTOS.md): las variables
+    /// <c>--sb-*</c> de <c>:root</c>, que son también los de la página de la hoja como app
+    /// (<c>GeneradorApp.Css</c> en CadLink.Memorias). Junto a cada brocha, su variable.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// No es el claro invertido: invertir deja los azules de marca chillones y los
-    /// pasteles de las celdas sucios. Se eligieron a mano con tres reglas:
+    /// Están aquí y no solo en el XAML porque hay que poder <b>volver</b> a ellos: una
+    /// vez que se muta la brocha, el valor original del XAML se pierde. Los iniciales de
+    /// <c>Theme/ExcelTabs.xaml</c> son estos mismos.
+    /// </para>
+    /// <para>
+    /// No vienen de STRUCTURAL DESIGN los que tienen significado: el rojo, el ámbar y el verde
+    /// de errores, avisos y CUMPLE (son texto sobre la ventana y así se leen a más de 4.5:1;
+    /// la página usa #dc2626 y #2e9d4a en negritas), el aviso amarillo y la tinta oscura de la
+    /// cuadrícula. <c>DisabledTextBrush</c> es el texto al 45 %, como los controles
+    /// desactivados de STRUCTURAL DESIGN (<c>.sb-input:disabled { opacity: 0.45 }</c>).
+    /// <c>BrandHoverBrush</c> es el azul del botón principal bajo el ratón: un paso más oscuro
+    /// que <c>--sb-brand</c> (el <c>--sb-titlebar</c> del tema oscuro), para que el texto blanco
+    /// se siga leyendo.
+    /// </para>
+    /// </remarks>
+    private static readonly Dictionary<string, string> Claro = new()
+    {
+        ["WindowBrush"] = "#FFF9F9F9",            // --sb-app
+        ["SurfaceBrush"] = "#FFFFFFFF",           // --sb-bg
+        ["CardBrush"] = "#FFFBFBFB",              // --sb-panel
+        ["TotalesBrush"] = "#FFF3F3F3",           // --sb-chrome
+
+        ["TabStripBrush"] = "#FFF9F9F9",          // --sb-app (menús, barra de herramientas y de estado)
+        ["TabInactiveBrush"] = "#FFF3F3F3",       // --sb-chrome
+        ["TabHoverBrush"] = "#FFE8EBEF",          // --sb-hover-ui
+
+        ["BorderBrush"] = "#FFDCDFE3",            // --sb-border
+        ["TextBrush"] = "#FF1F2328",              // --sb-text
+        ["GridTextBrush"] = "#FF1F2328",          // --sb-text
+        ["MutedTextBrush"] = "#FF6B7280",         // --sb-text-dim
+        ["DisabledTextBrush"] = "#FF9A9C9E",      // --sb-text al 45 % sobre --sb-bg
+        ["ToolbarPressedBrush"] = "#FFD9DDE3",    // --sb-select-ui
+
+        ["SelectionBrush"] = "#FFD9DDE3",         // --sb-select-ui
+        ["FocoBrush"] = "#FF1C3557",              // --sb-brand
+        ["SombraBrush"] = "#FF1C3557",            // --sb-titlebar
+
+        ["BrandBrush"] = "#FF1C3557",             // --sb-brand
+        ["BrandHoverBrush"] = "#FF142640",        // --sb-titlebar del tema oscuro
+        ["BrandDarkBrush"] = "#FF1C3557",         // --sb-brand (los títulos de las tarjetas de la página)
+        ["AccentBrush"] = "#FFFFA30F",            // brand de tailwind.config.js
+
+        ["DangerBrush"] = "#FFC0392B",            // se queda (significado)
+        ["WarningBrush"] = "#FFB07908",           // se queda (significado)
+        ["SuccessBrush"] = "#FF1B7A33",           // se queda (significado)
+
+        ["GridRowBrush"] = "#FFFFFFFF",           // --sb-bg
+        ["GridAltRowBrush"] = "#FFFBFBFB",        // --sb-panel (renglones pares de las tablas de la página)
+        ["GridLineBrush"] = "#FFDCDFE3",          // --sb-border
+        ["HeaderBrush"] = "#FFF3F3F3",            // --sb-chrome (encabezado de las tablas de la página)
+
+        ["NoticeFondoBrush"] = "#FFFFF6DC",       // se queda (aviso)
+        ["NoticeBordeBrush"] = "#FFE6C97A",       // se queda (aviso)
+        ["NoticeTextoBrush"] = "#FF7A5B00",       // se queda (aviso)
+    };
+
+    /// <summary>
+    /// Colores del tema <b>oscuro</b>: los de STRUCTURAL DESIGN en su tema oscuro (las variables
+    /// <c>--sb-*</c> de <c>.dark</c> en <c>desktop_app/src/index.css</c>), los mismos de la página
+    /// de la hoja como app en oscuro.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// No es el claro invertido, y STRUCTURAL DESIGN ya resolvió lo que antes se eligió a mano
+    /// con estas reglas, que se siguen cumpliendo:
     /// </para>
     /// <list type="number">
     ///   <item>
-    ///     <b>Los grises suben en escalones.</b> Ventana más oscura que las superficies,
-    ///     y las superficies más oscuras que las tarjetas, para que la jerarquía se lea
-    ///     igual que en claro.
+    ///     <b>Los grises suben en escalones.</b> Las superficies (<c>--sb-bg</c>) más oscuras
+    ///     que la ventana (<c>--sb-app</c>) y que las tarjetas (<c>--sb-panel</c>), como en
+    ///     STRUCTURAL DESIGN; la pestaña elegida es la superficie, más oscura que la tira.
     ///   </item>
     ///   <item>
     ///     <b>El azul de marca se ACLARA.</b> <c>BrandDarkBrush</c> se usa como color de
-    ///     <i>texto</i> en los encabezados de la hoja y en el botón de guardar; dejarlo
-    ///     azul oscuro lo haría invisible. En oscuro pasa a ser el tono claro.
+    ///     <i>texto</i> en los títulos, en los encabezados de la hoja y en el botón de guardar;
+    ///     en oscuro es el azul claro de STRUCTURAL DESIGN para texto sobre su barra de título
+    ///     (<c>--sb-titlebar-dim</c>), que se lee a más de 7:1 sobre todos los fondos.
     ///   </item>
     ///   <item>
-    ///     <b>La cuadrícula va en un gris INTERMEDIO</b>, no en negro. El marco es
-    ///     negro y las celdas conservan sus pasteles claros, así que si las filas
-    ///     fueran también negras el salto sería durísimo justo donde está la vista.
-    ///     Un gris a media altura amortigua ese contraste sin apagar los colores de
-    ///     las columnas.
+    ///     <b>La cuadrícula va en un gris INTERMEDIO</b>, no en negro, y no cambió. El marco es
+    ///     oscuro y las celdas conservan sus pasteles claros, así que si las filas fueran también
+    ///     negras el salto sería durísimo justo donde está la vista.
     ///   </item>
     ///   <item>
     ///     <b>Los nueve colores de celda de la hoja NO se tocan.</b> No están en esta
@@ -138,42 +156,43 @@ public static class Tema
     /// </remarks>
     private static readonly Dictionary<string, string> Noche = new()
     {
-        ["WindowBrush"] = "#FF0B0F14",
-        ["SurfaceBrush"] = "#FF121820",
-        ["CardBrush"] = "#FF19212B",
-        ["TotalesBrush"] = "#FF121820",
+        ["WindowBrush"] = "#FF1B1F24",            // --sb-app
+        ["SurfaceBrush"] = "#FF15191E",           // --sb-bg
+        ["CardBrush"] = "#FF1C2128",              // --sb-panel
+        ["TotalesBrush"] = "#FF232930",           // --sb-chrome
 
-        ["TabStripBrush"] = "#FF0E141B",
-        ["TabInactiveBrush"] = "#FF19212B",
-        ["TabHoverBrush"] = "#FF243040",
+        ["TabStripBrush"] = "#FF1B1F24",          // --sb-app (menús, barra de herramientas y de estado)
+        ["TabInactiveBrush"] = "#FF232930",       // --sb-chrome
+        ["TabHoverBrush"] = "#FF2C333C",          // --sb-hover-ui
 
-        ["BorderBrush"] = "#FF334155",
-        ["TextBrush"] = "#FFE6EDF5",
-        ["GridTextBrush"] = "#FF11202D",
-        ["MutedTextBrush"] = "#FF94A6B8",
-        ["DisabledTextBrush"] = "#FF5A6B7C",
-        ["ToolbarPressedBrush"] = "#FF2A3745",
+        ["BorderBrush"] = "#FF343B45",            // --sb-border
+        ["TextBrush"] = "#FFE3E7EC",              // --sb-text
+        ["GridTextBrush"] = "#FF1F2328",          // --sb-text del tema claro: la cuadrícula se queda clara
+        ["MutedTextBrush"] = "#FF98A2AE",         // --sb-text-dim
+        ["DisabledTextBrush"] = "#FF72767B",      // --sb-text al 45 % sobre --sb-bg
+        ["ToolbarPressedBrush"] = "#FF36404B",    // --sb-select-ui
 
-        ["SelectionBrush"] = "#FF2C4A63",
-        ["FocoBrush"] = "#FF3B9BE0",
-        ["SombraBrush"] = "#FF000000",
+        ["SelectionBrush"] = "#FF36404B",         // --sb-select-ui
+        ["FocoBrush"] = "#FF5B86C4",              // --sb-brand
+        ["SombraBrush"] = "#FF000000",            // sombra negra, como las de STRUCTURAL DESIGN
 
-        ["BrandBrush"] = "#FF3B9BE0",
-        ["BrandDarkBrush"] = "#FF8FC5EC",
-        ["AccentBrush"] = "#FFF5B133",
+        ["BrandBrush"] = "#FF5B86C4",             // --sb-brand
+        ["BrandHoverBrush"] = "#FF1C3557",        // --sb-brand del tema claro
+        ["BrandDarkBrush"] = "#FFA9BAD3",         // --sb-titlebar-dim
+        ["AccentBrush"] = "#FFFFA30F",            // brand de tailwind.config.js
 
-        ["DangerBrush"] = "#FFE45A4A",
-        ["WarningBrush"] = "#FFE0A82E",
-        ["SuccessBrush"] = "#FF3FB56B",
+        ["DangerBrush"] = "#FFE45A4A",            // se queda (significado)
+        ["WarningBrush"] = "#FFE0A82E",           // se queda (significado)
+        ["SuccessBrush"] = "#FF3FB56B",           // se queda (significado)
 
-        ["GridRowBrush"] = "#FF4A4A4A",
-        ["GridAltRowBrush"] = "#FF525252",
-        ["GridLineBrush"] = "#FF6A6A6A",
-        ["HeaderBrush"] = "#FF3C3C3C",
+        ["GridRowBrush"] = "#FF4A4A4A",           // se queda (gris intermedio de la cuadrícula)
+        ["GridAltRowBrush"] = "#FF525252",        // se queda
+        ["GridLineBrush"] = "#FF6A6A6A",          // se queda
+        ["HeaderBrush"] = "#FF232930",            // --sb-chrome (encabezado de las tablas de la página)
 
-        ["NoticeFondoBrush"] = "#FF3A3320",
-        ["NoticeBordeBrush"] = "#FF7A6A32",
-        ["NoticeTextoBrush"] = "#FFF0DFA0",
+        ["NoticeFondoBrush"] = "#FF3A3320",       // se queda (aviso)
+        ["NoticeBordeBrush"] = "#FF7A6A32",       // se queda (aviso)
+        ["NoticeTextoBrush"] = "#FFF0DFA0",       // se queda (aviso)
     };
 
     /// <summary>Pone el tema pedido, repintando en caliente.</summary>

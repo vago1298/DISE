@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Un ETABS DE PRUEBA para tools/prueba-espectros-etabs: una libreria que se llama igual que la
+       de la API de ETABS (ETABSv1) y tiene las mismas interfaces, metodos y nombres de parametros
+       que usa CadLink para los espectros (sacados de la firma publica de la API: cHelper, cOAPI,
+       cSapModel, cFunction, cFunctionRS y cDatabaseTables). No trae nada de CSI.
+
+       Como la de verdad (ETABS 20 a 23), su cFunctionRS NO tiene SetUser ni SetFromFile: solo
+       las NTC italianas. Las funciones del usuario entran por la tabla
+       «Functions - Response Spectrum - User Defined». Las clases implementan las interfaces de
+       forma explicita, asi que solo se pueden llamar por la interfaz (como le pasaba a CadLink con
+       «Method 'ETABSv1.wFunctionRS.SetUser' not found»). -->
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>ETABSv1</AssemblyName>
+    <RootNamespace>ETABSv1</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+</Project>

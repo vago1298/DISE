@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Prueba EJECUTABLE de las hojas de calculo nuevas de CadLink: las del diseño con las NTC 2023
+       que se adaptaron de STRUCTURAL DESIGN (client/src/CadLink.App/Plantillas/Hojas).
+
+       Corre en cualquier maquina: CadLink.Memorias y CadLink.Diseno son net8.0 pelados.
+
+           cd tools/prueba-hojas-ntc
+           dotnet run                    todas las secciones
+           dotnet run columnas zapata    solo las que contengan esas palabras
+
+       Cada libro se calcula con el motor de formulas de CadLink (LibroCalculo, el mismo de la
+       vista de la hoja) y sus resultados se comparan con el motor de diseño (CadLink.Diseno, que
+       tiene sus propias pruebas a mano en tools/prueba-diseno) para los mismos datos: asi una
+       formula mal escrita en la hoja se nota aunque nadie abra Excel.
+
+       Cada archivo de pruebas declara sus secciones con [Seccion(orden, "titulo")]; Program.cs las
+       encuentra solas. Devuelve 0 si todo pasa y 1 si algo falla. -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>CadLink.Pruebas.HojasNtc</RootNamespace>
+    <AssemblyName>prueba-hojas-ntc</AssemblyName>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\client\src\CadLink.Memorias\CadLink.Memorias.csproj" />
+    <ProjectReference Include="..\..\client\src\CadLink.Diseno\CadLink.Diseno.csproj" />
+  </ItemGroup>
+
+</Project>

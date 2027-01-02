@@ -1763,14 +1763,61 @@ def _lista_balanceada(t: str, i: int) -> tuple[str, int] | None:
     return None
 
 
+def _abre_generico(lista: str, k: int) -> bool:
+    """Dice si el '<' de 'lista[k]' abre argumentos de tipo, como en 'Func<double, double>'.
+
+    Si no, es un 'menor que' (x < 0, a <= b) y no abre nada. Antes se contaba todo '<' como
+    apertura, y como un 'menor que' no tiene '>' que lo cierre, la profundidad se quedaba arriba
+    y las comas siguientes ya no contaban: 'Comprobar(Math.Abs(e - r) <= tol, que)' salia con UN
+    argumento. Asi se juntaron mas de cien avisos falsos como 'recibe 1, declara 2', casi todos
+    en las pruebas, y con tantos falsos la comprobacion dejo de servir, porque uno de verdad se
+    habria perdido entre ellos (y la lista se corta en 10).
+
+    Un '<' de tipo va pegado al nombre ('List<int>', nunca 'List <int>'), lo primero que lleva
+    dentro es un nombre o el parentesis de una tupla, y hasta su '>' solo cabe lo que cabe en un
+    tipo: nombres, puntos, comas, espacios, '?', corchetes, parentesis de tuplas y otros '<>'
+    anidados. Un 'menor que' lleva casi siempre espacio antes, y si no, un numero, un signo, un
+    operador o los ':' de un ternario antes de cualquier '>'.
+    """
+    if k == 0 or not (lista[k - 1].isalnum() or lista[k - 1] == "_"):
+        return False
+
+    resto = lista[k + 1 :].lstrip()
+    if not resto or not (resto[0].isalpha() or resto[0] in "_("):
+        return False
+
+    prof = 0  # '<' anidados
+    par = 0  # parentesis de tuplas dentro del tipo
+    for j in range(k, len(lista)):
+        c = lista[j]
+        if c == "<":
+            prof += 1
+        elif c == ">":
+            prof -= 1
+            if prof == 0:
+                return par == 0
+        elif c == "(":
+            par += 1
+        elif c == ")":
+            par -= 1
+            if par < 0:
+                return False
+        elif not (c.isalnum() or c in "_.,?[] \t\r\n"):
+            return False
+    return False
+
+
 def _cuenta_argumentos(lista: str) -> int:
-    """Cuenta argumentos de primer nivel: ignora comas dentro de (), [], {}, <>."""
+    """Cuenta argumentos de primer nivel: ignora comas dentro de (), [], {}, <>.
+
+    Solo cuentan como '<>' los de tipo (ver _abre_generico): un 'menor que' no abre nada.
+    """
     if lista.strip() == "":
         return 0
 
     n = 1
     par = cor = lla = ang = 0
-    for c in lista:
+    for k, c in enumerate(lista):
         if c == "(":
             par += 1
         elif c == ")":
@@ -1784,7 +1831,8 @@ def _cuenta_argumentos(lista: str) -> int:
         elif c == "}":
             lla -= 1
         elif c == "<":
-            ang += 1
+            if ang > 0 or _abre_generico(lista, k):
+                ang += 1
         elif c == ">":
             ang = max(0, ang - 1)
         elif c == "," and par == cor == lla == 0 and ang == 0:
@@ -1868,7 +1916,10 @@ def v13_compilacion() -> None:
             opcionales = sum(1 for x in partes if "=" in x)
             tiene_params = "params " in lista
 
-            minimo = total - opcionales
+            # 'params' acepta CERO argumentos: con 'Llamar(object o, string m, params X[] e)' la
+            # llamada 'Llamar(o, "GetNameList")' es valida. Contarlo como obligatorio daba avisos
+            # falsos 'recibe 2, declara 3..99'.
+            minimo = total - opcionales - (1 if tiene_params else 0)
             maximo = 99 if tiene_params else total
 
             firmas.setdefault(nombre, []).append((minimo, maximo))
@@ -12202,7 +12253,7 @@ def main() -> int:
               v25_ifc,
               v26_plugin_revit, v27_muros_contencion, v28_estilo_dibujo,
               v29_paquete_oficina, v30_armado_por_tipo, v31_detalles_revit,
-              v32_conexiones_del_libro):
+              v32_conexiones_del_libro, v33_diseno_ntc, v34_hojas_ntc):
         f()
 
     print("\n" + "=" * 66)
@@ -13400,6 +13451,12 @@ def v21_separacion_y_acero() -> None:
           and "<Using\\s+Include=\"([^\"]+)\"" in ambig)
     check("y sabe que en WPF System.IO NO es implicito",
           "es_wpf" in ambig and "IMPLICITOS_BIBLIOTECA" in ambig)
+
+    # Con .NET 10 `arreglo.Reverse()` es el de Span (void): CS1579 en la PC del usuario (MapaSismicoEnLaMemoria.cs, ronda 16).
+    import subprocess as _sp
+    _rev = _sp.run([sys.executable, ruta("tools/verificar_reverse_de_arreglos.py")], capture_output=True, text=True)
+    check("ningun arreglo.Reverse() como valor (con .NET 10 regresa void): Enumerable.Reverse(arreglo)",
+          _rev.returncode == 0, _rev.stdout[-600:])
     check("no confunde un comentario con un uso",
           "def sin_comentarios_ni_textos(" in ambig
           and "def sin_directivas_using(" in ambig)
@@ -15800,7 +15857,8 @@ def v29_paquete_oficina() -> None:
 ICONOS_CINTA = ("importar-etabs", "armar-modelo", "columna-acero", "columna-corte",
                 "viga-acero", "viga-corte", "armar-tipo", "corte-seccion",
                 "placa-base", "cimentacion", "soldar-viga", "soldar-columna", "encamisar", "armar-muros", "armar-cimentacion",
-                "conexiones-libro", "soltar-piezas", "armar-losas", "malla-muro")
+                "conexiones-libro", "soltar-piezas", "armar-losas", "malla-muro",
+                "tornillos-angulo", "contraflambeo", "tensores")
 
 def v30_armado_por_tipo() -> None:
     print("\n[30] Revit: armar por tipo, todas las piezas de un jalon")
@@ -17061,9 +17119,11 @@ def v26_plugin_revit() -> None:
                 txt = leer(p)
 
                 # Microsoft.Win32.OpenFileDialog es de WPF -PresentationFramework-, igual que
-                # System.Windows: los comandos que piden un archivo tampoco compilan aqui.
+                # System.Windows: los comandos que piden un archivo tampoco compilan aqui. Y el
+                # que abre el cuadro de los detalles, aunque no importe nada de WPF: VentanaDetalle
+                # ES una ventana de WPF (los botones del panel Largueros no piden archivo).
                 if ("using System.Windows" in txt or "using Microsoft.Win32" in txt
-                        or "partial class VentanaMapeo" in txt):
+                        or "partial class VentanaMapeo" in txt or "new VentanaDetalle(" in txt):
                     conWpf.add(os.path.basename(p))
 
         deberian = sorted(delComplemento - conWpf)
@@ -17443,6 +17503,313 @@ def v31_detalles_revit() -> None:
 
     check("la capa de Revit de los detalles se compila contra los recortes",
           "CadLink.Revit\\Solidos.cs" in compila and "CadLink.Revit\\Detallador.cs" in compila)
+
+    # Se pidio: «una opcion que en Revit me permita colocar tornillos en angulos, que me pida el
+    # diametro, y otra de modelar contraflambeo entre los largueros», con su boton.
+    lar = leer(ruta("client/src/CadLink.Revit/Detallador.Largueros.cs"))
+    cml = leer(ruta("client/src/CadLink.Revit/ComandoLargueros.cs"))
+    pru = leer(ruta("tools/prueba-revit/Largueros.cs")) + leer(ruta("tools/prueba-revit/Program.cs"))
+    check("panel Largueros: «Tornillos en ángulos» y «Contraflambeo», cada uno con su comando",
+          '"Largueros"' in apl and "typeof(ComandoTornillosAngulos).FullName" in apl
+          and "typeof(ComandoContraflambeo).FullName" in apl
+          and "class ComandoTornillosAngulos : IExternalCommand" in cml
+          and "class ComandoContraflambeo : IExternalCommand" in cml)
+    check("tornillos en angulos: pide el diametro (lista o mm) y propone el que cabe en el ala mas angosta",
+          "Tornilleria.Sugerido(" in cml and "Tornilleria.ConMilimetros" in cml
+          and "escribe el diámetro en mm" in cml)
+    check("tornillos: una linea por el eje de cada uno dice si aprieta acero (tornillo) o concreto (ancla)",
+          "IntersectWithCurve(" in lar and "BoundingBoxIntersectsFilter(" in lar
+          and "TornillosEnAngulo.Apoyo(" in lar and "TornillosEnAngulo.Armar(" in lar)
+    check("tornillos: dos angulos espalda con espalda llevan un solo tornillo",
+          "Tornilleria.MismoEje(" in lar and "apoyo.YaHayTornillo" in lar)
+    check("tornillos y anclas con llave propia: «solo anclas» no borra los tornillos",
+          'llave + "|tornillo"' in lar and 'llave + "|ancla"' in lar)
+    check("contraflambeo: los largueros se miden de su geometria y se cambia lo de antes entre ellos",
+          "Contraflambeo.Medir(" in lar and "Contraflambeo.Armar(" in lar and "Contraflambeo.SeQuita(" in lar)
+    check("los dos se compilan contra los recortes y su nucleo tiene pruebas",
+          "CadLink.Revit\\Detallador.Largueros.cs" in compila
+          and "TornillosEnAngulos();" in pru and "ContraflambeoEntreLargueros();" in pru)
+
+    # Se pidio despues: «uno para conexiones de tensores de varilla a columnas».
+    ten = leer(ruta("client/src/CadLink.Revit/Detallador.Tensores.cs"))
+    cte = leer(ruta("client/src/CadLink.Revit/ComandoTensores.cs"))
+    nte = leer(ruta("client/src/CadLink.Revit.Nucleo/Tensores.cs"))
+    pte = leer(ruta("tools/prueba-revit/Tensores.cs")) + leer(ruta("tools/prueba-revit/Program.cs"))
+    check("panel Contraventeo: «Tensores a columnas», con su comando",
+          '"Contraventeo"' in apl and "typeof(ComandoTensores).FullName" in apl
+          and "class ComandoTensores : IExternalCommand" in cte)
+    check("tensores: cada punta sigue su eje hasta la columna y lleva placa soldada o paso por el alma",
+          "IntersectWithCurve(" in ten and "OST_StructuralColumns" in ten and "Tensores.Punta(" in ten
+          and "ConexionTensor.PlacaSoldada" in nte and "ConexionTensor.PorElAlma" in nte)
+    check("tensores: rondana biselada a escuadra con el tensor, tuerca y contratuerca",
+          "ParteDePerno.Biselada" in nte and "CortadoPorPlano(" in ten + leer(ruta("client/src/CadLink.Revit/Detallador.Largueros.cs"))
+          and "AltoContratuerca(" in nte)
+    check("tensores: el tensor de Revit se ajusta hasta su contratuerca, o su punta va aparte",
+          "DisallowJoinAtEnd(" in ten and "lc.Curve = Line.CreateBound(" in ten and "o.AjustarLargo" in ten)
+    check("tensores: se compilan contra los recortes y su nucleo tiene pruebas",
+          "CadLink.Revit\\Detallador.Tensores.cs" in compila and "TensoresAColumnas();" in pte)
+
+
+def v33_diseno_ntc() -> None:
+    print("\n[33] Diseño con las NTC 2023 (CadLink.Diseno) y los créditos de STRUCTURAL DESIGN")
+
+    base = ruta("client/src/CadLink.Diseno")
+    csproj = leer(ruta("client/src/CadLink.Diseno/CadLink.Diseno.csproj"))
+    sin_comentarios = re.sub(r"<!--.*?-->", " ", csproj, flags=re.S)
+
+    check("el motor es net8.0 pelado, sin paquetes ni referencias",
+          "<TargetFramework>net8.0</TargetFramework>" in sin_comentarios
+          and "PackageReference" not in sin_comentarios and "ProjectReference" not in sin_comentarios)
+    check("está en la solución y lo referencian la App y CadLink.Etabs",
+          "CadLink.Diseno\\CadLink.Diseno.csproj" in leer(ruta("client/CadLink.sln"))
+          and "CadLink.Diseno\\CadLink.Diseno.csproj" in leer(ruta("client/src/CadLink.App/CadLink.App.csproj"))
+          and "CadLink.Diseno\\CadLink.Diseno.csproj" in leer(ruta("client/src/CadLink.Etabs/CadLink.Etabs.csproj")))
+
+    fuentes = [os.path.join(d, f) for d, _, fs in os.walk(base) if os.sep + "obj" not in d and os.sep + "bin" not in d
+               for f in fs if f.endswith(".cs")]
+    check("tiene sus módulos: común, sismo, concreto, cimentación, mampostería e integración",
+          all(os.path.isdir(os.path.join(base, c)) for c in ("Comun", "Sismo", "Concreto/Base", "Concreto/Vigas",
+              "Concreto/Columnas", "Concreto/Muros", "Concreto/Losas", "Concreto/Escaleras", "Cimentacion",
+              "Mamposteria", "Integracion")) and len(fuentes) >= 60, str(len(fuentes)))
+
+    # Ninguna revisión cita una norma peruana: las cuentas son las de las NTC.
+    citas = []
+    for f in fuentes:
+        for m in re.finditer(r'Revision\.(?:Resistencia|Minimo|Maximo)\(\s*[^,]+,\s*"([^"]*)"', leer(f)):
+            if re.search(r"E\.0[367]0", m.group(1)):
+                citas.append(f"{rel(f)}: {m.group(1)}")
+    check("ninguna revisión cita la E.030, E.060 o E.070", not citas, "; ".join(citas[:3]))
+
+    # LA LICENCIA MIT DEL ORIGINAL: la condición es que su aviso y su texto acompañen al programa.
+    licencia = leer(ruta("client/src/CadLink.Diseno/LICENCIA-STRUCTURAL-DESIGN.txt"))
+    agradecimientos = leer(ruta("AGRADECIMIENTOS.md"))
+    creditos = leer(ruta("client/src/CadLink.Diseno/Comun/Creditos.cs"))
+
+    def texto_mit(t: str) -> str:
+        i = t.find("MIT License")
+        j = t.find("SOFTWARE.", t.find("DEALINGS IN THE"))
+        return re.sub(r"\s+", " ", t[i:j + len("SOFTWARE.")]) if i >= 0 and j >= 0 else ""
+
+    m_c = re.search(r"LicenciaOriginal\s*=\s*(.*?);", creditos, re.S)
+    mit_cs = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', m_c.group(1))) if m_c else ""
+    mit_cs = mit_cs.replace("\\n", "\n").replace('\\"', '"')
+    original = texto_mit(licencia)
+
+    check("la licencia MIT de STRUCTURAL DESIGN va completa junto a la DLL",
+          "Copyright (c) 2026 Luis Maldonado de la Torre" in licencia and len(original) > 900
+          and "LICENCIA-STRUCTURAL-DESIGN.txt" in csproj and "PreserveNewest" in csproj)
+    check("y es la misma en AGRADECIMIENTOS.md y en CadLink.Diseno.Creditos",
+          original != "" and texto_mit(agradecimientos) == original and texto_mit(mit_cs) == original)
+    check("el instalador lleva todo lo publicado (y con ello la licencia)",
+          'Source: "{#Publicado}\\*"' in leer(ruta("installer/CadLink.iss"))
+          and "*.txt" not in re.search(r'Source: "\{#Publicado\}\\\*".*?Flags', leer(ruta("installer/CadLink.iss")), re.S).group(0))
+    check("AGRADECIMIENTOS.md nombra al autor y el repositorio original",
+          "Luis Maldonado de la Torre" in agradecimientos
+          and "https://github.com/LuisMaldonado-py/structural-design" in agradecimientos)
+
+    xaml = leer(ruta("client/src/CadLink.App/MainWindow.xaml"))
+    win = leer(ruta("client/src/CadLink.App/MainWindow.xaml.cs"))
+    check("la App muestra los créditos: Ayuda → Agradecimientos y una línea en Acerca de",
+          'Click="OnAgradecimientos"' in xaml and "private void OnAgradecimientos(" in win
+          and "Creditos.TextoCompleto" in win and "Creditos.Resumen" in win)
+
+    # El aviso puede partirse en dos renglones de comentario: se juntan antes de buscarlo.
+    def aviso(f: str) -> str:
+        return re.sub(r"\s*\n\s*//\s*", " ", leer(f))
+
+    sin_aviso = [rel(f) for f in fuentes + [ruta("client/src/CadLink.Etabs/FuerzasEtabs.cs"),
+                                           ruta("client/src/CadLink.App/VentanaDiagramaInteraccion.cs")]
+                 if "Adaptado de " in leer(f)
+                 and not ("AGRADECIMIENTOS.md" in aviso(f) and "licencia MIT" in aviso(f))]
+    check("cada archivo adaptado del original lo dice, con su licencia y AGRADECIMIENTOS.md",
+          not sin_aviso, ", ".join(sin_aviso[:4]))
+
+    # Las varillas del motor son las mismas que las de la aplicación.
+    app = leer(ruta("client/src/CadLink.App/Models/StructuralRows.cs"))
+    numeros_app = re.findall(r'\["#([0-9.]+)"\]\s*=', app)
+    numeros_motor = re.findall(r"new VarillaCorrugada\(([0-9.]+)\)", leer(ruta("client/src/CadLink.Diseno/Comun/Varillas.cs")))
+    check("el catálogo de varillas del motor es el de la App (#2 a #12)",
+          [float(x) for x in numeros_app] == [float(x) for x in numeros_motor], f"{numeros_app} / {numeros_motor}")
+
+    pruebas = ruta("tools/prueba-diseno")
+    check("tiene sus pruebas, una por módulo, y la lectura de ETABS la suya",
+          all(os.path.exists(os.path.join(pruebas, f)) for f in ("Program.cs", "Comun.cs", "Vigas.cs", "Columnas.cs",
+              "Muros.cs", "Mamposteria.cs", "Cimentacion.cs", "Losas.cs", "Integracion.cs"))
+          and "[Seccion(" in leer(os.path.join(pruebas, "Vigas.cs"))
+          and os.path.exists(ruta("tools/prueba-fuerzas-etabs/Program.cs")))
+    check("y su documentación", os.path.exists(ruta("docs/diseno-ntc.md"))
+          and os.path.exists(ruta("docs/diseno-ntc-integracion-app.md")))
+
+    # EL DIAGRAMA DE INTERACCIÓN 3D de columnas y muros de concreto armado, adaptado del original
+    # (graficosComunes.tsx). Todo lo que no es pintar está en el motor, que se prueba aquí; la
+    # ventana WPF solo pinta la escena, y se compila contra recortes de WPF (tools/prueba-app-compila)
+    # porque la App no compila en este entorno.
+    graficos = ruta("client/src/CadLink.Diseno/Graficos")
+    ventana = ruta("client/src/CadLink.App/VentanaDiagramaInteraccion.cs")
+    entrada = ruta("client/src/CadLink.App/MainWindow.Interaccion3D.cs")
+    archivos_graficos = ("DiagramaDeInteraccion3D.cs", "VistaDelDiagrama3D.cs", "ContornoDelDiagrama.cs", "Escena2D.cs",
+                         "SvgDeEscena.cs", "SeccionesDelDiagrama.cs", "DemandasDelDiagrama.cs")
+    prueba_graficos = os.path.join(pruebas, "Graficos.cs")
+    check("el diagrama de interacción 3D: su motor en CadLink.Diseno/Graficos, con sus pruebas",
+          all(os.path.exists(os.path.join(graficos, f)) for f in archivos_graficos)
+          and os.path.exists(prueba_graficos) and '[Seccion(90, "Diagrama de interacción 3D")]' in leer(prueba_graficos))
+
+    codigo_entrada = leer(entrada) if os.path.exists(entrada) else ""
+    manejadores = ("OnDiagramaInteraccion", "OnDiagramaInteraccionEspecial", "OnDiagramaMuroConcreto")
+    check("la App lo abre desde «Rectangulares y circulares», «Formas especiales» y «Muros de concreto armado»",
+          all(f'Click="{m}"' in xaml and f"private void {m}(object sender, RoutedEventArgs e)" in codigo_entrada for m in manejadores)
+          and 'TabItem Header="Muros de concreto armado"' in xaml
+          and "new VentanaDiagramaInteraccion(" in codigo_entrada)
+
+    compila = ruta("tools/prueba-app-compila/Prueba.csproj")
+    check("la ventana se compila contra los recortes de WPF (tools/prueba-app-compila)",
+          os.path.exists(compila) and "VentanaDiagramaInteraccion.cs" in leer(compila)
+          and os.path.exists(ruta("tools/prueba-app-compila/RecortesWpf.cs")))
+
+    # «Placas» no: el usuario pidió que donde el original dice placas, CadLink diga muros de concreto
+    # armado. Se revisan los textos que ve el usuario (las cadenas del código y el XAML de la
+    # subpestaña), no los comentarios, que sí pueden explicar de dónde viene la palabra.
+    def cadenas(t: str) -> list[str]:
+        sin = re.sub(r"//[^\n]*", "", t)
+        return re.findall(r'"(?:[^"\\\n]|\\.)*"', sin)
+
+    con_placa = [f"{os.path.basename(f)}: {c}" for f in [os.path.join(graficos, x) for x in archivos_graficos] + [ventana, entrada]
+                 if os.path.exists(f) for c in cadenas(leer(f)) if re.search(r"placa", c, re.I)]
+    pestana = re.search(r'<TabItem Header="Muros de concreto armado">.*?</TabItem>', xaml, re.S)
+    if pestana:
+        con_placa += [f"MainWindow.xaml: {t}" for t in re.findall(r'(?:Text|Content|ToolTip)="([^"]*)"', pestana.group(0)) if re.search(r"placa", t, re.I)]
+    check("ningún texto del diagrama ni de los muros dice «placa»: dice muro de concreto armado", not con_placa, "; ".join(con_placa[:4]))
+
+
+# ======================================================================
+# 34. LAS HOJAS DE CÁLCULO ADAPTADAS DE STRUCTURAL DESIGN
+#
+#     «Todo lo que adaptaste de structural design debe de ir en las hojas de
+#     calculo»: cada parte del motor (CadLink.Diseno) que el usuario usa a
+#     mano es un libro de Excel con fórmulas en Plantillas/Hojas, con el
+#     aspecto de las hojas de la empresa. Los escribe tools/hojas_ntc (sin
+#     Excel), y tools/prueba-hojas-ntc los calcula con el motor de fórmulas
+#     de CadLink y los compara con el motor de diseño. Aquí se vigila que
+#     sigan siendo un sistema: el libro, su script, su prueba, su lugar en el
+#     catálogo, el crédito al autor original y los colores de los dos temas.
+# ======================================================================
+LIBROS_NTC = {
+    # libro: (script de tools/hojas_ntc, prueba de tools/prueba-hojas-ntc, clave del catálogo)
+    "COLUMNAS DE CONCRETO - NTC 2023.xlsx": ("columnas.py", "Columnas.cs", "columnas-concreto"),
+    "MUROS DE CONCRETO ARMADO - NTC 2023.xlsx": ("muros_concreto.py", "MurosDeConcreto.cs", "muros-concreto"),
+    "TRABES DUCTILES - NTC 2023.xlsx": ("trabes_ductiles.py", "TrabesDuctiles.cs", "trabes-ductiles"),
+    "LOSA EN UNA DIRECCION - NTC 2023.xlsx": ("losa_una_direccion.py", "LosaUnaDireccion.cs", "losa-una-direccion"),
+    "LOSA EN DOS DIRECCIONES - NTC 2023.xlsx": ("losa_dos_direcciones.py", "LosaDosDirecciones.cs", "losa-dos-direcciones"),
+    "ZAPATA AISLADA - NTC 2023.xlsx": ("zapata_aislada.py", "ZapataAislada.cs", "zapata-aislada"),
+    "ZAPATA COMBINADA - NTC 2023.xlsx": ("zapata_combinada.py", "ZapataCombinada.cs", "zapata-combinada"),
+    "CIMIENTO DE PIEDRA - NTC 2023.xlsx": ("cimiento_piedra.py", "CimientoDePiedra.cs", "cimiento-piedra"),
+}
+
+
+def v34_hojas_ntc() -> None:
+    import html as html_
+    import zipfile
+
+    print("\n[34] Las hojas de cálculo adaptadas de STRUCTURAL DESIGN (los libros «... - NTC 2023.xlsx»)")
+
+    hojas = ruta("client/src/CadLink.App/Plantillas/Hojas")
+    scripts = ruta("tools/hojas_ntc")
+    pruebas = ruta("tools/prueba-hojas-ntc")
+    catalogo = leer(ruta("client/src/CadLink.Memorias/Proyecto/Catalogo.cs"))
+
+    # Los libros que sube el usuario a su repositorio de libros también pueden terminar en « - NTC 2023.xlsx»
+    # (la losa nervada, ronda 7): son suyos, guardados por Excel, y no de tools/hojas_ntc.
+    del_usuario = {"LOSA NERVADA 2D SIN CAPITEL - NTC 2023.xlsx"}
+    # Ronda 27: el análisis de cargas nuevo también es de tools/hojas_ntc, pero no es de STRUCTURAL DESIGN: lo revisa
+    # tools/prueba-memorias [43] (Cargas27.cs), no tools/prueba-hojas-ntc.
+    de_cargas = {"2. ANALISIS DE CARGAS - NTC 2023.xlsx": ("analisis_cargas.py", "Cargas27.cs")}
+    for libro_c, (py_c, cs_c) in de_cargas.items():
+        check(f"«{libro_c}» está en Plantillas/Hojas, con su generador tools/hojas_ntc/{py_c} y su prueba tools/prueba-memorias/{cs_c}",
+              os.path.isfile(os.path.join(hojas, libro_c)) and os.path.isfile(os.path.join(scripts, py_c))
+              and os.path.isfile(ruta("tools/prueba-memorias/" + cs_c)))
+    en_disco = sorted(f for f in os.listdir(hojas) if f.endswith(" - NTC 2023.xlsx") and f not in del_usuario and f not in de_cargas)
+    check(f"están los {len(LIBROS_NTC)} libros en Plantillas/Hojas, y ninguno más con ese nombre (los del usuario aparte)",
+          en_disco == sorted(LIBROS_NTC), ", ".join(en_disco))
+
+    libro_py = leer(os.path.join(scripts, "libro.py"))
+    check("los escribe tools/hojas_ntc/libro.py solo con la biblioteca de Python (sin Excel ni openpyxl)",
+          "import zipfile" in libro_py and not re.search(r"^\s*(?:import|from)\s+(?:openpyxl|xlsxwriter|win32com)", libro_py, re.M))
+
+    csproj = leer(os.path.join(pruebas, "Prueba.csproj")) if os.path.exists(os.path.join(pruebas, "Prueba.csproj")) else ""
+    check("su prueba usa el motor de fórmulas y el de diseño de verdad (CadLink.Memorias y CadLink.Diseno)",
+          "CadLink.Memorias.csproj" in csproj and "CadLink.Diseno.csproj" in csproj)
+
+    def credito(t: str) -> bool:
+        # El aviso puede partirse en renglones de comentario («//» o «#»): se juntan antes de buscarlo.
+        t = re.sub(r"\s+", " ", re.sub(r"\s*\n\s*(?://|#)?\s*", " ", t))
+        return "STRUCTURAL DESIGN" in t and "Luis Maldonado de la Torre" in t and "licencia MIT" in t and "AGRADECIMIENTOS.md" in t
+
+    for libro, (script, prueba, clave) in LIBROS_NTC.items():
+        p = os.path.join(hojas, libro)
+
+        if not os.path.exists(p):
+            continue
+
+        corto = libro.replace(" - NTC 2023.xlsx", "")
+        codigo = leer(os.path.join(scripts, script)) if os.path.exists(os.path.join(scripts, script)) else ""
+        check(f"{corto}: su script tools/hojas_ntc/{script} lo escribe y da el crédito al autor original",
+              libro in codigo and credito(codigo))
+        texto_prueba = leer(os.path.join(pruebas, prueba)) if os.path.exists(os.path.join(pruebas, prueba)) else ""
+        check(f"{corto}: su prueba tools/prueba-hojas-ntc/{prueba} lo revisa contra el motor",
+              libro in texto_prueba and "RevisarLibroNuevo(" in texto_prueba and "[Seccion(" in texto_prueba)
+        check(f"{corto}: está en el catálogo con la clave «{clave}»",
+              re.search(r'new HojaCatalogo\("' + re.escape(clave) + r'",\s*"' + re.escape(libro) + '"', catalogo) is not None)
+
+        with zipfile.ZipFile(p) as z:
+            nombres = z.namelist()
+            wb = z.read("xl/workbook.xml").decode("utf-8")
+            textos = []
+            for n in nombres:
+                if n.startswith("xl/worksheets/sheet") or n.startswith("xl/sharedStrings"):
+                    textos += [html_.unescape(x) for x in re.findall(r"<t[^>]*>([^<]*)</t>", z.read(n).decode("utf-8"))]
+
+        check(f"{corto}: es .xlsx sin macros y pide recalcular al abrir (fullCalcOnLoad)",
+              not any("vbaProject" in n for n in nombres) and 'fullCalcOnLoad="1"' in wb)
+        check(f"{corto}: lleva el crédito a STRUCTURAL DESIGN en la hoja (sale en la memoria)", any(credito(t) for t in textos))
+        check(f"{corto}: lleva los colores del tema oscuro (CadLink_Colores, hoja oculta _COLORES)",
+              re.search(r'<definedName name="CadLink_Colores"[^>]*>[^<]*_COLORES', wb) is not None
+              and re.search(r'<sheet name="_COLORES"[^>]*state="hidden"', wb) is not None)
+        check(f"{corto}: ningún texto dice «placa» (son muros de concreto armado)",
+              not any(re.search(r"placa", t, re.I) for t in textos))
+
+    # El diagrama de interacción 3D dentro de las hojas de columnas y de muros.
+    for libro in ("COLUMNAS DE CONCRETO - NTC 2023.xlsx", "MUROS DE CONCRETO ARMADO - NTC 2023.xlsx"):
+        p = os.path.join(hojas, libro)
+        if not os.path.exists(p):
+            continue
+        with zipfile.ZipFile(p) as z:
+            wb = z.read("xl/workbook.xml").decode("utf-8")
+        faltan = [n for n in ("CadLink_3D", "CadLink_3D_Seccion", "CadLink_3D_Barras", "CadLink_3D_Demandas", "CadLink_3D_Vista")
+                  if f'<definedName name="{n}"' not in wb]
+        check(f"{libro.replace(' - NTC 2023.xlsx', '')}: declara el diagrama de interacción 3D (CadLink_3D)", not faltan, ", ".join(faltan))
+
+    memorias = ruta("client/src/CadLink.Memorias")
+    figura = leer(os.path.join(memorias, "Calculo/FiguraDeHoja.cs"))
+    app = leer(os.path.join(memorias, "Calculo/AppDeHoja.cs"))
+    gen = leer(os.path.join(memorias, "Salida/GeneradorApp.cs"))
+    check("la vista de la hoja dibuja el diagrama 3D del bloque CadLink_3D",
+          '"CadLink_3D_Seccion"' in figura and "FiguraInteraccionApp" in app and "FiguraInteraccionHtml" in gen)
+    check("y cambia cada serie a su color del tema oscuro con CadLink_Colores",
+          '"CadLink_Colores"' in app and "ColorOscuro" in app and "s.c2" in gen)
+    # La página de la hoja con los colores de STRUCTURAL DESIGN (index.css) en sus dos temas.
+    paleta = ('"#1b1f24" : "#f9f9f9"', '"#15191e" : "#ffffff"', '"#e3e7ec" : "#1f2328"', '"#98a2ae" : "#6b7280"',
+              '"#343b45" : "#dcdfe3"', '"#5b86c4" : "#1c3557"', '"#142640" : "#1c3557"')
+    check("la página de la hoja usa la paleta de STRUCTURAL DESIGN en los temas claro y oscuro",
+          all(x in gen for x in paleta) and "#1f4e79" not in gen.lower(), ", ".join(x for x in paleta if x not in gen))
+
+    # Lo adaptado en CadLink.Memorias y en los scripts también da el crédito (como §33 en el motor).
+    adaptados = [os.path.join(d, f) for d, _, fs in os.walk(memorias) if os.sep + "obj" not in d and os.sep + "bin" not in d
+                 for f in fs if f.endswith(".cs")]
+    adaptados += [os.path.join(scripts, f) for f in os.listdir(scripts) if f.endswith(".py")]
+    sin_credito = [rel(f) for f in adaptados
+                   if re.search(r"[Aa]daptad[oa]s? de (?:desktop_app|STRUCTURAL DESIGN)", leer(f)) and not credito(leer(f))]
+    check("cada archivo de CadLink.Memorias y de tools/hojas_ntc adaptado del original da su crédito y su licencia",
+          not sin_credito, ", ".join(sin_credito[:4]))
 
 
 if __name__ == "__main__":

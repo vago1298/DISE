@@ -117,6 +117,13 @@ public partial class MainWindow : Window
 
         PrepararSolapa();
 
+        // Las pestañas «Memorias de cálculo» y «Viento (CFE 2020)». Ver MainWindow.Memorias.cs
+        // y MainWindow.Viento.cs.
+        IniciarMemoriasYViento();
+
+        // Ronda 28: el ancho que se les dejó a los paneles que se ajustan con su barra (MainWindow.Paneles.cs).
+        IniciarPaneles();
+
         _listo = true;
     }
 
@@ -827,9 +834,25 @@ public partial class MainWindow : Window
             Environment.NewLine + Environment.NewLine +
             _license.StatusLine +
             Environment.NewLine + Environment.NewLine +
-            "Soporte: " + AppInfo.SupportEmail,
+            "Soporte: " + AppInfo.SupportEmail +
+            Environment.NewLine + Environment.NewLine +
+            CadLink.Diseno.Creditos.Resumen,
             AppInfo.ProductName, MessageBoxButton.OK, MessageBoxImage.Information);
     }
+
+    /// <summary>
+    /// Los créditos del programa del que se adaptaron los algoritmos del diseño con las NTC, con su
+    /// licencia MIT completa.
+    /// </summary>
+    /// <remarks>
+    /// No es solo cortesía: la licencia MIT pide que su aviso de copyright y su texto acompañen a
+    /// toda copia del programa. Además del archivo LICENCIA-STRUCTURAL-DESIGN.txt que se instala junto
+    /// al ejecutable, aquí se puede leer sin buscar nada. El texto vive en CadLink.Diseno.Creditos,
+    /// para que no haya dos versiones.
+    /// </remarks>
+    private void OnAgradecimientos(object sender, RoutedEventArgs e) =>
+        MessageBox.Show(CadLink.Diseno.Creditos.TextoCompleto, AppInfo.ProductName + " - Agradecimientos",
+            MessageBoxButton.OK, MessageBoxImage.Information);
 
     // ======================================================================
     // ETABS
@@ -844,15 +867,18 @@ public partial class MainWindow : Window
             using var cx = new EtabsConnection { Destino = DestinoCsi };
             cx.Conectar();
 
+            // El modo, la librería que se usó (archivo y versión), el programa con su versión, el
+            // modelo y la vía; y el aviso si fue con la librería del otro modo (MainWindow.ModoEtabs.cs).
             EtabsStatusText.Text =
                 "Conexión correcta.\n\n" +
-                $"Programa : {cx.Programa}\n" +
-                $"Modelo   : {cx.Modelo}\n\n" +
+                cx.ResumenDeLaConexion() + "\n\n" +
                 $"Ya puedes pulsar 'Leer modelo de {cx.NombreDelDestino}'.";
 
             // El nombre sale de la CONEXION y no escrito a mano: la casilla pudo decir
-            // SAP2000, y un mensaje que diga ETABS en ese caso es un error a la vista.
-            StatusText.Text = $"{cx.NombreDelDestino} conectado.";
+            // SAP2000, y un mensaje que diga ETABS en ese caso es un error a la vista. Y la
+            // librería con que se conectó, que depende del modo (botón «ETABS 21» / «ETABS 22+»).
+            StatusText.Text = $"{cx.NombreDelDestino} conectado." +
+                              $" Librería: {LibreriasCsi.Dll(cx.Libreria, cx.Destino)} ({LibreriasCsi.NombreDeLaLibreria(cx.Libreria, cx.Destino)}).";
         }
         catch (EtabsException ex)
         {
@@ -1102,6 +1128,10 @@ public partial class MainWindow : Window
         catch (EtabsException ex)
         {
             EtabsStatusText.Text = "No se pudo leer el modelo.\n\n" + ex.Message;
+        }
+        catch (Exception ex) when (EsFalloDeCsi(ex))
+        {
+            EtabsStatusText.Text = "No se pudo leer el modelo.\n\n" + DetalleDeFalloCsi(ex);
         }
         finally
         {
@@ -2196,8 +2226,15 @@ public partial class MainWindow : Window
         _vista.VerMuros = VerMurosChk.IsChecked == true;
         _vista.VerLosas = VerLosasChk.IsChecked == true;
 
-        _vista.Dibujar3D(Vista3DCanvas);
-        _vista.DibujarExtruido(ExtruidaCanvas);
+        // La vista 3D con el motor de STRUCTURAL DESIGN (MainWindow.Vista3D.cs) y, si no hay motor,
+        // los dos lienzos pintados en WPF de siempre.
+        _ = ActualizarVista3DAsync();
+
+        if (!Vista3DConMotor)
+        {
+            _vista.Dibujar3D(Vista3DCanvas);
+            _vista.DibujarExtruido(ExtruidaCanvas);
+        }
 
         // La planta va aparte: vive en el modulo de planos y usa sus propias
         // casillas, asi que se dibuja con DibujarPlanta y no aqui.
@@ -3100,10 +3137,39 @@ public partial class MainWindow : Window
             PlantasResumenText.Text = "No se pudieron leer las plantas.";
             PlanoHintText.Text = ex.Message;
         }
+        catch (Exception ex) when (EsFalloDeCsi(ex))
+        {
+            PlantasResumenText.Text = "No se pudieron leer las plantas.";
+            PlanoHintText.Text = DetalleDeFalloCsi(ex);
+        }
         finally
         {
             Cursor = Cursors.Arrow;
         }
+    }
+
+    /// <summary>
+    /// Un fallo al hablarle a ETABS o SAP2000 por COM (no un error de CadLink): «COM target does not implement IDispatch» y sus
+    /// parientes. Antes salía como «Ocurrió un error inesperado» sin decir qué miembro ni por qué.
+    /// </summary>
+    private static bool EsFalloDeCsi(Exception ex) =>
+        ex is System.Runtime.InteropServices.COMException or System.Reflection.TargetException or System.Reflection.TargetInvocationException
+            or MissingMemberException or InvalidCastException or NotSupportedException or InvalidOperationException;
+
+    /// <summary>El fallo con lo último de las bitácoras de la conexión (qué vía y qué miembro fallaron), para mandar en una captura.</summary>
+    private static string DetalleDeFalloCsi(Exception ex)
+    {
+        var e = ex;
+
+        while (e is System.Reflection.TargetInvocationException && e.InnerException is not null)
+        {
+            e = e.InnerException;
+        }
+
+        var lineas = CadLink.Etabs.EtabsAssembly.Bitacora.TakeLast(4).Concat(CadLink.Etabs.EtabsReader.UltimasLlamadas(6)).ToList();
+        return $"{e.GetType().Name}: {e.Message}\n\nLibrería: {CadLink.Etabs.EtabsAssembly.RutaCargada}" +
+               (lineas.Count > 0 ? "\n\nDetalle:\n  " + string.Join("\n  ", lineas) : string.Empty) +
+               "\n\nPrueba el otro modo de conexión (botón «ETABS 21» / «ETABS 22+» de arriba) y vuelve a leer.";
     }
 
     /// <summary>Redibuja la planta con los filtros de su propia pestaña.</summary>
@@ -4148,6 +4214,9 @@ public partial class MainWindow : Window
         _vista.PanX = 0;
         _vista.PanY = 0;
         RedibujarVistas();
+
+        // Y en la vista con el motor, el mismo botón: ahí la cámara es de la página.
+        _ = PresetVista3DAsync(b.Tag?.ToString());
     }
 
     private void OnVistaMouseDown(object sender, MouseButtonEventArgs e)

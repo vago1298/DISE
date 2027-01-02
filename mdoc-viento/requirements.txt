@@ -1,0 +1,5 @@
+# El motor de cálculo, la interfaz y los reportes solo usan la biblioteca estándar.
+# Necesario únicamente para enviar cargas a SAP2000 / ETABS (Windows):
+comtypes>=1.2; sys_platform == "win32"
+# Para pruebas:
+pytest>=7

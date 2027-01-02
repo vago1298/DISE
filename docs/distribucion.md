@@ -43,7 +43,7 @@ Lo que **falta** es el empaquetado y el cobro:
 Eso hace todo: publica la aplicación autocontenida, comprueba lo que no debe salir mal, y
 empaqueta.
 
-Resultado: **`dist\CadLink-Setup-1.1.0.exe`**, un solo archivo de unos 80 MB. Es lo único que le
+Resultado: **`dist\CadLink-Setup-1.2.0.exe`**, un solo archivo de unos 80 MB. Es lo único que le
 mandas al cliente. Él le da doble clic y ya: **no necesita .NET, ni Python, ni la consola, ni
 permisos de administrador.**
 
@@ -153,7 +153,7 @@ versiones, de cuando se creyó que el programa hablaba con ETAP) y **106,770 es 
 Cualquier otro tamaño es tu propio icono. `6-crear-instalador.bat` **se niega a armar el paquete**
 si detecta el del rayo, en lugar de avisar entre veinte renglones de compilación.
 
-**El truco para saber si es la caché:** mira el icono del propio `dist\CadLink-Setup-1.1.0.exe`.
+**El truco para saber si es la caché:** mira el icono del propio `dist\CadLink-Setup-1.2.0.exe`.
 Lleva el mismo icono que la aplicación y es un archivo nuevo, así que Windows no lo tiene guardado
 de antes. Si el instalador se ve bien y el acceso directo del escritorio no, lo que estás viendo es
 una imagen guardada: borra el acceso directo, o cierra sesión de Windows y vuelve a entrar. El
@@ -305,6 +305,14 @@ Un detalle a favor: como el vencimiento vive en el servidor y el token del clien
 
 Hoy no hay actualizador: para pasar a 1.0.1 el cliente vuelve a correr el instalador nuevo (se
 instala encima, conserva su configuración y su licencia). Para dos o tres clientes está bien.
+
+En la oficina, donde CadLink se corre desde el código con `3-abrir-app.bat`, está
+`10-actualizar.bat`: baja de GitHub el zip de la rama (la de `.rama-actualizar.txt`, o la que se
+escriba) y lo descomprime en una carpeta **nueva** junto a la de ahora (`CadLink-1.2.0-2026-12-29_1530`),
+sin tocar la de ahora. Pasa a la nueva el `cadlink.config.json` propio (y guarda el que trae la
+versión nueva como `cadlink.config.nuevo.json`) y ofrece abrirla. No copia encima a propósito: los
+archivos que la versión nueva ya no trae se quedarían, y un `.cs` renombrado se compilaría dos veces.
+La licencia está en el perfil de Windows, así que la carpeta nueva no pide activar otra vez.
 
 Cuando sean más, lo natural es un aviso en la app cuando el servidor reporte una versión más
 nueva — el cliente ya manda su `app_version` en cada activación y renovación, así que el servidor

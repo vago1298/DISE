@@ -13,7 +13,7 @@ echo   Esto hace dos cosas:
 echo.
 echo     1. Publica la aplicacion AUTOCONTENIDA. El cliente no
 echo        necesita instalar .NET ni Python: todo va dentro.
-echo     2. Empaqueta un solo  CadLink-Setup-1.0.0.exe  que se
+echo     2. Empaqueta un solo  CadLink-Setup-VERSION.exe  que se
 echo        abre con doble clic.
 echo.
 echo   Tarda varios minutos la primera vez.
@@ -288,6 +288,20 @@ if not exist "%PUBLICADO%\CadLink.exe" goto :sin_exe
 echo.
 echo Publicado en:
 echo    %PUBLICADO%
+echo.
+
+
+REM ============================================================
+REM  PYTHON PARA LA PESTANA VIENTO (MDOC Viento 2020)
+REM  MDOC Viento es Python. Para que corra en cualquier PC sin
+REM  instalar nada, se mete un Python embebido en la carpeta
+REM  "python" junto a CadLink.exe, con comtypes para SAP2000/ETABS.
+REM  Necesita internet. Si falla, el instalador sale igual y la
+REM  pestana Viento usa el Python que tenga cada PC.
+REM ============================================================
+echo Agregando Python para MDOC Viento...
+powershell -NoProfile -ExecutionPolicy Bypass -File "%RAIZ%installer\python-embebido.ps1" -Destino "%PUBLICADO%\python"
+if errorlevel 1 echo   AVISO: no se pudo agregar Python. La pestana Viento usara el Python de cada PC.
 echo.
 
 

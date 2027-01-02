@@ -161,6 +161,24 @@
     <EmbeddedResource Include="Assets\conexiones-libro-16.png">
       <LogicalName>CadLink.Revit.conexiones-libro-16.png</LogicalName>
     </EmbeddedResource>
+    <EmbeddedResource Include="Assets\tornillos-angulo-32.png">
+      <LogicalName>CadLink.Revit.tornillos-angulo-32.png</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Assets\tornillos-angulo-16.png">
+      <LogicalName>CadLink.Revit.tornillos-angulo-16.png</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Assets\contraflambeo-32.png">
+      <LogicalName>CadLink.Revit.contraflambeo-32.png</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Assets\contraflambeo-16.png">
+      <LogicalName>CadLink.Revit.contraflambeo-16.png</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Assets\tensores-32.png">
+      <LogicalName>CadLink.Revit.tensores-32.png</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Assets\tensores-16.png">
+      <LogicalName>CadLink.Revit.tensores-16.png</LogicalName>
+    </EmbeddedResource>
     <EmbeddedResource Include="Assets\soldar-viga-32.png">
       <LogicalName>CadLink.Revit.soldar-viga-32.png</LogicalName>
     </EmbeddedResource>

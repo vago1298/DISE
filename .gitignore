@@ -56,3 +56,11 @@ tools/prueba-ifc/salida/
 # El complemento compilado que empaqueta 9-crear-instalador-revit.bat
 installer/revit-publicado/
 crear-instalador-revit.log
+
+# PRODISIS (CFE/INEEL): sus mallas sueltas y lo del modo administrador, nunca. Los datos que lee CadLink
+# van incluidos a proposito (lo pidio el usuario, ronda 15) en client/src/CadLink.Memorias/Sismo/prodisis-peligro.bin.
+CADLINK_ADMIN/
+ubicacion_prodisis/
+*.bix
+*.bix.raw
+*.enc

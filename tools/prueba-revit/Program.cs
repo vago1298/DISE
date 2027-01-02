@@ -222,6 +222,9 @@ internal static partial class Programa
         Armado();
         ArmadoPorTipo();
         DespieceEnRevit();
+        TornillosEnAngulos();
+        ContraflambeoEntreLargueros();
+        TensoresAColumnas();
 
         Console.WriteLine();
         Console.WriteLine("============================================================");

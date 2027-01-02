@@ -110,12 +110,40 @@
                 <MenuItem Header="Leer piers de _muros" Click="OnLeerPiers" />
                 <Separator />
                 <MenuItem Header="Exportar a _Revit (IFC)" Click="OnExportarIfc" />
+                <Separator />
+                <!-- El modo de conexion, lo mismo que el boton «ETABS 21» / «ETABS 22+» de la barra: la
+                     palomita va en el de ahora (la ponen ActualizarModoEtabs, MainWindow.ModoEtabs.cs).
+                     La palomita va DENTRO del Header y no por IsChecked: la plantilla propia de las
+                     opciones del menu (MenuOpcionTemplate, Theme/ExcelTabs.xaml) no dibuja la de
+                     Windows. Se oculta con Hidden y no con Collapsed, para que los dos textos queden
+                     alineados. IsChecked se pone igual, para quien lea el menu con el lector de pantalla. -->
+                <MenuItem x:Name="ModoEtabs21Menu" Click="OnModoEtabs21" IsChecked="True">
+                    <MenuItem.Header>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="ModoEtabs21Palomita" Width="20" VerticalAlignment="Center"
+                                       FontFamily="Segoe MDL2 Assets" Text="&#xE73E;" />
+                            <AccessText VerticalAlignment="Center"
+                                        Text="Modo ETABS 2_1 o anterior (ETABSv1.dll y SAP2000v1.dll)" />
+                        </StackPanel>
+                    </MenuItem.Header>
+                </MenuItem>
+                <MenuItem x:Name="ModoEtabs22Menu" Click="OnModoEtabs22">
+                    <MenuItem.Header>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="ModoEtabs22Palomita" Width="20" VerticalAlignment="Center"
+                                       FontFamily="Segoe MDL2 Assets" Text="&#xE73E;" Visibility="Hidden" />
+                            <AccessText VerticalAlignment="Center"
+                                        Text="Modo ETABS 2_2 o más reciente (CSiAPIv1.dll)" />
+                        </StackPanel>
+                    </MenuItem.Header>
+                </MenuItem>
             </MenuItem>
 
             <MenuItem Header="A_yuda">
                 <MenuItem Header="_Revalidar la licencia" Click="OnRevalidate" />
                 <MenuItem Header="_Copiar la huella del equipo" Click="OnCopyFingerprint" />
                 <Separator />
+                <MenuItem Header="A_gradecimientos..." Click="OnAgradecimientos" />
                 <MenuItem Header="_Acerca de..." Click="OnAcercaDe" />
             </MenuItem>
         </Menu>
@@ -179,6 +207,17 @@
                             Click="OnCambiarTema"
                             ToolTip="Cambia entre el tema claro y el oscuro. Se recuerda para la próxima vez." />
 
+                    <!-- EL MODO DE CONEXION CON ETABS Y SAP2000. A diferencia del de tema, este dice el
+                         modo en que SE ESTA («ETABS 21» o «ETABS 22+»): es lo que hay que saber antes de
+                         leer un modelo o correr una macro. Un clic cambia al otro y se recuerda para la
+                         proxima vez. El texto, el globo y las dos opciones con palomita del menu
+                         ETABS / SAP2000 los pone ActualizarModoEtabs (MainWindow.ModoEtabs.cs), al
+                         cargarse el boton y en cada cambio. -->
+                    <Button x:Name="ModoEtabsButton" Content="ETABS 21"
+                            Style="{StaticResource ToolbarButtonStyle}"
+                            Click="OnCambiarModoEtabs" Loaded="OnModoEtabsCargado"
+                            ToolTip="Con qué librería de la API se conecta CadLink a ETABS y SAP2000. Clic para cambiar de modo." />
+
                     <!-- El nombre del archivo abierto, al final de la barra: es el
                          sitio donde se busca «en que estoy trabajando». -->
                     <TextBlock x:Name="ArchivoText" FontSize="11.5"
@@ -205,6 +244,746 @@
         <!-- ==================== Hojas ==================== -->
         <TabControl x:Name="Sheets" Grid.Row="2"
                     Style="{StaticResource ExcelTabControlStyle}" Margin="8,6,8,0">
+
+            <!-- ===== Memorias de calculo =====
+                 La memoria se arma sola con las hojas de calculo de la empresa: cada libro
+                 es una seccion en su capitulo, la vista previa de la derecha se actualiza
+                 mientras se escribe en Excel, y al final se exporta un Word editable o los
+                 libros de Excel. La logica esta en MainWindow.Memorias.cs y el nucleo en
+                 CadLink.Memorias. -->
+            <TabItem x:Name="MemoriasTab" Header="Memorias de cálculo" PreviewKeyDown="OnMemoriasTeclaPrevia">
+                <Grid Margin="10,8,10,6">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Barra en tres grupos con su nombre: la memoria, agregar calculos y exportar. -->
+                    <Border Grid.Row="0" Style="{StaticResource TarjetaStyle}" Padding="9,5" Margin="0,0,0,6">
+                        <StackPanel>
+                            <WrapPanel Orientation="Horizontal">
+                                <StackPanel Margin="0,0,18,0">
+                                    <TextBlock Text="MEMORIA" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource MutedTextBrush}" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Content="Nueva" Style="{StaticResource SecondaryButtonStyle}" Margin="0,2,4,2"
+                                                Click="OnMemoriaNueva" ToolTip="Crea una memoria con los capítulos de la memoria modelo, en su propia carpeta." />
+                                        <Button Content="Abrir" Style="{StaticResource SecondaryButtonStyle}" Margin="0,2,4,2"
+                                                Click="OnMemoriaAbrir" ToolTip="Abre un archivo .memoria.json." />
+                                        <Button Content="Guardar" Style="{StaticResource SecondaryButtonStyle}" Margin="0,2,0,2"
+                                                Click="OnMemoriaGuardar" ToolTip="También se guarda sola unos segundos después de cada cambio." />
+                                    </StackPanel>
+                                </StackPanel>
+
+                                <StackPanel Margin="0,0,18,0">
+                                    <TextBlock Text="AGREGAR UNA HOJA DE CÁLCULO" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource MutedTextBrush}" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <ComboBox x:Name="MemoriaCatalogoCombo" Width="290" Margin="0,2,4,2" VerticalAlignment="Center"
+                                                  ToolTip="Las hojas de cálculo de la empresa. Cada una entra en su lugar de la memoria y se numera sola." />
+                                        <Button Content="Agregar" Style="{StaticResource PrimaryButtonStyle}" Margin="0,2,4,2"
+                                                Click="OnMemoriaAgregarHoja" ToolTip="Copia la hoja a la carpeta de la memoria y la pone en su capítulo." />
+                                        <Button Content="Otro Excel..." Style="{StaticResource SecondaryButtonStyle}" Margin="0,2,0,2"
+                                                Click="OnMemoriaAgregarLibro" ToolTip="Agrega cualquier libro de Excel (.xlsx o .xlsm) donde está lo elegido en la lista." />
+                                    </StackPanel>
+                                </StackPanel>
+
+                                <StackPanel>
+                                    <TextBlock Text="EXPORTAR" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource MutedTextBrush}" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Content="Word" Style="{StaticResource PrimaryButtonStyle}" Margin="0,2,4,2"
+                                                Click="OnMemoriaExportarWord" ToolTip="La memoria completa en Word (.docx editable), con el formato de tu memoria." />
+                                        <Button Content="Hacer PDF" Style="{StaticResource PrimaryButtonStyle}" Margin="0,2,4,2"
+                                                Click="OnMemoriaHacerPdf" ToolTip="La memoria completa en PDF, igual que el Word (con el índice y sus páginas). Se llama «MEMORIA DE CÁLCULO NOMBRE DEL PROYECTO.pdf», en mayúsculas." />
+                                        <Button Content="Excel" Style="{StaticResource SecondaryButtonStyle}" Margin="0,2,4,2"
+                                                Click="OnMemoriaExportarExcel" ToolTip="Copia todos los libros de Excel de la memoria, con sus fórmulas y macros, a la carpeta que elijas." />
+                                        <Button Content="Otro formato..." Style="{StaticResource SecondaryButtonStyle}" Margin="0,2,0,2"
+                                                Click="OnMemoriaPlantillaWord" ToolTip="El Word se arma con el formato de tu memoria. Aquí puedes tomar el formato de otro .docx." />
+                                    </StackPanel>
+                                </StackPanel>
+                            </WrapPanel>
+                            <DockPanel Margin="0,3,0,0">
+                                <!-- «Detener» / «Reanudar» la vista previa (MainWindow.Memorias.cs): sale solo mientras se rehace o si está detenida. -->
+                                <Button x:Name="MemoriaDetenerButton" DockPanel.Dock="Right" Content="Detener" Visibility="Collapsed"
+                                        Style="{StaticResource SecondaryButtonStyle}" Margin="8,0,0,0" Padding="10,1"
+                                        Click="OnMemoriaDetener"
+                                        ToolTip="Detiene la actualización de la vista previa (la memoria y tus libros no cambian)." />
+                                <TextBlock x:Name="MemoriaEstadoText" FontSize="11.5" TextWrapping="Wrap" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource MutedTextBrush}" />
+                            </DockPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <Grid Grid.Row="1">
+                        <Grid.ColumnDefinitions>
+                            <!-- Izquierda: datos y capitulos. En medio: las hojas (vista previa). Derecha: la seccion elegida.
+                                 Ronda 28: los dos lados se ajustan con las barras de en medio (GridSplitter, columnas 1 y 3), con su
+                                 ancho minimo; la vista previa toma lo que queda. El ancho se recuerda (MainWindow.Paneles.cs). -->
+                            <ColumnDefinition x:Name="MemoriaColumnaIzquierda" Width="290" MinWidth="200" MaxWidth="720" />
+                            <ColumnDefinition Width="6" />
+                            <ColumnDefinition Width="*" MinWidth="320" />
+                            <ColumnDefinition Width="6" />
+                            <ColumnDefinition x:Name="MemoriaColumnaDerecha" Width="360" MinWidth="260" MaxWidth="820" />
+                        </Grid.ColumnDefinitions>
+
+                        <GridSplitter Grid.Column="1" Width="6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                                      ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" ShowsPreview="False"
+                                      Background="Transparent" Cursor="SizeWE" Focusable="False"
+                                      DragCompleted="OnPanelAjustado"
+                                      ToolTip="Arrastra para cambiar el ancho de la lista de la izquierda (doble clic: el de siempre)."
+                                      MouseDoubleClick="OnMemoriaIzquierdaDeSiempre" />
+                        <GridSplitter Grid.Column="3" Width="6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                                      ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" ShowsPreview="False"
+                                      Background="Transparent" Cursor="SizeWE" Focusable="False"
+                                      DragCompleted="OnPanelAjustado"
+                                      ToolTip="Arrastra para cambiar el ancho del panel de la derecha (doble clic: el de siempre)."
+                                      MouseDoubleClick="OnMemoriaDerechaDeSiempre" />
+
+                        <!-- Izquierda: datos del proyecto y la lista de capitulos -->
+                        <Grid Grid.Column="0">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <!-- Los datos de la memoria en tres grupos:
+                                   - del proyecto (portada y encabezado);
+                                   - de la obra: lo que pregunta el Word de la empresa al abrirse
+                                     (sus campos FILLIN), que se repite en la introduccion;
+                                   - del ingeniero y la empresa: el encabezado, el pie y la firma.
+                                     Se recuerdan para la siguiente memoria; si cambia el ingeniero,
+                                     se cambian aqui una vez. -->
+                            <StackPanel Grid.Row="0" Margin="0,0,0,6">
+                            <Expander Header="Datos del proyecto" IsExpanded="True">
+                                <StackPanel Margin="2,4,2,2">
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Proyecto" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemProyectoBox" TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Ubicación" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemUbicacionBox" TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Propietario" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemPropietarioBox" TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Solicitó" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemSolicitanteBox" ToolTip="Quien solicitó el cálculo (por ejemplo, la Arq. Amelia García López)." TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Fecha" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemFechaBox" TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Ciudad" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemCiudadBox" ToolTip="Donde se firma, por ejemplo «Oaxaca de Juárez, Oax.»." TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,2">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Portada" VerticalAlignment="Center" />
+                                        <Button DockPanel.Dock="Right" Content="Elegir..." Style="{StaticResource SecondaryButtonStyle}"
+                                                Click="OnMemoriaImagenPortada"
+                                                ToolTip="La imagen grande de la portada (en la memoria modelo, el modelo 3D de ETABS)." />
+                                        <TextBlock x:Name="MemPortadaText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                                   Foreground="{DynamicResource MutedTextBrush}" Text="sin imagen" />
+                                    </DockPanel>
+                                </StackPanel>
+                            </Expander>
+                            <Expander Header="Datos de la obra (los que pide el Word)" IsExpanded="False"
+                                      ToolTip="Los mismos datos que pregunta tu memoria de Word al abrirse. Se usan en la introducción.">
+                                <StackPanel Margin="2,4,2,2">
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Área (m²)" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemAreaBox" TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Altura (m)" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemAlturaBox" TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Longitud X (m)" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemLongXBox" TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Longitud Y (m)" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemLongYBox" TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Cap. suelo (t/m²)" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemCapacidadBox" ToolTip="Capacidad de carga del suelo" TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Zona sísmica" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemZonaBox" TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Tipo de suelo" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemSueloBox" TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Clasificación" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemGrupoBox" ToolTip="Grupo de la estructura: A, B..." TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Q" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemQBox" ToolTip="Factor de comportamiento sísmico" TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                </StackPanel>
+                            </Expander>
+                            <Expander Header="Ingeniero y empresa (encabezado y pie)" IsExpanded="False"
+                                      ToolTip="Lo que va en el encabezado, el pie y la firma. Se recuerda para la siguiente memoria.">
+                                <StackPanel Margin="2,4,2,2">
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Calculó (firma)" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemCalculoBox" ToolTip="Como va en la portada y la firma: «ING. ROLANDO ORTIZ RAMOS»." TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Cargo" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemCargoBox" TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Cédula" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemCedulaBox" ToolTip="Va en la firma y en el pie." TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Nombre (encab.)" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemIngenieroBox" ToolTip="El nombre debajo del logo en el encabezado." TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Profesión" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemProfesionBox" TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Empresa" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemEmpresaBox" TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Dirección" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemDireccionBox" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="46" ToolTip="Un renglón por línea, como en el encabezado." TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,1">
+                                        <TextBlock DockPanel.Dock="Left" Width="96" Text="Teléfono" VerticalAlignment="Center" />
+                                        <TextBox x:Name="MemTelefonoBox" ToolTip="Va en el pie." TextChanged="OnMemoriaDatoCambiado" />
+                                    </DockPanel>
+                                </StackPanel>
+                            </Expander>
+                            </StackPanel>
+
+                            <ListBox x:Name="MemoriaSeccionesList" Grid.Row="1" SelectionChanged="OnMemoriaSeccionElegida" MouseDoubleClick="OnMemoriaSeccionDobleClic"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                     ToolTip="Toda la estructura de la memoria modelo. Las grises no aparecen en el documento (están vacías o en «Nunca»); en cuanto tienen algo, aparecen y se numeran solas.">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding Texto}" Margin="{Binding Sangria}" FontWeight="{Binding Peso}"
+                                                   Opacity="{Binding Opacidad}" TextTrimming="CharacterEllipsis" />
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+
+                            <!-- El indice se edita aqui, como en Word: agregar capitulos, secciones y
+                                 subsecciones, cambiarles el nombre (a la derecha), moverlas y quitarlas.
+                                 Lo que se agrega aparece en el indice y en el documento al momento. -->
+                            <StackPanel Grid.Row="2" Margin="0,4,0,0">
+                                <TextBlock FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource MutedTextBrush}" Margin="0,0,0,4"
+                                           Text="Haz clic en un renglón para editarlo. En gris: lo que pusiste en «Sale: Nunca»." />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="58" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <TextBlock Text="Agregar" VerticalAlignment="Center" FontWeight="SemiBold" />
+                                    <WrapPanel Grid.Column="1">
+                                        <Button Content="Capítulo" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,4,4" Click="OnMemoriaAgregarCapitulo"
+                                                ToolTip="Un capítulo nuevo después del capítulo elegido." />
+                                        <Button Content="Sección" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,4,4" Click="OnMemoriaAgregarSeccion"
+                                                ToolTip="Una sección (como 3.3) dentro del capítulo elegido." />
+                                        <Button Content="Subsección" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,0,4" Click="OnMemoriaAgregarSubseccion"
+                                                ToolTip="Una subsección (como 2.3.8) dentro de la sección elegida." />
+                                    </WrapPanel>
+                                    <TextBlock Grid.Row="1" Text="Mover" VerticalAlignment="Center" FontWeight="SemiBold" />
+                                    <WrapPanel Grid.Row="1" Grid.Column="1">
+                                        <Button Content="▲ Subir" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,4,0" Click="OnMemoriaSubir" />
+                                        <Button Content="▼ Bajar" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,4,0" Click="OnMemoriaBajar" />
+                                        <Button Content="✕ Quitar" Style="{StaticResource SecondaryButtonStyle}" Click="OnMemoriaQuitar"
+                                                ToolTip="Quita el capítulo o la sección con lo que tenga dentro. Los libros de Excel se quedan en la carpeta." />
+                                    </WrapPanel>
+                                </Grid>
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Derecha: la seccion elegida -->
+                        <ScrollViewer Grid.Column="4" VerticalScrollBarVisibility="Auto">
+                            <StackPanel x:Name="MemoriaEditorPanel" IsEnabled="False">
+                                <!-- La seccion elegida, en tres pasos con su numero. -->
+                                <TextBlock x:Name="MemSeccionTitulo" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,6"
+                                           Foreground="{DynamicResource BrandDarkBrush}" Text="Elige un capítulo o sección de la lista" />
+
+                                <!-- Lo que era el paso «3. Hoja de cálculo» (ronda 21: el usuario lo quito del panel): el libro de la seccion, «Usar
+                                     estos datos en la memoria», Editar en CadLink, Abrir en Excel, Cambiar libro..., las hojas que salen y su rango, los
+                                     dibujos de CadLink y como se pega. Va en una ventanita que abre este boton (MainWindow.MemoriaLibro.cs); los nombres
+                                     son los de antes, asi MainWindow.Memorias.cs no cambia. El boton se llama MemFuentePanel: se esconde en las secciones
+                                     sin libro, como se escondia el paso 3; con los datos de ejemplo de la plantilla sin «Usar estos datos» lo dice. -->
+                                <Button x:Name="MemFuentePanel" HorizontalAlignment="Left" Margin="0,0,0,8" Padding="10,3" Click="OnMemoriaHojasDelLibro"
+                                        IsVisibleChanged="OnMemoriaHojasDelLibroVisible"
+                                        ToolTip="El libro de Excel de esta sección: qué hojas salen en la memoria y con qué rango, sus datos de ejemplo, editarlo en CadLink o en Excel, o cambiarlo.">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
+                                            <Setter Property="Content" Value="Hojas y datos del libro…" />
+                                            <Style.Triggers>
+                                                <MultiDataTrigger>
+                                                    <MultiDataTrigger.Conditions>
+                                                        <Condition Binding="{Binding Visibility, ElementName=MemUsarEjemploCheck}" Value="Visible" />
+                                                        <Condition Binding="{Binding IsChecked, ElementName=MemUsarEjemploCheck}" Value="False" />
+                                                    </MultiDataTrigger.Conditions>
+                                                    <Setter Property="Content" Value="Hojas y datos del libro… · datos de ejemplo: no sale" />
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource WarningBrush}" />
+                                                </MultiDataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                                <Popup x:Name="MemLibroPopup" PlacementTarget="{Binding ElementName=MemFuentePanel}" Placement="Bottom" StaysOpen="False"
+                                       AllowsTransparency="False" PopupAnimation="None">
+                                    <Border Style="{StaticResource TarjetaStyle}" Padding="10,8" Margin="0" Width="400" Button.Click="OnMemoriaLibroPopupClick">
+                                        <ScrollViewer MaxHeight="560" VerticalScrollBarVisibility="Auto">
+                                            <StackPanel>
+                                                <TextBlock Text="Hojas y datos del libro de esta sección" FontWeight="SemiBold" />
+                                                <TextBlock x:Name="MemLibroText" TextWrapping="Wrap" FontSize="11.5" Margin="0,2,0,6"
+                                                           Foreground="{DynamicResource MutedTextBrush}" />
+                                                <!-- Solo con un libro que todavia tiene los datos de ejemplo de su plantilla (ArmadorMemoria.TieneDatosDeEjemplo). -->
+                                                <CheckBox x:Name="MemUsarEjemploCheck" Content="Usar estos datos en la memoria" Margin="0,0,0,6" Visibility="Collapsed"
+                                                          Checked="OnMemoriaUsarEjemplo" Unchecked="OnMemoriaUsarEjemplo"
+                                                          ToolTip="Los datos de este libro son los de ejemplo de la plantilla. Márcala si son a propósito los de esta obra: la sección sale en la memoria como cualquier otra." />
+                                                <WrapPanel Margin="0,0,0,6">
+                                                    <Button Content="Editar en CadLink" Style="{StaticResource PrimaryButtonStyle}" Margin="0,0,6,4"
+                                                            Click="OnMemoriaEditarEnCadLink"
+                                                            ToolTip="Escribe los datos en CadLink; Excel calcula por detrás y la memoria se actualiza sola." />
+                                                    <Button Content="Abrir en Excel" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,4"
+                                                            Click="OnMemoriaAbrirExcel"
+                                                            ToolTip="Abre el libro de esta memoria en Excel. Lo que escribas ahí se ve en la vista previa al momento." />
+                                                    <Button Content="Cambiar libro..." Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,0,4" Click="OnMemoriaCambiarLibro" />
+                                                </WrapPanel>
+                                                <TextBlock Text="Hojas que salen en la memoria" FontSize="11.5" FontWeight="SemiBold" />
+                                                <Grid Margin="0,2,0,0">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="90" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="Hoja" FontSize="10.5" Foreground="{DynamicResource MutedTextBrush}" />
+                                                    <TextBlock Grid.Column="1" Text="Rango (opcional)" FontSize="10.5" Foreground="{DynamicResource MutedTextBrush}"
+                                                               ToolTip="Vacío: el área de impresión de la hoja, o todo lo usado. Ejemplo: A1:K60." />
+                                                </Grid>
+                                                <ItemsControl x:Name="MemHojasList" Margin="0,2,0,6">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <Grid Margin="0,1">
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="*" />
+                                                                    <ColumnDefinition Width="90" />
+                                                                </Grid.ColumnDefinitions>
+                                                                <CheckBox Content="{Binding Etiqueta}" IsChecked="{Binding Incluida, Mode=TwoWay}" VerticalAlignment="Center" />
+                                                                <TextBox Grid.Column="1" Text="{Binding Rango, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                         ToolTip="Vacío: el área de impresión de la hoja. Ejemplo: A1:K60" />
+                                                            </Grid>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                                <!-- Solo con un libro que lleva dibujos de CadLink (el diagrama de interaccion 3D de columnas y muros, el refuerzo del muro). -->
+                                                <CheckBox x:Name="MemDiagramasCheck" Content="Con sus dibujos de CadLink como figuras (diagrama de interacción 3D, refuerzo del muro)" Margin="0,0,0,6" Visibility="Collapsed"
+                                                          Checked="OnMemoriaSeccionCambiada" Unchecked="OnMemoriaSeccionCambiada"
+                                                          ToolTip="Los dibujos que hace CadLink con los datos (la superficie de interacción con las demandas y el contorno Mx–My, el refuerzo del muro), como figuras numeradas después de los cálculos de su hoja. Sin marcar, la sección sale solo con sus hojas." />
+                                                <Expander Header="Cómo se pega" FontSize="11.5">
+                                                    <StackPanel Margin="4,4,0,0">
+                                                        <CheckBox x:Name="MemComoImagenCheck" Content="Como imagen de Excel (como en tu memoria)" Margin="0,0,0,4"
+                                                                  Checked="OnMemoriaSeccionCambiada" Unchecked="OnMemoriaSeccionCambiada"
+                                                                  ToolTip="Sale igual a la hoja, con su formato condicional. Sin marcar, va como tabla de Word (editable en Word)." />
+                                                        <CheckBox x:Name="MemHojaPorPaginaCheck" Content="Cada hoja en página nueva"
+                                                                  Checked="OnMemoriaSeccionCambiada" Unchecked="OnMemoriaSeccionCambiada" />
+                                                    </StackPanel>
+                                                </Expander>
+                                            </StackPanel>
+                                        </ScrollViewer>
+                                    </Border>
+                                </Popup>
+
+                                <Border Style="{StaticResource TarjetaStyle}" Padding="8" Margin="0,0,0,8">
+                                    <StackPanel>
+                                        <TextBlock Text="1. Nombre y lugar" FontWeight="SemiBold" Margin="0,0,0,4" />
+                                        <TextBox x:Name="MemTituloBox" Margin="0,0,0,6" TextChanged="OnMemoriaSeccionCambiada"
+                                                 ToolTip="El título como sale en la memoria. El número se pone solo." />
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="64" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                            </Grid.RowDefinitions>
+                                            <TextBlock Text="Es un" VerticalAlignment="Center" />
+                                            <ComboBox x:Name="MemNivelCombo" Grid.Column="1" Margin="0,0,0,4" SelectionChanged="OnMemoriaSeccionCambiada">
+                                                <ComboBoxItem Content="Capítulo (1, 2, 3...)" />
+                                                <ComboBoxItem Content="Sección (1.1, 1.2...)" />
+                                                <ComboBoxItem Content="Subsección (1.1.1...)" />
+                                            </ComboBox>
+                                            <TextBlock Grid.Row="1" Text="Sale" VerticalAlignment="Center" />
+                                            <ComboBox x:Name="MemApareceCombo" Grid.Row="1" Grid.Column="1" SelectionChanged="OnMemoriaSeccionCambiada"
+                                                      ToolTip="Cuando tiene algo: sale en cuanto le pones texto, figuras o una hoja de cálculo. Siempre: sale aunque esté vacía. Nunca: no sale.">
+                                                <ComboBoxItem Content="Cuando tiene algo" />
+                                                <ComboBoxItem Content="Siempre" />
+                                                <ComboBoxItem Content="Nunca" />
+                                            </ComboBox>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource TarjetaStyle}" Padding="8" Margin="0,0,0,8">
+                                    <StackPanel>
+                                        <TextBlock Text="2. Texto (opcional)" FontWeight="SemiBold" Margin="0,0,0,4" />
+                                        <TextBox x:Name="MemTextoBox" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="110" MaxHeight="320"
+                                                 VerticalScrollBarVisibility="Auto" TextChanged="OnMemoriaSeccionCambiada"
+                                                 ToolTip="Lo que va antes de los cálculos. Déjalo vacío si no lleva texto." />
+                                        <Expander Header="Cómo dar formato y usar datos del proyecto" Margin="0,4,0,0" FontSize="11.5">
+                                            <TextBlock FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource MutedTextBrush}" Margin="4,4,0,0"><Run Text="Al principio del renglón:" FontWeight="SemiBold" /><LineBreak /><Run Text="# subtítulo en negritas · - viñeta · * sangría" /><LineBreak /><Run Text="&gt; centrado · &gt;&gt; a la derecha · --- salto de página" /><LineBreak /><LineBreak /><Run Text="Datos que se llenan solos:" FontWeight="SemiBold" /><LineBreak /><Run Text="{}{PROYECTO} {UBICACION} {PROPIETARIO} {SOLICITANTE} {FECHA} {CIUDAD} {CALCULO} {CARGO} {CEDULA} {EMPRESA}" /><LineBreak /><Run Text="{}{AREA} {ALTURA} {LONGX} {LONGY} {CAPACIDAD} {ZONA} {SUELO} {GRUPO} {Q}" /></TextBlock>
+                                        </Expander>
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource TarjetaStyle}" Padding="8" Margin="0,0,0,8">
+                                    <StackPanel>
+                                        <TextBlock Text="3. Figuras (plantas, renders, capturas)" FontWeight="SemiBold" />
+                                        <ListBox x:Name="MemImagenesList" MinHeight="40" MaxHeight="150" Margin="0,4,0,4"
+                                                 SelectionChanged="OnMemoriaImagenElegida" DisplayMemberPath="Archivo" />
+                                        <TextBlock Text="Pie de la figura (el «Fig. 1.1» se pone solo)" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" />
+                                        <TextBox x:Name="MemPieBox" Margin="0,2,0,4" TextChanged="OnMemoriaPieCambiado" />
+                                        <WrapPanel>
+                                            <Button Content="Pegar captura (Ctrl+V)" Style="{StaticResource PrimaryButtonStyle}" Margin="0,0,6,4" Click="OnMemoriaPegarImagen"
+                                                    ToolTip="Pega la captura que copiaste (Win+Mayús+S, Impr Pant, Copiar en ETABS o AutoCAD). No hace falta guardarla en un archivo." />
+                                            <Button Content="Desde archivo..." Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,4" Click="OnMemoriaAgregarImagen" />
+                                            <Button Content="Quitar" Style="{StaticResource SecondaryButtonStyle}" Click="OnMemoriaQuitarImagen" />
+                                        </WrapPanel>
+                                        <!-- Ronda 25: como salen los modos (2.3.3) y los desplazamientos (2.3.6 y 2.3.7) en la memoria. Solo en esas
+                                             secciones (MainWindow.VistasDelModelo.cs). -->
+                                        <Grid x:Name="MemFiguras3DPanel" Margin="0,6,0,0" Visibility="Collapsed">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Figuras 3D" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                            <ComboBox x:Name="MemFiguras3DCombo" Grid.Column="1" SelectedIndex="0" SelectionChanged="OnMemoriaFiguras3D"
+                                                      ToolTip="Cómo salen en la memoria las figuras 3D de CadLink (los modos de 2.3.3 y los desplazamientos de 2.3.6 y 2.3.7). Lo que escojas aquí gana a lo escogido en la vista de la hoja.">
+                                                <ComboBoxItem Content="Como en la vista de su hoja" />
+                                                <ComboBoxItem Content="Líneas" />
+                                                <ComboBoxItem Content="Extruido" />
+                                            </ComboBox>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Ronda 25: «Agregar vistas del modelo» (MainWindow.VistasDelModelo.cs): lee el modelo de ETABS o SAP2000 y llena 2.1.1 y 2.2.1 (ronda 26: y 2.1.2). -->
+                                <Button x:Name="MemVistasDelModeloBoton" Content="Agregar vistas del modelo" Style="{StaticResource PrimaryButtonStyle}"
+                                        HorizontalAlignment="Left" Padding="10,4" Click="OnMemoriaAgregarVistasDelModelo"
+                                        ToolTip="Lee el modelo abierto en ETABS o SAP2000 (el programa que eliges en la pestaña ETABS) y pone en 2.1.1 sus vistas frontal, lateral, posterior y de la azotea (concreto, tabique, acero y madera), en 2.1.2 sus patrones de carga, sus casos y sus combinaciones con sus factores (como las tablas de ETABS) y en 2.2.1 los muros y las losas y las barras con el nombre de su sección. Si ya lo leíste, lo reemplaza." />
+                                <TextBlock Text="Lee ETABS o SAP2000 y llena 2.1.1 RENDERIZADO Y MODELO EN 3D, 2.1.2 ESTADOS DE CARGA Y COMBINACIONES y 2.2.1 IDENTIFICACIÓN DE ELEMENTOS." FontSize="11"
+                                           TextWrapping="Wrap" Margin="0,4,0,0" Foreground="{DynamicResource MutedTextBrush}" />
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <!-- En medio: la vista previa (WebView2, se crea en codigo). Ronda 28: abajo, «Hoja 12 de 63»: la hoja que más
+                             se ve y cuántas lleva la memoria (lo manda la página: GeneradorHtml.IndicadorDeHoja; la página también lo
+                             dice en su letrero de abajo a la derecha). -->
+                        <DockPanel Grid.Column="2">
+                            <TextBlock x:Name="MemoriaHojaText" DockPanel.Dock="Bottom" Margin="4,3,4,0" FontSize="11.5" HorizontalAlignment="Right"
+                                       Foreground="{DynamicResource MutedTextBrush}" Text=""
+                                       ToolTip="La hoja de la vista previa que más se ve y cuántas hojas lleva la memoria (portada e índice incluidos). «pág.» es el número que lleva su pie." />
+                            <Border x:Name="MemoriaVistaHost" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+                                    Background="{DynamicResource PreviewFondoBrush}">
+                                <TextBlock x:Name="MemoriaVistaAviso" Margin="20" TextWrapping="Wrap" VerticalAlignment="Center" HorizontalAlignment="Center"
+                                           Foreground="{DynamicResource MutedTextBrush}"
+                                           Text="Crea o abre una memoria. Aquí se ve tal como saldrá en Word, y se actualiza sola mientras trabajas en Excel." />
+                            </Border>
+                        </DockPanel>
+                    </Grid>
+                </Grid>
+            </TabItem>
+
+            <!-- ===== Hojas de calculo =====
+                 Las hojas de calculo de la empresa, para CALCULAR desde CadLink: se elige una,
+                 se abre su copia en Excel (con sus formulas y macros) y aqui se ve la hoja con
+                 los valores en vivo mientras se trabaja. Si hay memoria abierta, la copia es la de
+                 la memoria y entra sola en su capitulo. Ver MainWindow.Hojas.cs. -->
+            <TabItem x:Name="HojasTab" Header="Hojas de cálculo">
+                <Grid Margin="10,8,10,6">
+                    <!-- Los renglones del panel de la izquierda (MainWindow.Apartados.cs). Cada uno es un
+                         boton: el encabezado de un apartado (lo abre o lo cierra), un calculo (abre su
+                         libro en su hoja), un pendiente (dice que falta su libro), «Conexiones ►» (la
+                         subpagina) y «◄ Acero» (regresa). Encima del fondo van tres capas: el resalte
+                         al pasar el raton, la raya de marca del elegido y el anillo de foco. -->
+                    <Grid.Resources>
+                        <Style x:Key="RenglonHojasStyle" TargetType="Button">
+                            <Setter Property="Background" Value="Transparent" />
+                            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                            <Setter Property="BorderBrush" Value="Transparent" />
+                            <Setter Property="HorizontalAlignment" Value="Stretch" />
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                            <Setter Property="Padding" Value="9,5,7,5" />
+                            <Setter Property="Cursor" Value="Hand" />
+                            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="Button">
+                                        <Grid>
+                                            <Border x:Name="RhFondo" Background="{TemplateBinding Background}" CornerRadius="4" />
+                                            <Border x:Name="RhEncima" Background="{DynamicResource TabHoverBrush}" CornerRadius="4" Opacity="0" />
+                                            <Rectangle x:Name="RhRaya" Stroke="{DynamicResource BorderBrush}" StrokeThickness="1" StrokeDashArray="3 2"
+                                                       RadiusX="4" RadiusY="4" Visibility="Collapsed" />
+                                            <Border x:Name="RhMarca" Width="3" HorizontalAlignment="Left" Margin="0,3" CornerRadius="2"
+                                                    Background="{DynamicResource BrandBrush}" Visibility="Collapsed" />
+                                            <Border x:Name="RhFoco" BorderBrush="{DynamicResource FocoBrush}" BorderThickness="1.5" CornerRadius="4"
+                                                    Visibility="Collapsed" />
+                                            <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center"
+                                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />
+                                        </Grid>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="RhEncima" Property="Opacity" Value="0.75" />
+                                            </Trigger>
+                                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                                <Setter TargetName="RhFoco" Property="Visibility" Value="Visible" />
+                                            </Trigger>
+                                            <DataTrigger Binding="{Binding EsPendiente}" Value="True">
+                                                <Setter TargetName="RhRaya" Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding Elegido}" Value="True">
+                                                <Setter TargetName="RhMarca" Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                            <!-- El elegido que no esta en la memoria, con el resalte de seleccion; el
+                                                 que esta, se queda verde con su raya de marca. -->
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding Elegido}" Value="True" />
+                                                    <Condition Binding="{Binding EnMemoria}" Value="False" />
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter TargetName="RhEncima" Property="Background" Value="{DynamicResource SelectionBrush}" />
+                                                <Setter TargetName="RhEncima" Property="Opacity" Value="1" />
+                                            </MultiDataTrigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding EnMemoria}" Value="True">
+                                    <Setter Property="Background" Value="{Binding Fondo}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding EsApartado}" Value="True">
+                                    <Setter Property="Background" Value="{DynamicResource TabInactiveBrush}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+
+                        <!-- El titulo del renglon: el del apartado en el azul de los titulos, el de un
+                             pendiente apagado, «◄ Acero» en azul. -->
+                        <Style x:Key="TituloRenglonHojasStyle" TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                            <Setter Property="FontWeight" Value="SemiBold" />
+                            <Setter Property="TextWrapping" Value="Wrap" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding EsApartado}" Value="True">
+                                    <Setter Property="Foreground" Value="{DynamicResource BrandDarkBrush}" />
+                                    <Setter Property="FontWeight" Value="Bold" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding EsPendiente}" Value="True">
+                                    <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding EsRegreso}" Value="True">
+                                    <Setter Property="Foreground" Value="{DynamicResource BrandDarkBrush}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+
+                        <!-- El detalle, apagado; sobre el verde de la memoria, con la tinta del texto, que
+                             es la que se lee sobre el verde en los dos temas. -->
+                        <Style x:Key="DetalleRenglonHojasStyle" TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+                            <Setter Property="FontSize" Value="11" />
+                            <Setter Property="TextWrapping" Value="Wrap" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding EnMemoria}" Value="True">
+                                    <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Grid.Resources>
+                    <Grid.ColumnDefinitions>
+                        <!-- Ronda 28: el panel de los apartados se ajusta con la barra de en medio (GridSplitter, columna 1) y se
+                             recuerda su ancho (MainWindow.Paneles.cs); la hoja toma lo que queda. -->
+                        <ColumnDefinition x:Name="HojasColumnaIzquierda" Width="300" MinWidth="220" MaxWidth="760" />
+                        <ColumnDefinition Width="8" />
+                        <ColumnDefinition Width="*" MinWidth="360" />
+                    </Grid.ColumnDefinitions>
+
+                    <GridSplitter Grid.Column="1" Width="8" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                                  ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" ShowsPreview="False"
+                                  Background="Transparent" Cursor="SizeWE" Focusable="False"
+                                  DragCompleted="OnPanelAjustado"
+                                  ToolTip="Arrastra para cambiar el ancho del panel de los apartados (doble clic: el de siempre)."
+                                  MouseDoubleClick="OnHojasIzquierdaDeSiempre" />
+
+                    <DockPanel Grid.Column="0">
+                        <TextBlock DockPanel.Dock="Top" Text="Hojas de cálculo" Style="{StaticResource ModuleTitleStyle}" />
+                        <TextBlock DockPanel.Dock="Top" FontSize="11.5" TextWrapping="Wrap" Margin="0,0,0,6"
+                                   Foreground="{DynamicResource MutedTextBrush}"
+                                   Text="Elige un cálculo de su apartado. Lo que escribas en la hoja se calcula al momento. Con una memoria abierta, la hoja entra sola en su capítulo." />
+                        <!-- LOS APARTADOS (MainWindow.Apartados.cs y CadLink.Memorias/Proyecto/Apartados.cs):
+                             análisis, sistema de piso, muros estructurales, concreto, acero y cimentación,
+                             como acordeón (se abren y se cierran con su encabezado, varios a la vez). Debajo
+                             de cada cálculo, los botones de sus hojas; en verde claro lo que ya está en la
+                             memoria abierta. «Conexiones ►» abre la subpágina de las conexiones de acero en
+                             este mismo panel, con «◄ Acero» para regresar. -->
+                        <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="4"
+                                Background="{DynamicResource SurfaceBrush}">
+                            <ScrollViewer x:Name="HojasApartadosScroll" VerticalScrollBarVisibility="Auto"
+                                          HorizontalScrollBarVisibility="Disabled" Padding="3">
+                                <ItemsControl x:Name="HojasApartadosList" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid>
+                                                <!-- El titulo de la subpagina y los de sus grupos: no se pulsan. -->
+                                                <StackPanel Visibility="{Binding VerPagina}" Margin="9,6,7,2">
+                                                    <TextBlock Text="{Binding Titulo}" FontSize="13" FontWeight="Bold" TextWrapping="Wrap"
+                                                               Foreground="{DynamicResource BrandDarkBrush}" />
+                                                    <TextBlock Text="{Binding Detalle}" FontSize="11" TextWrapping="Wrap"
+                                                               Foreground="{DynamicResource MutedTextBrush}" />
+                                                </StackPanel>
+                                                <TextBlock Visibility="{Binding VerGrupo}" Text="{Binding Titulo}" Margin="9,8,7,2"
+                                                           FontSize="10.5" FontWeight="Bold" TextWrapping="Wrap"
+                                                           Foreground="{DynamicResource MutedTextBrush}" />
+                                                <Button Visibility="{Binding VerBoton}" Click="OnRenglonDeHojasPulsado"
+                                                        Style="{StaticResource RenglonHojasStyle}" Margin="{Binding Sangria}"
+                                                        ToolTip="{Binding Ayuda}">
+                                                    <StackPanel>
+                                                        <DockPanel>
+                                                            <TextBlock DockPanel.Dock="Left" Text="{Binding Marca}" Visibility="{Binding VerMarca}"
+                                                                       FontSize="9" Width="14" VerticalAlignment="Center"
+                                                                       Foreground="{DynamicResource MutedTextBrush}" />
+                                                            <TextBlock DockPanel.Dock="Right" Text="►" Visibility="{Binding VerFlecha}"
+                                                                       FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center"
+                                                                       Foreground="{DynamicResource BrandDarkBrush}" />
+                                                            <TextBlock Text="{Binding Titulo}" Style="{StaticResource TituloRenglonHojasStyle}" />
+                                                        </DockPanel>
+                                                        <TextBlock Text="{Binding Detalle}" Visibility="{Binding VerDetalle}"
+                                                                   Margin="{Binding SangriaDetalle}" Style="{StaticResource DetalleRenglonHojasStyle}" />
+                                                        <ItemsControl ItemsSource="{Binding Hojas}" Visibility="{Binding HojasVisibles}"
+                                                                      Margin="0,3,0,0" Focusable="False">
+                                                            <ItemsControl.ItemsPanel>
+                                                                <ItemsPanelTemplate>
+                                                                    <WrapPanel />
+                                                                </ItemsPanelTemplate>
+                                                            </ItemsControl.ItemsPanel>
+                                                            <ItemsControl.ItemTemplate>
+                                                                <DataTemplate>
+                                                                    <Button Click="OnHojaDelLibroPulsada" ToolTip="{Binding Ayuda}" Cursor="Hand"
+                                                                            Margin="0,2,4,0" Focusable="False">
+                                                                        <Button.Template>
+                                                                            <ControlTemplate TargetType="Button">
+                                                                                <Border Background="{Binding Fondo}" BorderBrush="{DynamicResource BorderBrush}"
+                                                                                        BorderThickness="1" CornerRadius="3" Padding="6,1">
+                                                                                    <TextBlock Text="{Binding Nombre}" FontSize="11"
+                                                                                               Foreground="{DynamicResource TextBrush}" />
+                                                                                </Border>
+                                                                            </ControlTemplate>
+                                                                        </Button.Template>
+                                                                    </Button>
+                                                                </DataTemplate>
+                                                            </ItemsControl.ItemTemplate>
+                                                        </ItemsControl>
+                                                    </StackPanel>
+                                                </Button>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Border>
+                    </DockPanel>
+
+                    <Grid Grid.Column="2">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <Border Grid.Row="0" Style="{StaticResource TarjetaStyle}" Padding="9,5" Margin="0,0,0,6">
+                            <StackPanel>
+                                <WrapPanel>
+                                    <Button x:Name="HojaCalcularButton" Content="Calcular aquí (Excel)" Style="{StaticResource PrimaryButtonStyle}" Margin="0,2,6,2"
+                                            Click="OnHojaCalcular" ToolTip="Muestra Excel DENTRO de CadLink con la copia de trabajo (para las macros de ETABS y las gráficas). Para escribir datos no hace falta: escríbelos en la vista y CadLink calcula al momento." />
+                                    <Button x:Name="HojaModoButton" Content="Ver como hoja" Style="{StaticResource SecondaryButtonStyle}" Margin="0,2,6,2"
+                                            Click="OnHojaCambiarModo" ToolTip="La hoja se ve como app (datos, resultados y revisiones, como MDOC Viento) o como la hoja de Excel, tal como sale en la memoria." />
+                                    <Button x:Name="HojaVistaButton" Content="Vista para la memoria" Style="{StaticResource SecondaryButtonStyle}" Margin="0,2,6,2"
+                                            Click="OnHojaVerVista" Visibility="Collapsed" ToolTip="Guarda el libro y regresa a la app (o a la hoja como sale en la memoria)." />
+                                    <Button Content="Copia nueva" Style="{StaticResource SecondaryButtonStyle}" Margin="0,2,6,2"
+                                            Click="OnHojaCopiaNueva" ToolTip="Otra copia en blanco de la hoja de la empresa (por ejemplo, para otra trabe)." />
+                                    <Button Content="Exportar a Excel..." Style="{StaticResource SecondaryButtonStyle}" Margin="0,2,14,2"
+                                            Click="OnHojaExportar" ToolTip="Guarda una copia del libro donde elijas: con el formato de Excel de la empresa, sus fórmulas, macros y los datos que escribiste." />
+                                    <TextBlock Text="Hoja" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <ComboBox x:Name="HojaPestanaCombo" Width="230" Margin="0,2,6,2" SelectionChanged="OnHojaPestanaElegida" />
+                                    <!-- Solo con libros que traen espectros (SISMOX, SISMOY, ESPECTROSERVICIO). -->
+                                    <StackPanel x:Name="EspectrosPanel" Orientation="Horizontal" Visibility="Collapsed" Margin="8,0,0,0">
+                                        <!-- Ronda 26: lo de los botones de DATOS (hoja que CadLink ya no muestra): «GENERAR TXT ESPECTROS» y, a la derecha, «MANDAR ESPECTROS A ETABS Y SAP2000». -->
+                                        <Button Content="TXT de espectros" Style="{StaticResource SecondaryButtonStyle}" Margin="0,2,4,2"
+                                                Click="OnGenerarTxtEspectros"
+                                                ToolTip="Lo que hacía «GENERAR TXT ESPECTROS» de la hoja DATOS: escribe SX.txt, SY.txt y SERVICIO.txt (periodo y ordenada en g) en la carpeta «espectros» junto al libro, sin mandarlos a ETABS ni a SAP2000." />
+                                        <Button Content="Espectros a" Style="{StaticResource PrimaryButtonStyle}" Margin="0,2,4,2"
+                                                Click="OnEnviarEspectros"
+                                                ToolTip="Lo que hacía «MANDAR ESPECTROS A ETABS Y SAP2000» de la hoja DATOS: escribe SX.txt, SY.txt y SERVICIO.txt junto al libro y los carga como funciones de espectro en ETABS, en SAP2000 o en los dos (ordenadas en g). Si el modelo está bloqueado, pregunta antes de desbloquearlo. Las macros del libro no cambian." />
+                                        <ComboBox x:Name="EspectroDestinoCombo" Width="130" Margin="0,2,6,2" SelectedIndex="2">
+                                            <ComboBoxItem Content="ETABS" />
+                                            <ComboBoxItem Content="SAP2000" />
+                                            <ComboBoxItem Content="ETABS y SAP2000" />
+                                        </ComboBox>
+                                    </StackPanel>
+                                </WrapPanel>
+                                <DockPanel Margin="0,2,0,0">
+                                    <!-- Solo mientras CadLink corre una macro de la hoja (MainWindow.Macros.cs). -->
+                                    <Button x:Name="DetenerMacroBoton" DockPanel.Dock="Right" Content="Detener macro" Visibility="Collapsed"
+                                            Style="{StaticResource SecondaryButtonStyle}" Margin="8,0,0,0" Click="OnDetenerMacro"
+                                            ToolTip="Detiene la macro que está corriendo en CadLink. Lo que alcanzó a hacer se queda, como en Excel." />
+                                    <TextBlock x:Name="HojaEstadoText" FontSize="11.5" TextWrapping="Wrap" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource MutedTextBrush}" />
+                                </DockPanel>
+                            </StackPanel>
+                        </Border>
+                        <Border x:Name="HojaVistaHost" Grid.Row="1" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+                                Background="{DynamicResource PreviewFondoBrush}" />
+                    </Grid>
+                </Grid>
+            </TabItem>
+
+            <!-- ===== Viento (MDOC Viento 2020) =====
+                 El programa de viento de CFE corre como siempre (Python, su propia interfaz),
+                 pero dentro de esta pestaña. Sus reportes se guardan en la carpeta «viento» de
+                 la memoria abierta y entran solos como seccion. Ver MainWindow.Viento.cs. -->
+            <TabItem x:Name="VientoTab" Header="Viento (CFE 2020)">
+                <Grid Margin="10,8,10,6">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <Border Grid.Row="0" Style="{StaticResource TarjetaStyle}" Padding="9,5" Margin="0,0,0,6">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="Reiniciar" Style="{StaticResource SecondaryButtonStyle}" Click="OnVientoReiniciar"
+                                    ToolTip="Cierra y vuelve a abrir MDOC Viento." />
+                            <TextBlock x:Name="VientoEstadoText" VerticalAlignment="Center" TextWrapping="Wrap"
+                                       Text="MDOC Viento 2020 (CFE C.1.4). Se abre al entrar a esta pestaña." />
+                        </DockPanel>
+                    </Border>
+                    <Border x:Name="VientoHost" Grid.Row="1" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" />
+                </Grid>
+            </TabItem>
 
             <!-- ===== Proyecto ===== -->
             <TabItem Header="Proyecto">
@@ -526,6 +1305,11 @@
                                 <Button Margin="0,2,8,2" Content="Armado para Revit…"
                                         Style="{StaticResource SecondaryButtonStyle}" Click="OnArmadoParaRevit"
                                         ToolTip="Guarda las secciones de esta hoja en un .cadlink-armado.json.&#10;En Revit, pestaña CadLink → «Armar por tipo»: eliges la seccion de cada tipo de columna y trabe del proyecto&#10;y se arman TODAS sus piezas de un jalon, con corridas, laterales, bastones y estribos por zonas." />
+                                <!-- EL DIAGRAMA DE INTERACCION 3D de la fila elegida, con las NTC 2023
+                                     (MainWindow.Interaccion3D.cs y VentanaDiagramaInteraccion.cs). -->
+                                <Button Margin="0,2,8,2" Content="Diagrama de interacción 3D…"
+                                        Style="{StaticResource SecondaryButtonStyle}" Click="OnDiagramaInteraccion"
+                                        ToolTip="La superficie de interaccion P-Mx-My de la seccion seleccionada con la NTC-Concreto 2023 (FR de la tabla 3.8.2.2 y el tope de 5.3.2),&#10;con las demandas que pegues o leas de ETABS y su relacion D/C, y el contorno Mx-My a la Pu de cada una." />
                                 <Button Margin="0,2,8,2" x:Name="AlzadosButton" Content="Generar alzados"
                                         Style="{StaticResource SecondaryButtonStyle}" Click="OnExportAlzados" />
                                 <Button Margin="0,2,8,2" x:Name="ExportButton" Content="Generar dibujo"
@@ -1177,6 +1961,9 @@
                                         Click="OnQuitarEspecial" Margin="8,0,0,0" />
                                 <Button Content="Revisar formas" Style="{StaticResource SecondaryButtonStyle}"
                                         Click="OnRevisarEspeciales" Margin="8,0,0,0" />
+                                <Button Content="Diagrama de interacción 3D…" Style="{StaticResource SecondaryButtonStyle}"
+                                        Click="OnDiagramaInteraccionEspecial" Margin="8,0,0,0"
+                                        ToolTip="La superficie de interaccion P-Mx-My de la forma elegida con la NTC-Concreto 2023, con las varillas donde las pone su dibujo,&#10;las demandas que pegues o leas de ETABS y su relacion D/C." />
                                 <CheckBox x:Name="RedibujarEspecialesChk" VerticalAlignment="Center" Margin="16,0,8,0"
                                           Content="Redibujar las que ya existen" />
                                 <Button x:Name="DibujarEspecialesButton" Content="Dibujar en AutoCAD"
@@ -1240,6 +2027,20 @@
                             </Border>
                         </Grid>
                     </Grid>
+                </TabItem>
+
+                <!-- MUROS DE CONCRETO ARMADO (los que STRUCTURAL DESIGN llama «placas»). Por ahora,
+                     su diagrama de interaccion 3D con las NTC 2023: el muro se captura en la misma
+                     ventana del diagrama (VentanaDiagramaInteraccion) y sus fuerzas se pegan o se
+                     leen de los piers de ETABS. -->
+                <TabItem Header="Muros de concreto armado">
+                    <StackPanel Margin="14">
+                        <TextBlock Text="Muros de concreto armado" Style="{StaticResource ModuleTitleStyle}" />
+                        <TextBlock TextWrapping="Wrap" MaxWidth="780" HorizontalAlignment="Left" Margin="0,4,0,12"
+                                   Text="El diagrama de interacción 3D de un muro de concreto armado rectangular, en T, en L o en C, con su malla y sus elementos de borde, con la NTC-Concreto 2023: la superficie P-Mx-My de diseño (FR de la tabla 3.8.2.2 y el tope de compresión de 5.3.2), las demandas de cada combinación con su relación D/C y el contorno Mx-My a la Pu de la que elijas. Las demandas se pegan de Excel o se leen de los piers de ETABS, arriba y abajo de cada nivel." />
+                        <Button Content="Abrir el diagrama de interacción 3D…" HorizontalAlignment="Left"
+                                Style="{StaticResource PrimaryButtonStyle}" Click="OnDiagramaMuroConcreto" />
+                    </StackPanel>
                 </TabItem>
               </TabControl>
             </TabItem>
@@ -4019,7 +4820,7 @@
                                 <ComboBox x:Name="CorteEjeCombo" Width="150"
                                 VerticalAlignment="Center"
                                 SelectionChanged="OnCorteEjeCambiado" />
-                                <TextBlock Text="Cada elemento con su seccion real y sombreado. Arrastra con el boton izquierdo para girar, con el derecho para mover, y la rueda hace zoom."
+                                <TextBlock Text="Cada elemento con su seccion real y sombreado. Arrastra con el boton izquierdo para girar, con el derecho para mover, y la rueda hace zoom. Pulsa una pieza para ver sus datos."
                                 FontSize="10.5" Foreground="{DynamicResource MutedTextBrush}"
                                 VerticalAlignment="Center" Margin="14,0,0,0"
                                 TextWrapping="Wrap" MaxWidth="320" />
@@ -4032,9 +4833,14 @@
 
                                 <!-- Dentro de cada pestaña solo va SU LIENZO: los botones
                                      son los mismos para las dos y viven arriba. -->
+                                <!-- LA VISTA 3D CON EL MOTOR DE STRUCTURAL DESIGN (three.js en un WebView2,
+                                     MainWindow.Vista3D.cs): cada pieza con su seccion real, luz, aristas,
+                                     suelo grillado y cubo de vistas. Si el WebView2 o WebGL no estan, queda
+                                     el lienzo de siempre (Vista3DCanvas) y vuelve la pestaña extruida. -->
                                 <TabItem Header="Vista 3D">
                                     <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
                                     CornerRadius="3" Background="{DynamicResource SurfaceBrush}">
+                                    <Grid>
                                     <!-- El Background es imprescindible: sin el, el Canvas no
                                     recibe los eventos del mouse. -->
                                     <Canvas x:Name="Vista3DCanvas" Height="430" ClipToBounds="True"
@@ -4046,10 +4852,12 @@
                                     MouseRightButtonUp="OnVistaMouseUp"
                                     MouseLeave="OnVistaMouseUp"
                                     MouseWheel="OnVistaWheel" />
+                                    <Border x:Name="Vista3DWebHost" Height="430" Visibility="Collapsed" />
+                                    </Grid>
                                     </Border>
                                 </TabItem>
 
-                                <TabItem Header="Vista extruida">
+                                <TabItem x:Name="ExtruidaTab" Header="Vista extruida">
                                     <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
                                     CornerRadius="3" Background="{DynamicResource SurfaceBrush}">
                                     <Canvas x:Name="ExtruidaCanvas" Height="430" ClipToBounds="True"

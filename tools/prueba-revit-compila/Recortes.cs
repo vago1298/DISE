@@ -246,6 +246,8 @@ public abstract class Element
 
     public GeometryElement? get_Geometry(Options o) => new();
 
+    /// <summary>Revit API: Element.GetMaterialIds(bool). De que es lo que toca el ala de un angulo.</summary>
+    public ICollection<ElementId> GetMaterialIds(bool tambienPintura) => new List<ElementId>();
 }
 
 /// <summary>Una vista. El complemento la usa para encender las burbujas de los ejes.</summary>
@@ -442,6 +444,9 @@ public sealed class FilteredElementCollector : IEnumerable<Element>
     public FilteredElementCollector WhereElementIsNotElementType() => this;
 
     public FilteredElementCollector WhereElementIsElementType() => this;
+
+    /// <summary>Revit API: FilteredElementCollector.WherePasses(ElementFilter).</summary>
+    public FilteredElementCollector WherePasses(ElementFilter filtro) => this;
 
     public ElementId FirstElementId() => ElementId.InvalidElementId;
 

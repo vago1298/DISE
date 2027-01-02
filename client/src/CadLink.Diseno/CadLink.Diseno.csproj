@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- EL DISEÑO ESTRUCTURAL CON LAS NORMAS MEXICANAS (NTC 2023 DE LA CIUDAD DE MÉXICO)
+
+       Aquí vive el cálculo: vigas, columnas, muros, mampostería confinada, cimentación, losas y
+       escaleras con las NTC-Concreto 2023, NTC-Mampostería 2023, NTC-Sismo 2023 y
+       NTC-Cimentaciones 2023. Los textos de esas normas están en el repositorio de las memorias de
+       cálculo (MEMORIAS-DE-CALCULO), y cada fórmula de aquí cita su inciso.
+
+       DE DÓNDE SALE. Los algoritmos se adaptaron del programa STRUCTURAL DESIGN de Luis Maldonado
+       de la Torre (https://github.com/LuisMaldonado-py/structural-design), que diseña con las
+       normas peruanas E.030, E.060 y E.070. Su licencia es MIT: se puede usar, modificar y vender,
+       siempre que el aviso de copyright y el texto de la licencia acompañen al programa. Por eso
+       LICENCIA-STRUCTURAL-DESIGN.txt se copia junto a la DLL y los créditos están en
+       AGRADECIMIENTOS.md, en la raíz del repositorio. Las cuentas son las de las NTC: de la
+       norma peruana no se conservó ninguna constante.
+
+       POR QUÉ ES UN PROYECTO APARTE. Es net8.0 pelado, sin paquetes y sin nada de Windows, igual
+       que CadLink.Revit.Nucleo: se compila y se prueba en cualquier máquina (tools/prueba-diseno).
+       La aplicación, el complemento de Revit y los dibujos de AutoCAD lo usan; él no conoce a
+       ninguno de ellos.
+
+       UNIDADES. Todo en kilogramo fuerza y centímetro (kg, cm, kg-cm, kg/cm²), que es el sistema
+       gravitacional que las NTC escriben entre paréntesis junto a cada ecuación. -->
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>CadLink.Diseno</RootNamespace>
+    <AssemblyName>CadLink.Diseno</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- El aviso de la licencia MIT del programa original viaja con la DLL: es la condición de la licencia. -->
+    <None Include="LICENCIA-STRUCTURAL-DESIGN.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

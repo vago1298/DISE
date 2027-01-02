@@ -294,6 +294,78 @@ internal static class Com
         return null;
     }
 
+    /// <summary>
+    /// Llama a un método dando las entradas por el <b>nombre</b> de su parámetro (o por su
+    /// posición, si en esa versión el parámetro se llama distinto) y devuelve el código de la
+    /// OAPI con todos los parámetros por su nombre, los ByRef ya con lo que escribió el programa.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Hace falta para las tablas de la base de datos de ETABS (DatabaseTables), que reciben
+    /// arreglos de entrada por referencia y devuelven arreglos: con <see cref="CallPorNombre"/>
+    /// no se pueden dar arreglos de entrada (rellena todo con su valor neutro), y con
+    /// <see cref="CallConFirma"/> no se sabe qué devolvió la OAPI, que es lo que dice si la
+    /// tabla se aceptó (0 = bien).
+    /// </para>
+    /// <para>
+    /// Un código distinto de 0 se devuelve tal cual, sin probar otra firma: ahí la OAPI sí
+    /// respondió, y lo que dijo es la respuesta.
+    /// </para>
+    /// </remarks>
+    /// <returns>El código y los parámetros, o <c>null</c> si ninguna firma se pudo invocar.</returns>
+    public static RespuestaOapi? CallConNombres(
+        object objetivo, string metodo, params (string Nombre, int Posicion, object? Valor)[] entradas)
+    {
+        foreach (var m in MetodosDeInterfaz(metodo, 0))
+        {
+            try
+            {
+                var ps = m.GetParameters();
+                var args = new object?[ps.Length];
+
+                for (var i = 0; i < ps.Length; i++)
+                {
+                    args[i] = ValorNeutro(ps[i]);
+                }
+
+                foreach (var (nombre, posicion, valor) in entradas)
+                {
+                    var i = Array.FindIndex(ps, p => string.Equals(p.Name, nombre, StringComparison.OrdinalIgnoreCase));
+
+                    if (i < 0)
+                    {
+                        i = posicion;
+                    }
+
+                    if (i >= 0 && i < args.Length)
+                    {
+                        args[i] = valor;
+                    }
+                }
+
+                var r = m.Invoke(objetivo, args);
+                var salida = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+
+                for (var i = 0; i < ps.Length; i++)
+                {
+                    salida[ps[i].Name ?? i.ToString(CultureInfo.InvariantCulture)] = args[i];
+                }
+
+                // Los metodos de la OAPI devuelven un entero (0 = bien); un void cuenta como bien.
+                var codigo = r is null ? 0 : Convert.ToInt32(r, CultureInfo.InvariantCulture);
+                Anota($"{metodo}: por '{m.DeclaringType?.Name}', devolvió {codigo}.");
+                return new RespuestaOapi(codigo, salida);
+            }
+            catch (Exception ex)
+            {
+                Anota($"{metodo} por '{m.DeclaringType?.Name}' " +
+                      $"({m.GetParameters().Length} args): {Detalle(ex)}");
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>Valor de arranque de un parámetro, según su tipo.</summary>
     /// <remarks>
     /// Los arreglos van a <c>null</c> a propósito: la OAPI los crea ella. Los números
@@ -356,15 +428,29 @@ internal static class Com
             modificadores = new[] { m };
         }
 
-        return objetivo.GetType().InvokeMember(
-            metodo,
-            BindingFlags.InvokeMethod,
-            binder: null,
-            target: objetivo,
-            args: args,
-            modifiers: modificadores,
-            culture: null,
-            namedParameters: null);
+        try
+        {
+            return objetivo.GetType().InvokeMember(
+                metodo,
+                BindingFlags.InvokeMethod,
+                binder: null,
+                target: objetivo,
+                args: args,
+                modifiers: modificadores,
+                culture: null,
+                namedParameters: null);
+        }
+        catch (Exception ex) when (ex is TargetException or NotSupportedException or InvalidOperationException or InvalidCastException)
+        {
+            // Los objetos de ETABS y SAP2000 no traen IDispatch: .NET lanza TargetException («COM target does not implement
+            // IDispatch»), que ningun lector esperaba, y salia como «Ocurrió un error inesperado» cortando toda la lectura. Se
+            // vuelve el fallo de siempre de un miembro (MissingMethodException, que atrapan todos), con por que fallo la interfaz.
+            Anota($"{metodo} por IDispatch: {Detalle(ex)}");
+            var porInterfaz = Bitacora.Where(l => l.StartsWith(metodo + " por '", StringComparison.Ordinal)).TakeLast(2).ToList();
+            throw new MissingMethodException(
+                $"{metodo}: la librería de la API no lo pudo llamar y el objeto no admite enlace tardío (IDispatch)." +
+                (porInterfaz.Count > 0 ? " " + string.Join(" · ", porInterfaz) : " No se encontró en las interfaces de la librería cargada."));
+        }
     }
 
     /// <summary>Igual que <see cref="Call"/> pero devolviendo el código de retorno como entero.</summary>
@@ -470,6 +556,12 @@ internal static class Com
         _ => Array.Empty<double>()
     };
 }
+
+/// <summary>
+/// Lo que devolvió un método de la OAPI (<see cref="Com.CallConNombres"/>): su código (0 = bien) y
+/// todos sus parámetros por nombre, los ByRef con lo que escribió el programa.
+/// </summary>
+public sealed record RespuestaOapi(int Codigo, Dictionary<string, object?> Salidas);
 
 /// <summary>Falla al hablar con ETABS.</summary>
 public sealed class EtabsException : Exception

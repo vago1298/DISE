@@ -31,4 +31,11 @@
        version abierta y un mismo binario sirve para todas.
        ============================================================ -->
 
+  <!-- El modelo neutro de fuerzas del diseño con las NTC (CadLink.Diseno.Integracion):
+       FuerzasEtabs.cs lo llena con lo que lee de ETABS. CadLink.Diseno es net8.0 sin nada
+       de Windows, así que esta referencia no le cambia nada a quien la usa. -->
+  <ItemGroup>
+    <ProjectReference Include="..\CadLink.Diseno\CadLink.Diseno.csproj" />
+  </ItemGroup>
+
 </Project>

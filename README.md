@@ -53,7 +53,7 @@ Antes de invertir tiempo, ten claro qué está listo y qué no:
 | Columnas calculadas (kVA, corriente, ampacidad total) | ✅ Completo |
 | Conexión a AutoCAD por COM (`AcadConnection`) | ✅ Completo |
 | **Una sola barra arriba**: menú y botones en la misma fila, con Ctrl+G / Ctrl+A / Ctrl+N | ✅ Completo |
-| **Tema claro u oscuro**, con botón en la barra y recordado entre sesiones | ✅ Completo |
+| **Tema claro u oscuro** con los colores de STRUCTURAL DESIGN, con botón en la barra y recordado entre sesiones | ✅ Completo |
 | Dibujar la planta estructural en AutoCAD (`PlantaDrawer`) | ✅ Completo |
 | **Columna circular**, elegida en la columna *Elemento* | ✅ Completo |
 | **Zuncho helicoidal o en anillos**, a elección del usuario | ✅ Completo |
@@ -73,6 +73,8 @@ Antes de invertir tiempo, ten claro qué está listo y qué no:
 | **Exportar a Revit por IFC** | ✅ Completo, sin probar en Revit real — ver [`docs/exportar-a-revit.md`](docs/exportar-a-revit.md) |
 | **Complemento propio para Revit**, con cuadro de mapeo sección → familia | ✅ Núcleo completo y probado; la capa de la Revit API sin ejecutar — ver [`docs/complemento-revit.md`](docs/complemento-revit.md) |
 | **Conexiones de acero desde el libro de Excel** (NTC-Acero 2023): se leen sus hojas y se dibujan en AutoCAD y se modelan en Revit | ✅ Lector y piezas probados con un libro real; el dibujo en AutoCAD y la capa de la Revit API sin ejecutar — ver [`docs/conexiones-del-libro.md`](docs/conexiones-del-libro.md) |
+| **Memorias de cálculo**: las 9 hojas de cálculo de la empresa como capítulos que se agregan y numeran solos, vista previa en vivo con Excel, exportar a Word editable y a Excel | ✅ Núcleo probado en Linux con los libros reales (`tools/prueba-memorias`); la pestaña WPF sin ejecutar — ver [`docs/memorias-de-calculo.md`](docs/memorias-de-calculo.md) |
+| **MDOC Viento 2020 dentro de CadLink** (pestaña «Viento (CFE 2020)»), con su reporte entrando solo a la memoria | ✅ Modo embebido probado (`mdoc-viento/tests`, 108 pruebas); el WebView2 sin ejecutar |
 
 Los pendientes están marcados en el código con el comentario
 `PENDIENTE DE IMPLEMENTAR`.
@@ -435,7 +437,7 @@ conexión. Si necesitas efecto más rápido, baja `TOKEN_TTL_INTERNAL_DAYS`.
 ```
 
 Eso publica la aplicación **autocontenida** y la empaqueta en un solo
-**`dist\CadLink-Setup-1.1.0.exe`**. Es lo único que le mandas al cliente: le da
+**`dist\CadLink-Setup-1.2.0.exe`**. Es lo único que le mandas al cliente: le da
 doble clic y ya. No necesita .NET, ni Python, ni la consola, ni permisos de
 administrador.
 
@@ -565,12 +567,36 @@ en la misma fila:
 | **Muros de Contención** | Pendiente de portar |
 | **Placa Base** | Placa, anclas, cartabones y soldadura, con vista previa. Dos tipos: **placa base** —se apoya en un dado— y **placa a muro** —en una cadena o una trabe—; el apoyo se toma de *Secciones Concreto* por su ID, y avisa de los libramientos J, K y L al capturar |
 | **Conexiones** | Pendiente de portar |
-| **ETABS** | Conexión por la CSI OAPI, lectura del modelo y de los piers, visor 3D y extruido |
+| **ETABS** | Conexión por la CSI OAPI, lectura del modelo y de los piers, y su vista 3D |
 | **Dibujar planos estructurales** | La planta por nivel, y el botón *Dibujar en AutoCAD* |
 | **Licencia** | Tipo, vigencia, módulos habilitados, huella del equipo, revalidar |
 
 Las columnas calculadas son de solo lectura y se actualizan al instante, igual
 que una fórmula de Excel.
+
+### La vista 3D del modelo
+
+La **Vista 3D** del visor del modelo (en *Dibujar planos estructurales*, junto a la planta) usa el
+motor gráfico de **STRUCTURAL DESIGN**: three.js dentro de un WebView2, con cámara ortográfica,
+luz, aristas, suelo grillado y un cubo de vistas. Abre como el *Set 3D View* de ETABS (planta 225°,
+elevación 35°) y cada pieza sale con **su sección real** extruida (rectangular, circular, tubo, I,
+C, T, L, cajón), girada como en el modelo y con su punto de inserción (las trabes cuelgan de la
+losa). Los muros y las losas llevan su espesor (15 cm y 10 cm si el modelo no lo da).
+
+- **Ratón:** el botón izquierdo gira, el derecho (o el central) mueve y la rueda acerca hacia el
+  cursor. Pulsar una pieza enseña su nombre, nivel, sección y largo.
+- **Cubo de vistas** (arriba a la derecha): sus caras, aristas y esquinas llevan a esa vista; se
+  arrastra para girar; la casita vuelve a la isométrica y encuadra.
+- **Los botones de siempre** —*Isométrica, Frente (XZ), Lado (YZ), Planta (XY), Encuadrar*—, las
+  casillas de *Mostrar* y la lista del **corte por un eje** (y su lado) mandan sobre la vista.
+  Con un corte se mira de frente al eje, desde el lado vacío, y se marca el plano cortado.
+- Sigue el tema claro u oscuro de la ventana.
+
+Como la vista nueva ya es extruida, la pestaña **Vista extruida** se esconde. Si el equipo no tiene
+el *Microsoft Edge WebView2 Runtime* o WebGL, vuelven las dos vistas de antes (la de alambre y la
+extruida, pintadas por CadLink). La página la escribe `CadLink.Memorias/Vista3D` (la escena sale de
+`EscenaVista3D`, que se prueba en `tools/prueba-memorias`, sección [30]); three.js va dentro, no
+hace falta red. Créditos en [AGRADECIMIENTOS.md](AGRADECIMIENTOS.md).
 
 ### La columna circular
 

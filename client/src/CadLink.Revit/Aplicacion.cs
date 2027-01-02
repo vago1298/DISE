@@ -244,6 +244,45 @@ public sealed class Aplicacion : IExternalApplication
             + "anfitrion de una Fabric Sheet: la malla va como solidos, se ve pero no se cuantifica.\n\n"
             + "El isometrico es una vista 3D con la caja de corte al muro, en Realista, con el muro aislado.",
             "malla-muro");
+
+        // ---- Largueros: lo que se le pone a los largueros y a sus clips ----
+        //
+        // Panel aparte y no dentro de Detalles, que ya va lleno: la cinta va por ELEMENTO, y estos
+        // dos son de la cubierta de largueros. Ninguno pide archivo de CadLink: miden las piezas de
+        // lo que Revit dibujo.
+        var largueros = app.CreateRibbonPanel(Pestana, "Largueros");
+
+        Boton(largueros, dll, "CadLinkTornillosAngulos", "Tornillos\nen ángulos", typeof(ComandoTornillosAngulos).FullName,
+            "Pone tornillos o anclas en las alas de los ángulos elegidos, del diámetro que pidas.",
+            "Pide el diámetro (de 3/8\" a 1\", o escrito en mm) y propone el que cabe en el ala más angosta. "
+            + "En cada ala los tornillos van en el gramil usual, con la distancia mínima al borde y a la separación "
+            + "que pidas.\n\n"
+            + "CadLink mira qué toca cada ala: si es acero o madera pone un tornillo pasante con cabeza, rondana y "
+            + "tuerca, del largo comercial; si es concreto o mampostería, un ancla con su tuerca, metida lo que pide "
+            + "su diámetro. Dos ángulos espalda con espalda llevan un solo tornillo. Volver a ponerlos los cambia.",
+            "tornillos-angulo");
+
+        Boton(largueros, dll, "CadLinkContraflambeo", "Contra-\nflambeo", typeof(ComandoContraflambeo).FullName,
+            "Pone redondos de contraflambeo entre los largueros elegidos, atravesando sus almas.",
+            "Entre cada dos largueros vecinos, un redondo liso que atraviesa sus almas con rondana y tuerca en las "
+            + "dos caras de cada alma; en un PTR se suelda a su cara. Una línea a la mitad del claro hasta 6 m, dos a "
+            + "los tercios hasta 9 m y tres a los cuartos, o las que pidas, a la altura del alma que elijas.\n\n"
+            + "Uno por claro o corrido de larguero a larguero. Elegida la cubierta completa, también se amarran los "
+            + "dos largueros de la cumbrera. Volver a ponerlo entre los mismos largueros lo cambia.",
+            "contraflambeo");
+
+        // ---- Contraventeo: los tensores de varilla y su conexion a las columnas ----
+        var contraventeo = app.CreateRibbonPanel(Pestana, "Contraventeo");
+
+        Boton(contraventeo, dll, "CadLinkTensores", "Tensores\na columnas", typeof(ComandoTensores).FullName,
+            "Conecta los tensores de varilla elegidos a la columna a la que llega cada punta.",
+            "En cada punta se sigue el eje del tensor hasta la columna de acero (o la viga) que atraviesa. Ahí va "
+            + "una placa con barreno soldada a la cara de la columna, a la distancia justa para que la tuerca no "
+            + "choque, o el paso por el alma de la columna; del otro lado, rondana biselada a escuadra con el "
+            + "tensor, tuerca y contratuerca.\n\n"
+            + "Los tensores y las columnas se miden de su geometría. Si se pide, cada tensor se alarga o se acorta "
+            + "para que termine en su contratuerca. Volver a conectarlo cambia su conexión.",
+            "tensores");
     }
 
     private static string TextoAcero(string elemento) =>
@@ -312,6 +351,9 @@ public sealed class Aplicacion : IExternalApplication
         "malla-muro" => (Imagen("CadLink.Revit.malla-muro-32.png"), Imagen("CadLink.Revit.malla-muro-16.png")),
         "soltar-piezas" => (Imagen("CadLink.Revit.soltar-piezas-32.png"), Imagen("CadLink.Revit.soltar-piezas-16.png")),
         "conexiones-libro" => (Imagen("CadLink.Revit.conexiones-libro-32.png"), Imagen("CadLink.Revit.conexiones-libro-16.png")),
+        "tornillos-angulo" => (Imagen("CadLink.Revit.tornillos-angulo-32.png"), Imagen("CadLink.Revit.tornillos-angulo-16.png")),
+        "contraflambeo" => (Imagen("CadLink.Revit.contraflambeo-32.png"), Imagen("CadLink.Revit.contraflambeo-16.png")),
+        "tensores" => (Imagen("CadLink.Revit.tensores-32.png"), Imagen("CadLink.Revit.tensores-16.png")),
         _ => (null, null)
     };
 

@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Prueba EJECUTABLE de la lectura de fuerzas de ETABS para el diseño con las NTC
+       (CadLink.Etabs/FuerzasEtabs.cs → CadLink.Diseno.Integracion) contra el ETABS de prueba
+       (el mismo EtabsFalso de tools/prueba-espectros-etabs: una libreria ETABSv1 con las firmas de
+       la API de ETABS, sin nada de CSI). Corre tambien en Linux:
+
+           cd tools/prueba-fuerzas-etabs
+           dotnet run
+
+       Devuelve 0 si todo pasa. Comprueba unidades (kgf-cm durante la lectura y las de antes al
+       terminar), signos, combinaciones con sus terminos, estados de los casos (GetCaseStatus
+       leido caso por caso), la cuadricula con su origen y su giro, los piers, las reacciones de la
+       base y que la seleccion de salida del usuario quede como estaba. -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>CadLink.Pruebas</RootNamespace>
+    <AssemblyName>prueba-fuerzas-etabs</AssemblyName>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\client\src\CadLink.Etabs\CadLink.Etabs.csproj" />
+    <ProjectReference Include="..\..\client\src\CadLink.Diseno\CadLink.Diseno.csproj" />
+    <ProjectReference Include="..\prueba-espectros-etabs\EtabsFalso\ETABSv1.csproj" />
+  </ItemGroup>
+
+</Project>
