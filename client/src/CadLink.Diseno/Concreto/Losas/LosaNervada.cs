@@ -208,16 +208,16 @@ public static class DisenoDeLosaNervada
     {
         ArgumentNullException.ThrowIfNull(t);
         var r = new ResultadoDeLosaNervada();
-        void V(string k, double v) => r.Valores[k] = v;
+        void Pon(string k, double v) => r.Valores[k] = v;
         void Rev(string hoja, string concepto, string refe, double dc, bool revisar = false) => r.Revisiones.Add(new RevisionNervada(hoja, concepto, refe, dc, revisar));
 
         // ---- DATOS
         var fpc = 0.85 * t.Fc;
         var beta1 = t.Fc <= 300 ? 0.85 : Math.Max(1.05 - (t.Fc / 1400), 0.65);
         var fcOk = t.Clase2 ? t.Fc >= 200 && t.Fc <= 350 : t.Fc >= 250 && t.Fc < 400;
-        V("DATOS!C19", fpc);
-        V("DATOS!C20", beta1);
-        V("DATOS!C21", (t.Clase2 ? 8000 : t.Caliza ? 14000 : 11000) * Math.Sqrt(t.Fc));
+        Pon("DATOS!C19", fpc);
+        Pon("DATOS!C20", beta1);
+        Pon("DATOS!C21", (t.Clase2 ? 8000 : t.Caliza ? 14000 : 11000) * Math.Sqrt(t.Fc));
         Rev("DATOS", "f'c dentro del rango de la clase elegida", "Tabla 2.2.1", fcOk ? 0 : 2);
 
         // ---- GEOMETRIA
@@ -228,19 +228,19 @@ public static class DisenoDeLosaNervada
         var ybar = ((s * tf * tf / 2) + (bw * hn * (tf + (hn / 2)))) / ((s * tf) + (bw * hn));
         var inercia = (s * tf * tf * tf / 12) + (s * tf * Math.Pow(ybar - (tf / 2), 2)) + (bw * hn * hn * hn / 12) + (bw * hn * Math.Pow(tf + (hn / 2) - ybar, 2));
         var hI = Math.Cbrt(12 * inercia / s);
-        V("GEOMETRIA!C26", sl);
-        V("GEOMETRIA!C27", hn);
-        V("GEOMETRIA!C28", teq);
-        V("GEOMETRIA!C29", ybar);
-        V("GEOMETRIA!C30", inercia);
-        V("GEOMETRIA!C31", hI);
+        Pon("GEOMETRIA!C26", sl);
+        Pon("GEOMETRIA!C27", hn);
+        Pon("GEOMETRIA!C28", teq);
+        Pon("GEOMETRIA!C29", ybar);
+        Pon("GEOMETRIA!C30", inercia);
+        Pon("GEOMETRIA!C31", hI);
 
         var eMin = 2.5 * h;
         Rev("GEOMETRIA", "Zona maciza ≥ 2.5h", "6.7.2.6.3.1", Cociente(eMin, t.ZonaMaciza));
         var bm1 = t.C1 + (2 * t.ZonaMaciza);
         var bm2 = t.C2 + (2 * t.ZonaMaciza);
-        V("GEOMETRIA!C38", bm1);
-        V("GEOMETRIA!C39", bm2);
+        Pon("GEOMETRIA!C38", bm1);
+        Pon("GEOMETRIA!C39", bm2);
         Rev("GEOMETRIA", "Nervaduras típicas bw ≥ 10 cm", "6.7.8.1.2 y 6.7.2.6.3.2", Cociente(10, bw));
         Rev("GEOMETRIA", "Nervadura sobre ejes ≥ 25 cm y adyacentes ≥ 20 cm", "6.7.2.6.3.2",
             Math.Max(Cociente(25, t.AnchoNervaduraEje), Cociente(20, t.AnchoNervaduraAdyacente)));
@@ -248,26 +248,26 @@ public static class DisenoDeLosaNervada
         var lMin = Math.Min(t.L1, t.L2);
         Rev("GEOMETRIA", "Separación libre ≤ 80 cm y ≤ l/6", "6.7.8.1.4", Math.Max(sl / 80, Cociente(sl, lMin * 100 / 6)));
         var tMin = Math.Max(5, t.RellenoEstructural ? Math.Max(sl / 15, 4) : Math.Max(sl / 13, 5));
-        V("GEOMETRIA!C47", tMin);
+        Pon("GEOMETRIA!C47", tMin);
         Rev("GEOMETRIA", "Espesor del firme", "6.7.8.2.1.1, 6.7.8.3.1 y 6.7.2.6.3.3", Cociente(tMin, tf));
         Rev("GEOMETRIA", "Al menos 6 hileras de casetones por entre-eje en cada dirección", "6.7.2.6.3.4", Cociente(6, lMin * 100 / s));
 
         var lnMayor = Math.Max((t.L1 * 100) - t.C1, (t.L2 * 100) - t.C2);
         var denominador = t.Tipo != TipoDeTableroNervado.Interior && !t.VigasDeBorde ? 30 : 33;
         var hMin = Math.Max(lnMayor / denominador * (t.Fy == 4200 ? 1 : 1 + ((t.Fy - 4200) / (5600 - 4200) * 0.1)), 13);
-        V("GEOMETRIA!C53", lnMayor);
-        V("GEOMETRIA!C54", denominador);
-        V("GEOMETRIA!C55", hMin);
+        Pon("GEOMETRIA!C53", lnMayor);
+        Pon("GEOMETRIA!C54", denominador);
+        Pon("GEOMETRIA!C55", hMin);
         Rev("GEOMETRIA", "Espesor equivalente de igual inercia ≥ h mín", "6.7.3.1.1 (si no cumple, calcule las flechas)", Cociente(hMin, hI), revisar: true);
 
         var pp = (teq / 100 * t.PesoDelConcreto) + t.PesoCaseton;
         var cm = pp + t.CargaMuerta;
         var wu = (t.FactorCM * cm) + (t.FactorCV * t.CargaViva);
         var dwMac = (h - teq) / 100 * t.PesoDelConcreto;
-        V("GEOMETRIA!C60", pp);
-        V("GEOMETRIA!C65", cm);
-        V("GEOMETRIA!C68", wu);
-        V("GEOMETRIA!C69", dwMac);
+        Pon("GEOMETRIA!C60", pp);
+        Pon("GEOMETRIA!C65", cm);
+        Pon("GEOMETRIA!C68", wu);
+        Pon("GEOMETRIA!C69", dwMac);
         Rev("GEOMETRIA", "Al menos 3 claros continuos en cada dirección", "Método directo de diseño", Cociente(3, t.ClarosContinuos));
         Rev("GEOMETRIA", "Claros adyacentes difieren ≤ 1/3", "Método directo de diseño", t.DiferenciaDeClaros / (1.0 / 3));
         Rev("GEOMETRIA", "Relación de claros del tablero ≤ 2", "Método directo y 6.7.3.1.1", Math.Max(t.L1, t.L2) / Math.Max(lMin, 1e-9) / 2);
@@ -285,13 +285,13 @@ public static class DisenoDeLosaNervada
         var eMinT = (t.Fy / t.Es) + 0.003;
         var bcs = 0.5 * lMin * 100;
         var asMin = Math.Max(0.0018 * teq * s, 1.27);
-        V("FLEXION!C11", dIx);
-        V("FLEXION!C12", dIy);
-        V("FLEXION!C13", dSx);
-        V("FLEXION!C14", dSy);
-        V("FLEXION!C15", eMinT);
-        V("FLEXION!C16", bcs);
-        V("FLEXION!C17", asMin);
+        Pon("FLEXION!C11", dIx);
+        Pon("FLEXION!C12", dIy);
+        Pon("FLEXION!C13", dSx);
+        Pon("FLEXION!C14", dSy);
+        Pon("FLEXION!C15", eMinT);
+        Pon("FLEXION!C16", bcs);
+        Pon("FLEXION!C17", asMin);
 
         double Req(double mu, double b, double d, double minimo)
         {
@@ -326,13 +326,13 @@ public static class DisenoDeLosaNervada
 
             var et = 0.003 * (d - (a / beta1)) / (a / beta1);
             var dc = req < 0 ? 99 : Math.Max(Math.Max(Cociente(mu, mr), Cociente(req, As)), Cociente(eMinT, et));
-            V(pre + ".Mu", mu);
-            V(pre + ".AsReq", req);
-            V(pre + ".As", As);
-            V(pre + ".a", a);
-            V(pre + ".MR", mr);
-            V(pre + ".et", et);
-            V(pre + ".DC", dc);
+            Pon(pre + ".Mu", mu);
+            Pon(pre + ".AsReq", req);
+            Pon(pre + ".As", As);
+            Pon(pre + ".a", a);
+            Pon(pre + ".MR", mr);
+            Pon(pre + ".et", et);
+            Pon(pre + ".DC", dc);
             return dc;
         }
 
@@ -347,13 +347,13 @@ public static class DisenoDeLosaNervada
             var mr = t.FRFlexion * As * t.Fy * (d - (a / 2)) / 100;
             var et = 0.003 * (d - (a / beta1)) / (a / beta1);
             var dc = req < 0 ? 99 : Math.Max(Math.Max(Cociente(mu, mr), Cociente(req, As)), Math.Max(Cociente(eMinT, et), sep / Math.Min(2 * h, 45)));
-            V(pre + ".b", b);
-            V(pre + ".Mu", mu);
-            V(pre + ".AsReq", req);
-            V(pre + ".As", As);
-            V(pre + ".s", sep);
-            V(pre + ".MR", mr);
-            V(pre + ".DC", dc);
+            Pon(pre + ".b", b);
+            Pon(pre + ".Mu", mu);
+            Pon(pre + ".AsReq", req);
+            Pon(pre + ".As", As);
+            Pon(pre + ".s", sep);
+            Pon(pre + ".MR", mr);
+            Pon(pre + ".DC", dc);
             return dc;
         }
 
@@ -384,12 +384,12 @@ public static class DisenoDeLosaNervada
             var bms = (dir.Lt * 100) - bcs;
             var mNeg = Math.Max(mInt, mExt);
             mo[dir.Eje] = m0;
-            V($"{dir.Eje}.Ln", ln);
-            V($"{dir.Eje}.Mo", m0);
-            V($"{dir.Eje}.Mext", mExt);
-            V($"{dir.Eje}.Mpos", mPos);
-            V($"{dir.Eje}.Mint", mInt);
-            V($"{dir.Eje}.bms", bms);
+            Pon($"{dir.Eje}.Ln", ln);
+            Pon($"{dir.Eje}.Mo", m0);
+            Pon($"{dir.Eje}.Mext", mExt);
+            Pon($"{dir.Eje}.Mpos", mPos);
+            Pon($"{dir.Eje}.Mint", mInt);
+            Pon($"{dir.Eje}.bms", bms);
 
             var e = dir.Eje;
             Rev("FLEXION", $"Nervadura de franja de columna, negativo ({e})", "5.2, 6.7.2.6.4.2 y 6.7.6.1", Nervadura($"{e}.colNeg", 0.75 * mNeg * s / bcs, false, dir.DSup, dir.N.Item1, dir.VSup));
@@ -425,12 +425,12 @@ public static class DisenoDeLosaNervada
         var msc = t.MomentoTransmitido > 0 ? t.MomentoTransmitido : mscEst;
         var dProm = (dSx + dSy) / 2;
         var lambdaS = Math.Min(Math.Sqrt(2 / (1 + (0.04 * dProm))), 1);
-        V("CORTANTE!C10", at);
-        V("CORTANTE!C11", vcol);
-        V("CORTANTE!C12", mscEst);
-        V("CORTANTE!C14", msc);
-        V("CORTANTE!C15", dProm);
-        V("CORTANTE!C16", lambdaS);
+        Pon("CORTANTE!C10", at);
+        Pon("CORTANTE!C11", vcol);
+        Pon("CORTANTE!C12", mscEst);
+        Pon("CORTANTE!C14", msc);
+        Pon("CORTANTE!C15", dProm);
+        Pon("CORTANTE!C16", lambdaS);
 
         (double B1, double B2, double Bo, double Xbar, double C, double Jc) Seccion(double a1, double a2, double d)
         {
@@ -461,12 +461,12 @@ public static class DisenoDeLosaNervada
         var vuEsf = (vu / ac) + (msc <= 0.2 * vu * dProm / 100 ? 0 : gv * msc * 100 * sc.C / sc.Jc);
         var betaC = Math.Max(t.C1, t.C2) / Math.Min(t.C1, t.C2);
         var vcr = VcR(betaC, dProm, sc.Bo);
-        V("CORTANTE!C23", sc.Bo);
-        V("CORTANTE!C25", vu);
-        V("CORTANTE!C29", sc.Jc);
-        V("CORTANTE!C30", gf);
-        V("CORTANTE!C32", vuEsf);
-        V("CORTANTE!C34", vcr);
+        Pon("CORTANTE!C23", sc.Bo);
+        Pon("CORTANTE!C25", vu);
+        Pon("CORTANTE!C29", sc.Jc);
+        Pon("CORTANTE!C30", gf);
+        Pon("CORTANTE!C32", vuEsf);
+        Pon("CORTANTE!C34", vcr);
         Rev("CORTANTE", "Punzonamiento a d/2 del paño de la columna", "5.6.3, 5.6.2.1.1 y 6.7.4.2", Cociente(vuEsf, vcr));
 
         // A d/2 del borde de la zona maciza: solo las nervaduras.
@@ -480,10 +480,10 @@ public static class DisenoDeLosaNervada
         var gfM = 1 / (1 + (2.0 / 3 * Math.Sqrt(sm.B1 / sm.B2)));
         var vuEsfM = (vuM / aef) + (msc <= 0.2 * vuM * dProm / 100 ? 0 : (1 - gfM) * msc * 100 * sm.C / sm.Jc * sm.Bo * dProm / aef);
         var vcrM = VcR(Math.Max(bm1, bm2) / Math.Min(bm1, bm2), dProm, sm.Bo);
-        V("CORTANTE!C44", vuM);
-        V("CORTANTE!C45", nn);
-        V("CORTANTE!C52", vuEsfM);
-        V("CORTANTE!C54", vcrM);
+        Pon("CORTANTE!C44", vuM);
+        Pon("CORTANTE!C45", nn);
+        Pon("CORTANTE!C52", vuEsfM);
+        Pon("CORTANTE!C54", vcrM);
         Rev("CORTANTE", "Punzonamiento a d/2 del borde de la zona maciza", "5.6.3 b) y 6.7.2.6.3.1. Solo nervaduras; criterio conservador", Cociente(vuEsfM, vcrM));
 
         // El acero concentrado sobre la columna para γf·Msc.
@@ -494,10 +494,10 @@ public static class DisenoDeLosaNervada
         var medio = 0.5 * Math.Max(reqMacizaX, 0);
         var reqCol = Math.Max(asGf, medio);
         var asCol = asMacizaX * Math.Min(1, blosa / bMacizaX);
-        V("CORTANTE!C59", blosa);
-        V("CORTANTE!C62", asGf);
-        V("CORTANTE!C64", reqCol);
-        V("CORTANTE!C65", asCol);
+        Pon("CORTANTE!C59", blosa);
+        Pon("CORTANTE!C62", asGf);
+        Pon("CORTANTE!C64", reqCol);
+        Pon("CORTANTE!C65", asCol);
         Rev("CORTANTE", "Acero concentrado sobre la columna", "6.7.4.2.2.5 y 6.7.2.6.4.2 a)", Cociente(reqCol, asCol));
 
         // El cortante en las nervaduras al borde de la zona maciza.
@@ -507,8 +507,8 @@ public static class DisenoDeLosaNervada
         var rho = asColNegX / (bw * dSx);
         var lsN = Math.Min(Math.Sqrt(2 / (1 + (0.04 * dSx))), 1);
         var vcrN = 1.1 * Math.Min(t.FRCortante * 2 * lsN * t.Lambda * Math.Cbrt(rho) * Math.Sqrt(t.Fc), t.FRCortante * 1.25 * t.Lambda * Math.Sqrt(t.Fc)) * bw * dSx;
-        V("CORTANTE!C72", vuN);
-        V("CORTANTE!C75", vcrN);
+        Pon("CORTANTE!C72", vuN);
+        Pon("CORTANTE!C75", vcrN);
         Rev("CORTANTE", "Cortante en nervaduras: Vu ≤ VcR", "6.7.8.1.5 y 5.5.3.2.1", Cociente(vuN, vcrN));
 
         // La carga concentrada sobre el firme.
@@ -517,8 +517,8 @@ public static class DisenoDeLosaNervada
         var boF = 4 * (10 + df);
         var vuF = pu / (boF * df);
         var vcrF = t.FRCortante * t.Lambda * Math.Min(Math.Sqrt(2 / (1 + (0.04 * df))), 1) * Math.Sqrt(t.Fc) * Math.Min(1, 0.27 * (2 + (40 * df / boF)));
-        V("CORTANTE!C84", vuF);
-        V("CORTANTE!C85", vcrF);
+        Pon("CORTANTE!C84", vuF);
+        Pon("CORTANTE!C85", vcrF);
         Rev("CORTANTE", "Firme ante carga concentrada", "6.7.2.6.3.3 y 6.7.8.1.6", Cociente(vuF, vcrF));
 
         if (t.MomentoTransmitido <= 0)

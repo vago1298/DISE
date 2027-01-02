@@ -157,7 +157,7 @@ internal static class LosasHtml
             {
                 sb.Append("<tr><td>").Append(H(m.Nombre)).Append("</td><td>").Append(H(m.Descripcion)).Append("</td><td><select data-map=\"").Append(H(m.Clave)).Append("\">");
 
-                foreach (var (c, t) in LosasEnLaVista.Categorias)
+                foreach (var (c, t) in LosasEnLaVista.CategoriasDeCarga)
                 {
                     sb.Append("<option value=\"").Append(c).Append('"').Append(m.Escogido == c ? " selected" : string.Empty).Append('>').Append(H(t + (c == m.PorOmision ? " *" : string.Empty))).Append("</option>");
                 }

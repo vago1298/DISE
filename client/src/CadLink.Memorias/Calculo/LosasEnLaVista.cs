@@ -58,7 +58,7 @@ public sealed class TableroDeLaVista
     public required CargasDeTablero Cargas { get; init; }
 
     /// <summary>Cada lado: discontinuo, si lo dio la geometría (y no el usuario) y con quién comparte el borde.</summary>
-    public required IReadOnlyDictionary<LadoEnPlanta, (bool Discontinuo, bool DelModelo, string? Vecino)> Bordes { get; init; }
+    public required IReadOnlyDictionary<LadoEnPlanta, BordeDeLaVista> Bordes { get; init; }
 
     public List<string> Avisos { get; } = new();
 
@@ -94,6 +94,9 @@ public sealed class TableroDeLaVista
         $"X: col. {n.NColumnaNegX}#{n.VarillaSuperiorX:0.#} sup / {n.NColumnaPosX}#{n.VarillaInferiorX:0.#} inf, centr. {n.NCentralNegX}#{n.VarillaSuperiorX:0.#} / {n.NCentralPosX}#{n.VarillaInferiorX:0.#}, maciza {n.NMacizaX}#{n.VarillaSuperiorX:0.#} · "
         + $"Y: col. {n.NColumnaNegY}#{n.VarillaSuperiorY:0.#} / {n.NColumnaPosY}#{n.VarillaInferiorY:0.#}, centr. {n.NCentralNegY}#{n.VarillaSuperiorY:0.#} / {n.NCentralPosY}#{n.VarillaInferiorY:0.#}, maciza {n.NMacizaY}#{n.VarillaSuperiorY:0.#}");
 }
+
+/// <summary>Un borde del tablero en la vista: discontinuo, si lo dio la geometría (y no el usuario) y con quién comparte el borde.</summary>
+public sealed record BordeDeLaVista(bool Discontinuo, bool DelModelo, string? Vecino);
 
 /// <summary>Un patrón o un conjunto de cargas en la vista, con lo que es y lo que escogió el usuario.</summary>
 /// <param name="Clave">«patron:Dead» o «set:ENTREPISO».</param>
@@ -153,7 +156,7 @@ public static class LosasEnLaVista
     public const string PapelNinguno = "no";
 
     /// <summary>Lo que puede ser un patrón: CM, CV máx, CV media, CV instantánea, peso propio (no se suma) o nada.</summary>
-    public static readonly IReadOnlyList<(string Clave, string Texto)> Categorias = new[]
+    public static readonly IReadOnlyList<(string Clave, string Texto)> CategoriasDeCarga = new[]
     {
         ("CM", "CM (muerta)"), ("CVMAX", "CV máx (Wm)"), ("CVMED", "CV media (W)"), ("CVINST", "CV inst. (Wa)"), ("PP", "peso propio (no se suma)"), ("NO", "no va"),
     };
@@ -258,7 +261,7 @@ public static class LosasEnLaVista
         {
             var clave = "patron:" + p.Nombre;
             var omision = CategoriaPorOmision(p);
-            var escogido = a.Mapeo.TryGetValue(clave, out var e) && Categorias.Any(c => c.Clave == e) ? e : omision;
+            var escogido = a.Mapeo.TryGetValue(clave, out var e) && CategoriasDeCarga.Any(c => c.Clave == e) ? e : omision;
             categoria[p.Nombre] = escogido;
             mapeo.Add(new MapeoDeCarga(clave, p.Nombre, NombreDeTipo(p.Tipo) + (p.PesoPropio > 0 ? $", peso propio ×{p.PesoPropio.ToString("0.##", Inv)} (lo calcula CadLink: no se suma)" : string.Empty), omision, escogido));
         }
@@ -388,13 +391,13 @@ public static class LosasEnLaVista
         {
             n++;
             var aj = a.Tableros.TryGetValue(t.Id, out var x) ? x : null;
-            var bordes = new Dictionary<LadoEnPlanta, (bool, bool, string?)>();
+            var bordes = new Dictionary<LadoEnPlanta, BordeDeLaVista>();
 
             foreach (var lado in Enum.GetValues<LadoEnPlanta>())
             {
                 var geo = continuidad[t.Id][lado];
                 var cambio = aj?.Bordes is { } bb && bb.TryGetValue(lado.ToString(), out var v) ? v : null;
-                bordes[lado] = cambio is "c" or "d" ? (cambio == "d", false, geo.Vecino) : (!geo.Continuo, true, geo.Vecino);
+                bordes[lado] = cambio is "c" or "d" ? new BordeDeLaVista(cambio == "d", false, geo.Vecino) : new BordeDeLaVista(!geo.Continuo, true, geo.Vecino);
             }
 
             var cargas = CargasDe(area);
