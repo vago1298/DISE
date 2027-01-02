@@ -472,7 +472,7 @@ public sealed class LibroConFormato
     public bool RecalcularAlAbrir { get; private init; }
 
     /// <summary>«DATOS!$D$5:$E$1005» o «'MI HOJA'!$A$1:$B$9»: hoja y rango; null si no es eso.</summary>
-    private static (string Hoja, RangoCeldas Rango)? RangoDeNombre(string texto)
+    internal static (string Hoja, RangoCeldas Rango)? RangoDeNombre(string texto)
     {
         var t = texto.Trim();
         var excl = t.LastIndexOf('!');

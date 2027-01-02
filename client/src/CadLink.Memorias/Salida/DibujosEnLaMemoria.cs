@@ -54,6 +54,12 @@ public sealed record FiguraDeCadLink(string Pie, IReadOnlyList<Escena2D> Escenas
 
     /// <summary>Una figura del modelo (los modos y los desplazamientos, ronda 26): va del alto en que caben dos con su pie en una hoja (DosPorHoja).</summary>
     public bool DosPorHoja { get; init; }
+
+    /// <summary>
+    /// Lo mas alto que va, pt, o null (el de siempre). Ronda 27: el corte de las capas de un sistema del analisis de cargas, para que
+    /// su subtitulo, el corte con su pie y su tabla quepan juntos en una hoja.
+    /// </summary>
+    public double? AltoMaximoPt { get; init; }
 }
 
 /// <summary>Una hoja de la memoria, calculada, para que un dibujo de CadLink la lea.</summary>
@@ -198,6 +204,11 @@ public static class DibujosDeLaMemoria
         var altoLienzo = Math.Max(1, y - Separacion);
         anchoLienzo = Math.Max(1, anchoLienzo);
         var altoMaximo = f.DosPorHoja ? Math.Min(AltoMaximoPt, Salida.DosPorHoja.AltoMaximoPt(f.Pie, anchoUtilPt: anchoUtilPt)) : AltoMaximoPt;
+
+        if (f.AltoMaximoPt is > 0 and var propio)
+        {
+            altoMaximo = Math.Min(altoMaximo, propio);
+        }
         var k = Math.Min(PtPorPxMaximo, Math.Min(anchoUtilPt / anchoLienzo, altoMaximo / altoLienzo));
         return new DisposicionDeFigura(k, anchoLienzo, altoLienzo, lugares);
     }

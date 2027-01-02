@@ -1940,7 +1940,7 @@ def hoja_etabs(lb, h):
                           ("Barras en cada cara h", piezas), ("Estribo", ESTRIBOS), ("Grapa", ESTRIBOS), ("Ramas en x", piezas),
                           ("Ramas en y", piezas), ("Restringida para Mx", SI_NO), ("Restringida para My", SI_NO)):
         c = 2 + [x[0] for x in ETB_COLS].index(enc)
-        h.listas.append((f"{ref(ETB_PRIMERA, c)}:{ref(ultima, c)}", ",".join(opciones)))
+        h.listas.append((f"{ref(ETB_PRIMERA, c)}:{ref(ultima, c)}", '"' + ",".join(opciones) + '"', None))
     # El área de impresión llega a la primera columna; «LEER DE ETABS TODAS LAS COLUMNAS DE CONCRETO» la lleva
     # hasta la última que escribe (así no se imprimen mil renglones vacíos).
     h.area_impresion = [(1, 1, ETB_PRIMERA, ultima_col)]

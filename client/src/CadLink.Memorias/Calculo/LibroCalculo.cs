@@ -951,6 +951,14 @@ public sealed partial class LibroCalculo
     public HojaCalculo? Hoja(string nombre) => _porNombre.TryGetValue(nombre, out var h) ? h
         : _porNombre.TryGetValue(nombre.Trim(), out var h2) ? h2 : _hojas.FirstOrDefault(x => string.Equals(x.Nombre.Trim(), nombre.Trim(), StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>
+    /// La hoja y el rango de un nombre del libro (no de una hoja) que es un rango fijo («'LOSAS'!$B$9:$F$16»), sin distinguir
+    /// mayusculas; null si no esta o si es una formula (OFFSET, varias areas). Ronda 27: el libro de cargas de las NTC 2023 se lee
+    /// por sus nombres (CargasNtc2023).
+    /// </summary>
+    public (string Hoja, RangoCeldas Rango)? RangoDelNombre(string nombre) =>
+        _nombresSinMayusculas.TryGetValue(nombre, out var texto) ? LibroConFormato.RangoDeNombre(texto) : null;
+
     /// <summary>La hoja que nombra una formula: «DATOS», o «[1]ACEROS» de un libro externo.</summary>
     internal HojaCalculo? HojaDeFormula(string nombre)
     {

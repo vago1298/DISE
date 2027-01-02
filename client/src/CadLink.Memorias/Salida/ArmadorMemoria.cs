@@ -53,6 +53,9 @@ public enum TipoParrafo
     Derecha,
     Vacio,
     SaltoDePagina,
+
+    /// <summary>Un subtitulo que empieza hoja (ronda 27: cada sistema del analisis de cargas), si no esta ya al principio de una.</summary>
+    SubtituloEnHojaNueva,
 }
 
 public sealed record BloqueParrafo(string Texto, TipoParrafo Tipo) : Bloque;
@@ -460,9 +463,12 @@ public sealed partial class ArmadorMemoria
                 continue;
             }
 
+            // El libro de cargas de las NTC 2023: esas hojas las pinta CadLink (ArmadorMemoria.Cargas.cs), sin imagen de Excel.
+            var deCadLink = Calculo.CargasNtc2023.EsLibro(libro);
+
             foreach (var h in f.Hojas)
             {
-                if (libro.Hoja(h.Nombre) is not { } hoja || !Cumple(libro, h.SoloSi))
+                if (libro.Hoja(h.Nombre) is not { } hoja || !Cumple(libro, h.SoloSi) || (deCadLink && CargasEnLaMemoria.LaPintaCadLink(h.Nombre)))
                 {
                     continue;
                 }
@@ -753,7 +759,11 @@ public sealed partial class ArmadorMemoria
             else if (s.Fuente is { } f && f.Hojas.Count > 0)
             {
                 // Los diagramas de interaccion de las hojas siguen la numeracion de las figuras del capitulo.
-                AgregarCalculos(doc, s, f, numero, titulo, vivos, () => $"{capitulo}.{++figura}");
+                // El libro de cargas de las NTC 2023 (ronda 27): sus sistemas los pinta CadLink (ArmadorMemoria.Cargas.cs).
+                if (!AgregarCargasNtc(doc, s, f, numero, titulo, vivos, () => $"{capitulo}.{++figura}"))
+                {
+                    AgregarCalculos(doc, s, f, numero, titulo, vivos, () => $"{capitulo}.{++figura}");
+                }
             }
         }
 

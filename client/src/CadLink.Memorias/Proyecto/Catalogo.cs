@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using CadLink.Memorias.Calculo;
 using CadLink.Memorias.Excel;
 
 namespace CadLink.Memorias.Proyecto;
@@ -69,6 +70,22 @@ public static class CatalogoMemoria
         ["regularidad"] = new[] { "DATOS", "MASA PARTICIPATIVA" },
     };
 
+    private const string TextoDeCargas =
+        "Las cargas se obtuvieron a partir del proyecto arquitectónico y de los materiales especificados, de acuerdo con el reglamento vigente.";
+
+    /// <summary>
+    /// Ronda 27: el libro de cargas de antes, «2. ANALISIS DE CARGAS.xlsm» (con sus macros de los Load Sets de ETABS). Ya no se ofrece al
+    /// agregar a la memoria (el de su lugar es el de las NTC 2023), pero sigue en Plantillas/Hojas, se abre desde el apartado «Análisis»
+    /// de la pestaña «Hojas de cálculo» y las memorias que lo traen salen igual que antes, con sus hojas de siempre (HojasPropuestas).
+    /// Las hojas de siempre (ETABS es auxiliar): BASE DE MATERIALES, las tablas de la NTC-CyA y los tuyos, es de consulta y no va en la memoria.
+    /// </summary>
+    public static readonly HojaCatalogo CargasAnterior = new("cargas", "2. ANALISIS DE CARGAS.xlsm", "consideraciones", "ANÁLISIS DE CARGAS",
+        "Cargas muertas, vivas y materiales por nivel (libro anterior, con los Load Sets de ETABS)", new[] { "CARGAS", "ANALISIS", "MATERIALES", "CARGAS VIVAS" },
+        TextoDeCargas);
+
+    /// <summary>Los libros que ya no son los de su lugar pero siguen en Plantillas/Hojas (no entran como libros nuevos).</summary>
+    public static readonly IReadOnlyList<HojaCatalogo> Anteriores = new[] { CargasAnterior };
+
     /// <summary>
     /// Ronda 27: los libros del catálogo que ya no salen en el panel de hojas (Apartados), pero siguen aquí para que las memorias que ya
     /// los traen los abran, los calculen y los impriman como siempre. «compara esas 2 formas de calcular una losa en dos direcciones y
@@ -93,10 +110,13 @@ public static class CatalogoMemoria
 
     public static readonly IReadOnlyList<HojaCatalogo> Hojas = new[]
     {
-        // Las hojas de siempre (ETABS es auxiliar): BASE DE MATERIALES, las tablas de la NTC-CyA y los tuyos, es de consulta y no va en la memoria.
-        new HojaCatalogo("cargas", "2. ANALISIS DE CARGAS.xlsm", "consideraciones", "ANÁLISIS DE CARGAS",
-            "Cargas muertas, vivas y materiales por nivel", new[] { "CARGAS", "ANALISIS", "MATERIALES", "CARGAS VIVAS" },
-            "Las cargas se obtuvieron a partir del proyecto arquitectónico y de los materiales especificados, de acuerdo con el reglamento vigente."),
+        // Ronda 27: el libro de cargas hecho desde cero (tools/hojas_ntc/analisis_cargas.py). En la memoria CadLink pinta cada sistema
+        // con el corte de sus capas y su tabla, y el resumen (ArmadorMemoria.Cargas.cs); DATOS y MATERIALES son de consulta. El de antes
+        // sigue en CargasAnterior.
+        new HojaCatalogo("cargas", CargasNtc2023.Archivo, "consideraciones", "ANÁLISIS DE CARGAS",
+            "Sistemas de piso, muros, tinacos y equipos: capas, carga muerta, carga viva y resumen (NTC-CyA 2023)",
+            new[] { CargasNtc2023.HojaLosas, CargasNtc2023.HojaMuros, CargasNtc2023.HojaEquipos, CargasNtc2023.HojaResumen },
+            TextoDeCargas),
         new HojaCatalogo(ClaveViento, string.Empty, "analisis", "ANÁLISIS POR VIENTO",
             "Reporte de MDOC Viento (CFE C.1.4, 2020)", null,
             "Las presiones de diseño por viento se obtuvieron con el Manual de Diseño de Obras Civiles de CFE, C.1.4 Diseño por Viento (2020)."),
@@ -372,6 +392,19 @@ public static class CatalogoMemoria
             if (existentes.Count > 0)
             {
                 return existentes;
+            }
+
+            // Ronda 27: el libro de antes de ese lugar (el de cargas con sus Load Sets, en una memoria hecha antes): sus hojas de siempre.
+            foreach (var anterior in Anteriores.Where(a => a.Clave == entrada.Clave && !ReferenceEquals(a, entrada)))
+            {
+                var suyas = anterior.HojasPorOmision!.Where(p => hojas.Any(h => string.Equals(h.Nombre.Trim(), p, StringComparison.OrdinalIgnoreCase)))
+                    .Select(p => hojas.First(h => string.Equals(h.Nombre.Trim(), p, StringComparison.OrdinalIgnoreCase)).Nombre)
+                    .ToList();
+
+                if (suyas.Count > 0)
+                {
+                    return suyas;
+                }
             }
         }
 

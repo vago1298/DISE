@@ -1561,7 +1561,7 @@ def hoja_etabs():
             estilos.append(es.xf(9, borde="fino", formato=fmt, horizontal="left" if fmt == "@" else "center", sangria=1 if fmt == "@" else 0))
         if opciones:
             # Una lista para toda la columna (un solo rango, no mil validaciones).
-            he.listas.append((f"{letra(c)}{ETB_PRIMERA}:{letra(c)}{ultima}", ",".join(opciones)))
+            he.listas.append((f"{letra(c)}{ETB_PRIMERA}:{letra(c)}{ultima}", '"' + ",".join(opciones) + '"', None))
     he.ancho(ETB_COL_RES - 1, 2)
     for j, (enc, ancho, fmt) in enumerate(ETB_RES):
         he.poner(ETB_ENC, ETB_COL_RES + j, enc, estilo=s_enc)

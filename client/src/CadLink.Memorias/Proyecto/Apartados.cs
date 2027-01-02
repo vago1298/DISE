@@ -487,6 +487,9 @@ public static class ApartadosDeHojas
         CatalogoMemoria.Buscar(clave)?.Tramos?.FirstOrDefault(t => t.Titulo == titulo)
         ?? throw new InvalidOperationException($"El libro «{clave}» no tiene el tramo «{titulo}».");
 
+    /// <summary>El elemento del libro de cargas de antes (ronda 27: el de su lugar es el de las NTC 2023).</summary>
+    public const string ClaveCargasAnterior = "cargas:anterior";
+
     /// <summary>El elemento del analisis sismico de las NTC 2023 (el mismo libro que «regularidad», desde ESPECTRO NTC 2023).</summary>
     public const string ClaveSismoNtc = "regularidad:ntc-2023";
 
@@ -515,7 +518,11 @@ public static class ApartadosDeHojas
     {
         var analisis = new List<ElementoDeHojas>
         {
-            Libro("cargas", "Análisis de cargas", "Cargas muertas, vivas y materiales por nivel"),
+            Libro("cargas", "Análisis de cargas (NTC 2023)", "Losas, muros, tinacos y equipos: capas, carga muerta, carga viva y resumen"),
+
+            // Ronda 27: el libro de antes, con sus macros de los Load Sets de ETABS, sigue a la mano (ya no es el de la memoria).
+            new(ClaveCargasAnterior, "Análisis de cargas anterior (Load Sets de ETABS)",
+                "El libro de antes: usos, materiales y «SINCRONIZAR CON ETABS»", CatalogoMemoria.CargasAnterior),
             Libro(CatalogoMemoria.ClaveViento, "Viento (MDOC Viento, CFE 2020)", "Presiones de diseño por viento; se calcula en su pestaña"),
             // El libro de sismo trae los dos analisis (ronda 18: «separa el analisis sismico del MOC 2015 con el de la NTC 2023»): cada
             // uno con sus hojas (los tramos del catalogo), el de las NTC 2023 desde ESPECTRO NTC 2023. Es el mismo libro y la misma copia.
@@ -683,7 +690,9 @@ public static class ApartadosDeHojas
         // mismo pendiente, el segundo tiene que saber cuál era aunque el primero ya lo haya llenado.
         var definicion = Definicion().Apartados;
         var nuevos = new List<LibroNuevo>();
-        var catalogo = CatalogoMemoria.Hojas.Where(h => h.Archivo.Length > 0).Select(h => h.Archivo).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // Los de antes que siguen en Plantillas/Hojas (el libro de cargas con sus Load Sets, ronda 27) tampoco son nuevos: tienen su elemento.
+        var catalogo = CatalogoMemoria.Hojas.Concat(CatalogoMemoria.Anteriores).Where(h => h.Archivo.Length > 0).Select(h => h.Archivo)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         foreach (var archivo in archivos.Select(Path.GetFileName).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase)
                      .OrderBy(a => a, StringComparer.OrdinalIgnoreCase))

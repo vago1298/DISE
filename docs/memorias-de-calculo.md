@@ -3159,3 +3159,49 @@ Los botones de DATOS siguen disponibles en la barra de arriba del libro, que se 
 - **El diseño por lotes**: todos los tableros, los de un piso o los marcados; bordes por la geometría (cambiables); la tabla 3.4.2.1 con la distribución entre vecinos y el armado de menos acero; la nervada con el cálculo del libro del usuario (`DisenoDeLosaNervada`, comparado celda por celda) y las varillas propuestas; los iguales juntos. Las flechas siguen en la hoja FLECHAS: en el lote solo se avisa «revisar flecha».
 - **La memoria** (capítulo 3): la planta de cada piso con los tableros numerados y pintados por su estado, el dibujo de cada tipo de tablero (bordes achurados, franjas, momentos y armado) o el corte de la nervadura, y la tabla de resultados; la planta y los tableros, dos por hoja.
 - Pruebas: `tools/prueba-diseno` (76 a 79), `tools/prueba-macros-etabs` (`Losas.cs`, con «desplazamientos» o `solo losas`) y `tools/prueba-memorias` [42].
+
+## Ronda 27: el análisis de cargas hecho desde cero («2. ANALISIS DE CARGAS - NTC 2023.xlsx»)
+
+«rediséñame por completo el análisis de carga tanto para CadLink como para Excel, siento que no es tan sencillo de entender, crea uno desde 0 para ambos y que se vea en la memoria bien claro». El libro nuevo lo escribe `tools/hojas_ntc/analisis_cargas.py` (un .xlsx sin macros); después `tools/recalcular-libro` guarda los resultados del motor de CadLink (dice LISTO: todas las fórmulas las calcula el motor y, vuelto a abrir, da lo mismo). El libro de antes, «2. ANALISIS DE CARGAS.xlsm» (con sus macros de los Load Sets de ETABS), no cambió ni un byte: sigue en Plantillas/Hojas, se abre desde el apartado «Análisis» («cargas:anterior», `CatalogoMemoria.CargasAnterior`) y las memorias que lo traen salen como antes. El catálogo (1.3 ANÁLISIS DE CARGAS) propone el nuevo.
+
+### Las hojas
+
+| Hoja | Qué tiene |
+|---|---|
+| DATOS | El proyecto, el grupo (A o B) con sus factores de carga (NTC-CyA 2023, 3.4), la carga muerta adicional de las losas (5.1.2: 20 kg/m² por losa colada en el lugar y 20 más por la capa de mortero) y la tabla de cargas vivas W, Wa y Wm por destino (tabla 6.1.1). |
+| LOSAS | Un bloque por sistema de piso, cada uno con su área de impresión: nombre, «¿lo tiene el proyecto?», destino (lista), la tabla de capas (Capa/Material de la lista, espesor, peso volumétrico, carga, peso propio), Σ capas, tinaco o equipo, las dos adicionales de 5.1.2 con su inciso, **CM total**, peso propio, **CM sin el peso propio (ETABS y losas)**, **Wm**, Wa, W, servicio, **wu** y Fc·(CM + Wa). Los totales llevan el relleno azul claro. |
+| MUROS | Un bloque por muro: capas de una cara a la otra (aplanados y muro), peso por m², espesor total, altura y carga lineal w·h. |
+| EQUIPOS | Tinacos, calentador, tanque de gas: cantidad, peso lleno, peso total y carga por área de apoyo (la usa la losa que lo lleva). |
+| RESUMEN | Las tablas de losas (CM total, peso propio, CM sin peso propio, CV máx, CV inst., CV media, wu), muros y equipos, y la lista de los nombres definidos con lo que es cada uno. |
+| MATERIALES | El catálogo de la empresa (el de la hoja MATERIALES de antes), las 195 de las tablas 1.A y 1.B de la NTC-CyA 2023 (MÁXIMO o MÍNIMO) y 40 renglones de TUS MATERIALES (nombre `MAT_TUYOS`; los llena tu base de materiales como en el libro de antes). |
+
+Los sistemas de piso: ENTREPISO, BANOS, ESCALERA, AZOTEA, AZOTEA_TINACO y, del libro de antes que no eran losa maciza, VIGUETA (vigueta y bovedilla) y LOSACERO. Los muros: MURO1 (tabique) y MURO2 (block, «no lo tiene»). Un material que no está en la lista pesa 0 y la capa lo dice (Excel solo avisa).
+
+### Los nombres definidos (para ETABS, las losas y otros libros)
+
+Todos en RESUMEN, una celda cada uno, en kg/m² sin factorizar:
+
+```
+CM_<SISTEMA>      carga muerta SIN el peso propio de la losa (la que se asigna en ETABS y la que usa el diseño de las losas)
+CMT_<SISTEMA>     carga muerta total, con el peso propio
+PP_<SISTEMA>      peso propio (las capas con «Peso propio» = SI)
+CVMAX_<SISTEMA>   carga viva máxima Wm
+CVMED_<SISTEMA>   carga viva media W
+CVINST_<SISTEMA>  carga viva instantánea Wa
+WU_<SISTEMA>      carga de diseño FcM·CM total + FcV·Wm
+PESO_, ALTURA_, CARGA_<MURO>    kg/m², m, kg/m
+P_, W_<EQUIPO>                   kg, kg/m²
+NOMBRE_<CLAVE>    el nombre que escribió el usuario
+```
+
+`CM_`, `CVMAX_`, `CVMED_`, `CVINST_` y `PP_` son el contrato de `Calculo/SistemasDeCargas.cs` (ver `docs/losas-desde-etabs.md`, apartado 3): con el libro en la carpeta de la memoria, la vista de la losa en dos direcciones y de la nervada ofrece sus siete sistemas y los Shell Uniform Load Sets que se llaman como uno (ENTREPISO, AZOTEA…) lo toman solos. El libro se lee con los valores guardados: lo que se cambia en CadLink y se guarda llega a las losas.
+
+### En CadLink
+
+`Calculo/CargasNtc2023.cs` lee el libro por sus nombres (`CAPAS_k`, `TITULO_k`, `EQUIPO_k`, `ADIC_k` y los de RESUMEN). En la vista, cada sistema es una tarjeta: el corte de sus capas (SVG, a escala, con el rótulo de cada una y la carga viva arriba), la tabla de capas con el material en lista y el espesor editables, y los totales resaltados (`RenglonApp.Total`, «renglon total»).
+
+### En la memoria (1.3)
+
+`Salida/ArmadorMemoria.Cargas.cs` y `Salida/CargasEnLaMemoria.cs`: por cada sistema que el proyecto tiene, en su hoja, su subtítulo, el corte compacto (figura numerada, sin los renglones que ya dice la tabla) y su tabla (capas, Σ, adicionales de 5.1.2, CM total, peso propio, CM sin peso propio, cargas vivas, wu); después los equipos y el RESUMEN (CM total, CM sin peso propio, CV máx, CV media, CV inst. y wu por sistema; los muros con su carga lineal). El corte va del alto en que caben dos por hoja y, además, del que deja su tabla en la misma hoja (`AltoDelCorte`), y cada sistema empieza hoja: nunca queda un subtítulo suelto ni el corte separado de su tabla. En Word los cortes son EMF y las tablas, tablas de Word; a Excel no se le piden imágenes de esas hojas.
+
+Pruebas: `tools/prueba-memorias` [43] (`dotnet run -- cargas27`; `cargas27-demo [CARPETA]` escribe las vistas, los cortes y la memoria), con la memoria de punta a punta junto a la losa en dos direcciones leída de ETABS ([43.10]).

@@ -83,6 +83,8 @@ PP_<SISTEMA>      peso propio (solo informativo)
 
 aparece en la vista con sus valores (los guardados en el libro: `Calculo/SistemasDeCargas.cs`). Para cada Shell Uniform Load Set se escoge «por sus patrones» o «sistema X»; si el conjunto se llama como el sistema (ENTREPISO ↔ CM_ENTREPISO), se propone solo. La carpeta de plantillas no cuenta. La memoria usa los libros de la memoria.
 
+El libro que los da es «2. ANALISIS DE CARGAS - NTC 2023.xlsx» (ronda 27, `docs/memorias-de-calculo.md`, «el análisis de cargas hecho desde cero»): sus siete sistemas (ENTREPISO, BANOS, ESCALERA, AZOTEA, AZOTEA_TINACO, VIGUETA, LOSACERO) con CM_ sin el peso propio (y CMT_ con él, que no se usa aquí).
+
 ## 4. El diseño por lotes
 
 - Geometría (`CadLink.Diseno/Concreto/Losas/TablerosDelModelo.cs`): el rectángulo de cada área (si no es un rectángulo con lados en X y Y se usa el que la contiene y se avisa, 3.4.2.1 a); un área que cubre varios tableros se parte por las trabes y muros que la cruzan de lado a lado (se puede apagar); un borde es continuo si otros tableros del mismo piso comparten al menos la mitad de su largo.

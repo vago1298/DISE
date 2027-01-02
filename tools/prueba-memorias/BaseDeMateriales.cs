@@ -405,7 +405,8 @@ internal static class PruebaBaseDeMateriales
 
         Directory.CreateDirectory(carpeta);
         var p = EditorMemoria.Nueva(new DatosMemoria { Proyecto = "CASA DE PRUEBA" });
-        var entrada = CatalogoMemoria.Buscar("cargas")!;
+        // Ronda 27: el libro de antes (el de 1.3 es ahora el de las NTC 2023, con su prueba [42]).
+        var entrada = CatalogoMemoria.CargasAnterior;
         var rel = ExportadorExcel.CopiarPlantilla(Path.Combine(hojas, entrada.Archivo), carpeta);
         var libro = LibroConFormato.Abrir(ArchivoMemoria.Absoluta(carpeta, rel));
         var propuestas = CatalogoMemoria.HojasPropuestas(entrada, libro.Hojas.Select(h => (h.Nombre, h.Oculta)).ToList());
