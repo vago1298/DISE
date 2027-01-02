@@ -322,6 +322,19 @@ public static class CatalogoMemoria
 
     public static HojaCatalogo? Buscar(string? clave) => Hojas.FirstOrDefault(h => h.Clave == clave);
 
+    /// <summary>¿«archivo» es ese libro o una copia suya («... (2).xlsm»)? Por el nombre, sin la carpeta.</summary>
+    public static bool EsElLibro(string? archivo, HojaCatalogo entrada) =>
+        !string.IsNullOrWhiteSpace(archivo) && entrada.Archivo.Length > 0
+        && string.Equals(Regex.Replace(Path.GetFileNameWithoutExtension(archivo.Replace('\\', '/').Split('/')[^1]), @"\s*\(\d+\)$", string.Empty),
+            Path.GetFileNameWithoutExtension(entrada.Archivo), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Ronda 28: el libro de antes que tiene ese archivo en el lugar de «clave» (el de cargas con sus Load Sets en 1.3), o null. Es el
+    /// que ya no se ofrece: si la memoria ya trae el de su lugar, el de antes no ocupa otra sección.
+    /// </summary>
+    public static HojaCatalogo? AnteriorDe(string? clave, string? archivo) =>
+        clave is null ? null : Anteriores.FirstOrDefault(a => a.Clave == clave && EsElLibro(archivo, a));
+
     /// <summary>Los tramos del libro de sismo: el analisis del MDOC CFE 2015 y, desde su hoja ESPECTRO NTC 2023, el de las NTC 2023.</summary>
     public const string TramoMoc2015 = "MOC 2015";
 

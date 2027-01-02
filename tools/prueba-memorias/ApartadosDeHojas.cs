@@ -64,8 +64,9 @@ internal static class PruebaApartados
             panel.LibrosNuevos.Count == 0, string.Join(", ", panel.LibrosNuevos.Select(l => l.Archivo)));
 
         string Claves(string apartado) => string.Join(" ", panel.Apartados.First(a => a.Clave == apartado).Elementos.Select(e => e.Clave));
-        Check("análisis: cargas (el de las NTC 2023 y, ronda 27, el de antes con sus Load Sets), viento (MDOC), sismo dinámico del MDOC CFE 2015 y el de las NTC 2023 (el mismo libro, separados) y modos de vibrar",
-            Claves("analisis") == "cargas " + ApartadosDeHojas.ClaveCargasAnterior + " viento regularidad " + ApartadosDeHojas.ClaveSismoNtc + " modos", Claves("analisis"));
+        // Ronda 28: «en el análisis de cargas solo debe ser una sección, no dos»: el de antes ya no sale en el panel.
+        Check("análisis: cargas (solo el de las NTC 2023: ronda 28, el de antes ya no sale), viento (MDOC), sismo dinámico del MDOC CFE 2015 y el de las NTC 2023 (el mismo libro, separados) y modos de vibrar",
+            Claves("analisis") == "cargas viento regularidad " + ApartadosDeHojas.ClaveSismoNtc + " modos", Claves("analisis"));
         // Ronda 27: la losa maciza de la empresa ya no va en el panel (queda la de dos direcciones, la más completa); sigue en el catálogo.
         Check("sistema de piso: las dos losas macizas (una y dos direcciones), la losa nervada en el lugar de la aligerada, los pendientes (vigueta y bovedilla, losacero) y la losa de escalera",
             Claves("piso") == "losa-una-direccion losa-dos-direcciones losa-nervada pendiente:vigueta-bovedilla pendiente:losacero escalera",
@@ -103,9 +104,9 @@ internal static class PruebaApartados
         Check("ronda 27: la losa maciza de la empresa no sale en el panel pero sigue en el catálogo (las memorias que la traen la abren)",
             CatalogoMemoria.FueraDelPanel.SetEquals(new[] { "losa-maciza" }) && !porClave.ContainsKey("losa-maciza") && CatalogoMemoria.Buscar("losa-maciza") is not null);
         var repetidos = porClave.Where(kv => kv.Value > 1 && kv.Key != "acero" && kv.Key != "regularidad" && kv.Key != "cargas").Select(kv => kv.Key).ToList();
-        Check("cada uno en un solo lugar; el de acero en varios (una hoja por elemento), el de sismo en dos (MOC 2015 y NTC 2023) y el lugar de cargas en dos (el libro nuevo y el de antes)",
-            repetidos.Count == 0 && porClave.GetValueOrDefault("acero") == 11 && porClave.GetValueOrDefault("regularidad") == 2 && porClave.GetValueOrDefault("cargas") == 2,
-            $"repetidos: {string.Join(", ", repetidos)}; acero en {porClave.GetValueOrDefault("acero")}; sismo en {porClave.GetValueOrDefault("regularidad")}");
+        Check("cada uno en un solo lugar; el de acero en varios (una hoja por elemento), el de sismo en dos (MOC 2015 y NTC 2023) y el de cargas en uno (ronda 28: el de antes ya no sale en el panel)",
+            repetidos.Count == 0 && porClave.GetValueOrDefault("acero") == 11 && porClave.GetValueOrDefault("regularidad") == 2 && porClave.GetValueOrDefault("cargas") == 1,
+            $"repetidos: {string.Join(", ", repetidos)}; acero en {porClave.GetValueOrDefault("acero")}; sismo en {porClave.GetValueOrDefault("regularidad")}; cargas en {porClave.GetValueOrDefault("cargas")}");
         Check("los elementos de acero llevan sus hojas (van a la primera); los demás, las del libro (el de sismo, las de su tramo)",
             panel.Elementos.Where(e => e.Entrada?.Clave == "acero").All(e => e.Hojas is { Count: > 0 })
             && panel.Elementos.Where(e => e.Entrada is { } x && x.Clave != "acero").All(e => e.Hojas is null)

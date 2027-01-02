@@ -218,6 +218,38 @@ public static partial class EditorMemoria
         return deOtro ? ocupado : null;
     }
 
+    /// <summary>
+    /// Ronda 28: la seccion de «clave» que tiene el otro libro de ese lugar (el de antes, CatalogoMemoria.Anteriores, o el de ahora),
+    /// si «archivo» es uno de los dos y la seccion tiene el otro; o null. «luego en el análisis de cargas solo debe ser una sección».
+    /// </summary>
+    private static SeccionMemoria? LugarDelOtroLibro(ProyectoMemoria p, string? clave, string archivo)
+    {
+        if (clave is null || CatalogoMemoria.Buscar(clave) is not { } actual || !CatalogoMemoria.Anteriores.Any(a => a.Clave == clave))
+        {
+            return null;
+        }
+
+        var esAnterior = CatalogoMemoria.AnteriorDe(clave, archivo) is not null;
+
+        if (!esAnterior && !CatalogoMemoria.EsElLibro(archivo, actual))
+        {
+            return null;
+        }
+
+        return p.Secciones.FirstOrDefault(s => s.Plantilla == clave && s.Fuente is { Archivo.Length: > 0 } f
+                                               && (esAnterior ? CatalogoMemoria.EsElLibro(f.Archivo, actual) : CatalogoMemoria.AnteriorDe(clave, f.Archivo) is not null));
+    }
+
+    /// <summary>
+    /// Ronda 28: ¿la seccion es la del libro de antes de su lugar (1.3 con «2. ANALISIS DE CARGAS.xlsm») y la memoria ya tiene, en otra
+    /// seccion incluida de ese lugar, el libro de ahora? Entonces no sale en el documento ni toma numero: el analisis de cargas es una
+    /// sola seccion. Una memoria que solo trae el de antes sale como siempre.
+    /// </summary>
+    public static bool TapadaPorElLibroDeAhora(ProyectoMemoria p, SeccionMemoria s) =>
+        s.Fuente is { Archivo.Length: > 0 } f && CatalogoMemoria.AnteriorDe(s.Plantilla, f.Archivo) is not null
+        && CatalogoMemoria.Buscar(s.Plantilla) is { } actual
+        && p.Secciones.Any(o => !ReferenceEquals(o, s) && o.Incluir && o.Plantilla == s.Plantilla && CatalogoMemoria.EsElLibro(o.Fuente?.Archivo, actual));
+
     public static SeccionMemoria? LugarLibre(ProyectoMemoria p, string? clave) =>
         clave is null ? null : p.Secciones.FirstOrDefault(s => s.Plantilla == clave && s.Fuente is null);
 
@@ -254,7 +286,9 @@ public static partial class EditorMemoria
         SeccionMemoria s;
         // El lugar libre, o uno que llenó otro libro con una hoja de mas (el de sismo llena 2.3.3
         // con su MASA PARTICIPATIVA): el libro propio de ese lugar (MODOS DE VIBRACION) lo toma.
-        var libre = LugarLibre(p, entrada?.Clave) ?? LugarDeAdicional(p, entrada?.Clave);
+        // Ronda 28: el lugar que tiene el otro libro de ese mismo lugar (1.3 con el libro de cargas de antes y se agrega el de las
+        // NTC 2023, o al reves): se cambia el libro y queda una sola seccion.
+        var libre = LugarLibre(p, entrada?.Clave) ?? LugarDeAdicional(p, entrada?.Clave) ?? LugarDelOtroLibro(p, entrada?.Clave, archivoRelativo);
         var nueva = libre is null;
 
         if (libre is not null)
@@ -601,7 +635,7 @@ public static partial class EditorMemoria
                 excluidoDesde = int.MaxValue;
             }
 
-            if (!s.Incluir || nivel > excluidoDesde)
+            if (!s.Incluir || nivel > excluidoDesde || TapadaPorElLibroDeAhora(p, s))
             {
                 excluidoDesde = Math.Min(excluidoDesde, nivel);
                 continue;
@@ -652,7 +686,7 @@ public static partial class EditorMemoria
                 excluidoDesde = int.MaxValue;
             }
 
-            if (!s.Incluir || nivel > excluidoDesde)
+            if (!s.Incluir || nivel > excluidoDesde || TapadaPorElLibroDeAhora(p, s))
             {
                 excluidoDesde = Math.Min(excluidoDesde, nivel);
                 continue;

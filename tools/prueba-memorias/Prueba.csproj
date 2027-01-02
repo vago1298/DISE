@@ -24,4 +24,9 @@
     <ProjectReference Include="..\..\client\src\CadLink.Memorias\CadLink.Memorias.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Ronda 28 ([44]): los anchos de los paneles de la App (sin WPF), para probarlos sobre un archivo de prueba. -->
+    <Compile Include="..\..\client\src\CadLink.App\AnchosDePaneles.cs" Link="App\AnchosDePaneles.cs" />
+  </ItemGroup>
+
 </Project>

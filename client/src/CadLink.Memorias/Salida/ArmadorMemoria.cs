@@ -438,6 +438,14 @@ public sealed partial class ArmadorMemoria
     /// <summary>Lo que cabe a lo alto de la hoja del cuerpo (pt), para partir las tablas largas.</summary>
     public const double AltoUtilPt = 590;
 
+    /// <summary>Lo que mide un parrafo normal de la memoria (Arial de 12 pt, renglones de 13.8 pt, 8 pt despues), pt; a lo largo, con aire.</summary>
+    public static double AltoDeParrafoPt(string texto, double anchoUtilPt)
+    {
+        var ancho = Math.Max(100, anchoUtilPt - 40);
+        var renglones = Math.Max(1, Math.Ceiling(EmfDeEscena.AnchoEnArial(texto ?? string.Empty, 12, false) * 1.05 / ancho));
+        return (renglones * 13.8) + 8;
+    }
+
     /// <summary>
     /// Los pedazos que van como imagen de Excel (secciones con «ComoImagen»), cada uno con lo que
     /// se oculta al copiarlo. «vivos»: lo que Excel tiene ahora (para saber que renglones no
@@ -916,6 +924,7 @@ public sealed partial class ArmadorMemoria
                 // La dibuja CadLink, con Excel y sin Excel, justo debajo de su tabla (la del espectro: hasta 3 s desde la ronda 23), con los
                 // valores de sus celdas (los de Excel en pantalla, si esta abierto). Una que CadLink no sabe dibujar (de
                 // barras, de area) sale como imagen de Excel, si la hay.
+
                 if (GraficaDeLaMemoria(libro, ruta, hoja, grafico, vivos) is { } escena)
                 {
                     doc.Cuerpo.Add(new BloqueCroquis(escena, Path.GetFileName(ruta), hoja.Nombre, grafico));
@@ -933,6 +942,7 @@ public sealed partial class ArmadorMemoria
 
                 // Lo que va despues de la ultima entrada de la hoja (el mapa sismico, despues de la grafica del espectro).
                 DiagramaDespues(indice);
+
                 continue;
             }
 

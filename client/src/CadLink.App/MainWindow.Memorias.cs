@@ -2367,6 +2367,9 @@ public partial class MainWindow
             await wv.EnsureCoreWebView2Async(await EntornoWebAsync());
             wv.CoreWebView2.Settings.AreDevToolsEnabled = false;
             wv.CoreWebView2.Settings.IsStatusBarEnabled = false;
+
+            // Ronda 28: la página avisa en qué hoja se está y cuántas lleva («Hoja 12 de 63», MainWindow.Paneles.cs).
+            wv.CoreWebView2.WebMessageReceived += OnMemoriaVistaMensaje;
             wv.CoreWebView2.NavigationCompleted += async (_, _) =>
             {
                 try

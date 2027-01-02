@@ -81,6 +81,7 @@ internal static class Program
     private const string Titulo42 = "[42] Ronda 27: los tableros de losa maciza y de losa nervada leídos de ETABS o SAP2000, diseñados de una vez, en la vista y en la memoria (planta, tableros y resultados), el análisis de cargas de la memoria y una sola losa en dos direcciones en el panel";
     private const string Titulo44 = "[44] Ronda 28: las losas leídas de ETABS o SAP2000 sin las escaleras (ESCALERA en el nombre o en las notas de su propiedad) ni la losacero, los momentos del modelo comparados con los coeficientes (se diseña con el mayor) y en la memoria la planta de cada piso, el más crítico de cada piso fuera del índice, dos por hoja, y las tablas de Word";
     private const string Titulo43 = "[43] Ronda 27: el análisis de cargas hecho desde cero («2. ANALISIS DE CARGAS - NTC 2023.xlsx»): el libro, sus cuentas, sus nombres para otros programas, TUS MATERIALES, la vista con el corte de las capas, el catálogo y 1.3 en la memoria";
+    private const string Titulo45 = "[45] Ronda 28: «Hoja 12 de 63» abajo de la vista previa, los paneles de los lados que se ajustan (y se recuerdan) y una sola sección de análisis de cargas";
 
     private const string Titulo41 = "[41] Ronda 26: 2.1.1 sin fondo, la malla de ETABS en los modos y los desplazamientos, dos figuras por hoja, 2.1.2 con los estados de carga y las combinaciones, la barra azul del índice y DATOS y MASA PARTICIPATIVA solo en Excel";
     private const string Titulo34 = "[34] Cómo se mueve el edificio: los desplazamientos de servicio y de colapso en 3D en 2.3.6 y 2.3.7, debajo de sus tablas (figuras numeradas, SVG y EMF), y el cortante basal del recuadro contra sus tres mínimos";
@@ -418,6 +419,20 @@ internal static class Program
         {
             Console.WriteLine(Titulo41);
             PruebaRonda26.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(Path.GetTempPath(), "prueba-memorias-ronda26"), Check);
+            Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
+            return Fallos.Count == 0 ? 0 : 1;
+        }
+
+        if (args.Length >= 1 && args[0] == "ui28-mapa")
+        {
+            return PruebaUi28.DemoDelMapa(Path.Combine(plantillas, "Hojas"), args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "prueba-memorias", "ui28-mapa"));
+        }
+
+        // «dotnet run -- ui28»: solo la seccion [45] (ronda 28: la hoja en que se esta, los paneles que se ajustan, una sola seccion de cargas).
+        if (args.Length >= 1 && args[0] == "ui28")
+        {
+            Console.WriteLine(Titulo45);
+            PruebaUi28.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(Path.GetTempPath(), "prueba-memorias-ui28"), Check);
             Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
             return Fallos.Count == 0 ? 0 : 1;
         }
@@ -940,8 +955,9 @@ internal static class Program
         PruebaCargas27.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "cargas27"), Check);
 
         Console.WriteLine();
-        Console.WriteLine(Titulo44);
+        Console.WriteLine(Titulo45);
         PruebaLosas28.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "losas28"), Check);
+        PruebaUi28.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "ui28"), Check);
 
         Console.WriteLine();
         Console.WriteLine(new string('=', 60));
