@@ -34,8 +34,9 @@ namespace CadLink.Memorias.Calculo;
 /// (RespuestaEnRocaDeHoja.CalcularConProdisis); o el boton del espectro para ETABS y el cortante basal, que escribe su celda
 /// (EspectroDelCortante).</param>
 /// <param name="Texto">Un texto libre (el nombre de un caso de ETABS para DESPLAZAMIENTOS HORIZONTALES): se guarda tal cual, sin revisar que sea numero.</param>
+/// <param name="Json">Ronda 27: un JSON (los ajustes de las losas leidas de ETABS, AjustesDeLosas): largo, se guarda si es un objeto JSON.</param>
 public sealed record DatoDeHoja(int Columna, string Nombre, string Que, IReadOnlyList<string>? Opciones, (double Min, double Max)? Rango = null,
-    bool SoloCadLink = false, bool Calcula = false, bool Texto = false);
+    bool SoloCadLink = false, bool Calcula = false, bool Texto = false, bool Json = false);
 
 /// <summary>Los datos que CadLink guarda sin celda (hoy, los de la respuesta en roca de PRODISIS de ESPECTRO (ER)).</summary>
 public static class DatosDeHoja
@@ -74,6 +75,10 @@ public static class DatosDeHoja
 
         // Ronda 23: «Líneas» o «Extruido» en la vista 3D de los modos y de DESPLAZAMIENTOS HORIZONTALES (EstiloDeVista3D); la memoria lo sigue.
         new DatoDeHoja(15, EstiloDeVista3D.Dato, "vista 3D (líneas o extruido)", EstiloDeVista3D.Opciones),
+
+        // Ronda 27: lo que se cambia en la vista de las losas leidas de ETABS o SAP2000 (los tableros escogidos, las cargas, los
+        // bordes y los parametros), un JSON (AjustesDeLosas); CadLink vuelve a diseñar todos los tableros con el.
+        new DatoDeHoja(AjustesDeLosas.Columna, AjustesDeLosas.Dato, "ajustes de los tableros leídos de ETABS o SAP2000", null, Json: true),
     };
 
     public static DatoDeHoja? DeColumna(int columna) => Todos.FirstOrDefault(d => d.Columna == columna);
@@ -164,6 +169,21 @@ public sealed partial class LibroCalculo
                 EspectroDelCortante.Dato => EspectroDelCortante.Escribir(this, t, out error),
                 _ => RespuestaEnRocaDeHoja.CalcularConProdisis(this, hoja, t, out error),
             };
+        }
+
+        if (d.Json)
+        {
+            // Un objeto JSON de una linea, sin caracteres de control; si no lo es, no se guarda (la pagina lo vuelve a mandar bien).
+            var json = new string(t.Where(ch => !char.IsControl(ch)).ToArray()).Trim();
+
+            if (json.Length > AjustesDeLosas.Maximo || !AjustesDeLosas.EsValido(json))
+            {
+                error = $"{d.Que}: no se entendieron (se quedan los de antes).";
+                return false;
+            }
+
+            PonerDato(hoja, d.Nombre, json);
+            return true;
         }
 
         if (d.Texto)

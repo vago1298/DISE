@@ -66,8 +66,9 @@ internal static class PruebaApartados
         string Claves(string apartado) => string.Join(" ", panel.Apartados.First(a => a.Clave == apartado).Elementos.Select(e => e.Clave));
         Check("análisis: cargas, viento (MDOC), sismo dinámico del MDOC CFE 2015 y el de las NTC 2023 (el mismo libro, separados) y modos de vibrar",
             Claves("analisis") == "cargas viento regularidad " + ApartadosDeHojas.ClaveSismoNtc + " modos", Claves("analisis"));
-        Check("sistema de piso: las tres losas macizas, la losa nervada en el lugar de la aligerada, los pendientes (vigueta y bovedilla, losacero) y la losa de escalera",
-            Claves("piso") == "losa-maciza losa-una-direccion losa-dos-direcciones losa-nervada pendiente:vigueta-bovedilla pendiente:losacero escalera",
+        // Ronda 27: la losa maciza de la empresa ya no va en el panel (queda la de dos direcciones, la más completa); sigue en el catálogo.
+        Check("sistema de piso: las dos losas macizas (una y dos direcciones), la losa nervada en el lugar de la aligerada, los pendientes (vigueta y bovedilla, losacero) y la losa de escalera",
+            Claves("piso") == "losa-una-direccion losa-dos-direcciones losa-nervada pendiente:vigueta-bovedilla pendiente:losacero escalera",
             Claves("piso"));
         Check("muros estructurales: muros de carga (Rev. Muros, mampostería y concreto), muros de concreto armado, cadenas y castillos",
             Claves("muros") == "muros muros-concreto cadenas", Claves("muros"));
@@ -97,8 +98,10 @@ internal static class PruebaApartados
 
         // ---- Cada libro del catálogo en un solo lugar
         var porClave = panel.Elementos.Where(e => e.Entrada is not null).GroupBy(e => e.Entrada!.Clave).ToDictionary(g => g.Key, g => g.Count());
-        var faltan = CatalogoMemoria.Hojas.Where(h => !porClave.ContainsKey(h.Clave)).Select(h => h.Clave).ToList();
-        Check($"los {CatalogoMemoria.Hojas.Count} libros del catálogo tienen su lugar en algún apartado", faltan.Count == 0, string.Join(", ", faltan));
+        var faltan = CatalogoMemoria.Hojas.Where(h => !porClave.ContainsKey(h.Clave) && !CatalogoMemoria.FueraDelPanel.Contains(h.Clave)).Select(h => h.Clave).ToList();
+        Check($"los {CatalogoMemoria.Hojas.Count - CatalogoMemoria.FueraDelPanel.Count} libros del catálogo que van en el panel tienen su lugar en algún apartado", faltan.Count == 0, string.Join(", ", faltan));
+        Check("ronda 27: la losa maciza de la empresa no sale en el panel pero sigue en el catálogo (las memorias que la traen la abren)",
+            CatalogoMemoria.FueraDelPanel.SetEquals(new[] { "losa-maciza" }) && !porClave.ContainsKey("losa-maciza") && CatalogoMemoria.Buscar("losa-maciza") is not null);
         var repetidos = porClave.Where(kv => kv.Value > 1 && kv.Key != "acero" && kv.Key != "regularidad").Select(kv => kv.Key).ToList();
         Check("cada uno en un solo lugar; el de acero en varios (una hoja por elemento) y el de sismo en dos (MOC 2015 y NTC 2023)",
             repetidos.Count == 0 && porClave.GetValueOrDefault("acero") == 11 && porClave.GetValueOrDefault("regularidad") == 2,
@@ -194,7 +197,7 @@ internal static class PruebaApartados
         var piso = conNuevos.Apartados.First(a => a.Clave == "piso").Elementos;
         var i1 = piso.ToList().FindIndex(e => e.Clave == "libro:LOSACERO 1.xlsx");
         Check("el libro nuevo toma el lugar de su pendiente, con su nombre; un segundo del mismo pendiente va justo después",
-            i1 == 5 && piso[i1].Titulo == "Losacero" && piso[i1 + 1].Clave == "libro:LOSACERO 2.xlsx" && piso[i1 + 1].Titulo == "LOSACERO 2"
+            i1 == 4 && piso[i1].Titulo == "Losacero" && piso[i1 + 1].Clave == "libro:LOSACERO 2.xlsx" && piso[i1 + 1].Titulo == "LOSACERO 2"
             && piso.All(e => e.Clave != "pendiente:losacero") && piso[i1].EsLibroNuevo,
             string.Join(" ", piso.Select(e => e.Clave)));
         var cim = conNuevos.Apartados.First(a => a.Clave == "cimentacion").Elementos;
@@ -337,7 +340,7 @@ internal static class PruebaApartados
         var cerrados = panel.Renglones(estado, EstadoDeLaMemoria.SinMemoria, hojasDe);
         Check("con todo cerrado se ven los seis apartados, sin «Otros libros» (está vacío), cada uno con su cuenta",
             cerrados.Count == 6 && cerrados.All(r => r.Tipo == TipoDeRenglon.Apartado && !r.Abierto)
-            && cerrados[4].Detalle == "12 cálculos · 1 pendiente" && cerrados[1].Detalle == "5 cálculos · 2 pendientes",
+            && cerrados[4].Detalle == "12 cálculos · 1 pendiente" && cerrados[1].Detalle == "4 cálculos · 2 pendientes",
             string.Join(" | ", cerrados.Select(r => $"{r.Titulo}: {r.Detalle}")));
 
         // Una memoria con el libro de acero (sus hojas por omisión y la placa base) y la losa maciza.

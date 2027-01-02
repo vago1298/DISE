@@ -529,16 +529,23 @@ public static class ApartadosDeHojas
         // La losa de escalera va aquí y no en concreto: el catálogo de la empresa la pone en el
         // capítulo 3, Sistema de piso, y el libro la diseña como losa en una dirección. Así está
         // donde también está en la memoria.
+        //
+        // Ronda 27: «compara esas 2 formas de calcular una losa en dos direcciones y quédate con la más completa». Queda una sola
+        // «Losa maciza en dos direcciones»: el libro LOSA EN DOS DIRECCIONES - NTC 2023 (el del motor de CadLink.Diseno, con la
+        // distribución entre tableros vecinos, las franjas de columna, cada lecho con su peralte, la hoja FLECHAS y «Leer de
+        // ETABS» para diseñar todos los tableros del modelo). El de la empresa (LOSA MACIZA - NTC 2023 - FINAL ACTUALIZADO) sale
+        // del panel pero sigue en el catálogo: las memorias que ya lo traen lo abren y lo imprimen como siempre
+        // (docs/losas-desde-etabs.md, la comparación).
         var piso = new List<ElementoDeHojas>
         {
-            Libro("losa-maciza", "Losa maciza (de la empresa)", "Tableros de entrepiso y azotea por el método de coeficientes (NTC-Concreto 2023)"),
             Libro("losa-una-direccion", "Losa maciza en una dirección", "Franjas continuas con alternancia de la carga viva (NTC-Concreto 2023)"),
-            Libro("losa-dos-direcciones", "Losa maciza en dos direcciones", "Tableros perimetralmente apoyados, tabla 3.4.2.1 (NTC-Concreto 2023)"),
+            Libro("losa-dos-direcciones", "Losa maciza en dos direcciones",
+                "Tableros perimetralmente apoyados, tabla 3.4.2.1 (NTC-Concreto 2023); lee de ETABS o SAP2000 y diseña todos los tableros"),
             // La losa aligerada que faltaba: en las NTC (6.7.2.6) es la losa plana con casetones, y
             // este libro es esa, con sus nervaduras de 6.7.8, apoyada en columnas sin capitel. Otro
             // libro de losa aligerada (con capitel, sobre trabes) entra solo al final de este apartado.
             Libro("losa-nervada", "Losa aligerada (nervada en dos direcciones)",
-                "Losa encasetonada sin capitel sobre columnas: nervaduras, zona maciza, punzonamiento y firme (NTC-Concreto 2023)"),
+                "Losa encasetonada sin capitel sobre columnas: nervaduras, zona maciza, punzonamiento y firme (NTC-Concreto 2023); lee de ETABS o SAP2000 y diseña todos los tableros"),
             Pendiente("vigueta-bovedilla", "Vigueta y bovedilla", "Sistema de piso de vigueta y bovedilla",
                 Pend("DISEÑO DE LOSA DE VIGUETA Y BOVEDILLA", "VIGUETA", "BOVEDILLA")),
             Pendiente("losacero", "Losacero", "Losa de concreto sobre lámina de acero (sección compuesta)",

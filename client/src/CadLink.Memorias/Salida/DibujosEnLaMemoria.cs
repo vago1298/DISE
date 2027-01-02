@@ -129,6 +129,8 @@ public static class DibujosDeLaMemoria
         new MapaSismicoEnLaMemoria(),
         new ModosEnLaMemoria(),
         new DesplazamientosEnLaMemoria(),
+        // Ronda 27: la planta, los tableros y los resultados de las losas leidas de ETABS o SAP2000.
+        new LosasEnLaMemoria(),
     };
 
     /// <summary>Lo que va entre dos escenas, px.</summary>

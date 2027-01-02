@@ -69,6 +69,13 @@ public static class CatalogoMemoria
         ["regularidad"] = new[] { "DATOS", "MASA PARTICIPATIVA" },
     };
 
+    /// <summary>
+    /// Ronda 27: los libros del catálogo que ya no salen en el panel de hojas (Apartados), pero siguen aquí para que las memorias que ya
+    /// los traen los abran, los calculen y los impriman como siempre. «compara esas 2 formas de calcular una losa en dos direcciones y
+    /// quédate con la más completa»: queda LOSA EN DOS DIRECCIONES - NTC 2023 (docs/losas-desde-etabs.md).
+    /// </summary>
+    public static readonly IReadOnlySet<string> FueraDelPanel = new HashSet<string>(StringComparer.Ordinal) { "losa-maciza" };
+
     /// <summary>¿CadLink no muestra esa hoja del libro de la entrada en sus listas de hojas (SoloEnExcel)?</summary>
     public static bool OcultaEnCadLink(HojaCatalogo? entrada, string hoja) =>
         entrada is not null && SoloEnExcel.TryGetValue(entrada.Clave, out var l)

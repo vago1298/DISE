@@ -112,6 +112,14 @@ public static class GeneradorApp
             sb.Append(DesplazamientosHtml.Css(oscuro));
         }
 
+        // Y lo de los tableros leidos de ETABS o SAP2000 (LosasHtml, ronda 27).
+        var losas = app.Losas;
+
+        if (losas is not null)
+        {
+            sb.Append(LosasHtml.Css(oscuro));
+        }
+
         sb.Append("</style></head><body>");
 
         sb.Append("<header><div class=\"marca\">").Append(H(titulo)).Append("</div><div class=\"sub\">")
@@ -242,6 +250,9 @@ public static class GeneradorApp
                     case DesplazamientosApp dz:
                         sb.Append(DesplazamientosHtml.Cabeza(dz));
                         break;
+                    case LosasApp la:
+                        sb.Append(LosasHtml.Bloque(la));
+                        break;
                     case GraficaApp g:
                         sb.Append("<div class=\"grafica\" id=\"g").Append(g.Indice.ToString(Inv)).Append("\"></div>");
                         break;
@@ -331,6 +342,12 @@ public static class GeneradorApp
         if (despl is not null && DesplazamientosHtml.Datos(despl, oscuro) is { } datosDz)
         {
             sb.Append("<script>window.__despl=").Append(datosDz).Append(";</script>").Append(SolidosHtml.Script).Append(DesplazamientosHtml.Script);
+        }
+
+        // El de los tableros leidos de ETABS o SAP2000, despues del de la pagina (usa el manejador de los datos).
+        if (losas is not null)
+        {
+            sb.Append(LosasHtml.Script);
         }
 
         sb.Append("</body></html>");

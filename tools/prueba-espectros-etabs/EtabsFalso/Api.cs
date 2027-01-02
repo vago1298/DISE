@@ -587,6 +587,16 @@ public class wDatabaseTables : cDatabaseTables
             return 0;
         }
 
+        // Ronda 27: los Shell Uniform Load Sets y sus asignaciones para las losas (Cargas.cs), si la prueba los encendio.
+        if (ModeloFalsoDeCargas.ParaMostrar(TableKey) is { } cargas)
+        {
+            FieldsKeysIncluded = cargas.Campos;
+            TableData = cargas.Datos;
+            NumberRecords = cargas.Datos.Length / cargas.Campos.Length;
+            TableVersion = 1;
+            return 0;
+        }
+
         // Las del libro de sismo (Sismo.cs), si el inventario las encendio.
         if (ModeloFalsoSismico.Tabla(TableKey) is { } sismica)
         {

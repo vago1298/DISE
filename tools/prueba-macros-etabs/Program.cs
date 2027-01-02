@@ -41,6 +41,7 @@ Directory.CreateDirectory(salida);
 
 // Una o varias secciones nada mas (la maquina se queda sin memoria con todas juntas):
 //   dotnet run --no-build -- solo niveles espectros trabes muros columnas zapatas acero vigahss mampo conexion modos desplazamientos modo cargas sinexcel inventario fluidez ordenamiento pisos
+//   (ronda 27: «losas» va con «desplazamientos»; sola: solo losas)
 //   (mampo tambien por partes: mampo1 mampo2 mampo3)
 var solo = args.Length > 1 && args[0] == "solo" ? new HashSet<string>(args.Skip(1), StringComparer.OrdinalIgnoreCase) : null;
 bool Toca(string seccion) => solo is null || solo.Contains(seccion);
@@ -232,6 +233,11 @@ if (Toca("modos")) PruebaCargas26.Todo(Check);
 // «Leer desplazamientos de ETABS / SAP2000» de la vista de DESPLAZAMIENTOS HORIZONTALES: SERVICIO X/Y y SX_DIN/SY_DIN, sus
 // envolventes, los nombres, las fallas de la API y lo guardado en la parte de CadLink (Desplazamientos.cs).
 if (Toca("desplazamientos")) PruebaDesplazamientos.Todo(hojas, salida, Check);
+
+// ---------------------------------------------------------------- losas de ETABS y SAP2000 (ronda 27)
+// «Leer de ETABS / SAP2000» de la losa en dos direcciones y de la nervada: las losas, sus propiedades, sus cargas (patrones y Shell
+// Uniform Load Sets), sus apoyos y lo que diseña la vista (Losas.cs). Va con «desplazamientos» (su grupo) o sola con «losas».
+if (Toca("desplazamientos") || Toca("losas")) PruebaLosas.Todo(hojas, salida, Check);
 
 // ---------------------------------------------------------------- el modo de conexion
 // «ETABS 21» (ETABSv1.dll y SAP2000v1.dll, por omision) o «ETABS 22+» (CSiAPIv1.dll, la libreria comun

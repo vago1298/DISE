@@ -48,6 +48,10 @@ namespace CadLink.Memorias.Macros;
 //      desplazamientos de SAP2000» (ronda 22): la geometria del modelo y los desplazamientos de los nudos de SERVICIO X, SERVICIO Y,
 //      SX_DIN y SY_DIN, a la parte de CadLink de la copia (CreateObject("CadLink.Desplazamientos")): CadLinkDesplazamientos.bas. Sus
 //      botones no son de la hoja: van en la vista, junto a cada tabla (Salida/DesplazamientosHtml), asi que Botones no da ninguno.
+//    - en la vista de LOSA EN DOS DIRECCIONES - NTC 2023 y de LOSA NERVADA 2D SIN CAPITEL - NTC 2023, «Leer de ETABS» y «Leer de
+//      SAP2000» (ronda 27): las losas del modelo con su piso, su propiedad, sus cargas (patrones y, en ETABS, Shell Uniform Load Sets)
+//      y las trabes y muros que las apoyan, a la parte de CadLink de la copia (CreateObject("CadLink.Losas")): CadLinkLosas.bas. Sus
+//      botones van en la vista (Salida/LosasHtml), como los de desplazamientos.
 //
 //  Su codigo es VBA, como el de los demas botones: un modulo escrito para CadLink (recurso del
 //  ensamblado) que se suma a los modulos del libro cuando se leen sus macros (MacrosDelLibro), y sus
@@ -180,6 +184,15 @@ public static class MacrosDeCadLink
     /// <summary>La macro de «Leer desplazamientos de SAP2000».</summary>
     public const string LeerDesplazamientosSap2000 = ModuloDesplazamientos + ".LeerDesplazamientosDeSap2000";
 
+    /// <summary>Ronda 27: el modulo de CadLink de las losas leidas de ETABS o SAP2000 (la losa en dos direcciones y la nervada).</summary>
+    public const string ModuloLosas = "CadLinkLosas";
+
+    /// <summary>La macro de «Leer de ETABS» de la vista de las losas.</summary>
+    public const string LeerLosasEtabs = ModuloLosas + ".LeerLosasDeEtabs";
+
+    /// <summary>La macro de «Leer de SAP2000» de la vista de las losas.</summary>
+    public const string LeerLosasSap2000 = ModuloLosas + ".LeerLosasDeSap2000";
+
     /// <summary>
     /// Ronda 23: lo que comparten el libro de modos y el de sismo para la vista «Extruido»: leer las secciones de las barras y los
     /// espesores de las areas (CadLinkSecciones.LeerSeccionesDelModelo, con CreateObject("CadLink.Secciones")).
@@ -195,11 +208,11 @@ public static class MacrosDeCadLink
     /// sus botones estan en la vista, no en la hoja.
     /// </summary>
     public static IReadOnlyList<(string Hoja, string Otra)> HojasConBotones =>
-        Libros.Where(l => l.Modulo != ModuloDesplazamientos).Select(l => (l.Hoja, l.Otra)).Distinct().ToList();
+        Libros.Where(l => l.Modulo != ModuloDesplazamientos && l.Modulo != ModuloLosas).Select(l => (l.Hoja, l.Otra)).Distinct().ToList();
 
     private const string Recurso = "CadLink.Memorias.Macros.";
 
-    private static readonly Dictionary<string, Lazy<string>> Codigos = new[] { ModuloTrabes, ModuloModos, ModuloEtabs, ModuloMuros, ModuloColumnas, ModuloZapatas, ModuloAcero, ModuloMampo, ModuloDesplazamientos, ModuloSecciones }
+    private static readonly Dictionary<string, Lazy<string>> Codigos = new[] { ModuloTrabes, ModuloModos, ModuloEtabs, ModuloMuros, ModuloColumnas, ModuloZapatas, ModuloAcero, ModuloMampo, ModuloDesplazamientos, ModuloSecciones, ModuloLosas }
         .ToDictionary(m => m, m => new Lazy<string>(() => Leer(Recurso + m + ".bas")), StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
@@ -226,6 +239,11 @@ public static class MacrosDeCadLink
         new LibroDeCadLink(ModuloAcero, HojaDeLosBotones, HojaDeVigasDeAcero, EsLibroDeAcero, new[] { ModuloEtabs, ModuloAcero }, BotonesDeAcero),
         new LibroDeCadLink(ModuloMampo, HojaDelPanel, HojaElemMeca, EsLibroDeMampo, new[] { ModuloEtabs, ModuloMampo }, BotonesDeMampo),
         new LibroDeCadLink(ModuloDesplazamientos, HojaDeDesplazamientos, "CORTANTE BASAL X", EsLibroDeSismo, new[] { ModuloDesplazamientos, ModuloSecciones },
+            _ => Array.Empty<BotonMacro>()),
+        // Ronda 27: las losas de ETABS o SAP2000; sus botones van en la vista (LosasHtml), no en la hoja.
+        new LibroDeCadLink(ModuloLosas, Calculo.LosasEnLaVista.HojaDosDirecciones, "FLECHAS", EsLibroDeLosaDosDirecciones, new[] { ModuloLosas },
+            _ => Array.Empty<BotonMacro>()),
+        new LibroDeCadLink(ModuloLosas, Calculo.LosasEnLaVista.HojaNervada, "GEOMETRIA", EsLibroDeLosaNervada, new[] { ModuloLosas },
             _ => Array.Empty<BotonMacro>()),
     };
 
@@ -413,6 +431,18 @@ public static class MacrosDeCadLink
     /// </summary>
     public static bool EsLibroDeZapatas(FuentesDelLibro fuentes) =>
         HojasDeZapatas.All(h => TieneHoja(fuentes, h)) && NombresDeZapatas.All(fuentes.Nombres.Contains);
+
+    /// <summary>
+    /// Ronda 27: si el libro es el de LOSA EN DOS DIRECCIONES - NTC 2023 (un .xlsx sin macros): sus hojas LOSA EN DOS DIRECCIONES y
+    /// FLECHAS y sus nombres ld_a1, ld_a2 y ld_h.
+    /// </summary>
+    public static bool EsLibroDeLosaDosDirecciones(FuentesDelLibro fuentes) =>
+        TieneHoja(fuentes, Calculo.LosasEnLaVista.HojaDosDirecciones) && TieneHoja(fuentes, "FLECHAS")
+        && new[] { "ld_a1", "ld_a2", "ld_h" }.All(fuentes.Nombres.Contains);
+
+    /// <summary>Ronda 27: si el libro es el de LOSA NERVADA 2D SIN CAPITEL (un .xlsx sin macros): sus hojas RESUMEN, DATOS, GEOMETRIA, FLEXION y CORTANTE.</summary>
+    public static bool EsLibroDeLosaNervada(FuentesDelLibro fuentes) =>
+        new[] { Calculo.LosasEnLaVista.HojaNervada, "DATOS", "GEOMETRIA", "FLEXION", "CORTANTE" }.All(h => TieneHoja(fuentes, h));
 
     /// <summary>
     /// Los modulos que CadLink le agrega a este libro (vacio si no es uno que conozca). No van si el
