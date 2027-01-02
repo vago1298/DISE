@@ -142,7 +142,7 @@ public partial interface cFrameObj
     int GetPoints(string Name, ref string Point1, ref string Point2);
 }
 
-public interface cAreaObj
+public partial interface cAreaObj
 {
     int GetNameList(ref int NumberNames, ref string[] MyName);
 
@@ -506,7 +506,7 @@ public partial class wFrameObj : cFrameObj
     }
 }
 
-public class wAreaObj : cAreaObj
+public partial class wAreaObj : cAreaObj
 {
     int cAreaObj.GetNameList(ref int NumberNames, ref string[] MyName)
     {

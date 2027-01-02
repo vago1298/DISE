@@ -1159,6 +1159,9 @@ public sealed partial class Interprete
             case "cadlink.secciones":
                 // Las secciones y los espesores del modelo para la vista «Extruido» (SeccionesVba, ronda 23): se guardan en la parte de CadLink.
                 return new SeccionesVba(Excel as ExcelVba);
+            case "cadlink.losas":
+                // Las losas, sus cargas y sus apoyos para el diseño por lotes (LosasVba, ronda 27): se guardan en la parte de CadLink.
+                return new LosasVba(Excel as ExcelVba);
         }
 
         if (Anfitrion.Crear(clase.Trim()) is { } x)

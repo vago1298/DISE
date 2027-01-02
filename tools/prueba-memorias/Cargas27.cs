@@ -11,7 +11,7 @@ using CadLink.Memorias.Salida;
 namespace CadLink.Pruebas;
 
 // ============================================================================
-//  [42] RONDA 27: EL ANÁLISIS DE CARGAS HECHO DESDE CERO (EL LIBRO «2. ANALISIS DE CARGAS - NTC 2023.xlsx»)
+//  [43] RONDA 27: EL ANÁLISIS DE CARGAS HECHO DESDE CERO (EL LIBRO «2. ANALISIS DE CARGAS - NTC 2023.xlsx»)
 //
 //  1. El libro: un .xlsx sin macros, con sus seis hojas, que el motor de CadLink calcula completo.
 //  2. Las cuentas, a mano: la carga muerta de cada sistema (capas + equipo + 5.1.2), sin el peso propio, la carga viva del
@@ -65,7 +65,7 @@ internal static class PruebaCargas27
         ElCatalogo(carpetaHojas, anterior);
         LaMemoria(carpetaHojas, Path.Combine(salida, "memoria"));
         LaMemoriaDeAntes(carpetaHojas, Path.Combine(salida, "antes"));
-        Check("[42] las plantillas de cargas (la nueva y la de antes) no cambiaron (byte a byte)",
+        Check("[43] las plantillas de cargas (la nueva y la de antes) no cambiaron (byte a byte)",
             File.ReadAllBytes(plantilla).AsSpan().SequenceEqual(bytesNuevo) && File.ReadAllBytes(anterior).AsSpan().SequenceEqual(bytesAnterior));
     }
 

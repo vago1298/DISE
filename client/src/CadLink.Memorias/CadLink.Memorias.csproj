@@ -39,6 +39,8 @@
          «Extraer modos de SAP2000»): igual, en memoria y nunca en el libro. -->
     <EmbeddedResource Include="Macros\CadLinkModos.bas" LogicalName="CadLink.Memorias.Macros.CadLinkModos.bas" />
     <EmbeddedResource Include="Macros\CadLinkSecciones.bas" LogicalName="CadLink.Memorias.Macros.CadLinkSecciones.bas" />
+    <!-- Ronda 27: «Leer de ETABS / SAP2000» de la losa en dos direcciones y de la nervada (CreateObject("CadLink.Losas")). -->
+    <EmbeddedResource Include="Macros\CadLinkLosas.bas" LogicalName="CadLink.Memorias.Macros.CadLinkLosas.bas" />
 
     <!-- Los de la hoja ETABS de MUROS DE CONCRETO ARMADO - NTC 2023 («LEER DE ETABS TODOS LOS MUROS DE
          CONCRETO» y «CALCULAR TODOS LOS MUROS») y lo que comparten los libros que leen de ETABS y calculan

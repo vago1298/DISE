@@ -139,7 +139,7 @@ public static class CargasEnLaMemoria
     private static string Kg(double v) => CargasNtc2023.Kg(v);
 
     /// <summary>La tabla de un sistema de piso: sus capas, la carga muerta, la carga viva y la de diseño.</summary>
-    public static TablaMemoria DeLosa(SistemaDeCargas s)
+    public static TablaMemoria DeLosa(SistemaDelLibroDeCargas s)
     {
         ArgumentNullException.ThrowIfNull(s);
         var r = new List<(Renglon, IReadOnlyList<string>)>
@@ -185,7 +185,7 @@ public static class CargasEnLaMemoria
     }
 
     /// <summary>La tabla de un muro: sus capas, su peso por m² y su carga lineal.</summary>
-    public static TablaMemoria DeMuro(SistemaDeCargas s)
+    public static TablaMemoria DeMuro(SistemaDelLibroDeCargas s)
     {
         ArgumentNullException.ThrowIfNull(s);
         var r = new List<(Renglon, IReadOnlyList<string>)>
@@ -300,9 +300,9 @@ public static class CargasEnLaMemoria
     private static string F(double v) => v.ToString("0.0#", Inv);
 
     /// <summary>El pie del corte de un sistema.</summary>
-    public static string Pie(SistemaDeCargas s) =>
+    public static string Pie(SistemaDelLibroDeCargas s) =>
         s.Tipo == TipoDeSistema.Muro ? $"{s.Nombre}: capas del muro y su carga" : $"{s.Nombre}: capas de la losa y sus cargas";
 
     /// <summary>El subtitulo de un sistema, como en la memoria modelo («Análisis de cargas de Entrepiso.»).</summary>
-    public static string Subtitulo(SistemaDeCargas s) => $"Análisis de cargas: {s.Nombre}";
+    public static string Subtitulo(SistemaDelLibroDeCargas s) => $"Análisis de cargas: {s.Nombre}";
 }

@@ -132,6 +132,25 @@ public static partial class DatosDeEjemplo
         return File.Exists(porNombre) ? porNombre : null;
     }
 
+    /// <summary>¿El libro trae la parte de CadLink con las losas leidas de ETABS o SAP2000 (urn:cadlink:losas-modelo:1)?</summary>
+    private static bool TieneLosasLeidas(ZipArchive zip)
+    {
+        foreach (var e in zip.Entries.Where(e => e.FullName.StartsWith("customXml/item", StringComparison.OrdinalIgnoreCase) && !e.FullName.Contains("Props", StringComparison.OrdinalIgnoreCase)))
+        {
+            using var s = e.Open();
+            using var r = new StreamReader(s);
+            var inicio = new char[400];
+            var n = r.ReadBlock(inicio, 0, inicio.Length);
+
+            if (new string(inicio, 0, n).Contains(Calculo.LosasDelModelo.Urn, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>El archivo de la ruta, o null si la ruta no sirve.</summary>
     private static FileInfo? Info(string ruta)
     {
@@ -157,6 +176,14 @@ public static partial class DatosDeEjemplo
 
         var (plantilla, huellas) = DeLaPlantilla(fp);
         using var zl = ZipFile.OpenRead(fl.FullName);
+
+        // Ronda 27: una copia con losas leidas de ETABS o SAP2000 (la parte de CadLink, Calculo/LosasDelModelo.cs) ya no es el ejemplo
+        // aunque sus celdas sigan igual: sus tableros son los del modelo.
+        if (TieneLosasLeidas(zl))
+        {
+            return "tiene los tableros leídos de ETABS o SAP2000.";
+        }
+
         ZipArchive? zp = null;
         var libro = Leer(zl);
         var faltan = plantilla.Hojas.Keys.Where(h => !libro.Hojas.ContainsKey(h)).ToList();

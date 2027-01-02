@@ -391,6 +391,8 @@ public sealed partial class LibroCalculo
         libro.LeerDesplazamientosLeidos(zip);
         // Las secciones de las barras y los espesores de las areas para la vista «Extruido» (Calculo/SeccionesDelModelo.cs).
         libro.LeerSecciones(zip);
+        // Las losas leidas de ETABS o de SAP2000 para el diseño por lotes (ronda 27, Calculo/LosasDelModelo.cs).
+        libro.LeerLosas(zip);
         libro.Formulas = libro._hojas.Sum(h => h.Celdas.Values.Count(c => c.Formula));
         // FSit y FRes de ESPECTRO (ER) siempre como PRODISIS, tambien en una copia de antes (RespuestaEnRocaDeHoja).
         RespuestaEnRocaDeHoja.AlLeer(libro);

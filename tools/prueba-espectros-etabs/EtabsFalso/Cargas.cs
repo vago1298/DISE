@@ -177,6 +177,7 @@ public static class ModeloFalsoDeCargas
     public static void Reiniciar()
     {
         Activo = false;
+        MostrarAsignaciones = false;
         LoadSets.Clear();
         Asignaciones.Clear();
         Llamadas.Clear();
@@ -327,6 +328,48 @@ public static class ModeloFalsoDeCargas
         ImportLog = $"Table \"{Tabla}\": {renglones} records imported.";
         return 0;
     }
+
+    /// <summary>
+    /// Ronda 27: «Shell Uniform Load Sets» para mostrar (GetTableForDisplayArray, en las unidades actuales) y, si la prueba las dio, las
+    /// asignaciones «Area Load Assignments - Uniform Load Sets» (Story, Label, UniqueName, LoadSet); null si no es una de ellas o no
+    /// esta activo.
+    /// </summary>
+    internal static (string[] Campos, string[] Datos)? ParaMostrar(string tabla)
+    {
+        if (!Activo)
+        {
+            return null;
+        }
+
+        if (tabla == Tabla)
+        {
+            var datos = new List<string>();
+
+            foreach (var (set, patron, valor) in LoadSets)
+            {
+                datos.AddRange(new[] { set, patron, (valor * Factor).ToString("R", Inv), "{" + set + "|" + patron + "}" });
+            }
+
+            return (Campos.ToArray(), datos.ToArray());
+        }
+
+        if (tabla == TablaDeAsignaciones && MostrarAsignaciones)
+        {
+            var datos = new List<string>();
+
+            foreach (var (area, set) in Asignaciones)
+            {
+                datos.AddRange(new[] { "?", "?", area, set });
+            }
+
+            return (new[] { "Story", "Label", "UniqueName", "LoadSet" }, datos.ToArray());
+        }
+
+        return null;
+    }
+
+    /// <summary>Ronda 27: la tabla de asignaciones se da (para la prueba de cuando GetLoadUniformLoadSet no contesta).</summary>
+    public static bool MostrarAsignaciones { get; set; }
 
     internal static void Cancelar()
     {

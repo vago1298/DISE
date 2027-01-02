@@ -145,6 +145,9 @@ internal static class EscritorLibro
             // Las secciones de las barras y los espesores de las areas para la vista «Extruido», en la suya (Calculo/SeccionesDelModelo.cs).
             LibroCalculo.PonerSecciones(partes, libro);
 
+            // Las losas leidas de ETABS o de SAP2000 para el diseño por lotes, en la suya (ronda 27, Calculo/LosasDelModelo.cs).
+            LibroCalculo.PonerLosas(partes, libro);
+
             if (formato is not null && formato.Estilos.Cambiaron && partes.Existe("xl/styles.xml"))
             {
                 partes.Cambiar("xl/styles.xml", formato.Estilos.Xml());

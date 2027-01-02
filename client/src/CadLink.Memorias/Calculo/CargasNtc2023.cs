@@ -43,7 +43,7 @@ public enum TipoDeSistema
 }
 
 /// <summary>Un sistema del libro de cargas (un bloque de LOSAS o de MUROS), con lo que calculo el libro.</summary>
-public sealed record SistemaDeCargas(string Clave, TipoDeSistema Tipo, string Hoja, int FilaTitulo, string Titulo, string Nombre, string Destino,
+public sealed record SistemaDelLibroDeCargas(string Clave, TipoDeSistema Tipo, string Hoja, int FilaTitulo, string Titulo, string Nombre, string Destino,
     IReadOnlyList<CapaDeCarga> Capas, IReadOnlyList<RenglonDeCarga> Extras)
 {
     /// <summary>Σ de las capas, kg/m².</summary>
@@ -106,10 +106,10 @@ public sealed record EquipoDeCarga(string Clave, string Nombre, double Cantidad,
 }
 
 /// <summary>Lo que se lee del libro de cargas de las NTC 2023.</summary>
-public sealed record CargasDelLibro(IReadOnlyList<SistemaDeCargas> Losas, IReadOnlyList<SistemaDeCargas> Muros, IReadOnlyList<EquipoDeCarga> Equipos,
+public sealed record CargasDelLibro(IReadOnlyList<SistemaDelLibroDeCargas> Losas, IReadOnlyList<SistemaDelLibroDeCargas> Muros, IReadOnlyList<EquipoDeCarga> Equipos,
     string Proyecto, string Grupo, (double Cm, double Cv, double Acc) Factores, double AdicionalLosa, double AdicionalMortero)
 {
-    public IEnumerable<SistemaDeCargas> Sistemas => Losas.Concat(Muros);
+    public IEnumerable<SistemaDelLibroDeCargas> Sistemas => Losas.Concat(Muros);
 }
 
 /// <summary>El dibujo de las capas de un sistema en la vista de la hoja: va en la tarjeta de su bloque.</summary>
@@ -168,8 +168,8 @@ public static class CargasNtc2023
         }
 
         var factores = (Num(calc, "FC_CM", 1.3), Num(calc, "FC_CV", 1.5), Num(calc, "FC_ACC", 1.1));
-        var losas = ClavesDeLosas.Select(k => Losa(calc, k, factores)).OfType<SistemaDeCargas>().ToList();
-        var muros = ClavesDeMuros.Select(k => Muro(calc, k)).OfType<SistemaDeCargas>().ToList();
+        var losas = ClavesDeLosas.Select(k => Losa(calc, k, factores)).OfType<SistemaDelLibroDeCargas>().ToList();
+        var muros = ClavesDeMuros.Select(k => Muro(calc, k)).OfType<SistemaDelLibroDeCargas>().ToList();
         var equipos = new List<EquipoDeCarga>();
 
         if (calc.RangoDelNombre("EQ_TABLA") is { } eq)
@@ -187,7 +187,7 @@ public static class CargasNtc2023
             Num(calc, "ADIC_LOSA", 0), Num(calc, "ADIC_MORTERO", 0));
     }
 
-    private static SistemaDeCargas? Losa(LibroCalculo calc, string k, (double, double, double) factores)
+    private static SistemaDelLibroDeCargas? Losa(LibroCalculo calc, string k, (double, double, double) factores)
     {
         if (calc.RangoDelNombre("CAPAS_" + k) is not { } capas || calc.RangoDelNombre("TITULO_" + k) is not { } titulo)
         {
@@ -226,7 +226,7 @@ public static class CargasNtc2023
             }
         }
 
-        return new SistemaDeCargas(k, TipoDeSistema.Losa, capas.Hoja, titulo.Rango.Fila1, TextoDe(calc.Valor(titulo.Hoja, titulo.Rango.Fila1, titulo.Rango.Columna1)),
+        return new SistemaDelLibroDeCargas(k, TipoDeSistema.Losa, capas.Hoja, titulo.Rango.Fila1, TextoDe(calc.Valor(titulo.Hoja, titulo.Rango.Fila1, titulo.Rango.Columna1)),
             Txt(calc, "BLQ_NOMBRE_" + k), Txt(calc, "DESTINO_" + k), Capas(calc, capas.Hoja, capas.Rango, conPesoPropio: true), extras)
         {
             Suma = Num(calc, "SUMA_" + k, 0),
@@ -243,7 +243,7 @@ public static class CargasNtc2023
         };
     }
 
-    private static SistemaDeCargas? Muro(LibroCalculo calc, string k)
+    private static SistemaDelLibroDeCargas? Muro(LibroCalculo calc, string k)
     {
         if (calc.RangoDelNombre("CAPAS_" + k) is not { } capas || calc.RangoDelNombre("TITULO_" + k) is not { } titulo)
         {
@@ -251,7 +251,7 @@ public static class CargasNtc2023
         }
 
         var peso = Num(calc, "PESO_" + k, 0);
-        return new SistemaDeCargas(k, TipoDeSistema.Muro, capas.Hoja, titulo.Rango.Fila1, TextoDe(calc.Valor(titulo.Hoja, titulo.Rango.Fila1, titulo.Rango.Columna1)),
+        return new SistemaDelLibroDeCargas(k, TipoDeSistema.Muro, capas.Hoja, titulo.Rango.Fila1, TextoDe(calc.Valor(titulo.Hoja, titulo.Rango.Fila1, titulo.Rango.Columna1)),
             Txt(calc, "BLQ_NOMBRE_" + k), string.Empty, Capas(calc, capas.Hoja, capas.Rango, conPesoPropio: false), Array.Empty<RenglonDeCarga>())
         {
             Suma = peso,
@@ -412,7 +412,7 @@ public static class CargasNtc2023
             : $"{c.Material} · {Kg(c.Carga)} kg/m²";
 
     /// <summary>El corte de un sistema (ver el encabezado del archivo).</summary>
-    public static Escena2D Dibujo(SistemaDeCargas s)
+    public static Escena2D Dibujo(SistemaDelLibroDeCargas s)
     {
         ArgumentNullException.ThrowIfNull(s);
         return s.Tipo == TipoDeSistema.Muro ? DibujoDeMuro(s) : DibujoDeLosa(s);
@@ -421,7 +421,7 @@ public static class CargasNtc2023
     private const double Letra = 11;
     private const double Margen = 14;
 
-    private static Escena2D DibujoDeLosa(SistemaDeCargas s)
+    private static Escena2D DibujoDeLosa(SistemaDelLibroDeCargas s)
     {
         // Las capas a escala: el espesor total entre 110 y 170 px, y ninguna de menos de 12 px; las que no tienen espesor, 9 px punteadas.
         var total = s.Capas.Sum(c => c.Espesor ?? 0);
@@ -513,7 +513,7 @@ public static class CargasNtc2023
         return e;
     }
 
-    private static Escena2D DibujoDeMuro(SistemaDeCargas s)
+    private static Escena2D DibujoDeMuro(SistemaDelLibroDeCargas s)
     {
         // Las capas de una cara a la otra, a escala (el muro entre 90 y 140 px); las que no tienen espesor (un muro en kg/m²), 60 px.
         var total = s.Capas.Sum(c => c.Espesor ?? 0);

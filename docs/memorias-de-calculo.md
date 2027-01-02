@@ -3148,3 +3148,14 @@ Los botones de DATOS siguen disponibles en la barra de arriba del libro, que se 
 
 - «GENERAR TXT ESPECTROS» ahora es el botón **TXT de espectros**, nuevo. Escribe SX.txt, SY.txt y SERVICIO.txt en la carpeta `espectros` junto al libro.
 - «MANDAR ESPECTROS A ETABS Y SAP2000» ahora es **Espectros a** (ETABS, SAP2000 o los dos), el botón que ya existía.
+
+## Ronda 27: losas en dos direcciones y losa nervada leídas de ETABS o SAP2000 y diseñadas por lotes
+
+«compara esas 2 formas de calcular una losa en dos direcciones y quédate con la más completa, agrega una opción que diga «Leer de ETABS» y que si por ejemplo agarro 25 tableros, esos 25 tableros me los diseña […] haz lo mismo para la losa aligerada o nervada […] lo de sacar flechas, eso no lo toques». Todo el detalle (la comparación, las llamadas de la API, el contrato con el análisis de cargas, el motor y qué verificar en Windows) está en `docs/losas-desde-etabs.md`. En resumen:
+
+- **Una sola losa en dos direcciones en el panel**: queda «LOSA EN DOS DIRECCIONES - NTC 2023» (la más completa y la que revisa el motor de CadLink.Diseno). La losa maciza de la empresa sale del panel (`CatalogoMemoria.FueraDelPanel`) pero sigue en el catálogo: las memorias que la traen la abren como siempre. Ningún Excel cambió.
+- **«Leer de ETABS» y «Leer de SAP2000»** arriba de la hoja LOSA EN DOS DIRECCIONES y de la RESUMEN de la nervada (`CadLinkLosas.bas`, `CreateObject("CadLink.Losas")`): las losas con su piso, su propiedad (losa, nervada o reticular con sus nervaduras), el f'c, las trabes y muros que las apoyan, los patrones con su tipo y las cargas uniformes y, en ETABS, los Shell Uniform Load Sets. Se guarda en la parte de CadLink de la copia (`urn:cadlink:losas-modelo:1`).
+- **Las cargas**: cada patrón como CM, CV máx, CV media, CV instantánea, peso propio (no se suma: CadLink lo calcula con h·γ) o nada; cada Shell Uniform Load Set por sus patrones o por un sistema del análisis de cargas de la memoria, con los nombres `CM_<SISTEMA>`, `CVMAX_<SISTEMA>`, `CVMED_<SISTEMA>` y `CVINST_<SISTEMA>`.
+- **El diseño por lotes**: todos los tableros, los de un piso o los marcados; bordes por la geometría (cambiables); la tabla 3.4.2.1 con la distribución entre vecinos y el armado de menos acero; la nervada con el cálculo del libro del usuario (`DisenoDeLosaNervada`, comparado celda por celda) y las varillas propuestas; los iguales juntos. Las flechas siguen en la hoja FLECHAS: en el lote solo se avisa «revisar flecha».
+- **La memoria** (capítulo 3): la planta de cada piso con los tableros numerados y pintados por su estado, el dibujo de cada tipo de tablero (bordes achurados, franjas, momentos y armado) o el corte de la nervadura, y la tabla de resultados; la planta y los tableros, dos por hoja.
+- Pruebas: `tools/prueba-diseno` (76 a 79), `tools/prueba-macros-etabs` (`Losas.cs`, con «desplazamientos» o `solo losas`) y `tools/prueba-memorias` [42].

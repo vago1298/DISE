@@ -70,7 +70,7 @@ public sealed partial class ArmadorMemoria
             primera = false;
         }
 
-        void Sistema(SistemaDeCargas sis)
+        void Sistema(SistemaDelLibroDeCargas sis)
         {
             Subtitulo(CargasEnLaMemoria.Subtitulo(sis));
 

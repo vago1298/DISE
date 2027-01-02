@@ -190,7 +190,7 @@ public sealed class BloqueApp
     /// <summary>0, o 1 en el panel derecho de las hojas con dos columnas de calculo.</summary>
     public int Panel { get; init; }
 
-    /// <summary>En orden: RenglonApp, TablaApp, GraficaApp, DibujoApp, FiguraInteraccionApp, ModosApp, RefuerzoMuroApp, SismoApp, GraficaDelSismoApp, DesplazamientosApp, CapasApp o string (una nota).</summary>
+    /// <summary>En orden: RenglonApp, TablaApp, GraficaApp, DibujoApp, FiguraInteraccionApp, ModosApp, RefuerzoMuroApp, SismoApp, GraficaDelSismoApp, DesplazamientosApp, CapasApp, LosasApp o string (una nota).</summary>
     public List<object> Partes { get; } = new();
 
     /// <summary>Los botones de macro que estan en este apartado de la hoja (los corre Excel, como siempre).</summary>
@@ -242,6 +242,9 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
     /// <summary>Las tablas de DESPLAZAMIENTOS HORIZONTALES con su modelo 3D (DesplazamientosEnLaVista), o null si la hoja no es esa.</summary>
     public DesplazamientosApp? Desplazamientos => Bloques.SelectMany(b => b.Partes).OfType<DesplazamientosApp>().FirstOrDefault();
 
+    /// <summary>Ronda 27: los tableros leidos de ETABS o SAP2000 y su diseño por lotes (LosasEnLaVista), o null si la hoja no es la de losas.</summary>
+    public LosasApp? Losas => Bloques.SelectMany(b => b.Partes).OfType<LosasApp>().FirstOrDefault();
+
     /// <summary>El recuadro del analisis sismico (las hojas de espectro del MDOC: SismoDeHoja), o null si no lo trae.</summary>
     public SismoApp? Sismo => Bloques.SelectMany(b => b.Partes).OfType<SismoApp>().FirstOrDefault();
 
@@ -271,6 +274,8 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
                            + (Desplazamientos is { } dz ? "|despl:" + dz.Huella : string.Empty)
                            // Las capas de los sistemas del libro de cargas (ronda 27): si cambia una capa, la pagina se rehace con su dibujo.
                            + (Capas.Any() ? "|capas:" + string.Join(",", Capas.Select(c => c.Huella)) : string.Empty)
+                           // Ronda 27: los tableros leidos de ETABS y lo que se cambio en su apartado van con la pagina (se rehace).
+                           + (Losas is { } ls ? "|losas:" + ls.Huella : string.Empty)
                            // Forzar o volver a automatico cambia lo que explica la pagina («¿de dónde sale?» y lo que mueve cada dato).
                            + (Celdas.Any(c => c.Forzada) ? "|fz:" + string.Join(",", Celdas.Where(c => c.Forzada).Select(c => $"{c.Fila}.{c.Columna}")) : string.Empty);
 
@@ -545,6 +550,8 @@ public sealed record AppDeHoja(string Libro, string Hoja, IReadOnlyList<BloqueAp
 
         // DESPLAZAMIENTOS HORIZONTALES del libro de sismo: cada tabla con su modelo 3D a un lado (DesplazamientosEnLaVista, ronda 22).
         DesplazamientosEnLaVista.Poner(lector.Bloques, DesplazamientosEnLaVista.Leer(calc, hf.Nombre, lector.Bloques));
+        // La losa en dos direcciones y la nervada: los tableros leidos de ETABS o SAP2000 y su diseño por lotes, arriba (ronda 27).
+        LosasEnLaVista.Poner(lector.Bloques, LosasEnLaVista.Leer(calc, hf.Nombre));
         var explicacion = ExplicacionDeHoja.Leer(calc, formato, hf, lector.Bloques, vivos is not null);
         Marca("explicacion");
         return new AppDeHoja(libro, hf.Nombre, lector.Bloques) { Explicacion = explicacion, Tiempos = tiempos };

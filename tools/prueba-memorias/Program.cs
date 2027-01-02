@@ -78,7 +78,8 @@ internal static class Program
     private const string Titulo39 = "[39] Ronda 23: «Líneas / Extruido» en la vista 3D de los modos y de DESPLAZAMIENTOS HORIZONTALES (las secciones leídas o por tipo, sólidos sombreados, lo escogido en la copia) y sus figuras de la memoria";
     private const string Titulo38 = "[38] Ronda 23: los nombres del libro escritos «[0]!ACERO» y «BASEDATOS!CONCRETO» (ESPECTRO NTC 2023 sin el aviso amarillo) y las plantillas que siguen calculando todo";
     private const string Titulo40 = "[40] Ronda 25: las vistas del modelo en 2.1.1 y 2.2.1 («Agregar vistas del modelo»), «Figuras 3D: Líneas / Extruido» de la memoria, la torsión sin la fórmula redibujada y sin hojas en blanco";
-    private const string Titulo42 = "[42] Ronda 27: el análisis de cargas hecho desde cero («2. ANALISIS DE CARGAS - NTC 2023.xlsx»): el libro, sus cuentas, sus nombres para otros programas, TUS MATERIALES, la vista con el corte de las capas, el catálogo y 1.3 en la memoria";
+    private const string Titulo42 = "[42] Ronda 27: los tableros de losa maciza y de losa nervada leídos de ETABS o SAP2000, diseñados de una vez, en la vista y en la memoria (planta, tableros y resultados), el análisis de cargas de la memoria y una sola losa en dos direcciones en el panel";
+    private const string Titulo43 = "[43] Ronda 27: el análisis de cargas hecho desde cero («2. ANALISIS DE CARGAS - NTC 2023.xlsx»): el libro, sus cuentas, sus nombres para otros programas, TUS MATERIALES, la vista con el corte de las capas, el catálogo y 1.3 en la memoria";
 
     private const string Titulo41 = "[41] Ronda 26: 2.1.1 sin fondo, la malla de ETABS en los modos y los desplazamientos, dos figuras por hoja, 2.1.2 con los estados de carga y las combinaciones, la barra azul del índice y DATOS y MASA PARTICIPATIVA solo en Excel";
     private const string Titulo34 = "[34] Cómo se mueve el edificio: los desplazamientos de servicio y de colapso en 3D en 2.3.6 y 2.3.7, debajo de sus tablas (figuras numeradas, SVG y EMF), y el cortante basal del recuadro contra sus tres mínimos";
@@ -383,6 +384,20 @@ internal static class Program
             return Fallos.Count == 0 ? 0 : 1;
         }
 
+        // «dotnet run -- losas27»: solo la seccion [42]; «losas27-demo [CARPETA]» escribe la vista, la memoria y las figuras para mirarlas.
+        if (args.Length >= 1 && args[0] == "losas27")
+        {
+            Console.WriteLine(Titulo42);
+            PruebaLosas27.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(Path.GetTempPath(), "prueba-memorias-losas27"), Check);
+            Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
+            return Fallos.Count == 0 ? 0 : 1;
+        }
+
+        if (args.Length >= 1 && args[0] == "losas27-demo")
+        {
+            return PruebaLosas27.Demo(Path.Combine(plantillas, "Hojas"), args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "prueba-memorias", "losas27-demo"));
+        }
+
         // «dotnet run -- ronda26»: solo la seccion [41]; «r26-demo [CARPETA]» escribe las vistas, las figuras y la memoria para mirarlas.
         if (args.Length >= 1 && args[0] == "ronda26")
         {
@@ -392,10 +407,10 @@ internal static class Program
             return Fallos.Count == 0 ? 0 : 1;
         }
 
-        // «dotnet run -- cargas27»: solo la seccion [42] (ronda 27: el analisis de cargas nuevo).
+        // «dotnet run -- cargas27»: solo la seccion [43] (ronda 27: el analisis de cargas nuevo).
         if (args.Length >= 1 && args[0] == "cargas27")
         {
-            Console.WriteLine(Titulo42);
+            Console.WriteLine(Titulo43);
             PruebaCargas27.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(Path.GetTempPath(), "prueba-memorias-cargas27"), Check);
             Console.WriteLine(Fallos.Count == 0 ? $" TODAS LAS COMPROBACIONES PASARON ({_bien})" : $" FALLARON {Fallos.Count}:\n" + string.Join("\n", Fallos.Select(f => "  - " + f)));
             return Fallos.Count == 0 ? 0 : 1;
@@ -903,6 +918,10 @@ internal static class Program
 
         Console.WriteLine();
         Console.WriteLine(Titulo42);
+        PruebaLosas27.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "losas27"), Check);
+
+        Console.WriteLine();
+        Console.WriteLine(Titulo43);
         PruebaCargas27.Todo(Path.Combine(plantillas, "Hojas"), Path.Combine(salida, "cargas27"), Check);
 
         Console.WriteLine();
