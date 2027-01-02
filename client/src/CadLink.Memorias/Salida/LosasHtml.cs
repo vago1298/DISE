@@ -325,7 +325,7 @@ internal static class LosasHtml
             var (a1, a2) = t.Maciza is { } m ? (m.Tablero.ClaroCorto / 100, m.Tablero.ClaroLargo / 100) : t.DatosNervada is { } d ? (d.L1, d.L2) : (p.LadoX, p.LadoY);
             var bordes = string.Join(" ", Enum.GetValues<LadoEnPlanta>().Select(l => (l switch { LadoEnPlanta.Sur => "S", LadoEnPlanta.Norte => "N", LadoEnPlanta.Oeste => "O", _ => "E" })
                                                                                   + (t.Bordes[l].Discontinuo ? "·d" : "·c") + (t.Bordes[l].DelModelo ? string.Empty : "*")));
-            sb.Append("<tr class=\"").Append(clase).Append("\"><td><button type=\"button\" class=\"ls-abrir\" data-abre=\"").Append(H(t.Clave)).Append("\">▸</button></td>")
+            sb.Append("<tr class=\"").Append(clase).Append("\"><td><button type=\"button\" class=\"ls-abrir\" data-abre=\"").Append(H(t.Clave)).Append("\" title=\"Ver las revisiones y cambiar este tablero\">+</button></td>")
               .Append("<td><input type=\"checkbox\" data-lst=\"").Append(H(t.Clave)).Append('"').Append(t.Elegido ? " checked" : string.Empty).Append("></td>")
               .Append("<td><b>").Append(H(t.Nombre)).Append("</b></td><td>").Append(H(p.Piso + " / " + string.Join(", ", p.Areas))).Append("</td><td>")
               .Append(N(a1, "0.00")).Append(" × ").Append(N(a2, "0.00")).Append("</td><td>").Append(N(t.Espesor, "0.#")).Append("</td><td title=\"c continuo, d discontinuo; * cambiado\">")
@@ -428,7 +428,7 @@ internal static class LosasHtml
   // Los renglones abiertos se recuerdan al rehacer la pagina.
   var LL='cadlink-losas-abiertos', ab={}; try{ ab=JSON.parse(localStorage.getItem(LL)||'{}')||{}; }catch(e){ ab={}; }
   function abrir(k,si){ var d=document.querySelector('#ls tr[data-det=""'+CSS.escape(k)+'""]'), b=document.querySelector('#ls [data-abre=""'+CSS.escape(k)+'""]'); if(!d) return;
-    d.classList.toggle('abierto',si); if(b) b.textContent=si?'▾':'▸'; }
+    d.classList.toggle('abierto',si); if(b) b.textContent=si?'−':'+'; }
   Object.keys(ab).forEach(function(k){ abrir(k,true); });
   document.querySelectorAll('#ls [data-abre]').forEach(function(b){ b.addEventListener('click',function(){ var k=b.dataset.abre, si=!ab[k]; if(si) ab[k]=1; else delete ab[k];
     try{ localStorage.setItem(LL,JSON.stringify(ab)); }catch(e){} abrir(k,si); }); });

@@ -584,6 +584,16 @@ public static class DisenoDeTableros
         return grupos.Select((g, i) => new GrupoDeTableros("TIPO " + (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), g.Lista)).ToList();
     }
 
+    /// <summary>El armado para la tabla: «#3 @ 22.5 en los dos lechos y todos los bordes» si todas las mallas son iguales; si no, cada una.</summary>
+    public static string ArmadoCorto(ArmadoDeLosaPerimetral a)
+    {
+        var mallas = new[] { a.InferiorCorto, a.InferiorLargo, a.BordeLargoSuperior, a.BordeLargoInferior, a.BordeCortoIzquierdo, a.BordeCortoDerecho }.OfType<MallaDeLosa>().ToList();
+        var esquina = a.EsquinaSuperior is { } es ? " · esquinas " + es.Texto : string.Empty;
+        return mallas.Select(m => m.Texto).Distinct().Count() == 1
+            ? mallas[0].Texto + " abajo y arriba en los bordes" + esquina
+            : DisenoDeTableros.Armado(a);
+    }
+
     /// <summary>El armado en una línea («inf. corto #3 @ 20 · inf. largo #3 @ 25 · …»).</summary>
     public static string Armado(ArmadoDeLosaPerimetral a)
     {

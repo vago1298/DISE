@@ -88,7 +88,7 @@ public sealed class TableroDeLaVista
     public double Espesor => Maciza?.Tablero.Espesor ?? DatosNervada?.Peralte ?? Planta.Espesor;
 
     /// <summary>El armado en una línea.</summary>
-    public string Armado => Maciza is { } m ? DisenoDeTableros.Armado(m.Resultado.Armado) : DatosNervada is { } n ? ArmadoNervado(n) : string.Empty;
+    public string Armado => Maciza is { } m ? DisenoDeTableros.ArmadoCorto(m.Resultado.Armado) : DatosNervada is { } n ? ArmadoNervado(n) : string.Empty;
 
     internal static string ArmadoNervado(TableroNervado n) => string.Create(CultureInfo.InvariantCulture,
         $"X: col. {n.NColumnaNegX}#{n.VarillaSuperiorX:0.#} sup / {n.NColumnaPosX}#{n.VarillaInferiorX:0.#} inf, centr. {n.NCentralNegX}#{n.VarillaSuperiorX:0.#} / {n.NCentralPosX}#{n.VarillaInferiorX:0.#}, maciza {n.NMacizaX}#{n.VarillaSuperiorX:0.#} · "

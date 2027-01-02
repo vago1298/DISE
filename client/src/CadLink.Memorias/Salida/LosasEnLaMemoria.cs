@@ -18,7 +18,7 @@ namespace CadLink.Memorias.Salida;
 //  tabla, a todo lo ancho. Sin losas leídas no sale nada: la hoja del libro va como siempre.
 // ============================================================================
 
-internal sealed class LosasEnLaMemoria : IDibujoDeLaMemoria
+public sealed class LosasEnLaMemoria : IDibujoDeLaMemoria
 {
     /// <summary>Cuántos dibujos de tablero van a lo más.</summary>
     public const int TablerosMaximos = 12;

@@ -96,14 +96,7 @@ public static class DibujoDeLosas
 
         T(e, margenIzq, 18, $"Planta de {piso}: {ts.Count(t => t.Elegido)} de {ts.Count} tableros diseñados", 17, h: AlineacionHorizontal.Izquierda, negrita: true);
 
-        // Los apoyos del piso (trabes y muros), en gris, debajo.
         var z = ts.Average(t => t.Planta.Elevacion);
-
-        foreach (var a in app.Leidas?.Apoyos.Where(a => Math.Abs(a.Z - z) <= 0.05) ?? Enumerable.Empty<ApoyoLeido>())
-        {
-            L(e, X(a.X1), Y(a.Y1), X(a.X2), Y(a.Y2), Gris, 3, capa: "apoyos");
-        }
-
         var tam = Math.Clamp(Math.Min(ts.Min(t => t.Planta.LadoX), ts.Min(t => t.Planta.LadoY)) * k / 4.2, 11, 20);
 
         foreach (var t in ts)
@@ -111,6 +104,19 @@ public static class DibujoDeLosas
             var (rel, bor) = Colores(t);
             var p = t.Planta;
             R(e, X(p.X0), Y(p.Y1), X(p.X1), Y(p.Y0), rel, bor, 1.2);
+
+        }
+
+        // Los apoyos del piso (trabes y muros), en gris, sobre los rellenos y debajo de los bordes y los textos.
+        foreach (var a in app.Leidas?.Apoyos.Where(a => Math.Abs(a.Z - z) <= 0.05) ?? Enumerable.Empty<ApoyoLeido>())
+        {
+            L(e, X(a.X1), Y(a.Y1), X(a.X2), Y(a.Y2), Gris, 3, capa: "apoyos");
+        }
+
+        foreach (var t in ts)
+        {
+            var p = t.Planta;
+            var bor = Colores(t).Borde;
 
             // Los bordes discontinuos: línea gruesa.
             foreach (var (lado, b) in t.Bordes)
@@ -157,7 +163,7 @@ public static class DibujoDeLosas
         var ly = margenArriba + 6;
         foreach (var (rel, bor, texto) in new[]
                  {
-                     (VerdeClaro, Verde, "Cumple"), (AmbarClaro, Ambar, "Cumple; revisar flecha (hoja FLECHAS)"), (RojoClaro, Rojo, "No cumple"), (GrisClaro, Gris, "No escogido"),
+                     (VerdeClaro, Verde, "Cumple"), (AmbarClaro, Ambar, "Revisar flecha (hoja FLECHAS)"), (RojoClaro, Rojo, "No cumple"), (GrisClaro, Gris, "No escogido"),
                  })
         {
             R(e, lx, ly, lx + 22, ly + 16, rel, bor, 1.2, "leyenda");
@@ -193,7 +199,7 @@ public static class DibujoDeLosas
         var arm = r.Armado;
         var a1 = tab.ClaroCorto / 100;
         var a2 = tab.ClaroLargo / 100;
-        const double izq = 150, der = 250, arriba = 96, abajo = 86;
+        const double izq = 150, der = 250, arriba = 96, abajo = 112;
         var k = Math.Min((anchoPx - izq - der) / a2, 330 / a1);
         var w = a2 * k;
         var h = a1 * k;
@@ -213,7 +219,7 @@ public static class DibujoDeLosas
         L(e, x0, y1 - f, x1, y1 - f, Azul, 0.9, true, "franjas");
         L(e, x0 + fl, y0, x0 + fl, y1, Azul, 0.9, true, "franjas");
         L(e, x1 - fl, y0, x1 - fl, y1, Azul, 0.9, true, "franjas");
-        T(e, x1 - fl - 6, y0 + f + 12, "franja central", 11.5, Azul, AlineacionHorizontal.Derecha);
+        T(e, x1 - fl - 6, y1 - f - 10, "franja central", 11.5, Azul, AlineacionHorizontal.Derecha);
         T(e, x1 - 6, y0 + 12, "franja de columna a1/4", 11, Azul, AlineacionHorizontal.Derecha);
 
         // Los bordes: los continuos achurados hacia afuera (el lado del vecino); los discontinuos con línea gruesa.
@@ -255,8 +261,8 @@ public static class DibujoDeLosas
 
         T(e, (x0 + x1) / 2, y0 - 22, Neg(BordeDeTablero.LargoSuperior), 13, Rojo, v: AlineacionVertical.Abajo);
         T(e, (x0 + x1) / 2, y1 + 24, Neg(BordeDeTablero.LargoInferior), 13, Rojo, v: AlineacionVertical.Arriba);
-        T(e, x0 - 20, (y0 + y1) / 2 - 10, "M− = " + N(mom.Negativo(BordeDeTablero.CortoIzquierdo) / 100, "0"), 12.5, Rojo, AlineacionHorizontal.Derecha);
-        T(e, x0 - 20, (y0 + y1) / 2 + 10, arm.BordeCortoIzquierdo?.Texto ?? (tab.EsDiscontinuo(BordeDeTablero.CortoIzquierdo) ? "disc." : ""), 12, Rojo, AlineacionHorizontal.Derecha);
+        T(e, x0 + 10, (y0 + y1) / 2 - 10, "M− = " + N(mom.Negativo(BordeDeTablero.CortoIzquierdo) / 100, "0"), 12.5, Rojo, AlineacionHorizontal.Izquierda);
+        T(e, x0 + 10, (y0 + y1) / 2 + 10, arm.BordeCortoIzquierdo?.Texto ?? (tab.EsDiscontinuo(BordeDeTablero.CortoIzquierdo) ? "disc." : ""), 12, Rojo, AlineacionHorizontal.Izquierda);
         T(e, x1 + 20, (y0 + y1) / 2 - 10, "M− = " + N(mom.Negativo(BordeDeTablero.CortoDerecho) / 100, "0"), 12.5, Rojo, AlineacionHorizontal.Izquierda);
         T(e, x1 + 20, (y0 + y1) / 2 + 10, arm.BordeCortoDerecho?.Texto ?? (tab.EsDiscontinuo(BordeDeTablero.CortoDerecho) ? "disc." : ""), 12, Rojo, AlineacionHorizontal.Izquierda);
 
@@ -291,7 +297,7 @@ public static class DibujoDeLosas
 
         // Las cotas.
         CotaH(e, x0, x1, y1 + 62, $"a2 = {N(a2)} m (claro largo)", 13);
-        CotaV(e, y0, y1, x0 - 92, $"a1 = {N(a1)} m", 13);
+        CotaV(e, y0, y1, x0 - 40, $"a1 = {N(a1)} m", 13);
 
         // La leyenda de la derecha.
         var lx = x1 + 120;
@@ -335,7 +341,7 @@ public static class DibujoDeLosas
     {
         var d = t.DatosNervada ?? throw new ArgumentException("El tablero no es de losa nervada.", nameof(t));
         const double izq = 90, arriba = 70;
-        var k = Math.Min((anchoPx - izq - 260) / (3 * d.Separacion), 300 / d.Peralte);
+        var k = Math.Min((anchoPx - izq - 400) / (3 * d.Separacion), 300 / d.Peralte);
         var alto = Math.Ceiling((d.Peralte * k) + arriba + 110);
         var e = new Escena2D(anchoPx, alto);
         var ancho = 3 * d.Separacion * k;
@@ -377,10 +383,10 @@ public static class DibujoDeLosas
         CotaH(e, cx0, cx0 + (d.Separacion * k), y0 + hh + 34, $"s = {N(d.Separacion, "0.#")} cm", 12.5);
         CotaH(e, cx0 - (bw / 2), cx0 + (bw / 2), y0 + hh + 70, $"bw = {N(d.AnchoNervadura, "0.#")}", 12.5);
         CotaV(e, y0, y0 + hh, x0 - 14, $"h = {N(d.Peralte, "0.#")}", 12.5);
-        CotaV(e, y0, y0 + tf, x0 + ancho + 60, $"t = {N(d.Firme, "0.#")}", 12.5);
+        CotaV(e, y0, y0 + tf, x0 + ancho + 50, $"t = {N(d.Firme, "0.#")}", 12.5);
 
         // El armado a la derecha.
-        var lx = x0 + ancho + 80;
+        var lx = x0 + ancho + 70;
         var ly = y0 + 10;
         foreach (var renglon in new[]
                  {
@@ -422,7 +428,7 @@ public static class DibujoDeLosas
             return new[]
             {
                 nombre, t.Planta.Piso, $"{N(tab.ClaroCorto / 100)} × {N(tab.ClaroLargo / 100)}", N(tab.Espesor, "0.#"), disc.Length == 0 ? "ninguno" : disc,
-                $"{N(t.Cargas.CM, "0")} / {N(t.Cargas.CVMax, "0")}", N(m.Resultado.Momentos.CargaUltima, "0"), DisenoDeTableros.Armado(m.Resultado.Armado),
+                $"{N(t.Cargas.CM, "0")} / {N(t.Cargas.CVMax, "0")}", N(m.Resultado.Momentos.CargaUltima, "0"), DisenoDeTableros.ArmadoCorto(m.Resultado.Armado),
                 m.Gobierna?.Concepto ?? string.Empty, N(m.DemandaCapacidad), estado,
             };
         }
@@ -437,28 +443,29 @@ public static class DibujoDeLosas
         };
     }
 
-    /// <summary>Una tabla como dibujo (para la memoria): encabezado en negritas sobre gris, renglones con el estado en color.</summary>
+    /// <summary>
+    /// Una tabla como dibujo (para la memoria): encabezado en negritas sobre gris, renglones con el estado en color. Las columnas del
+    /// armado (7) y de lo que gobierna (8) se parten en renglones a su ancho; las demás van del ancho de su texto.
+    /// </summary>
     public static Escena2D Tabla(IReadOnlyList<string> encabezados, IReadOnlyList<IReadOnlyList<string>> renglones, double anchoPx = 1300)
     {
-        // Anchos por lo que mide el texto, con el armado (la columna larga) partido en renglones.
         const double tam = 13, pad = 6;
         var n = encabezados.Count;
-        var minimos = encabezados.Select((h, i) => Math.Max(MedidasDeTexto.Ancho(h, tam, true), renglones.Select(r => i == 7 ? 0 : MedidasDeTexto.Ancho(r[i], tam)).DefaultIfEmpty(0).Max()) + (2 * pad)).ToArray();
-        var fijo = minimos.Where((_, i) => i != 7).Sum();
-        minimos[7] = Math.Max(160, anchoPx - fijo);
-        var lineasArmado = renglones.Select(r => Partir(r[7], minimos[7] - (2 * pad), tam)).ToList();
+        var partidas = new Dictionary<int, double> { [7] = 300, [8] = 210 };
+        var anchos = encabezados.Select((h, i) => partidas.TryGetValue(i, out var w) ? w
+            : Math.Max(MedidasDeTexto.Ancho(h, tam, true), renglones.Select(r => MedidasDeTexto.Ancho(r[i], tam)).DefaultIfEmpty(0).Max()) + (2 * pad)).ToArray();
+        var lineas = renglones.Select(r => Enumerable.Range(0, n).Select(i => partidas.ContainsKey(i) ? Partir(r[i], anchos[i] - (2 * pad), tam, i == 7 ? " · " : " ") : new List<string> { r[i] }).ToList()).ToList();
         var altoEnc = (tam * 1.4) + (2 * pad);
-        var altos = lineasArmado.Select(l => (Math.Max(1, l.Count) * tam * 1.3) + (2 * pad)).ToList();
-        var total = altoEnc + altos.Sum() + 2;
-        var e = new Escena2D(minimos.Sum() + 2, Math.Ceiling(total));
+        var altos = lineas.Select(l => (l.Max(c => Math.Max(1, c.Count)) * tam * 1.3) + (2 * pad)).ToList();
+        var e = new Escena2D(anchos.Sum() + 2, Math.Ceiling(altoEnc + altos.Sum() + 2));
         var y = 1.0;
         var x = 1.0;
 
         for (var i = 0; i < n; i++)
         {
-            R(e, x, y, x + minimos[i], y + altoEnc, Color32.Rgb(225, 228, 233), Tinta, 0.8, "encabezado");
-            T(e, x + (minimos[i] / 2), y + (altoEnc / 2), encabezados[i], tam, negrita: true);
-            x += minimos[i];
+            R(e, x, y, x + anchos[i], y + altoEnc, Color32.Rgb(225, 228, 233), Tinta, 0.8, "encabezado");
+            T(e, x + (anchos[i] / 2), y + (altoEnc / 2), encabezados[i], tam, negrita: true);
+            x += anchos[i];
         }
 
         y += altoEnc;
@@ -466,19 +473,19 @@ public static class DibujoDeLosas
         for (var rI = 0; rI < renglones.Count; rI++)
         {
             x = 1;
-            var r = renglones[rI];
-            var estado = r[^1];
+            var estado = renglones[rI][^1];
             var colorEstado = estado.StartsWith("NO", StringComparison.Ordinal) ? Rojo : estado.Contains("revisar", StringComparison.Ordinal) ? Ambar : Verde;
 
             for (var i = 0; i < n; i++)
             {
-                R(e, x, y, x + minimos[i], y + altos[rI], rI % 2 == 0 ? Color32.Rgb(255, 255, 255) : Color32.Rgb(247, 248, 250), Tinta, 0.6, "celdas");
+                R(e, x, y, x + anchos[i], y + altos[rI], rI % 2 == 0 ? Color32.Rgb(255, 255, 255) : Color32.Rgb(247, 248, 250), Tinta, 0.6, "celdas");
+                var ls = lineas[rI][i];
 
-                if (i == 7)
+                if (partidas.ContainsKey(i))
                 {
-                    var yy = y + pad + (tam * 0.65);
+                    var yy = y + (altos[rI] / 2) - ((ls.Count - 1) * tam * 1.3 / 2);
 
-                    foreach (var linea in lineasArmado[rI])
+                    foreach (var linea in ls)
                     {
                         T(e, x + pad, yy, linea, tam, h: AlineacionHorizontal.Izquierda);
                         yy += tam * 1.3;
@@ -486,10 +493,10 @@ public static class DibujoDeLosas
                 }
                 else
                 {
-                    T(e, x + (minimos[i] / 2), y + (altos[rI] / 2), r[i], tam, i == n - 1 ? colorEstado : Tinta, negrita: i == n - 1);
+                    T(e, x + (anchos[i] / 2), y + (altos[rI] / 2), ls[0], tam, i == n - 1 ? colorEstado : Tinta, negrita: i == n - 1);
                 }
 
-                x += minimos[i];
+                x += anchos[i];
             }
 
             y += altos[rI];
@@ -498,14 +505,14 @@ public static class DibujoDeLosas
         return e;
     }
 
-    private static List<string> Partir(string texto, double ancho, double tam)
+    private static List<string> Partir(string texto, double ancho, double tam, string separador)
     {
         var res = new List<string>();
         var actual = string.Empty;
 
-        foreach (var parte in texto.Split(" · "))
+        foreach (var parte in texto.Split(separador))
         {
-            var prueba = actual.Length == 0 ? parte : actual + " · " + parte;
+            var prueba = actual.Length == 0 ? parte : actual + separador + parte;
 
             if (MedidasDeTexto.Ancho(prueba, tam) <= ancho || actual.Length == 0)
             {
