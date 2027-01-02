@@ -99,13 +99,13 @@ El libro que los da es «2. ANALISIS DE CARGAS - NTC 2023.xlsx» (ronda 27, `doc
 
 ## 6. La memoria
 
-Después de la hoja (capítulo 3), si la copia trae losas leídas (`Salida/LosasEnLaMemoria.cs`, `Salida/DibujoDeLosas.cs`): la planta de cada piso con los tableros numerados y pintados por su estado; de cada tipo (hasta 12) el tablero con a1, a2, bordes continuos achurados, franjas, momentos y armado (maciza) o el corte de la nervadura (nervada); y la tabla de resultados (20 renglones por tabla). La planta y los tableros van del tamaño en que caben dos por hoja con su pie (`DosPorHoja`).
+Después de la hoja (capítulo 3), si la copia trae losas leídas (`Salida/LosasEnLaMemoria.cs`, `Salida/DibujoDeLosas.cs`). Desde la ronda 28 (ver el apartado 9) van la planta de cada piso con todos los tableros, el tablero más crítico de cada piso con su análisis y el resumen de todos los tableros. Antes iban un dibujo por tipo (hasta 12) y la tabla de resultados como imagen.
 
 ## 7. Pruebas
 
 - `tools/prueba-diseno`: secciones 76 a 79 (geometría, el lote contra la hoja LOSA EN DOS DIRECCIONES, la nervada celda por celda, la propuesta de varillas).
 - `tools/prueba-macros-etabs`: `Losas.cs`, con la sección «desplazamientos» (grupo «conexion modos desplazamientos modo cargas») o sola con `solo losas`. ETABS y SAP2000 de prueba con losas, nervadas, muros, trabes, patrones, cargas y Shell Uniform Load Sets.
-- `tools/prueba-memorias`: sección [42] (`Losas27.cs`; `dotnet run -- losas27`, y `losas27-demo CARPETA` para mirar la vista, la memoria y las figuras).
+- `tools/prueba-memorias`: sección [42] (`Losas27.cs`; `dotnet run -- losas27`, y `losas27-demo CARPETA` para mirar la vista, la memoria y las figuras) y, desde la ronda 28, la sección [44] (`Losas28.cs`; `dotnet run -- losas28` y `losas28-demo CARPETA`).
 
 ## 8. Qué verificar en Windows con ETABS y SAP2000
 
@@ -115,3 +115,100 @@ Después de la hoja (capítulo 3), si la copia trae losas leídas (`Salida/Losas
 - La etiqueta y el piso de las áreas (`GetLabelFromName`) y la división de áreas grandes por trabes en un modelo real.
 - En SAP2000, que `GetShell_1` dé el espesor de la propiedad y que las cargas de gravedad lleguen con la dirección 10.
 - Los botones en la vista con el modo ETABS 21 y ETABS 22+, y que la vista se rehaga al cambiar un ajuste.
+
+## 9. Ronda 28: la memoria más corta, sin escaleras y con los momentos del modelo
+
+Pedidos del usuario:
+
+- «en la memoria de cálculo haz que todos los tableros queden de 2 por hoja»;
+- «en el índice, las figuras de los tableros no las pongas»;
+- «NO DISEÑES LOS QUE EN PROPERTY NOTES DIGA LA PALABRA ESCALERA»;
+- «agrega solo los más críticos de cada entrepiso, 1 por piso, pero que sigan apareciendo la imagen donde se ven todas las losas»;
+- «los momentos calcúlalos con las fórmulas y aparte sácalos de ETABS y SAP con las combinaciones 1.3 CM + 1.5 CVMAX para grupo B y 1.5 CM + 1.7 CVMAX para grupo A […] y te quedes con el mayor para el diseño».
+
+### 9.1 La memoria (`Salida/LosasEnLaMemoria.cs`)
+
+Cada sistema va en la sección de su libro: la losa maciza en la de LOSA EN DOS DIRECCIONES y la nervada en la de la losa nervada. La losacero no se diseña aquí; las notas del resumen lo dicen («no aplica»). Después de la hoja, en este orden:
+
+1. **La planta de cada piso con todos los tableros.** Van numerados y pintados por su estado (Cumple, Revisar flecha, No cumple, con su D/C). El más crítico lleva un marco azul y las escaleras y la losacero van en gris rayado con su rótulo; los dos tienen su renglón en la leyenda. Es una figura numerada y va en el índice. La primera planta empieza hoja, así que las plantas van de dos en dos.
+2. **El tablero más crítico de cada piso** (`LosasApp.Criticos`): el de mayor D/C; si empatan, el de mayor claro; si también, el primero de la planta. Va el dibujo del tablero (maciza) o el corte de la nervadura (nervada) con un texto corto debajo: lo que gobierna, el cortante y, si los hay, los lugares donde rigen los momentos del modelo.
+   - Su pie va **sin número y sin campo SEQ**, así que no entra al índice de figuras ni gasta número (`FiguraDeCadLink.EnElIndice = false`).
+   - El primero empieza hoja (`FiguraDeCadLink.HojaNueva`: `pageBreakBefore` en el Word). Con dos pisos, los dos tableros quedan en una hoja.
+3. **El análisis de cada tablero crítico**, como tabla de Word sin número (`FiguraDeCadLink.Tabla`):
+   - sus datos (claros, h, f'c, cargas, wu y bordes discontinuos);
+   - la comparación de momentos: tabla 3.4.2.1, ETABS o SAP2000, diseño y cuál rige;
+   - el armado;
+   - sus revisiones: de cada una (flexión, acero mínimo, separación…), la de mayor D/C de todos sus lugares, para que la tabla no se alargue.
+4. **El resumen de todos los tableros**, un renglón por tablero, como tabla de Word (no como imagen). Va numerado y en el índice («Resultados del diseño…»). El más crítico de cada piso va en negritas. Debajo van sus notas: el método, las cargas, los momentos del modelo y las losas que no se diseñaron.
+
+Se quitó el tope de 12 tipos dibujados y su aviso («De los 33 tipos…»).
+
+**Dos por hoja.** `DosPorHoja.AltoMaximoPt` cuenta ahora también las notas de debajo del pie (letra de 8 pt, `AltoDeNotas`). En el Word, la figura, su pie y sus notas van juntos: `keepNext` en la imagen, en el pie y en cada nota menos la última. En la vista previa, el pie de una tabla (`p.pie-tabla junto`) se va con su tabla a la hoja siguiente. Si la tabla está sola en la hoja, se parte ahí.
+
+### 9.2 Las escaleras y la losacero (`Calculo/LosasEnLaVista.cs`)
+
+Una losa **no se diseña** si su propiedad dice ESCALERA o ESCALERAS en el nombre o en sus notas («Property Notes»). No importan las mayúsculas ni los acentos (`EsEscalera`). Las notas se leen con `PropArea.GetSlab` (ETABS) y `GetShell_1` (SAP2000).
+
+- No va en los resultados.
+- Para la continuidad no cuenta como vecino: el borde de un tablero junto a una escalera es **discontinuo**.
+- La vista dice cuántas se excluyeron, de qué propiedad y por qué; en la tabla de propiedades sale «ESCALERA: no se diseña».
+- Si el usuario escoge a mano el papel de esa propiedad en «2. Cargas», manda lo suyo.
+
+**Losacero.** La macro lee con `PropArea.GetDeck` las propiedades que no son losa ni muro. Antes, una losacero sin leer se diseñaba como losa maciza. Ahora queda como «losacero», no se diseña y se dice que no aplica.
+
+### 9.3 Los momentos del modelo (`Macros/CadLinkLosas.bas`, `Macros/LosasVba.cs`)
+
+Al pulsar «Leer de ETABS / SAP2000», después de las cargas:
+
+1. **La combinación `CADLINK_LOSAS`** se rehace cada vez (`RespCombo.Delete`, `Add` lineal y `SetCaseList` con el caso del mismo nombre que el patrón):
+   - grupo B: 1.3 × (los patrones que en la vista son CM o peso propio) + 1.5 × (los de CV máx);
+   - grupo A: 1.5 y 1.7;
+   - el grupo es el parámetro «Grupo» de la vista (`g.grupo`).
+
+   El peso propio entra con la CM porque en el modelo es carga muerta. Si el usuario cambia qué es CM o CV, o el grupo, hay que volver a leer.
+2. **El análisis** (`GetModelIsLocked`):
+   - con el modelo bloqueado (ya analizado) se usan sus resultados;
+   - sin analizar, **no se corre nada**: se dice y los momentos van solo por coeficientes;
+   - con «Correr el análisis en ETABS / SAP2000 al leer» prendido (`correr`, por omisión no: correrlo bloquea el modelo) se corre `Analyze.RunAnalysis`.
+3. **Los resultados:**
+   - solo `CADLINK_LOSAS` se escoge para la salida (`Results.Setup`);
+   - de cada losa que se diseña (ni escaleras ni losacero) se lee `Results.AreaForceShell` (M11, M22 y M12 en cada nudo de su malla) y `AreaObj.GetLocalAxes` (el ángulo θ del eje local 1);
+   - la posición de cada nudo sale de `PointElm.GetCoordCartesian`.
+4. **El giro a los ejes globales.** CadLink (`LosasVba.MomentosGlobales`) calcula Mxx = M11 cos²θ − 2 M12 senθ cosθ + M22 sen²θ, Myy = M11 sen²θ + 2 M12 senθ cosθ + M22 cos²θ y Mxy. Se guardan en kgf·m/m: la fuerza·longitud/longitud de la API ya es por metro de ancho. Van en `LosasDelModelo.Momentos`, con `Combinacion` y `EstadoDeMomentos` (leidos, sin-analisis, sin-patrones, apagado o la falla).
+
+En cada tablero de losa maciza (`LosasEnLaVista.MomentosDelModelo`) se toman los puntos de sus áreas dentro de su rectángulo:
+
+- **positivos:** el mayor de cada dirección en la franja central (la mitad de en medio en las dos direcciones), con el momento que arma en esa dirección (corto y largo según la orientación del tablero);
+- **negativos:** el mayor de cada borde, a lo más a 1/10 del claro y en la mitad de en medio del borde, con el momento perpendicular al borde;
+- **convención de signo:** positivo = tensión abajo, la de ETABS y SAP2000 para la gravedad.
+
+`DisenoDeLosaPerimetral.Disenar` y `Revisar` reciben esos momentos (`minimos`). En cada lugar se diseña con el mayor de la tabla 3.4.2.1, ya distribuida entre vecinos, y el del modelo (`EnvolventeConElModelo`). Las revisiones de la tabla (3.4.2.1 c y d) siguen igual. `TableroDisenado.MomentosDeLaTabla` guarda los de la tabla para la comparación (`TableroDeLaVista.Comparacion`, kg·m/m: tabla | modelo | diseño).
+
+Sin momentos del modelo, el tablero se queda con la tabla y la vista lo dice. Eso pasa si no se leyeron, si el modelo no estaba analizado, si ningún punto cae en el tablero o si la casilla «Comparar con los momentos del modelo» (`modelo`) está apagada.
+
+La comparación va en la vista, al abrir el renglón, y en la memoria, en el análisis de cada tablero crítico. **En la losa nervada no se comparan**, porque sus momentos son los del método directo (franjas de columna y centrales). Queda pendiente.
+
+### 9.4 Pruebas
+
+- `tools/prueba-memorias` [44] (`Losas28.cs`):
+  - las escaleras por notas y por nombre, la losacero, los bordes junto a ellas y la excepción del usuario;
+  - la comparación y el mayor (más acero donde rige el modelo), y la comparación apagada o sin análisis;
+  - la memoria: el orden, uno por piso, fuera del índice (Word y vista previa), las tablas de Word, dos por hoja con su texto, la planta con el crítico y las escaleras, y sin el aviso de los 12 tipos.
+- [42] se ajustó a lo nuevo.
+- `tools/prueba-macros-etabs` (sección `losas`, «ronda 28»), con el ETABS y el SAP2000 de prueba extendidos (`RespCombo.Add`, `Delete` y `SetCaseList`, `Results.AreaForceShell`, `Analyze.RunAnalysis`, `AreaObj.GetLocalAxes`, `PointElm.GetCoordCartesian` y `PropArea.GetDeck`):
+  - las notas y GetDeck;
+  - sin análisis no toca el modelo;
+  - los factores de los grupos B y A y el mapeo de la vista;
+  - el giro de 90° (ETABS) y de 30° (SAP2000) de vuelta a los globales;
+  - «correr» corre el análisis una vez;
+  - la comparación apagada;
+  - las unidades de vuelta.
+
+### 9.5 Qué verificar en Windows
+
+- El signo de M11 y M22 de `AreaForceShell` en una losa real: positivo con tensión abajo al centro del claro.
+- Que M11 arme en la dirección del eje local 1 de un piso horizontal, con el ángulo de `GetLocalAxes`.
+- Que `RespCombo.Add` y `SetCaseList` funcionen con el modelo bloqueado. En ETABS una combinación se define sin desbloquear; si no, CadLink lo dice.
+- Que cada patrón tenga un caso de carga del mismo nombre: lo crea ETABS por omisión.
+- `PropArea.GetDeck` y las notas («Notes») de `GetSlab` y `GetShell_1` en la versión instalada.
+- Un modelo sin malla automática: `AreaForceShell` solo da las esquinas del área y entonces no hay positivos del modelo. Se queda la tabla y se dice que no pasan de ella.
