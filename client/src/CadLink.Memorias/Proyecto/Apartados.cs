@@ -487,7 +487,10 @@ public static class ApartadosDeHojas
         CatalogoMemoria.Buscar(clave)?.Tramos?.FirstOrDefault(t => t.Titulo == titulo)
         ?? throw new InvalidOperationException($"El libro «{clave}» no tiene el tramo «{titulo}».");
 
-    /// <summary>El elemento del libro de cargas de antes (ronda 27: el de su lugar es el de las NTC 2023).</summary>
+    /// <summary>
+    /// El elemento que tenía el libro de cargas de antes (ronda 27). Ronda 28: ya no está en el panel (una sola sección de análisis de
+    /// cargas); la clave se queda para quien la tenga guardada.
+    /// </summary>
     public const string ClaveCargasAnterior = "cargas:anterior";
 
     /// <summary>El elemento del analisis sismico de las NTC 2023 (el mismo libro que «regularidad», desde ESPECTRO NTC 2023).</summary>
@@ -518,11 +521,11 @@ public static class ApartadosDeHojas
     {
         var analisis = new List<ElementoDeHojas>
         {
-            Libro("cargas", "Análisis de cargas (NTC 2023)", "Losas, muros, tinacos y equipos: capas, carga muerta, carga viva y resumen"),
-
-            // Ronda 27: el libro de antes, con sus macros de los Load Sets de ETABS, sigue a la mano (ya no es el de la memoria).
-            new(ClaveCargasAnterior, "Análisis de cargas anterior (Load Sets de ETABS)",
-                "El libro de antes: usos, materiales y «SINCRONIZAR CON ETABS»", CatalogoMemoria.CargasAnterior),
+            // Ronda 28: «en el análisis de cargas solo debe ser una sección, no dos». Queda el libro de las NTC 2023; el de antes
+            // (CatalogoMemoria.CargasAnterior, con sus Load Sets de ETABS) ya no sale en el panel, pero sigue en Plantillas/Hojas y una
+            // memoria que lo trae lo abre desde este mismo renglón (la copia de su 1.3). Lo que hacía su «SINCRONIZAR CON ETABS» lo
+            // hace el botón del mismo nombre en la hoja RESUMEN del libro nuevo (Macros/CadLinkCargas.bas).
+            Libro("cargas", "Análisis de cargas (NTC 2023)", "Losas, muros, tinacos y equipos: capas, carga muerta, carga viva y resumen; «SINCRONIZAR CON ETABS» manda los Load Sets"),
             Libro(CatalogoMemoria.ClaveViento, "Viento (MDOC Viento, CFE 2020)", "Presiones de diseño por viento; se calcula en su pestaña"),
             // El libro de sismo trae los dos analisis (ronda 18: «separa el analisis sismico del MOC 2015 con el de la NTC 2023»): cada
             // uno con sus hojas (los tramos del catalogo), el de las NTC 2023 desde ESPECTRO NTC 2023. Es el mismo libro y la misma copia.

@@ -50,6 +50,8 @@
     <Compile Include="..\..\client\src\CadLink.App\VentanaDiagramaInteraccion.cs" Link="App\VentanaDiagramaInteraccion.cs" />
     <!-- Del modelo de ETABS a la escena del visor 3D: sin WPF, se compila entero. -->
     <Compile Include="..\..\client\src\CadLink.App\EscenaDelModelo.cs" Link="App\EscenaDelModelo.cs" />
+    <!-- Ronda 28: los anchos de los paneles que se ajustan con su barra (sin WPF). -->
+    <Compile Include="..\..\client\src\CadLink.App\AnchosDePaneles.cs" Link="App\AnchosDePaneles.cs" />
   </ItemGroup>
 
 </Project>

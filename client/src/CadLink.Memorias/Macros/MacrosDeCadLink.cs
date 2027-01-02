@@ -52,6 +52,9 @@ namespace CadLink.Memorias.Macros;
 //      SAP2000» (ronda 27): las losas del modelo con su piso, su propiedad, sus cargas (patrones y, en ETABS, Shell Uniform Load Sets)
 //      y las trabes y muros que las apoyan, a la parte de CadLink de la copia (CreateObject("CadLink.Losas")): CadLinkLosas.bas. Sus
 //      botones van en la vista (Salida/LosasHtml), como los de desplazamientos.
+//    - en la hoja RESUMEN de 2. ANALISIS DE CARGAS - NTC 2023 (ronda 28), «SINCRONIZAR CON ETABS»: lo que hacia el boton del mismo
+//      nombre del libro de antes (2. ANALISIS DE CARGAS.xlsm), con los nombres CM_, CVMAX_ y CVINST_ de cada sistema de piso: un
+//      Shell Uniform Load Set por sistema en ETABS, con los patrones PERMANENTE, VIVAMAX y VIVAINST: CadLinkCargas.bas.
 //
 //  Su codigo es VBA, como el de los demas botones: un modulo escrito para CadLink (recurso del
 //  ensamblado) que se suma a los modulos del libro cuando se leen sus macros (MacrosDelLibro), y sus
@@ -193,6 +196,15 @@ public static class MacrosDeCadLink
     /// <summary>La macro de «Leer de SAP2000» de la vista de las losas.</summary>
     public const string LeerLosasSap2000 = ModuloLosas + ".LeerLosasDeSap2000";
 
+    /// <summary>Ronda 28: el modulo de CadLink del analisis de cargas de las NTC 2023 («SINCRONIZAR CON ETABS»).</summary>
+    public const string ModuloCargas = "CadLinkCargas";
+
+    /// <summary>La macro de «SINCRONIZAR CON ETABS» del analisis de cargas de las NTC 2023.</summary>
+    public const string SincronizarCargas = ModuloCargas + ".SincronizarConEtabs";
+
+    /// <summary>La hoja del boton: RESUMEN, la de las cargas de cada sistema con sus nombres.</summary>
+    public const string HojaDeCargas = Calculo.CargasNtc2023.HojaResumen;
+
     /// <summary>
     /// Ronda 23: lo que comparten el libro de modos y el de sismo para la vista «Extruido»: leer las secciones de las barras y los
     /// espesores de las areas (CadLinkSecciones.LeerSeccionesDelModelo, con CreateObject("CadLink.Secciones")).
@@ -212,7 +224,7 @@ public static class MacrosDeCadLink
 
     private const string Recurso = "CadLink.Memorias.Macros.";
 
-    private static readonly Dictionary<string, Lazy<string>> Codigos = new[] { ModuloTrabes, ModuloModos, ModuloEtabs, ModuloMuros, ModuloColumnas, ModuloZapatas, ModuloAcero, ModuloMampo, ModuloDesplazamientos, ModuloSecciones, ModuloLosas }
+    private static readonly Dictionary<string, Lazy<string>> Codigos = new[] { ModuloTrabes, ModuloModos, ModuloEtabs, ModuloMuros, ModuloColumnas, ModuloZapatas, ModuloAcero, ModuloMampo, ModuloDesplazamientos, ModuloSecciones, ModuloLosas, ModuloCargas }
         .ToDictionary(m => m, m => new Lazy<string>(() => Leer(Recurso + m + ".bas")), StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
@@ -245,6 +257,8 @@ public static class MacrosDeCadLink
             _ => Array.Empty<BotonMacro>()),
         new LibroDeCadLink(ModuloLosas, Calculo.LosasEnLaVista.HojaNervada, "GEOMETRIA", EsLibroDeLosaNervada, new[] { ModuloLosas },
             _ => Array.Empty<BotonMacro>()),
+        // Ronda 28: «SINCRONIZAR CON ETABS» del analisis de cargas, en RESUMEN (y en su vista).
+        new LibroDeCadLink(ModuloCargas, HojaDeCargas, Calculo.CargasNtc2023.HojaLosas, EsLibroDeCargas, new[] { ModuloCargas }, BotonesDeCargas),
     };
 
     private static IReadOnlyList<LibroDeCadLink>? _libros;
@@ -445,6 +459,14 @@ public static class MacrosDeCadLink
         new[] { Calculo.LosasEnLaVista.HojaNervada, "DATOS", "GEOMETRIA", "FLEXION", "CORTANTE" }.All(h => TieneHoja(fuentes, h));
 
     /// <summary>
+    /// Ronda 28: si el libro es el analisis de cargas de las NTC 2023 (un .xlsx sin macros): sus hojas LOSAS y RESUMEN y sus nombres
+    /// CARGAS_NTC2023 (la marca del libro), CM_ENTREPISO, CVMAX_ENTREPISO y CVINST_ENTREPISO.
+    /// </summary>
+    public static bool EsLibroDeCargas(FuentesDelLibro fuentes) =>
+        TieneHoja(fuentes, Calculo.CargasNtc2023.HojaLosas) && TieneHoja(fuentes, HojaDeCargas)
+        && new[] { Calculo.CargasNtc2023.Marca, "CM_ENTREPISO", "CVMAX_ENTREPISO", "CVINST_ENTREPISO" }.All(fuentes.Nombres.Contains);
+
+    /// <summary>
     /// Los modulos que CadLink le agrega a este libro (vacio si no es uno que conozca). No van si el
     /// libro ya trae un modulo con ese nombre: dos con el mismo nombre se taparian.
     /// </summary>
@@ -615,6 +637,15 @@ public static class MacrosDeCadLink
     private static IReadOnlyList<BotonMacro> BotonesDeMampo(IReadOnlyList<BotonMacro>? yaEnLaHoja) => new[]
     {
         new BotonMacro("LEER TODO DE ETABS", LeerTodoMampo, 6, 7.5, 5, 3, 10, 0, 7, 0, null, null),
+    };
+
+    /// <summary>
+    /// Ronda 28: el boton de RESUMEN del analisis de cargas: a la derecha de la tabla de las losas (que llega a J; K es el margen y el
+    /// area de impresion acaba ahi, asi que el boton no sale en la memoria), de L4 a O5, a la altura del titulo «1. LOSAS».
+    /// </summary>
+    private static IReadOnlyList<BotonMacro> BotonesDeCargas(IReadOnlyList<BotonMacro>? yaEnLaHoja) => new[]
+    {
+        new BotonMacro("SINCRONIZAR CON ETABS", SincronizarCargas, 12, 7.5, 4, 1.5, 15, 0, 5, 18, null, null),
     };
 
     /// <summary>

@@ -42,6 +42,7 @@ Directory.CreateDirectory(salida);
 // Una o varias secciones nada mas (la maquina se queda sin memoria con todas juntas):
 //   dotnet run --no-build -- solo niveles espectros trabes muros columnas zapatas acero vigahss mampo conexion modos desplazamientos modo cargas sinexcel inventario fluidez ordenamiento pisos
 //   (ronda 27: «losas» va con «desplazamientos»; sola: solo losas)
+//   (ronda 28: «cargas28», el «SINCRONIZAR CON ETABS» del análisis de cargas de las NTC 2023, va con «cargas»)
 //   (mampo tambien por partes: mampo1 mampo2 mampo3)
 var solo = args.Length > 1 && args[0] == "solo" ? new HashSet<string>(args.Skip(1), StringComparer.OrdinalIgnoreCase) : null;
 bool Toca(string seccion) => solo is null || solo.Contains(seccion);
@@ -248,6 +249,10 @@ if (Toca("modo")) PruebaModoDeConexion.Todo(hojas, salida, Check);
 // «SINCRONIZAR CON ETABS» de 2. ANALISIS DE CARGAS («se queda congelado ahi»): la sincronizacion completa, «Cancelar»,
 // el modelo bloqueado y un ETABS que tarda o no contesta, con las llamadas a ETABS con reloj (Cargas.cs).
 if (Toca("cargas")) PruebaCargas.Todo(hojas, salida, Check);
+
+// Ronda 28: el mismo botón en el análisis de cargas de las NTC 2023 (CadLinkCargas.bas: los Load Sets con CM_, CVMAX_ y CVINST_), que
+// queda como el único análisis de cargas del panel (Cargas28.cs). Con «cargas» o sola con «cargas28».
+if (Toca("cargas") || Toca("cargas28")) PruebaCargas28.Todo(hojas, salida, Check);
 
 // ---------------------------------------------------------------- sin Excel
 // Lo que antes mandaba los botones a Excel (hojas nuevas, copiadas y borradas, formato condicional, graficas,

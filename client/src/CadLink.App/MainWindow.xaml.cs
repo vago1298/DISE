@@ -121,6 +121,9 @@ public partial class MainWindow : Window
         // y MainWindow.Viento.cs.
         IniciarMemoriasYViento();
 
+        // Ronda 28: el ancho que se les dejó a los paneles que se ajustan con su barra (MainWindow.Paneles.cs).
+        IniciarPaneles();
+
         _listo = true;
     }
 

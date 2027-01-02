@@ -364,6 +364,7 @@ public static class GeneradorHtml
 
         Cerrar(sb, encCuerpo, d);
         sb.Append(Paginacion);
+        sb.Append(IndicadorDeHoja);
         sb.Append("</body></html>");
         return sb.ToString();
     }
@@ -442,6 +443,95 @@ public static class GeneradorHtml
     p.querySelectorAll('[id]').forEach(e=>{ if(!(e.id in pagDe)) pagDe[e.id]=n; });
   });
   document.querySelectorAll('.pg[data-para]').forEach(s=>{ const v=pagDe[s.dataset.para]; s.textContent=v===undefined?'':v; });
+})();
+</script>";
+
+    /// <summary>
+    /// Ronda 28: «haz que CadLink me muestre hasta abajo cuántas hojas se llevan en total y en qué hoja estoy». Despues de la
+    /// paginacion (que ya dejo las hojas como en Word), un letrero fijo abajo a la derecha dice «Hoja 12 de 63» y, en las hojas del
+    /// cuerpo, el numero que lleva su pie («pág. 9»: el cuerpo se numera desde 1, como en el Word); en la portada y el indice lo
+    /// dice. La hoja en que se esta es la que mas se ve en la ventana; se vuelve a medir al desplazarse o cambiar el tamaño, una
+    /// vez por cuadro (requestAnimationFrame). Cada vez que cambia, se le avisa a CadLink con {pagina, total, numero, tipo} (la barra
+    /// de abajo de la vista previa lo repite). Al imprimir no sale. El total es el de las hojas de la vista previa, que se reparten
+    /// con las mismas reglas que el Word.
+    /// </summary>
+    public const string IdDelIndicador = "indicador-hoja";
+
+    /// <summary>
+    /// Lo que la barra de abajo de la vista previa dice con el aviso de la pagina ({pagina, total, numero, tipo} de IndicadorDeHoja):
+    /// «Hoja 12 de 63 · pág. 9», «Hoja 1 de 63 · portada». Null si el mensaje no es ese (la vista de la memoria no manda otros).
+    /// </summary>
+    public static string? TextoDeLaHoja(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var j = System.Text.Json.JsonDocument.Parse(json);
+            var r = j.RootElement;
+
+            if (r.ValueKind != System.Text.Json.JsonValueKind.Object
+                || !r.TryGetProperty("pagina", out var p) || p.ValueKind != System.Text.Json.JsonValueKind.Number || !p.TryGetInt32(out var pagina)
+                || !r.TryGetProperty("total", out var t) || t.ValueKind != System.Text.Json.JsonValueKind.Number || !t.TryGetInt32(out var total)
+                || pagina < 1 || total < pagina)
+            {
+                return null;
+            }
+
+            var numero = r.TryGetProperty("numero", out var n) && n.ValueKind == System.Text.Json.JsonValueKind.String ? (n.GetString() ?? string.Empty).Trim() : string.Empty;
+            var tipo = r.TryGetProperty("tipo", out var ti) && ti.ValueKind == System.Text.Json.JsonValueKind.String ? ti.GetString() : null;
+            var extra = tipo switch
+            {
+                "portada" => " · portada",
+                "indice" => " · índice",
+                _ => numero.Length > 0 ? " · pág. " + numero : string.Empty,
+            };
+            return "Hoja " + pagina.ToString(Inv) + " de " + total.ToString(Inv) + extra;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
+    private const string IndicadorDeHoja = @"<script>
+(function(){
+  var paginas=[].slice.call(document.querySelectorAll('.pagina')), total=paginas.length;
+  if(!total) return;
+  var ind=document.createElement('div'); ind.id='indicador-hoja'; ind.className='indicador-hoja';
+  var hoja=document.createElement('span'); hoja.className='ih-hoja'; ind.appendChild(hoja);
+  var extra=document.createElement('span'); extra.className='ih-extra'; ind.appendChild(extra);
+  document.body.appendChild(ind);
+  var enviado='', pendiente=false;
+  function alto(){ return window.innerHeight || (document.documentElement && document.documentElement.clientHeight) || 0; }
+  function masVisible(){
+    var h=alto(), mejor=0, mas=-1;
+    for(var i=0;i<total;i++){
+      var r=paginas[i].getBoundingClientRect();
+      if(r.top>=h && mas>0) break;
+      var v=Math.min(r.bottom,h)-Math.max(r.top,0);
+      if(v>mas){ mas=v; mejor=i; }
+    }
+    return mejor;
+  }
+  function medir(){
+    pendiente=false;
+    var i=masVisible(), p=paginas[i], np=p.querySelector('.num-pag'), num=np?String(np.textContent||'').trim():'';
+    var tipo=p.classList.contains('portada')?'portada':p.classList.contains('indice')?'indice':p.classList.contains('capitulo')?'capitulo':'cuerpo';
+    hoja.textContent='Hoja '+(i+1)+' de '+total;
+    extra.textContent=tipo==='portada'?' · portada':tipo==='indice'?' · índice':num?' · pág. '+num:'';
+    ind.title='Hoja '+(i+1)+' de '+total+' de la vista previa'+(num?' (en su pie dice '+num+')':'');
+    var clave=(i+1)+'/'+total+'/'+num;
+    if(clave!==enviado){ enviado=clave; if(window.chrome && window.chrome.webview) window.chrome.webview.postMessage({pagina:i+1,total:total,numero:num,tipo:tipo}); }
+  }
+  function programar(){ if(pendiente) return; pendiente=true; (window.requestAnimationFrame||function(f){ return setTimeout(f,16); })(medir); }
+  window.addEventListener('scroll',programar,{passive:true});
+  window.addEventListener('resize',programar);
+  window.__indicadorDeHoja=medir;
+  medir();
 })();
 </script>";
 
@@ -837,7 +927,10 @@ html,body{{margin:0;background:{fondo};}}
 body{{padding:18px 0;font-family:Arial,Helvetica,sans-serif;font-size:12pt;color:#000;}}
 .pagina{{background:#fff;width:{Pt(anchoUtilPt)};height:{Pt(792 - 28 - 22)};margin:0 auto 18px auto;padding:28pt {Pt(margen)} 22pt {Pt(margen)};box-shadow:0 1px 4px rgba(0,0,0,.35);display:flex;flex-direction:column;overflow:hidden;}}
 @page{{size:8.5in 11in;margin:0;}}
-@media print{{html,body{{background:#fff;padding:0;}}.pagina{{margin:0;box-shadow:none;height:{Pt(792 - 28 - 22 - 1)};}}.pagina+.pagina{{break-before:page;}}.aviso{{display:none;}}.enc,.pie{{opacity:1;}}}}
+@media print{{html,body{{background:#fff;padding:0;}}.pagina{{margin:0;box-shadow:none;height:{Pt(792 - 28 - 22 - 1)};}}.pagina+.pagina{{break-before:page;}}.aviso{{display:none;}}.enc,.pie{{opacity:1;}}.indicador-hoja{{display:none;}}}}
+.indicador-hoja{{position:fixed;right:14px;bottom:12px;z-index:50;background:rgba(32,33,36,.86);color:#fff;font:12px 'Segoe UI',Arial,sans-serif;padding:4px 11px;border-radius:12px;box-shadow:0 1px 4px rgba(0,0,0,.35);pointer-events:none;white-space:nowrap;}}
+.indicador-hoja .ih-hoja{{font-weight:600;}}
+.indicador-hoja .ih-extra{{opacity:.8;}}
 .contenido{{flex:1;min-height:0;padding-top:18pt;overflow:hidden;}}
 .num-pag{{text-align:right;color:#8C8C8C;font-size:12pt;font-family:Arial,Helvetica,sans-serif;height:14pt;margin:2pt 4pt 0 0;}}
 .enc{{position:relative;font-family:Arial,Helvetica,sans-serif;line-height:1.15;opacity:.5;min-height:92pt;}}

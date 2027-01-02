@@ -41,6 +41,8 @@
     <EmbeddedResource Include="Macros\CadLinkSecciones.bas" LogicalName="CadLink.Memorias.Macros.CadLinkSecciones.bas" />
     <!-- Ronda 27: «Leer de ETABS / SAP2000» de la losa en dos direcciones y de la nervada (CreateObject("CadLink.Losas")). -->
     <EmbeddedResource Include="Macros\CadLinkLosas.bas" LogicalName="CadLink.Memorias.Macros.CadLinkLosas.bas" />
+    <!-- Ronda 28: «SINCRONIZAR CON ETABS» del análisis de cargas de las NTC 2023 (los Shell Uniform Load Sets con CM_, CVMAX_ y CVINST_). -->
+    <EmbeddedResource Include="Macros\CadLinkCargas.bas" LogicalName="CadLink.Memorias.Macros.CadLinkCargas.bas" />
 
     <!-- Los de la hoja ETABS de MUROS DE CONCRETO ARMADO - NTC 2023 («LEER DE ETABS TODOS LOS MUROS DE
          CONCRETO» y «CALCULAR TODOS LOS MUROS») y lo que comparten los libros que leen de ETABS y calculan

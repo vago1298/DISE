@@ -297,8 +297,10 @@ internal static class PruebaCargas27
             File.Exists(anterior) && CatalogoMemoria.CargasAnterior.Archivo == "2. ANALISIS DE CARGAS.xlsm"
             && propuestas.SequenceEqual(new[] { "CARGAS", "ANALISIS", "MATERIALES", "CARGAS VIVAS" }), string.Join(", ", propuestas));
         var panel = ApartadosDeHojas.Armar(Directory.GetFiles(carpetaHojas));
-        Check("[43.7] en «Hojas de cálculo», apartado Análisis: el nuevo y el de antes («cargas:anterior»), y ninguno es «libro nuevo»",
-            panel.Buscar("cargas")?.Entrada?.Archivo == CargasNtc2023.Archivo && panel.Buscar(ApartadosDeHojas.ClaveCargasAnterior)?.Entrada == CatalogoMemoria.CargasAnterior
+        // Ronda 28: el de antes ya no tiene renglón en el panel (una sola sección de análisis de cargas); tampoco entra como «libro nuevo».
+        Check("[43.7] en «Hojas de cálculo», apartado Análisis: solo el nuevo (ronda 28: el de antes ya no sale), y ninguno es «libro nuevo»",
+            panel.Buscar("cargas")?.Entrada?.Archivo == CargasNtc2023.Archivo && panel.Buscar(ApartadosDeHojas.ClaveCargasAnterior) is null
+            && panel.Apartados.SelectMany(a => a.Elementos).All(x => x.Entrada != CatalogoMemoria.CargasAnterior)
             && panel.LibrosNuevos.All(l => l.Entrada.Archivo != CargasNtc2023.Archivo && l.Entrada.Archivo != CatalogoMemoria.CargasAnterior.Archivo));
     }
 

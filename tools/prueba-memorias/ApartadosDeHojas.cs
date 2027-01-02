@@ -64,8 +64,9 @@ internal static class PruebaApartados
             panel.LibrosNuevos.Count == 0, string.Join(", ", panel.LibrosNuevos.Select(l => l.Archivo)));
 
         string Claves(string apartado) => string.Join(" ", panel.Apartados.First(a => a.Clave == apartado).Elementos.Select(e => e.Clave));
-        Check("análisis: cargas (el de las NTC 2023 y, ronda 27, el de antes con sus Load Sets), viento (MDOC), sismo dinámico del MDOC CFE 2015 y el de las NTC 2023 (el mismo libro, separados) y modos de vibrar",
-            Claves("analisis") == "cargas " + ApartadosDeHojas.ClaveCargasAnterior + " viento regularidad " + ApartadosDeHojas.ClaveSismoNtc + " modos", Claves("analisis"));
+        // Ronda 28: «en el análisis de cargas solo debe ser una sección, no dos»: el de antes ya no sale en el panel.
+        Check("análisis: cargas (solo el de las NTC 2023: ronda 28, el de antes ya no sale), viento (MDOC), sismo dinámico del MDOC CFE 2015 y el de las NTC 2023 (el mismo libro, separados) y modos de vibrar",
+            Claves("analisis") == "cargas viento regularidad " + ApartadosDeHojas.ClaveSismoNtc + " modos", Claves("analisis"));
         // Ronda 27: la losa maciza de la empresa ya no va en el panel (queda la de dos direcciones, la más completa); sigue en el catálogo.
         Check("sistema de piso: las dos losas macizas (una y dos direcciones), la losa nervada en el lugar de la aligerada, los pendientes (vigueta y bovedilla, losacero) y la losa de escalera",
             Claves("piso") == "losa-una-direccion losa-dos-direcciones losa-nervada pendiente:vigueta-bovedilla pendiente:losacero escalera",

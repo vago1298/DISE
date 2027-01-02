@@ -477,7 +477,8 @@ internal static class PruebaCargas
     /// El anfitrion de la prueba: contesta los cuadros como el usuario (el de sincronizar, el de desbloquear y el
     /// de «ETABS no contesta» de CadLink) y anota todo. Anotar y Estado pueden llegar de otro hilo.
     /// </summary>
-    private sealed class AnfitrionDeCargas : IAnfitrionVba
+    /// <summary>El anfitrión de las dos pruebas de «SINCRONIZAR CON ETABS» (el libro de antes y, ronda 28, Cargas28.cs).</summary>
+    internal sealed class AnfitrionDeCargas : IAnfitrionVba
     {
         public List<(string Texto, int Botones, string Titulo)> Cuadros { get; } = new();
 
