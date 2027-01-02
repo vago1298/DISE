@@ -121,7 +121,7 @@ public sealed partial class ArmadorMemoria
             Avisar(doc, $"{numero} {titulo}: hoja «{hoja.Nombre}»: {a}");
         }
 
-        foreach (var f in hechas.Figuras.Where(x => x.Escenas.Count > 0))
+        foreach (var f in hechas.Figuras.Where(x => x.Escenas.Count > 0 || x.Tabla is not null))
         {
             // Un croquis (el mapa de las zonas sismicas): sin numero ni pie, como los croquis de las hojas.
             if (f.Croquis)
@@ -134,9 +134,25 @@ public sealed partial class ArmadorMemoria
                 continue;
             }
 
-            var bloque = new BloqueDibujo(f, siguienteFigura(), f.Pie, Path.GetFileName(ruta), hoja.Nombre);
+            // Ronda 28: una figura fuera del indice (los tableros de las losas) va sin numero y no gasta uno.
+            var bloque = new BloqueDibujo(f, f.EnElIndice ? siguienteFigura() : string.Empty, f.Pie, Path.GetFileName(ruta), hoja.Nombre);
             doc.Cuerpo.Add(bloque);
-            doc.Figuras.Add(bloque);
+
+            if (f.EnElIndice)
+            {
+                doc.Figuras.Add(bloque);
+            }
+
+            // Ronda 28: una tabla de Word (el resumen de los tableros): su pie arriba (el bloque de antes), la tabla y sus notas debajo.
+            if (f.Tabla is { } tabla && f.Escenas.Count == 0)
+            {
+                doc.Cuerpo.Add(new BloqueTabla(tabla, Path.GetFileName(ruta), false));
+
+                foreach (var n in f.Notas)
+                {
+                    doc.Cuerpo.Add(new BloqueParrafo(n, TipoParrafo.Normal));
+                }
+            }
         }
     }
 
@@ -172,6 +188,44 @@ public sealed partial class ArmadorMemoria
         {
             doc.Cuerpo.Add(new BloqueParrafo(nota, TipoParrafo.Normal));
         }
+    }
+
+    /// <summary>Lo que se deja de holgura en la hoja de la grafica del espectro, el mapa y su texto, pt.</summary>
+    public const double HolguraDelEspectroPt = 24;
+
+    /// <summary>Lo que mide un renglon del texto normal del cuerpo (con su interlineado), pt, y una letra en promedio.</summary>
+    public const double RenglonDelTextoPt = 18, LetraDelTextoPt = 6.2;
+
+    /// <summary>Cuanto mide a lo alto un parrafo normal del cuerpo con ese texto, pt (de mas: mejor que sobre a que no quepa).</summary>
+    public static double AltoDelTexto(string texto) =>
+        12 + (RenglonDelTextoPt * Math.Max(1, Math.Ceiling((texto ?? string.Empty).Length * LetraDelTextoPt / DosPorHoja.AnchoUtilPt)));
+
+    /// <summary>
+    /// Ronda 28: «haz que todo eso entre en una sola hoja, haz más pequeño las dos cosas para que entre el texto debajo del mapa de México».
+    /// Despues de una hoja de espectro: la grafica del espectro, el mapa de las zonas sismicas y el texto que va debajo del mapa (la
+    /// nota de PRODISIS) caben juntos en una hoja del cuerpo. Si sus altos naturales no caben, la grafica y el mapa se achican en la
+    /// misma proporcion hasta que quepan con el texto; en el Word se quedan juntos (keepNext), asi que si la hoja ya va empezada pasan
+    /// los tres a la siguiente.
+    /// </summary>
+    private static void EspectroMapaYNotaEnUnaHoja(MemoriaArmada doc, string hoja)
+    {
+        var c = doc.Cuerpo;
+        var iMapa = c.FindLastIndex(b => b is BloqueCroquis { Nombre: MapaSismico.Titulo } m && m.Hoja == hoja);
+
+        if (iMapa < 1 || c[iMapa - 1] is not BloqueCroquis { } grafica || grafica.Hoja != hoja || grafica.Nombre == MapaSismico.Titulo)
+        {
+            return;
+        }
+
+        var mapa = (BloqueCroquis)c[iMapa];
+        var texto = iMapa + 1 < c.Count && c[iMapa + 1] is BloqueParrafo { Tipo: TipoParrafo.Normal } p ? p.Texto : null;
+        var hG = grafica.Escena.Alto * CroquisEnLaMemoria.PtPorPx(grafica, DosPorHoja.AnchoUtilPt);
+        var hM = mapa.Escena.Alto * CroquisEnLaMemoria.PtPorPx(mapa, DosPorHoja.AnchoUtilPt);
+        // Cada croquis lleva 3 pt antes y 3 despues y el descenso de su renglon (4 pt).
+        var cabe = AltoUtilPt - HolguraDelEspectroPt - (2 * (6 + 4)) - (texto is null ? 0 : AltoDelTexto(texto));
+        var f = hG + hM > cabe && hG + hM > 0 ? Math.Max(0.3, cabe / (hG + hM)) : 1;
+        c[iMapa - 1] = grafica with { AltoMaximoPt = f < 1 ? Math.Floor(hG * f) : grafica.AltoMaximoPt, JuntoAlSiguiente = true };
+        c[iMapa] = mapa with { AltoMaximoPt = f < 1 ? Math.Floor(hM * f) : mapa.AltoMaximoPt, JuntoAlSiguiente = texto is not null };
     }
 
     /// <summary>El calculo del libro con los datos que Excel tiene en pantalla (no las formulas), o null con el motivo.</summary>

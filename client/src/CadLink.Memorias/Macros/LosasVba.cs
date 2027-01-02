@@ -24,6 +24,15 @@ namespace CadLink.Memorias.Macros;
 //          l.Asignados n, areas, conjuntos                        ' AreaObj.GetLoadUniformLoadSet (ETABS)
 //      l.Tabla "conjuntos", campos, n, datos                      ' DatabaseTables «Shell Uniform Load Sets»
 //      l.Tabla "asignaciones", campos, n, datos                   ' «Area Load Assignments - Uniform Load Sets»
+//    Ronda 28 (los momentos del modelo para compararlos con los coeficientes):
+//      If l.ConMomentos Then                                      ' el ajuste «modelo» de la vista (por omisión sí)
+//          c = l.Combinacion                                      ' «CADLINK_LOSAS»
+//          For Each p In l.PorLeer("combinacion") ... SetCaseList c, 0, p, l.Factor(p)   ' 1.3/1.5 (grupo B) o 1.5/1.7 (grupo A)
+//          l.CorrerAnalisis                                       ' el ajuste «correr» (por omisión no)
+//          For Each a In l.PorLeer("momentos") ... l.Momentos a, n, puntos, M11, M22, M12 : l.Angulo a, angulo   ' Results.AreaForceShell, AreaObj.GetLocalAxes
+//          For Each p In l.PorLeer("puntos") ... l.PuntoElm p, x, y, z                 ' PointElm.GetCoordCartesian
+//          l.EstadoMomentos "leidos" (o por qué no)
+//      PropArea.GetSlab / GetShell_1 / GetDeck con sus notas: l.Losa p, tipo, espesor, material, notas; l.Losacero p, espesor, material, notas
 //      r = l.Guardar()                                            ' «25 losas en 3 pisos; 4 patrones; 3 conjuntos»
 //
 //  Lo da el intérprete (InterpreteEjecucion.CrearObjeto), como CadLink.Secciones; en Excel no existe.
@@ -40,7 +49,14 @@ public sealed class LosasVba : ObjetoVba
     {
         "Empezar", "Hoja", "Piso", "Nudo", "Area", "PorLeer", "Losa", "Muro", "Shell", "Nervadura", "Concreto", "Barra", "Patron", "Cargas",
         "Asignados", "Tabla", "Aviso", "Guardar", "Areas", "Losas",
+        "Losacero", "ConMomentos", "Combinacion", "Factor", "CorrerAnalisis", "Momentos", "Angulo", "PuntoElm", "EstadoMomentos",
     };
+
+    /// <summary>El nombre de la combinación que CadLink crea (o rehace) en el modelo para los momentos de las losas.</summary>
+    public const string NombreDeLaCombinacion = "CADLINK_LOSAS";
+
+    /// <summary>Lo más que se guarda de resultados de AreaForceShell (un modelo grande con su malla cabe de sobra).</summary>
+    public const int MomentosMaximos = 200_000;
 
     private readonly ExcelVba? _excel;
     private string _programa = "ETABS", _version = string.Empty, _archivo = string.Empty;
@@ -56,6 +72,10 @@ public sealed class LosasVba : ObjetoVba
     private readonly List<ConjuntoLeido> _conjuntos = new();
     private readonly Dictionary<string, string> _asignados = new(StringComparer.Ordinal);
     private readonly List<string> _avisos = new();
+    private readonly List<(string Area, string Punto, double M11, double M22, double M12)> _momentos = new();
+    private readonly Dictionary<string, double> _angulos = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (double X, double Y)> _puntosElm = new(StringComparer.Ordinal);
+    private string _estadoMomentos = string.Empty;
 
     internal LosasVba(ExcelVba? excel) => _excel = excel;
 
@@ -101,12 +121,14 @@ public sealed class LosasVba : ObjetoVba
             case "porleer":
                 return ArregloVba.DeLista(PorLeer(Texto(args, 0, "Que", "propiedades")).Select(x => (object?)x).ToList());
             case "losa":
-                return Losa(Texto(args, 0, "Propiedad"), (int)Doble(args, 1, "TipoDeLosa"), Doble(args, 2, "Espesor"), Texto(args, 3, "Material"));
+                return Losa(Texto(args, 0, "Propiedad"), (int)Doble(args, 1, "TipoDeLosa"), Doble(args, 2, "Espesor"), Texto(args, 3, "Material"), Texto(args, 4, "Notas"));
+            case "losacero":
+                return Losa(Texto(args, 0, "Propiedad"), -2, Doble(args, 1, "Espesor"), Texto(args, 2, "Material"), Texto(args, 3, "Notas"));
             case "muro":
                 _propiedades[Texto(args, 0, "Propiedad")] = new PropiedadLeida(Texto(args, 0, "Propiedad"), "muro", Doble(args, 1, "Espesor") * _metro);
                 return true;
             case "shell":
-                return Losa(Texto(args, 0, "Propiedad"), -1, Doble(args, 1, "Espesor"), Texto(args, 2, "Material"));
+                return Losa(Texto(args, 0, "Propiedad"), -1, Doble(args, 1, "Espesor"), Texto(args, 2, "Material"), Texto(args, 3, "Notas"));
             case "nervadura":
                 return Nervadura(Texto(args, 0, "Propiedad"), Doble(args, 1, "Peralte"), Doble(args, 2, "Firme"), Doble(args, 3, "Arriba"), Doble(args, 4, "Abajo"),
                     Doble(args, 5, "Separacion1"), Doble(args, 6, "Separacion2"));
@@ -152,6 +174,40 @@ public sealed class LosasVba : ObjetoVba
                 }
 
                 return true;
+            case "conmomentos":
+                return Ajustes().MomentosDelModelo;
+            case "correranalisis":
+                return Ajustes().CorrerAnalisis;
+            case "combinacion":
+                return NombreDeLaCombinacion;
+            case "factor":
+                return Factor(Texto(args, 0, "Patron"));
+            case "momentos":
+                return Momentos(Texto(args, 0, "Area"), (int)Doble(args, 1, "NumeroDeResultados"), Textos(args.Arg(2, "Puntos")), Numeros(args.Arg(3, "M11")),
+                    Numeros(args.Arg(4, "M22")), Numeros(args.Arg(5, "M12")));
+            case "angulo":
+                var ang = Doble(args, 1, "Angulo");
+                _angulos[Texto(args, 0, "Area")] = double.IsFinite(ang) ? ang : 0;
+                return true;
+            case "puntoelm":
+                var pe = Texto(args, 0, "Nombre");
+
+                if (pe.Length > 0)
+                {
+                    _puntosElm[pe] = (Doble(args, 1, "X") * _metro, Doble(args, 2, "Y") * _metro);
+                }
+
+                return true;
+            case "estadomomentos":
+                _estadoMomentos = Texto(args, 0, "Estado");
+                var detalle = Texto(args, 1, "Detalle");
+
+                if (detalle.Length > 0 && _avisos.Count < 20)
+                {
+                    _avisos.Add(detalle);
+                }
+
+                return true;
             case "areas":
                 return _areas.Count;
             case "losas":
@@ -185,6 +241,95 @@ public sealed class LosasVba : ObjetoVba
         _conjuntos.Clear();
         _asignados.Clear();
         _avisos.Clear();
+        _momentos.Clear();
+        _angulos.Clear();
+        _puntosElm.Clear();
+        _estadoMomentos = string.Empty;
+    }
+
+    /// <summary>Los ajustes de la vista guardados en la copia (qué es CM y CV, el grupo, si se comparan los momentos del modelo).</summary>
+    private AjustesDeLosas Ajustes()
+    {
+        var calc = _excel?.Calculo;
+        var hoja = HojaDeLaVista(calc);
+        return calc is null || hoja is null ? new AjustesDeLosas() : AjustesDeLosas.Leer(calc.Dato(hoja, AjustesDeLosas.Dato));
+    }
+
+    /// <summary>Lo que es un patrón para la combinación: lo escogido en la vista o lo que propone CadLink.</summary>
+    private string Categoria(PatronLeido p, AjustesDeLosas a) =>
+        a.Mapeo.TryGetValue("patron:" + p.Nombre, out var e) && LosasEnLaVista.CategoriasDeCarga.Any(c => c.Clave == e) ? e : LosasEnLaVista.CategoriaPorOmision(p);
+
+    /// <summary>
+    /// El factor de un patrón en CADLINK_LOSAS: los de CM (y los de peso propio: en el modelo el peso propio es carga muerta) por 1.3 y los de
+    /// CV máx por 1.5 en el grupo B; 1.5 y 1.7 en el grupo A; los demás, 0 (no van).
+    /// </summary>
+    private double Factor(string patron)
+    {
+        var a = Ajustes();
+        var p = _patrones.FirstOrDefault(x => string.Equals(x.Nombre, patron, StringComparison.Ordinal));
+
+        if (p is null)
+        {
+            return 0;
+        }
+
+        var (fcm, fcv) = LosasEnLaVista.FactoresDelGrupo(a.Lote.Grupo);
+        return Categoria(p, a) switch
+        {
+            "CM" or "PP" => fcm,
+            "CVMAX" => fcv,
+            _ => 0,
+        };
+    }
+
+    /// <summary>«CADLINK_LOSAS = 1.3 (Dead + SCM) + 1.5 (CV)».</summary>
+    private string TextoDeLaCombinacion()
+    {
+        var partes = _patrones.Select(p => (p.Nombre, F: Factor(p.Nombre))).Where(x => x.F > 0).GroupBy(x => x.F).OrderByDescending(g => g.Key == LosasEnLaVista.FactoresDelGrupo(Ajustes().Lote.Grupo).CM)
+            .Select(g => g.Key.ToString("0.0#", Inv) + " (" + string.Join(" + ", g.Select(x => x.Nombre)) + ")").ToList();
+        return partes.Count == 0 ? string.Empty : NombreDeLaCombinacion + " = " + string.Join(" + ", partes);
+    }
+
+    private bool Momentos(string area, int n, IReadOnlyList<string> puntos, IReadOnlyList<double> m11, IReadOnlyList<double> m22, IReadOnlyList<double> m12)
+    {
+        var k = Math.Min(n, Math.Min(puntos.Count, Math.Min(m11.Count, Math.Min(m22.Count, m12.Count))));
+
+        for (var i = 0; i < k && _momentos.Count < MomentosMaximos; i++)
+        {
+            if (puntos[i].Length > 0 && double.IsFinite(m11[i]) && double.IsFinite(m22[i]) && double.IsFinite(m12[i]))
+            {
+                _momentos.Add((area, puntos[i], m11[i], m22[i], m12[i]));
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Los momentos leídos en los ejes globales, kgf·m/m: con el ángulo θ del eje local 1 del área sobre X (AreaObj.GetLocalAxes),
+    /// Mxx = M11 cos²θ − 2 M12 senθ cosθ + M22 sen²θ, Myy = M11 sen²θ + 2 M12 senθ cosθ + M22 cos²θ y
+    /// Mxy = (M11 − M22) senθ cosθ + M12 (cos²θ − sen²θ). La fuerza·longitud/longitud de la API, en kgf.
+    /// </summary>
+    private List<MomentoLeido> MomentosGlobales()
+    {
+        var res = new List<MomentoLeido>();
+
+        foreach (var (area, punto, m11, m22, m12) in _momentos)
+        {
+            if (!_puntosElm.TryGetValue(punto, out var p))
+            {
+                continue;
+            }
+
+            var t = (_angulos.TryGetValue(area, out var g) ? g : 0) * Math.PI / 180;
+            var (c, s) = (Math.Cos(t), Math.Sin(t));
+            var mxx = (m11 * c * c) - (2 * m12 * s * c) + (m22 * s * s);
+            var myy = (m11 * s * s) + (2 * m12 * s * c) + (m22 * c * c);
+            var mxy = ((m11 - m22) * s * c) + (m12 * ((c * c) - (s * s)));
+            res.Add(new MomentoLeido(area, Math.Round(p.X, 4), Math.Round(p.Y, 4), Math.Round(mxx * _kgf, 3), Math.Round(myy * _kgf, 3), Math.Round(mxy * _kgf, 3)));
+        }
+
+        return res;
     }
 
     /// <summary>Kgf/m² por unidad de presión de lectura.</summary>
@@ -212,12 +357,17 @@ public sealed class LosasVba : ObjetoVba
 
     private IReadOnlyList<string> PorLeer(string que) => que.Trim().ToLowerInvariant() switch
     {
+        "combinacion" => _patrones.Where(p => Factor(p.Nombre) > 0).Select(p => p.Nombre).ToList(),
+        // Las que se diseñan: ni escaleras ni losacero (ronda 28).
+        "momentos" => Losas().Where(a => !(_propiedades.TryGetValue(a.Propiedad, out var p) && (p.Tipo == "losacero" || LosasEnLaVista.EsEscalera(p.Nombre, p.Notas)))
+                                         && !LosasEnLaVista.EsEscalera(a.Propiedad, string.Empty)).Select(a => a.Nombre).ToList(),
+        "puntos" => _momentos.Select(m => m.Punto).Distinct(StringComparer.Ordinal).Where(p => !_puntosElm.ContainsKey(p)).ToList(),
         "materiales" => _propiedades.Values.Where(p => p.Material.Length > 0 && p.Tipo != "muro").Select(p => p.Material).Distinct(StringComparer.Ordinal).ToList(),
         "losas" or "areas" => Losas().Select(a => a.Nombre).ToList(),
         _ => _areas.Select(a => a.Propiedad).Where(p => p.Length > 0 && !_propiedades.ContainsKey(p)).Distinct(StringComparer.Ordinal).ToList(),
     };
 
-    private bool Losa(string prop, int tipo, double espesor, string material)
+    private bool Losa(string prop, int tipo, double espesor, string material, string notas = "")
     {
         if (prop.Length == 0)
         {
@@ -234,10 +384,11 @@ public sealed class LosasVba : ObjetoVba
             5 => "cimentacion",
             6 => "zapata",
             -1 => "losa",
+            -2 => "losacero",
             _ => "otra",
         };
         var previa = _propiedades.TryGetValue(prop, out var p) ? p : null;
-        _propiedades[prop] = (previa ?? new PropiedadLeida(prop, t, 0)) with { Tipo = t, Espesor = espesor > 0 && double.IsFinite(espesor) ? espesor * _metro : previa?.Espesor ?? 0, Material = material.Trim() };
+        _propiedades[prop] = (previa ?? new PropiedadLeida(prop, t, 0)) with { Tipo = t, Espesor = espesor > 0 && double.IsFinite(espesor) ? espesor * _metro : previa?.Espesor ?? 0, Material = material.Trim(), Notas = notas.Trim() };
         return true;
     }
 
@@ -430,14 +581,28 @@ public sealed class LosasVba : ObjetoVba
             Conjuntos = _conjuntos.ToList(),
             Asignados = _asignados.Where(kv => nombres.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal),
             Apoyos = _apoyos.ToList(),
+            Momentos = MomentosGlobales(),
+            Combinacion = _estadoMomentos == "leidos" ? TextoDeLaCombinacion() : string.Empty,
+            EstadoDeMomentos = _estadoMomentos.Length > 0 ? _estadoMomentos : "apagado",
         };
         calc.PonerLosas(leidas);
 
         var nPisos = areas.Select(a => a.Piso).Distinct().Count();
         return $"{areas.Count.ToString(Inv)} losas en {nPisos.ToString(Inv)} {(nPisos == 1 ? "piso" : "pisos")}; {_patrones.Count.ToString(Inv)} patrones de carga, "
                + $"{leidas.Cargas.Count.ToString(Inv)} cargas uniformes" + (_conjuntos.Count > 0 ? $", {_conjuntos.Select(c => c.Conjunto).Distinct().Count().ToString(Inv)} conjuntos de cargas (Shell Uniform Load Sets) y {leidas.Asignados.Count.ToString(Inv)} losas con su conjunto" : string.Empty)
-               + $"; {_apoyos.Count.ToString(Inv)} líneas de apoyo (trabes y muros).";
+               + $"; {_apoyos.Count.ToString(Inv)} líneas de apoyo (trabes y muros)"
+               + (leidas.Momentos.Count > 0 ? $"; {leidas.Momentos.Count.ToString(Inv)} momentos de la combinación {NombreDeLaCombinacion}" : string.Empty) + "."
+               + (EstadoLegible(leidas.EstadoDeMomentos) is { Length: > 0 } em ? " " + em : string.Empty);
     }
+
+    /// <summary>Lo que se dice en el cuadro de los momentos del modelo (vacío si se leyeron o si se apagaron).</summary>
+    internal static string EstadoLegible(string estado) => estado switch
+    {
+        "leidos" or "apagado" or "" => string.Empty,
+        "sin-analisis" => "El modelo no está analizado (sin resultados): los momentos van solo por coeficientes. Corre el análisis, o activa «Correr el análisis en ETABS / SAP2000» en la vista, y vuelve a leer.",
+        "sin-patrones" => "Ningún patrón cuenta como CM o CV máx: no se armó la combinación; los momentos van solo por coeficientes.",
+        _ => "No se leyeron los momentos del modelo (" + estado + "): van solo por coeficientes.",
+    };
 
     private static IReadOnlyList<string> Textos(object? v) => v switch
     {

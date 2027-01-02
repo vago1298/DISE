@@ -73,9 +73,14 @@ public static class DibujoDeLosas
     // ------------------------------------------------------------------ la planta
 
     /// <summary>La planta de un piso con sus tableros numerados y pintados por su estado (ver el encabezado).</summary>
-    public static Escena2D Planta(LosasApp app, string piso, double anchoPx = 940, double altoMaxPx = 560)
+    /// <remarks>
+    /// Ronda 28: «el más crítico» del piso (el que va detallado en la memoria) con un marco azul, y las losas que no se diseñan (las
+    /// escaleras y la losacero) en gris rayado con su motivo, para que se vea dónde quedan; las dos cosas con su renglón en la leyenda.
+    /// </remarks>
+    public static Escena2D Planta(LosasApp app, string piso, double anchoPx = 940, double altoMaxPx = 560, TableroDeLaVista? critico = null)
     {
         var ts = app.Tableros.Where(t => t.Planta.Piso == piso).ToList();
+        var fuera = app.Excluidas.Where(x => x.Piso == piso).ToList();
         var e0 = new Escena2D(anchoPx, 200);
 
         if (ts.Count == 0)
@@ -83,10 +88,10 @@ public static class DibujoDeLosas
             return e0;
         }
 
-        var x0 = ts.Min(t => t.Planta.X0);
-        var x1 = ts.Max(t => t.Planta.X1);
-        var y0 = ts.Min(t => t.Planta.Y0);
-        var y1 = ts.Max(t => t.Planta.Y1);
+        var x0 = Math.Min(ts.Min(t => t.Planta.X0), fuera.Select(x => x.X0).DefaultIfEmpty(double.MaxValue).Min());
+        var x1 = Math.Max(ts.Max(t => t.Planta.X1), fuera.Select(x => x.X1).DefaultIfEmpty(double.MinValue).Max());
+        var y0 = Math.Min(ts.Min(t => t.Planta.Y0), fuera.Select(x => x.Y0).DefaultIfEmpty(double.MaxValue).Min());
+        var y1 = Math.Max(ts.Max(t => t.Planta.Y1), fuera.Select(x => x.Y1).DefaultIfEmpty(double.MinValue).Max());
         const double margenIzq = 70, margenDer = 200, margenArriba = 44, margenAbajo = 64;
         var k = Math.Min((anchoPx - margenIzq - margenDer) / Math.Max(x1 - x0, 0.1), (altoMaxPx - margenArriba - margenAbajo) / Math.Max(y1 - y0, 0.1));
         var alto = Math.Ceiling(((y1 - y0) * k) + margenArriba + margenAbajo);
@@ -104,7 +109,26 @@ public static class DibujoDeLosas
             var (rel, bor) = Colores(t);
             var p = t.Planta;
             R(e, X(p.X0), Y(p.Y1), X(p.X1), Y(p.Y0), rel, bor, 1.2);
+        }
 
+        // Las que no se diseñan: gris claro, rayadas a 45°, con su motivo corto.
+        foreach (var x in fuera)
+        {
+            var (ax, ay, bx, by) = (X(x.X0), Y(x.Y1), X(x.X1), Y(x.Y0));
+            R(e, ax, ay, bx, by, GrisClaro, Gris, 1, "excluidas");
+            var paso = 10.0;
+
+            for (var d = paso; d < (bx - ax) + (by - ay); d += paso)
+            {
+                // Del borde izquierdo o de abajo hacia arriba a la derecha, recortada al rectángulo.
+                var (sx, sy) = (ax + Math.Max(0, d - (by - ay)), by - Math.Min(d, by - ay));
+                var (ex, ey) = (ax + Math.Min(d, bx - ax), by - Math.Max(0, d - (bx - ax)));
+                L(e, sx, sy, ex, ey, Gris, 0.6, capa: "excluidas");
+            }
+
+            var corto = x.Motivo.StartsWith("losacero", StringComparison.Ordinal) ? "LOSACERO" : "ESCALERA";
+            // Del tamaño en que cabe a lo ancho (8 letras a ~0.62 de su tamaño).
+            T(e, (ax + bx) / 2, (ay + by) / 2, corto, Math.Clamp((bx - ax - 4) / (corto.Length * 0.62), 6, 14), Gris, negrita: true, capa: "excluidas");
         }
 
         // Los apoyos del piso (trabes y muros), en gris, sobre los rellenos y debajo de los bordes y los textos.
@@ -137,6 +161,12 @@ public static class DibujoDeLosas
             }
 
             var c = p.Centro;
+
+            if (ReferenceEquals(t, critico))
+            {
+                R(e, X(p.X0) + 3, Y(p.Y1) + 3, X(p.X1) - 3, Y(p.Y0) - 3, Color32.Transparente, Azul, 3.2, "critico");
+            }
+
             T(e, X(c.X), Y(c.Y) - (tam * 0.55), t.Nombre, tam, bor, negrita: true);
             T(e, X(c.X), Y(c.Y) + (tam * 0.6), t.Elegido ? (t.Cumple ? "D/C " + N(t.DemandaCapacidad) : "NO CUMPLE") : "—", tam * 0.72, bor);
         }
@@ -163,7 +193,7 @@ public static class DibujoDeLosas
         var ly = margenArriba + 6;
         foreach (var (rel, bor, texto) in new[]
                  {
-                     (VerdeClaro, Verde, "Cumple"), (AmbarClaro, Ambar, app.Nervada ? "Revisar flecha (tabla 6.7.3.1.1)" : "Revisar flecha (hoja FLECHAS)"), (RojoClaro, Rojo, "No cumple"), (GrisClaro, Gris, "No escogido"),
+                     (VerdeClaro, Verde, "Cumple"), (AmbarClaro, Ambar, "Revisar flecha"), (RojoClaro, Rojo, "No cumple"), (GrisClaro, Gris, "No escogido"),
                  })
         {
             R(e, lx, ly, lx + 22, ly + 16, rel, bor, 1.2, "leyenda");
@@ -176,7 +206,24 @@ public static class DibujoDeLosas
         ly += 26;
         L(e, lx, ly + 8, lx + 22, ly + 8, Gris, 3, capa: "leyenda");
         T(e, lx + 30, ly + 8, "Trabe o muro de apoyo", 12.5, h: AlineacionHorizontal.Izquierda, capa: "leyenda");
-        ly += 30;
+        ly += 26;
+
+        if (critico is not null)
+        {
+            R(e, lx, ly, lx + 22, ly + 16, Color32.Transparente, Azul, 3, "leyenda");
+            T(e, lx + 30, ly + 8, "Más crítico (detallado)", 12.5, h: AlineacionHorizontal.Izquierda, capa: "leyenda");
+            ly += 26;
+        }
+
+        if (fuera.Count > 0)
+        {
+            R(e, lx, ly, lx + 22, ly + 16, GrisClaro, Gris, 1, "leyenda");
+            L(e, lx + 4, ly + 16, lx + 20, ly, Gris, 0.6, capa: "leyenda");
+            T(e, lx + 30, ly + 8, "No se diseña", 12.5, h: AlineacionHorizontal.Izquierda, capa: "leyenda");
+            ly += 26;
+        }
+
+        ly += 4;
         T(e, lx, ly, "Cotas en m, entre ejes.", 12, Gris, AlineacionHorizontal.Izquierda, capa: "leyenda");
 
         // El norte.

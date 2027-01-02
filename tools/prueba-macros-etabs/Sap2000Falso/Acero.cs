@@ -110,7 +110,7 @@ public partial interface cCombo
     int GetNameList(ref int NumberNames, ref string[] MyName);
 }
 
-public interface cAnalysisResults
+public partial interface cAnalysisResults
 {
     cAnalysisResultsSetup Setup { get; }
 
@@ -412,7 +412,7 @@ public partial class wCombo : cCombo
     }
 }
 
-public class wAnalysisResults : cAnalysisResults
+public partial class wAnalysisResults : cAnalysisResults
 {
     private readonly wAnalysisResultsSetup _setup = new();
 

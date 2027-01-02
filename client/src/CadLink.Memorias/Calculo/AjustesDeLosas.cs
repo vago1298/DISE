@@ -17,6 +17,8 @@ namespace CadLink.Memorias.Calculo;
 //        "sel": { "modo": "todos" | "piso" | "lista", "piso": "...", "ids": ["T-1", ...] },
 //        "agrupar": true,
 //        "partir": true,                     partir las áreas grandes por las trabes y los muros que las cruzan
+//        "modelo": true,                     ronda 28: comparar con los momentos de ETABS / SAP2000 (combinación CADLINK_LOSAS) y diseñar con el mayor
+//        "correr": false,                    ronda 28: si el modelo no está analizado, correr el análisis al leer (cambia el modelo: lo bloquea)
 //        "map": { "patron:NOMBRE": "CM" | "CVMAX" | "CVMED" | "CVINST" | "PP" | "NO",
 //                 "set:NOMBRE": "" (por sus patrones) | "sistema:ENTREPISO" (el análisis de cargas de la memoria) },
 //        "t":   { "T-3": { los mismos de "g" que se cambien en ese tablero, y cm, cv, cvm (cargas, kg/m²),
@@ -148,6 +150,12 @@ public sealed class AjustesDeLosas
     [JsonPropertyName("agrupar")] public bool Agrupar { get; set; } = true;
 
     [JsonPropertyName("partir")] public bool Partir { get; set; } = true;
+
+    /// <summary>Ronda 28: comparar con los momentos del modelo (y diseñar con el mayor). Apagado, solo los coeficientes.</summary>
+    [JsonPropertyName("modelo")] public bool MomentosDelModelo { get; set; } = true;
+
+    /// <summary>Ronda 28: «Correr el análisis en ETABS» si el modelo no tiene resultados (por omisión no: el análisis bloquea el modelo).</summary>
+    [JsonPropertyName("correr")] public bool CorrerAnalisis { get; set; }
 
     [JsonPropertyName("map")] public Dictionary<string, string> Mapeo { get; set; } = new(StringComparer.Ordinal);
 

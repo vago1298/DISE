@@ -116,7 +116,7 @@ public partial interface cAnalyze
     int GetCaseStatus(ref int NumberItems, ref string[] CaseName, ref int[] Status);
 }
 
-public interface cCombo
+public partial interface cCombo
 {
     int GetNameList(ref int NumberNames, ref string[] MyName);
 
@@ -667,7 +667,7 @@ public partial class wAnalyze : cAnalyze
     }
 }
 
-public class wCombo : cCombo
+public partial class wCombo : cCombo
 {
     int cCombo.GetNameList(ref int NumberNames, ref string[] MyName)
     {

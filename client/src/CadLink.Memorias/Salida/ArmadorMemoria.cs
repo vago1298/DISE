@@ -883,6 +883,7 @@ public sealed partial class ArmadorMemoria
             if (libro.Hoja(hojas[i].Nombre) is { } hn && i == hojas.FindLastIndex(x => ReferenceEquals(libro.Hoja(x.Nombre), hn)))
             {
                 AgregarNotaDePRODISIS(doc, ruta, libro, hn, vivos);
+                EspectroMapaYNotaEnUnaHoja(doc, hn.Nombre);
             }
 
             // El armado de la trabe de una hoja TRABE (TrabeEnLaMemoria), despues de su ultima entrada.
